@@ -361,7 +361,9 @@
     var promoWhy = fall === null ? '' : 'Unexplained fall ' + fall + ' points' + (inp.repeated_selling ? ', repeated insider selling' : '') +
       '; pledged ' + (pledged === null ? 'not found' : pledged + '%') + '; the check takes the lower part.';
     if (promoPts !== null && inp.pledge_unverified && promoPts > 4) { promoWhy += ' Pledging not verified, so at most 4 (was ' + promoPts + ').'; promoPts = 4; }
-    var pledgingPts = add('promoter', 'gov', 'Promoter holding and pledging', 6, promoPts, promoWhy, st.promoter || (inp.pledge_unverified ? 'unverified' : 'verified'), 'promoter');
+    var pledgingPts = add('promoter', 'gov', 'Promoter holding and pledging', 6, promoPts, promoWhy, st.promoter || (inp.pledge_unverified ? 'unverified' : 'verified'),
+      /* "pledging not verified: at most 4 of 6" is the table's own limit (spec 1.6.0), so the generic middle-row cap of 2 must not apply on top */
+      (inp.pledge_unverified && !st.promoter) ? undefined : 'promoter');
     var auditPts = add('audit', 'gov', 'Audit opinion and related-party dealings', 5,
       inp.audit in AUDIT ? AUDIT[inp.audit] : null, inp.audit in AUDIT ? 'Category: ' + (AUDIT_LABEL[inp.audit] || inp.audit) + '.' : '', st.audit, 'audit');
     var ind = n(inp.independents), lmin = n(inp.legal_min);

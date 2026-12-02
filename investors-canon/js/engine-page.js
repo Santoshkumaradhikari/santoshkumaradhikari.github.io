@@ -236,4 +236,20 @@
 
   fillSaved();
   open(current);
+
+  /* ---------- real worked examples: canon-score-engine.html#load=real-ebl ---------- */
+  var REAL = { 'real-ebl': 'data/real-example-ebl.json', 'real-chcl': 'data/real-example-chcl.json' };
+  function loadFromHash() {
+    var m = /^#load=([a-z-]+)$/.exec(location.hash || '');
+    if (!m || !REAL[m[1]] || !window.fetch) { return; }
+    fetch(REAL[m[1]]).then(function (res) { if (!res.ok) { throw new Error('HTTP ' + res.status); } return res.json(); })
+      .then(function (data) {
+        if (!data || typeof data.inputs !== 'object') { throw new Error('not a Canon Score Engine file'); }
+        current = String(data.company || m[1]).slice(0, 80); nameInput.value = current;
+        writeForm(data.inputs); run();
+      })
+      .catch(function (err) { answerBox.className = 'ce-answer a-reject'; answerBox.textContent = 'The example could not be loaded: ' + err.message; });
+  }
+  window.addEventListener('hashchange', loadFromHash);
+  loadFromHash();
 })();

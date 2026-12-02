@@ -1,0 +1,102 @@
+The Investor's Canon - hypotheses written BEFORE running the sensitivity and valuation tests
+Written 2 December 2026 (16 Mangsir 2083), before any of the numbers below were computed.
+Scripts: data/canon_sensitivity_2021.py, data/canon_valuation_snapshots.py. Results are appended at the end of this file, unedited above this line.
+
+A. SENSITIVITY OF THE 2021 BANK TEST (Lesson 80.7; ladder level 6)
+Data: the same 24 banks, inputs and adjusted prices as Lesson 80.7 (rubric 1.1, measurable core).
+Variants:
+  A1. Every cut-off moved one step down and one step up, one at a time:
+      ROE bands 15/10/7 by +-1 point; CAR bands 13/11.5/11 by +-0.5; P/E and P/B relative bands 0.8/1.1/1.5 by +-0.1;
+      loan-growth bands 15/8/0 by +-3 points; turnover bands by x0.5 and x2.
+  A2. 10,000 random weightings: each of the four measured dimensions multiplied by a weight drawn evenly from 0.5 to 1.5.
+  A3. Each dimension left out in turn.
+Prediction and test:
+  S1. "The score was not a crash shield" is robust if the rank correlation between score and the
+      19 Aug 2021 -> end-2022 return is negative in at least 90% of A1+A2 variants. If it is negative in
+      fewer than 50%, the Lesson 80.7 finding hung on the chosen numbers and the lesson must say so.
+  S2. "No reliable five-year link" is robust if the correlation with the 19 Aug 2021 -> 13 Nov 2026 return
+      lies between -0.30 and +0.30 in at least 80% of variants.
+
+B. STABILITY OF FORWARD RECORD 1 (Lesson 80.9)
+Data: the frozen inputs of 17 Nov 2026 (19 banks). The frozen record itself is NOT changed.
+Variants: the A1 shifts, applied to rubric 1.2 (loan growth judged against the system: bands 5/10 points by +-1).
+  S3. Record 1 is stable if, on average across variants, at least 80% of banks stay in their frozen group
+      (top / middle / bottom). Below 80%, Lesson 80.9 must warn that its groups hang on cut-offs.
+
+C. FIRST VALUATION BACK-TEST (book value per share at two dates)
+Data: Sharesansar's published bank tables for mid-July 2020 (published 16 Aug 2020) and mid-July 2021
+(published 19 Aug 2021): EPS, book value per share (BVPS), and ROE = EPS / BVPS. Price = first close on or after
+publication. Returns: 12 months later, and to 13 Nov 2026, bonus/rights-adjusted, mergers followed.
+  V1. Cheap on P/B helps if, at BOTH dates, banks with P/B below the sector median beat those above it over
+      12 months AND the rank correlation of P/B with the 12-month return is -0.20 or lower. Opposite at both
+      dates = evidence against. Anything else = mixed.
+  V2. The Canon's margin of safety: value = justified P/B x BVPS, justified P/B = (ROE - 5%) / (12% - 5%)
+      (the convention of record_2_freeze.py). A bank "qualifies" if price is at least 35% below that value.
+      Report how many qualify at each date and their 12-month and to-2026 return against the rest.
+      No pass mark: with this few banks it can only describe, not prove.
+Cautions written in advance: one sector, two dates a year apart, banks move together, dividends not counted,
+the 2020 date was early in a boom (almost everything rose) and the 2021 date was its peak.
+
+===== RESULTS, appended 2 Dec 2026 after the runs (unedited output) =====
+Baseline 2021: 24 banks; scores matching the published file: 24 of 24 
+  crash rho -0.50 (published -0.50), five-year rho -0.17
+Baseline 2026: Record 1 groups reproduced: 19 of 19
+
+A1 + B. One cut-off moved at a time
+variant       crash rho  5-yr rho   Record 1 same group
+baseline          -0.50     -0.17                  100%
+roe down          -0.53     -0.11                   79%
+roe up            -0.45     -0.18                   79%
+car down          -0.50     -0.20                  100%
+car up            -0.47     -0.17                   89%
+rel down          -0.58     -0.18                   89%
+rel up            -0.56     -0.04                   89%
+loan down         -0.51     -0.16                  100%
+loan up           -0.54     -0.18                  100%
+sysgap down       -0.50     -0.17                   89%
+sysgap up         -0.50     -0.17                   89%
+adv down          -0.50     -0.17                  100%
+adv up            -0.50     -0.17                  100%
+
+A2. 10,000 random weightings of the four measured parts (each 0.5x to 1.5x)
+  crash rho: negative in 100.0%; middle 90% from -0.53 to -0.46
+  5-yr rho: between -0.30 and +0.30 in 100.0%; middle 90% from -0.25 to -0.09
+
+A3. Each part left out
+  without Financial strength  crash rho -0.46   5-yr rho -0.21
+  without Liquidity           crash rho -0.50   5-yr rho -0.17
+  without Valuation           crash rho -0.50   5-yr rho -0.29
+  without Growth              crash rho -0.46   5-yr rho -0.04
+
+A3b. Each part on its own (added after the run; not part of the written hypotheses)
+  Financial strength  alone: crash rho -0.38   5-yr rho -0.08
+  Liquidity           alone: crash rho -0.29   5-yr rho -0.32
+  Valuation           alone: crash rho -0.30   5-yr rho -0.00
+  Growth              alone: crash rho -0.49   5-yr rho -0.48
+
+Verdicts against the hypotheses written first
+  S1 crash link negative in 100.0% of variants -> ROBUST (>=90%)
+  S2 five-year link within +-0.30 in 100.0% -> ROBUST (>=80%)
+  S3 Record 1: on average 92% of banks keep their group (worst variant 79%) -> STABLE (>=80%)
+
+16 Aug 2020: 26 banks, median P/B 1.64, median ROE 10.5%
+  P/B below median: 12 months +111.1%, to 2026-11-13 +47.6%
+  P/B at/above median: 12 months +62.4%, to 2026-11-13 +34.9%
+  rank correlation of P/B with return: 12 months -0.53, to 2026-11-13 -0.23
+  35% margin of safety (price <= 65% of justified value): 0 of 26 qualify
+  justified P/B (ROE-5)/7 vs actual P/B: median actual is 2.4 times the justified level
+
+19 Aug 2021: 24 banks, median P/B 2.83, median ROE 10.6%
+  P/B below median: 12 months -35.9%, to 2026-11-13 -22.6%
+  P/B at/above median: 12 months -35.6%, to 2026-11-13 -13.9%
+  rank correlation of P/B with return: 12 months -0.11, to 2026-11-13 -0.03
+  35% margin of safety (price <= 65% of justified value): 0 of 24 qualify
+  justified P/B (ROE-5)/7 vs actual P/B: median actual is 3.5 times the justified level
+
+13 Nov 2026: 19 banks; with cost of equity 12% and growth 5%, 0 qualify for the 35% margin of safety
+
+13 Nov 2026: 19 banks; with cost of equity 9% and growth 3%, 0 qualify for the 35% margin of safety
+  price / justified value (12%, 5%): cheapest bank 1.7x, median 3.2x
+  cost of equity implied by the median bank (ROE 9.2%, P/B 1.54): 7.0% with 3% growth, 7.7% with 5%
+
+V1 verdict: MIXED (cheap beat dear over 12 months: [True, False]; rho: [-0.53, -0.11])

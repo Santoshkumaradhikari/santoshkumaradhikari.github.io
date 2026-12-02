@@ -254,7 +254,7 @@ TEMPLATE = """<!DOCTYPE html>
   <div class="bk-hero">
     <h1>The Investor's Canon</h1>
     <p class="bk-note">
-      The complete book on one page &mdash; all {n_ch} chapters across four volumes,
+      The complete book on one page &mdash; all 121 chapters plus Case Study 64A ({n_ch} chapter pages) across four volumes,
       in reading order. Use your browser's Print command and choose
       <strong>Save as PDF</strong> to get the whole Canon as a single file.
     </p>

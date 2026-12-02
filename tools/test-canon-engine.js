@@ -12,5 +12,10 @@ cases.forEach(function (c) {
   var ok = JSON.stringify(got) === JSON.stringify(c.expected);
   if (!ok) { bad++; console.log('FAIL', c.id, c.function, 'expected', JSON.stringify(c.expected), 'got', JSON.stringify(got)); }
 });
-console.log((cases.length - bad) + ' of ' + cases.length + ' cases pass');
+/* whole-company check added 1 Dec 2026: "pledging not verified" keeps its own limit of 4 of 6 (spec 1.6.0);
+   the generic middle-row cap of 2 must not be applied on top of it */
+var pu = E.scoreCompany({ sector: Object.keys(E.CLASSES)[0], promoter_fall: 0, pledge_unverified: true })
+  .parts.filter(function (p) { return p.key === 'promoter'; })[0];
+if (!pu || pu.pts !== 4 || !pu.flagged) { bad++; console.log('FAIL pledge-unverified: expected 4 and flagged, got', JSON.stringify(pu)); }
+console.log((cases.length - bad) + ' of ' + cases.length + ' cases pass, plus the pledging check');
 process.exit(bad ? 1 : 0);

@@ -157,7 +157,7 @@ D6 = dim("gro", "6. Growth Trajectory", 15, [
 YEARS = "".join(f'<div class="ce-divyear"><span>Year {i+1}</span><label class="ce-check"><input type="checkbox" data-k="div_cash" data-i="{i}"> Real cash</label><input type="number" step="any" inputmode="decimal" data-k="div_payout" data-i="{i}" placeholder="payout %" aria-label="Cash payout year {i+1}"></div>' for i in range(5))
 D7 = dim("div", "7. Dividend & Capital Return Discipline", 10, [
     part("div_record", "Dividend record, 5 years", "of 6",
-         '<p class="ce-hint ce-block">Tick a year only for a real cash dividend (not the token cash that pays the bonus tax). Payout = cash dividend ÷ distributable profit.</p><div class="ce-divgrid">' + YEARS + '</div>' + chk("div_none", "No real cash dividend in any of the five years")),
+         '<p class="ce-hint ce-block">Tick a year only for a real cash dividend (not the token cash that pays the bonus tax). Payout = cash dividend ÷ distributable profit; work it against both the printed running total and the year\'s own figure, and tick using the reading that gives fewer points (Chapter 64).</p><div class="ce-divgrid">' + YEARS + '</div>' + chk("div_none", "No real cash dividend in any of the five years")),
     part("div_source", "Source and reason", "of 4", sel("div_source", "Where the dividend came from", [("", "Choose"), ("genuine", "Genuine distributable profit, reserves intact, reason stated for profit kept (4)"),
                                                                                                 ("partly", "Partly one-off or revaluation gains, or no reason given for profit kept (2)"), ("capital", "Paid out of capital or reserves (0)")])),
 ], "Only real cash counts. The 30–70% payout range is a Canon preference, not a rule of finance.")
@@ -179,6 +179,7 @@ def main():
     <p><strong>What it does.</strong> The arithmetic and the rules, with no judgement of its own. It gives the same answers as the book's reference calculation: all 106 published test cases pass, and 6,000 random cases agree.</p>
     <p><strong>What it does not do.</strong> It does not fetch data. NEPSE, NRB and company reports have no official feed it could read reliably, and a wrongly copied figure looks just as certain as a right one. You find the figures; the engine scores them.</p>
     <p><strong>Where to find the figures.</strong> Audited annual reports and quarterly reports (company websites and NEPSE), NRB's monthly report for system figures, NIA for insurers, CDSC records for promoter holdings. Mark any figure you could not check, so the evidence grade stays honest.</p>
+    <p><strong>Real worked examples.</strong> Load the published inputs for <a href="#load=real-ebl">Everest Bank (EBL)</a> or <a href="#load=real-chcl">Chilime Hydropower (CHCL)</a>, and read how every figure was found in <a href="first-purchase-real-example.html">A Real Example</a>.</p>
   </div>
 
   <div class="ce-bar" hidden>
@@ -272,7 +273,7 @@ def main():
     t = t[:a] + article + t[b:]
     t = re.sub(r'(<link rel="stylesheet" href="css/style\.css[^>]*>)', r'\1\n<link rel="stylesheet" href="css/engine.css?v=1">', t, count=1)
     t = t.replace('<script src="js/audio-reader.js" defer></script>',
-                  '<script src="js/canon-engine.js?v=1" defer></script>\n<script src="js/engine-page.js?v=2" defer></script>\n<script src="js/audio-reader.js" defer></script>', 1)
+                  '<script src="js/canon-engine.js?v=2" defer></script>\n<script src="js/engine-page.js?v=3" defer></script>\n<script src="js/audio-reader.js" defer></script>', 1)
     OUT.write_text(t, encoding="utf-8")
     print("canon-score-engine.html written")
 

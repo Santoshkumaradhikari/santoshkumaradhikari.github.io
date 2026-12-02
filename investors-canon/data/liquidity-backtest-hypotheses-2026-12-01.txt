@@ -1,0 +1,52 @@
+The Investor's Canon - liquidity rules back-test: hypotheses written BEFORE the test was run
+Written: 1 December 2026 (15 Mangsir 2083), Chapter 80, Lesson 80.11
+Honesty note: these were written by the same people who wrote the rules, who already know NEPSE's history in general terms.
+So this is a historical check, not an independent out-of-sample proof (Lesson 80.10). Nothing below may be changed after the results are seen.
+
+RULES TESTED (as already published, not changed for this test)
+R1  Canon Score Dimension 3, turnover part (rubric 1.6.0): 6-month average daily turnover over all NEPSE trading days.
+    Rs 5 million or more = 5; Rs 1-5 million = 3; Rs 0.2-1 million = 1; under Rs 0.2 million = 0.
+    Traded on fewer than half of trading days -> at most 1. If the average is more than 2x the median day, score from the median.
+R2  Chapter 56 ADV rule: largest position = 0.5 x 20-day average daily traded value,
+    so that it can be sold within 5 trading days while selling no more than 10% of each day's traded value.
+
+DATA AND METHOD (fixed in advance)
+- Daily prices and turnover: open nepse-data dataset (Aabishkar2/nepse-data), data to 30 Nov 2026.
+- Ordinary shares only: debentures, mutual funds (median price under Rs 30) and promoter-share symbols removed.
+- Prices adjusted for bonus and rights shares by using NEPSE's own per-day % change on adjustment days.
+- Cash dividends are NOT added (not in the dataset). Returns are price returns.
+- Cohorts: first NEPSE trading day on or after 16 July (start of the Nepali fiscal year), 2012 to 2025; each held 12 months.
+- A share must have traded for at least 250 market days before the cohort date (no new listings).
+- Costs on a Rs 5 lakh position: broker 0.33% each way, SEBON fee 0.015% each way, DP fee Rs 25 on the sale,
+  capital gains tax 5% on any gain (2026 rates used for every year, for comparability).
+- Exit test: days needed to sell Rs 5 lakh at 10% of each day's actual traded value. Days with no trade count as zero.
+- Three eras, reported separately: 2012-2018 cohorts (early), 2019-2021 (boom and peak), 2022-2025 (crash and repair).
+
+HYPOTHESES
+H1  Exit time: in every era, the median days to sell Rs 5 lakh rises step by step as the R1 score falls (5 -> 3 -> 1 -> 0).
+H2  Risk: in at least 2 of the 3 eras, shares scoring 0-1 have a deeper median 12-month fall from start (worst drawdown) than shares scoring 5.
+H3  Return: NO claim. R1 is a tradability screen, not a return forecast. After-cost returns are reported only to describe.
+H4  ADV rule: in ordinary months, at least 80% of positions sized at the R2 maximum can be sold within 5 trading days.
+H5  In months when the whole market falls 10% or more, the share of R2-sized positions sold within 5 days is lower than in ordinary months.
+H6  Sizing from the 20-day MEDIAN day instead of the average (0.5 x median) meets the 5-day exit more often than R2.
+
+=====================================================================
+RESULTS LOG - written AFTER the run on 1 December 2026 (everything above this line is unchanged)
+=====================================================================
+Deviation found while running (a data problem, not a result): before about 2018 the dataset stores NEPSE's % change as 0
+on most days (missing). Bonus and rights days cannot be adjusted reliably there, so price outcomes (H2, H3) were not
+judged for the 2012-2018 era (cohorts before 2019). Exit tests use turnover only and cover all eras as registered.
+Universe: 301 ordinary shares. 1,707 share-years (test A), 21,763 share-months (test B).
+
+H1  PARTLY SUPPORTED. Median days to sell Rs 5 lakh from each year's lowest point, by score 5/3/1/0:
+    2012-2018: 2 / 4 / 9.5 / 38    2019-2021: 2 / 4 / 11 / 28.5    2022-2025: 1 / 4 / 8 / 4.5 (score 0: only 6 shares)
+    The hypothesis did not say which day to count from; from the planned sale date: 2/3/8/21, 1/1/2.5/7, 1/1/2/1.
+H2  NOT SUPPORTED. Median worst fall, score 5 vs 0-1: 2019-2021 -29.9% vs -8.7%/-9.3%; 2022-2025 -15.2% vs -23.3%/-28.5%.
+H3  No claim. No steady pattern; differences driven by the year of purchase.
+H4  REJECTED. Sold within 5 days at the 0.5 x ADV20 size: 39.3% (eras 41.0 / 41.1 / 37.8). Within 10 days: 79.5%.
+H5  NOT SUPPORTED. Months when the equal-weight market fell 10% or more: 39.0% vs 39.3%. The data cannot see sellers queuing.
+H6  SUPPORTED. Sized at 0.5 x median day: 53.1% within 5 days vs 39.3%.
+
+Exploratory (worked out after seeing results, so NOT evidence): size sold within 5 days 80% of the time = 0.24 x ADV20
+(eras 0.19 / 0.20 / 0.26). Proposal for a fresh forward test, December 2026 to November 2027.
+Also noted: in the dataset there are no trading days from 23 March to 11 May 2020 and only 12-13 May before 29 June 2020.

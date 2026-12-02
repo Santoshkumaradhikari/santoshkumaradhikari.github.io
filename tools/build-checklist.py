@@ -89,7 +89,7 @@ PART2 = [
   ("f2", "", "Concentration: largest single exposure (customer, product, region, supplier; for a lender, its biggest loan sector or region) 20% or less 7; to 40% 4; to 60% 2; over 60% 0. Hydropower selling to NEA alone scores 0; an insurer's is unverified and capped at 2.", ""),
   ("f3", "", "Growth: a bank's five-year loan CAGR compared with the system's (within 5 points 8; 5–10 points 5; over 10 points or shrinking 2), then the credit-peak, loans-versus-deposits and rising-NPL adjustments. Others: five-year revenue CAGR (15%+ 8; 8–15% 6; 0–8% 3; shrinking 0). I noted any merger.", ""),
   ("f4", "", "EPS on the same share count (adjusted for bonus and rights): rose in 4+ of 5 with no big swing 7; 3 of 5 4; 2 of 5 or very volatile 2; fewer, or negative in 3+ years 0.", ""),
-  ("f5", "", "Dividends: only real cash counts (a token cash part that pays the bonus tax is a bonus year); payout = cash ÷ distributable profit. Record 6/4/2/0; source and reason 4/2/0. A 30–70% payout is a Canon preference, not a rule.", ""),
+  ("f5", "", "Dividends: only real cash counts (a token cash part that pays the bonus tax is a bonus year); payout = cash ÷ distributable profit, worked against both the printed running total and the year's own figure, scoring the reading that gives fewer points (Chapter 64). Record 6/4/2/0; source and reason 4/2/0. A 30–70% payout is a Canon preference, not a rule.", ""),
   ("f6", "", "Liquidity: turnover points (5/3/1/0) plus free float (40%+ 5; 25–40% 3; 10–25% 1; under 10% 0).", ""),
   ("f7", "", "I wrote Business Quality out of 75 and Liquidity out of 10, and I can point to the table row behind every number.", "Step 6 check."),
   ("f8", "", "Evidence grade: I listed each of the sixteen parts that rests on unavailable, unverified or estimated figures, counted each part's full points once, and wrote the grade (A none; B 1–10; C 11–20; D over 20).", ""),
@@ -119,7 +119,7 @@ PART2 = [
   ("p5", "wait", "The season allows buying: two checks agree on a phase other than Phase 2, and in Phase 3 the score is 70 or more.", "In Phase 2 the active part buys nothing new, however good the score."),
  ]),
  ("h", "Step 8, part A — How much?", "step-8", "The most you may hold is the smallest of three limits. You may buy less.", [
-  ("h1", "", "Limit 1, the band's ceiling, as a share of my whole share money (steady plus active): Exceptional 6–8% (8% is the absolute maximum); Strong 4–6%; Adequate 1.5–3%; Watch list and Avoid nothing new.", "Chapter 66."),
+  ("h1", "", "Limit 1, the band's ceiling, as a share of my whole share money (steady plus active): Exceptional 6–8% (8% is the most you may buy into one share; trim if price rises lift it above 12%); Strong 4–6%; Adequate 1.5–3%; Watch list and Avoid nothing new.", "Chapter 66."),
   ("h2", "", "Limit 2, liquidity: no more than about half of one day's average turnover.", "Chapter 56."),
   ("h3", "", "Limit 3, sector: no more than about 25–30% in one sector, counting my mutual fund's holdings (look-through) and company-by-company overlap.", "Chapters 60, 61 and 66."),
   ("h4", "", "My amount is no more than the smallest of the three, and less if the price is only fair, the company is new to me, or it would be hard to sell. More debt, thinner trading or more overlap means a smaller amount.", ""),
@@ -188,7 +188,7 @@ def main():
     article = f'''<article class="chapter fpc-page">
   <div class="chapter-kicker">Nepal Edition · Practical Guide</div>
   <h1>The Complete First Purchase Checklist</h1>
-  <p class="fpc-lead">Every check in <a href="first-purchase.html">Your First Share Purchase</a>, in order, with nothing left out: {n_items} checks across eight steps, plus a score-and-size calculator and a decision record. Tick as you go; your ticks are saved in this browser for each company you study.</p>
+  <p class="fpc-lead">Every check in <a href="first-purchase.html">Your First Share Purchase</a>, in order, with nothing left out: {n_items} checks across eight steps, plus a score-and-size calculator and a decision record. Tick as you go; your ticks are saved in this browser for each company you study. To see every step done on two real companies, with published figures, read <a href="first-purchase-real-example.html">A Real Example: Everest Bank and Chilime Hydropower</a>.</p>
 
   <div class="fpc-legend">
     <p><span class="fpc-tag fpc-tag-gate">Gate</span> Failing a gate ends the study, however good the rest looks. Part 1 gates mean <strong>stop and fix it first</strong>; company gates mean <strong>Reject</strong>.</p>
