@@ -70,7 +70,7 @@
 <article class="chapter">
   <div class="chapter-kicker">Part XV · Chapter 81</div>
   <h1>Testing and Refining Exit Rules</h1>
-  <p class="chapter-dates">First published 25 Aug 2026 · Last verified 2 Dec 2026 (16 Mangsir 2083)</p>
+  <p class="chapter-dates">First published 25 Aug 2026 · Last verified 3 Dec 2026 (17 Mangsir 2083)</p>
   <nav class="chapter-toc" aria-label="In this chapter"><span class="chapter-toc-label">In this chapter</span><ol><li><a href="#lesson-81-1-why-exits-need-their-own-backtest-not-a">Lesson 81.1 — Why Exits Need Their Own Backtest, Not a Borrowed One</a></li><li><a href="#lesson-81-2-writing-an-exit-rule-precisely-enough-to-test">Lesson 81.2 — Writing an Exit Rule Precisely Enough to Test</a></li><li><a href="#lesson-81-3-the-nepse-wrinkle-when-the-exit-you-wanted-is">Lesson 81.3 — The NEPSE Wrinkle: When the Exit You Wanted Is Not the Exit You Get</a></li><li><a href="#lesson-81-4-running-the-backtest-walking-forward-through">Lesson 81.4 — Running the Backtest: Walking Forward Through Real Price Sequences</a></li><li><a href="#lesson-81-5-two-rules-one-price-sequence-where-each-one">Lesson 81.5 — Two Rules, One Price Sequence: Where Each One Breaks</a></li><li><a href="#lesson-81-6-refining-the-rule-small-steps-documented">Lesson 81.6 — Refining the Rule: Small Steps, Documented Reasons, and a Liquidity Buffer</a></li></ol></nav>
   <div class="callout">
     <span class="callout-label">CHECKED 2 DEC 2026 (16 MANGSIR 2083)</span>
@@ -171,6 +171,20 @@
     Three things in this lesson needed correcting. <strong>First</strong>, the four price sequences are made-up composites, so comparing rules on them is an illustration, not a backtest. Made-up prices can show how a rule behaves; they cannot show that it works (Chapter 79, and the standards in <a href="ch-80-calibrating-scoring-model.html#lesson-80-10-two-standards-of-proof-the-validation-protocol">Lesson 80.10</a>). <strong>Second</strong>, the earlier 10 percent trigger does not escape the trap in this lesson's own example: the close of 16 November, Rs 729, is already 14 percent below the Rs 850 purchase price, and that session was itself a locked lower circuit. Both triggers fire on frozen days. What protects you in a thin share is a small position (the ADV and free-float limits of Chapters 56 and 57), decided before you buy. <strong>Third</strong>, Rupak's price stops are his personal rules, not the Canon's exit rule. The Canon's rule is in <a href="../first-purchase.html#step-8">Step 8 of the First Purchase guide</a>: a falling price starts a re-score and a review, not an automatic sale; a broken reason for buying, a governance hard rule, a score below 45, a share growing too big, or a Phase 2 season are the reasons to sell or reduce.
   </div>
 <p>This is also where the refinement process has to stop rather than keep tightening indefinitely. An exit trigger set too tight, say at 5 percent for every stock regardless of liquidity, would have converted the sideways-chop scenario in Lesson 81.5 into a string of small, repeated losses from whipsaw, since ordinary daily noise in a NEPSE stock routinely exceeds 5 percent without indicating a real trend change. The right threshold is not the tightest possible one; it is the one that the backtest across several different historical conditions, not just the worst one, shows to perform reasonably across all of them.</p>
+  <!-- canon-world:start -->
+  <section class="cw-box" id="canon-world-ch-81-testing-refining-exit-rules" aria-labelledby="canon-world-ch-81-testing-refining-exit-rules-h">
+    <h3 id="canon-world-ch-81-testing-refining-exit-rules-h">The Canon and the World</h3>
+    <p>How this chapter's main methods compare with the best-known international ones, and which to use in Nepal. The whole book's list is on <a href="/investors-canon/canon-and-the-world.html">The Canon and the World</a>.</p>
+    <div style="overflow-x:auto;">
+    <table class="figures cw-table">
+      <tr><th scope="col">This chapter's method</th><th scope="col">Best-known international method</th><th scope="col">Which to use in Nepal, and why</th></tr>
+      <tr><td>Walk-forward test of exit rules</td><td>Walk-forward analysis (Robert Pardo, The Evaluation and Optimization of Trading Strategies, 2008)</td><td><span class="cw-tag cw-same">Same method</span> Same method.</td></tr>
+      <tr><td>Liquidity buffer: earlier exits for thin shares</td><td>Liquidity-adjusted risk limits</td><td><span class="cw-tag cw-same">Same method</span> Same idea used by funds.</td></tr>
+    </table>
+    </div>
+  </section>
+<!-- canon-world:end -->
+
   <div class="recap">
     <h3>Chapter recap</h3>
   <p>This chapter took the backtesting discipline built in Chapter 79 and applied to entry scoring in Chapter 80, and pointed it at the other half of every trade: the exit. The starting problem was that most retail exit plans are not rules at all, but vague intentions dressed up as discipline, things like selling when it feels like it is turning, which cannot be tested because they cannot be applied identically twice. A real exit rule needs an exact, numeric trigger, whether that is a fixed percentage stop-loss like Rupak's original 15 percent rule or a trend-based rule like the 50-day moving-average exit, stated precisely enough that any two people looking at the same price history would make the identical decision on the identical day.</p>

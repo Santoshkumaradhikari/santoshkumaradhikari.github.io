@@ -70,7 +70,7 @@
 <article class="chapter">
   <div class="chapter-kicker">Part XV · Chapter 79</div>
   <h1>The Backtesting Mindset</h1>
-  <p class="chapter-dates">First published 25 Aug 2026 · Last verified 2 Dec 2026 (16 Mangsir 2083)</p>
+  <p class="chapter-dates">First published 25 Aug 2026 · Last verified 3 Dec 2026 (17 Mangsir 2083)</p>
   <nav class="chapter-toc" aria-label="In this chapter"><span class="chapter-toc-label">In this chapter</span><ol><li><a href="#lesson-79-1-what-backtesting-actually-means">Lesson 79.1 — What Backtesting Actually Means</a></li><li><a href="#lesson-79-2-the-three-biases-that-quietly-ruin-amateur">Lesson 79.2 — The Three Biases That Quietly Ruin Amateur Backtests</a></li><li><a href="#lesson-79-3-why-nepse-specifically-is-a-hard-market-to">Lesson 79.3 — Why NEPSE Specifically Is a Hard Market to Backtest</a></li><li><a href="#lesson-79-4-in-sample-vs-out-of-sample-testing">Lesson 79.4 — In-Sample vs Out-of-Sample Testing</a></li><li><a href="#lesson-79-5-a-practical-honest-backtesting-workflow">Lesson 79.5 — A Practical, Honest Backtesting Workflow</a></li><li><a href="#lesson-79-6-the-limits-of-backtesting">Lesson 79.6 — The Limits of Backtesting</a></li></ol></nav>
   <div class="callout">
     <span class="callout-label">CHECKED 2 DEC 2026 (16 MANGSIR 2083)</span>
@@ -139,6 +139,7 @@
     <span class="callout-label">PRACTICAL TOOL</span>
     Before tuning any rule against NEPSE history, physically set aside the most recent one to two years of data in a separate file you do not open until the rule is completely finished — a low-tech but effective way to force genuine out-of-sample discipline.
   </div>
+  <p>There is a second trap, which researchers call <em>data snooping</em>. Every rule you try and throw away is a lottery ticket: try enough of them and one will look brilliant by luck alone. Halbert White (2000), and later Campbell Harvey, Yan Liu and Heqing Zhu (2016), showed how to raise the bar to allow for this. The practical version: write down how many rules or settings you tried, not just the one that worked, and demand much stronger evidence when that number is large — Harvey and his co-authors suggest a t-statistic above about 3 rather than the usual 2. Chapter 0.1 applies the same caution to its own correlations.</p>
   <h2 id="lesson-79-5-a-practical-honest-backtesting-workflow">Lesson 79.5 — A Practical, Honest Backtesting Workflow</h2>
   <p>None of this requires software Keshav did not already own. He built his entire backtest in a spreadsheet, and the workflow he settled on — after his false starts — is one any patient Nepali retail investor can run by hand.</p>
   <p>Step one is picking one rule and writing it down so precisely that two different people, given the same data, would reach the same decision. "Buy strong banking stocks" is not a rule; it cannot be tested because it cannot fail. "Buy a commercial bank scoring 70 or above on the Canon Score, using only data available as of the first trading day after each quarterly result is published, and hold until the score drops below 55 or twelve months pass, whichever comes first" is a rule. It has an entry trigger, a data cutoff, and an exit trigger, all specific enough that ambiguity is removed.</p>
@@ -174,6 +175,21 @@
     A backtest can show a rule was not obviously wrong in the past; it cannot prove the rule will survive a market regime — like a genuine multi-year bear market with today's much larger, much younger participant base — that has not yet occurred in NEPSE's clean electronic-data history.
   </div>
   <p>This is why backtesting belongs in this book as a necessary discipline rather than a final answer. It replaces "it feels right" and "it worked for my friend" with something falsifiable, which is real progress. It cannot replace ongoing humility about the fact that markets, and NEPSE in particular, keep generating conditions nobody's historical sample has seen before. Keshav's own plan, once he finished this first honest pass, was not to bet his full retirement savings on the Canon Score with newfound certainty. It was to size his positions the way Part XI already taught him — respecting ADV-based liquidity limits regardless of how good the backtest looked — and to keep the backtest log running indefinitely, adding every new trade as it happens, so the rule keeps being tested against a market that keeps writing new history.</p>
+  <!-- canon-world:start -->
+  <section class="cw-box" id="canon-world-ch-79-backtesting-mindset" aria-labelledby="canon-world-ch-79-backtesting-mindset-h">
+    <h3 id="canon-world-ch-79-backtesting-mindset-h">The Canon and the World</h3>
+    <p>How this chapter's main methods compare with the best-known international ones, and which to use in Nepal. The whole book's list is on <a href="/investors-canon/canon-and-the-world.html">The Canon and the World</a>.</p>
+    <div style="overflow-x:auto;">
+    <table class="figures cw-table">
+      <tr><th scope="col">This chapter's method</th><th scope="col">Best-known international method</th><th scope="col">Which to use in Nepal, and why</th></tr>
+      <tr><td>Three biases: look-ahead, survivorship, overfitting</td><td>Standard backtesting pitfalls (Marcos López de Prado, Advances in Financial Machine Learning, 2018)</td><td><span class="cw-tag cw-same">Same method</span> Same pitfalls.</td></tr>
+      <tr><td>In-sample and out-of-sample split</td><td>Out-of-sample testing plus data-snooping corrections (Halbert White, 2000; Harvey, Liu and Zhu, 2016)</td><td><span class="cw-tag cw-world">World's way</span> Every discarded rule is a lottery ticket. Count the rules tried and raise the bar when there were many.</td></tr>
+      <tr><td>An honest backtesting workflow and log</td><td>Pre-registered research (open-science practice)</td><td><span class="cw-tag cw-same">Same method</span> Same principle the Canon applies in Chapter 80.</td></tr>
+    </table>
+    </div>
+  </section>
+<!-- canon-world:end -->
+
   <div class="recap">
     <h3>Chapter recap</h3>
   <p>This chapter opened Part XV by drawing a hard line between believing a rule works and actually having evidence that it did. Backtesting, in plain terms, means taking a precisely defined rule — a score, an entry signal, an exit trigger — and running it mechanically against historical data, using only the information that was genuinely available at each decision point, and then recording every result honestly. It is fundamentally different from "the strategy feels right" or "it worked for my friend," both of which are stories built after the fact rather than tests committed to before it.</p>
