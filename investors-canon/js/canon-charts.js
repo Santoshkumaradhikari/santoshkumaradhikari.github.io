@@ -142,10 +142,12 @@
       var rowH = stacked ? 46 : 34, padL = stacked ? 2 : Math.min(170, W * 0.42), padR = 56, H = n * rowH + 8;
       svg = el("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": spec.alt || "" });
       var Xh = function (v) { return padL + (W - padL - padR) * ((v - lo) / (hi - lo)); };
-      if (lo < 0) el("line", { x1: Xh(0), x2: Xh(0), y1: 2, y2: H - 2, class: "cv-zero" }, svg);
+      // a full-height zero line would cross stacked labels, so stacked rows get a short line beside each bar
+      if (lo < 0 && !stacked) el("line", { x1: Xh(0), x2: Xh(0), y1: 2, y2: H - 2, class: "cv-zero" }, svg);
       spec.categories.forEach(function (cat, i) {
         var y = 4 + i * rowH, v = spec.values[i], x0 = Xh(0), x1 = Xh(v), bx = Math.min(x0, x1), w = Math.max(1, Math.abs(x1 - x0));
         var by = stacked ? y + 18 : y + 6, bh = stacked ? 20 : rowH - 12;
+        if (stacked && lo < 0) el("line", { x1: x0, x2: x0, y1: by - 3, y2: by + bh + 3, class: "cv-zero" }, svg);
         if (stacked) txt(svg, 2, y + 13, cat, { class: "cv-cat", "text-anchor": "start" });
         else txt(svg, padL - 8, y + rowH / 2 + 4, cat, { class: "cv-cat", "text-anchor": "end" });
         var b = el("rect", { x: bx, y: by, width: w, height: bh, rx: 4, class: "cv-bar cv-f" + (spec.colors ? spec.colors[i] : c) }, svg);

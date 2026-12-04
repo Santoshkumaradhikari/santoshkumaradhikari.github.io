@@ -163,6 +163,7 @@ def page(rows, titles):
     old_title = re.search(r"<title>(.*?)</title>", t).group(1)
     t = t.replace(old_title, title + " — The Investor&#x27;s Canon")
     t = t.replace("Your First Share Purchase: An 8-Step Guide — The Investor's Canon", title + " — The Investor's Canon")
+    t = t.replace("Your First Share Purchase: An 8-Step Guide — The Investor&#x27;s Canon", title + " — The Investor&#x27;s Canon")
     od = re.search(r'<meta name="description" content="([^"]*)"', t).group(1)
     t = t.replace(od, html.escape(desc, quote=True))
     t = t.replace("investors-canon/first-purchase.html", "investors-canon/canon-and-the-world.html")

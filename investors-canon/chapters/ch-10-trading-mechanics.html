@@ -70,7 +70,7 @@
 <article class="chapter">
   <div class="chapter-kicker">Part II · Chapter 10</div>
   <h1>Trading Mechanics in NEPSE</h1>
-  <p class="chapter-dates">First published 21 Aug 2026 (5 Bhadra 2083) · Last verified 3 Dec 2026 (17 Mangsir 2083)</p>
+  <p class="chapter-dates">First published 21 Aug 2026 (5 Bhadra 2083) · Last verified 4 Dec 2026 (18 Mangsir 2083)</p>
   <nav class="chapter-toc" aria-label="In this chapter"><span class="chapter-toc-label">In this chapter</span><ol><li><a href="#lesson-10-1-the-tnet-platform-how-orders-are-placed-matched">Lesson 10.1 — The Trading Platform (NATS and NOTS): How Orders Are Placed, Matched, and Executed</a></li><li><a href="#lesson-10-2-trading-hours-pre-open-session-and-market-timing">Lesson 10.2 — Trading Hours, Pre-Open Session, and Market Timing</a></li><li><a href="#lesson-10-3-order-types-available-market-orders-limit">Lesson 10.3 — Order Types Available: Market Orders, Limit Orders — What Exists and What Does Not</a></li><li><a href="#lesson-10-4-the-order-book-bids-asks-spread-and-market">Lesson 10.4 — The Order Book: Bids, Asks, Spread, and Market Depth in a Thin Market</a></li><li><a href="#lesson-10-5-price-circuit-limits-upper-and-lower-circuits">Lesson 10.5 — Price Circuit Limits: Upper and Lower Circuits — Daily Bands and Their Purpose</a></li><li><a href="#lesson-10-6-t-2-settlement-why-it-is-slower-and-what-it">Lesson 10.6 — T+2 Settlement: Why It Is Slower and What It Means for Cash Management</a></li><li><a href="#lesson-10-7-meroshare-demat-system-edis-online-ipo">Lesson 10.7 — MEROSHARE: Demat System, EDIS, Online IPO Application, and Portfolio View</a></li><li><a href="#lesson-10-8-broker-assisted-trading-vs-self-trading-via-tms">Lesson 10.8 — Broker-Assisted Trading vs. Self-Trading via TMS</a></li><li><a href="#lesson-10-9-short-selling-why-it-does-not-exist-on-nepse">Lesson 10.9 — Short Selling: Why It Does Not Exist on NEPSE and the Consequences for Price Discovery</a></li><li><a href="#lesson-10-10-dividends-bonus-shares-and-rights-process">Lesson 10.10 — Dividends, Bonus Shares, and Rights: Process, Timelines, and NEPSE Announcements</a></li></ol></nav>
   <div class="callout">
     <span class="callout-label">RE-READ LINE BY LINE · 3 DEC 2026</span>
@@ -86,6 +86,13 @@
   <p>The journey of an order begins when an investor decides to buy or sell shares. In the broker-assisted model, the investor calls or visits their broker, who then places the order on NATS using the broker's trading terminal. In the self-directed model, the investor logs into the Trading Management System (TMS) — the retail-facing portal — and places the order directly. In either case, the order enters the NEPSE central order book.</p>
   <p>Once an order enters the system, NATS applies a price-time priority algorithm. This means two things. First, the best-priced order gets matched first: the highest bid takes priority over lower bids, and the lowest ask takes priority over higher asks. Second, when two orders are at the same price, the one submitted earlier gets matched first. This is the universal standard for exchange matching engines and is fundamental to understanding why order timing matters. It works like the queue at a bus-park ticket counter where passengers bid for seats: the best offer is served first, and among equal offers, whoever arrived first.</p>
   <p>When a buy order's price equals or exceeds a sell order's price, a match is created and a trade is executed. The matched trade is then forwarded to the clearing and settlement system, which we will examine in detail in Lesson 10.6. NATS records every trade with timestamp precision, creating an auditable trail of all market activity.</p>
+<!-- cv:cv-10-path -->
+<div class="cv-figure" role="group" aria-label="From your order to settled shares">
+<p class="cv-head">From your order to settled shares</p>
+<p class="cv-sub">Every NEPSE trade follows the same path.</p>
+<ol class="cv-flow"><li><strong>You decide</strong>Through your broker, or yourself on TMS.</li><li><strong>Order book</strong>Your order joins NEPSE's central book.</li><li><strong>Matching</strong>Best price first; at the same price, earliest first.</li><li><strong>Trade</strong>A buy price at or above a sell price makes a match.</li><li><strong>Clearing</strong>CDSC nets each broker's trades.</li><li><strong>Settlement</strong>Shares and cash move on T+2.</li></ol>
+</div>
+<!-- /cv:cv-10-path -->
   <div class="callout">
     <span class="callout-label">KEY PRINCIPLE</span>
     NATS is an order-driven, price-time priority system. There are no market makers. Liquidity exists only where opposing orders exist. If nobody is willing to sell at your price, your order waits — possibly for days.
@@ -95,6 +102,13 @@
   <h2 id="lesson-10-2-trading-hours-pre-open-session-and-market-timing">Lesson 10.2 — Trading Hours, Pre-Open Session, and Market Timing</h2>
   <h3>The Standard Trading Day</h3>
   <p>NEPSE operates on Nepal Standard Time (NST), which is UTC+5:45 — one of the few time zones in the world not aligned to a full or half hour, a quirk of Nepal's geography relative to India. The trading day is shorter than that of most major international exchanges, running from Monday through Friday since April 2026. That change followed the government's new Saturday–Sunday weekend, part of its fuel-saving response to the oil shock from the Gulf war (see <a href="/investors-canon/chapters/ch-06-global-macro-risk.html">Chapter 6</a>). Before that, NEPSE traded Sunday through Thursday.</p>
+<!-- cv:cv-10-day -->
+<div class="cv-figure" role="group" aria-label="A NEPSE trading day (Monday to Friday since April 2026)">
+<p class="cv-head">A NEPSE trading day (Monday to Friday since April 2026)</p>
+<p class="cv-sub">Nepal Standard Time, UTC+5:45. NEPSE can adjust times by notice.</p>
+<ol class="cv-timeline"><li><time>10:30–10:45</time><strong>Pre-open.</strong> Enter, change or cancel orders within ±5% of the previous close. No trades.</li><li><time>After 10:45</time><strong>Opening auction.</strong> Pre-open orders match at one price: the one at which the most shares can trade.</li><li><time>11:00–15:00</time><strong>Continuous trading.</strong> Orders match one by one, best price then earliest time.</li><li><time>After 15:00</time><strong>After Market Orders.</strong> Queue tomorrow's order within 15% of the previous close; it lasts one day.</li></ol>
+</div>
+<!-- /cv:cv-10-day -->
   <div style="overflow-x:auto;">
   <table class="figures">
     <tr><th scope="col">Session</th><th scope="col">Description</th></tr>
@@ -128,6 +142,13 @@
   <h3>Limit Orders</h3>
   <p>A limit order specifies both quantity and a maximum price (for buys) or minimum price (for sells) at which you are willing to trade. A buy limit order at Rs 450 will only execute if shares are available at Rs 450 or below. A sell limit order at Rs 450 will only execute if buyers are present at Rs 450 or above.</p>
   <p>Limit orders are the professional standard in NEPSE for most situations. They give you price certainty — you will never overpay or underpay your specified threshold. The trade-off is execution certainty: your order may sit in the book unfilled if the market never reaches your price. For an investor who understands intrinsic value and has set a rational entry price, this is not a deficiency — it is a feature. The market will either come to your price or it will not, and you have decided in advance that you do not wish to trade outside your comfort zone.</p>
+<!-- cv:cv-10-orders -->
+<div class="cv-figure" role="group" aria-label="Market order or limit order">
+<p class="cv-head">Market order or limit order</p>
+<p class="cv-sub">Almost all NEPSE orders are limit orders, and for good reason.</p>
+<div class="cv-compare"><div><h4>Market order</h4><dl><dt>You fix</dt><dd>Quantity only</dd><dt>You get</dt><dd>Speed, if anyone is selling</dd><dt>The risk</dt><dd>Fills far from the last price in thin shares</dd><dt>Use it</dt><dd>Rarely, in deep bank shares</dd></dl></div><div><h4>Limit order</h4><dl><dt>You fix</dt><dd>Quantity and your worst price</dd><dt>You get</dt><dd>Price certainty</dd><dt>The risk</dt><dd>It may not fill</dd><dt>Use it</dt><dd>Almost always</dd></dl></div></div>
+</div>
+<!-- /cv:cv-10-orders -->
   <h3>What Does Not Exist on NEPSE</h3>
   <p>The absence of certain order types on NEPSE has significant consequences for risk management. Stop-loss orders — orders that trigger a sale when a stock drops below a specified price — do not exist as native order types on NATS. Investors cannot set an automatic downside protection order. If you own shares in a company and you want to exit if the price falls to a certain level, you must manually monitor the market and place a sell order yourself during trading hours. This requires discipline, attention, and availability that many retail investors do not have.</p>
   <p>Similarly, Good-Till-Cancel (GTC) orders — orders that remain active until they are filled or you cancel them — are not available. Orders in NEPSE are typically day orders only, expiring at the close of the trading session in which they are placed. This means that every day you wish to maintain an unexecuted order in the market, you must re-enter it. This creates unnecessary friction and favours those with regular access to trading terminals. Out-of-hours order entry eases this a little. NEPSE approved it in April 2026, and After Market Orders (AMO) went live on TMS in mid-August 2026: you can queue tomorrow's order tonight, within 15% of the previous close, but the order still lasts for one day only. In August 2026 SEBON also told NEPSE to suspend AI-based order entry on TMS until it had studied international practice.</p>
@@ -136,6 +157,13 @@
   <h3>Anatomy of an Order Book</h3>
   <p>The order book is the live, continuously updated record of all unexecuted buy and sell orders currently resting in the market for a given security. The buy side, called the bid side, lists all pending purchase orders ranked from highest price to lowest. The sell side, called the ask or offer side, lists all pending sell orders ranked from lowest price to highest. The best bid is the highest price a buyer is willing to pay right now. The best ask is the lowest price a seller is willing to accept right now.</p>
   <p>The spread is the difference between the best bid and the best ask. In highly liquid markets like large-cap stocks on the NYSE, spreads can be fractions of a paisa equivalent. In NEPSE, especially for smaller-cap or less actively traded stocks, spreads can be Rs 5, Rs 20, or even larger — sometimes several percent of the stock price. To compare shares at different prices, use the <em>relative spread</em>, the standard measure worldwide: (best ask − best bid) ÷ the midpoint between them. A bid of Rs 490 and an ask of Rs 500 give 10 ÷ 495 ≈ 2.0 percent; the same Rs 10 gap on a Rs 1,000 share is only about 1 percent. Every time you buy at the ask and would need to sell at the bid, the spread represents an immediate loss. Understanding the spread is the first lesson in trading cost awareness.</p>
+<!-- cv:cv-10-spread -->
+<div class="cv-figure" role="group" aria-label="Worked example: comparing spreads on shares of different prices">
+<p class="cv-head">Worked example: comparing spreads on shares of different prices</p>
+<p class="cv-sub">Relative spread = (best ask − best bid) ÷ the midpoint between them.</p>
+<div class="cv-cards"><div class="cv-card"><div class="cv-card-label">Bid Rs 490, ask Rs 500</div><div class="cv-card-num">2.0%</div><div class="cv-card-note">10 ÷ 495</div></div><div class="cv-card"><div class="cv-card-label">Bid Rs 990, ask Rs 1,000</div><div class="cv-card-num">1.0%</div><div class="cv-card-note">10 ÷ 995: the same Rs 10 gap, half the cost</div></div><div class="cv-card"><div class="cv-card-label">Buy at the ask, sell at the bid</div><div class="cv-card-num">−2.0%</div><div class="cv-card-note">lost at once on the first share, before any price move</div></div></div>
+</div>
+<!-- /cv:cv-10-spread -->
   <h3>Market Depth</h3>
   <p>Market depth refers to the volume of orders available at various price levels beyond the best bid and ask. A deep market has many orders stacked closely around the current price — there is substantial demand to buy if the price dips slightly, and substantial supply available if the price rises slightly. A shallow market has few orders, often with large price gaps between levels.</p>
   <p>NEPSE is characteristically shallow. It is common to view the order book of a NEPSE-listed company and find that the entire visible depth consists of a handful of orders, often placed by a small number of participants. This shallowness has several consequences. First, a single large order can move the price significantly — what traders call market impact. Second, in times of stress, the order book can empty almost entirely on the buy side, making it impossible to exit a position without accepting a dramatically lower price. Third, prices can appear to recover quickly after a dip, but only because a single buyer re-entered the book — not because genuine buying pressure has returned.</p>
@@ -151,11 +179,28 @@
   </div>
   <h3>Reading the Order Book as an Investor</h3>
   <p>Many retail investors ignore the order book entirely, looking only at the last traded price. This is a mistake. Before placing any order in NEPSE, examine the order book for the security you wish to trade. Ask yourself: how many shares are available at or near the current price? If you want to buy 1,000 shares and there are only 200 shares offered in the entire book within a reasonable range, a market order will fill at escalating prices, some far above your intended purchase level. A limit order will fill only what is available at your price, leaving the rest unfilled — which in this case is the correct outcome. Patience and limit orders are the investor's primary defences against thin-market execution risk. <a href="/investors-canon/chapters/ch-11-liquidity-problem.html">Chapter 11</a> looks at this liquidity problem in depth.</p>
+<!-- cv:cv-10-book -->
+<div class="cv-figure" role="group" aria-label="Worked example: a market order in a thin order book">
+<p class="cv-head">Worked example: a market order in a thin order book</p>
+<p class="cv-sub">Imaginary sellers waiting in the book. You want 1,000 shares "at market"; the best ask shows Rs 500.</p>
+<div class="cv-cards"><div class="cv-card"><div class="cv-card-label">200 shares at Rs 500</div><div class="cv-card-num">Rs 1,00,000</div><div class="cv-card-note">the best ask</div></div><div class="cv-card"><div class="cv-card-label">100 shares at Rs 505</div><div class="cv-card-num">Rs 50,500</div><div class="cv-card-note">next level up</div></div><div class="cv-card"><div class="cv-card-label">700 shares at Rs 520</div><div class="cv-card-num">Rs 3,64,000</div><div class="cv-card-note">the rest of the book</div></div><div class="cv-card"><div class="cv-card-label">Average price paid</div><div class="cv-card-num">Rs 514.50</div><div class="cv-card-note">2.9% above the Rs 500 you saw</div></div><div class="cv-card"><div class="cv-card-label">With a Rs 500 limit order</div><div class="cv-card-num">200 shares</div><div class="cv-card-note">filled at your price; the rest waits</div></div></div>
+</div>
+<!-- /cv:cv-10-book -->
   <h2 id="lesson-10-5-price-circuit-limits-upper-and-lower-circuits">Lesson 10.5 — Price Circuit Limits: Upper and Lower Circuits — Daily Bands and Their Purpose</h2>
   <p>What Are Circuit Limits?</p>
   <p>A circuit limit — also called a circuit breaker or price band — is a regulatory mechanism that prevents a stock's price from moving beyond a specified percentage in a single trading day. NEPSE applies circuit limits to all listed securities. The bands define a floor (lower circuit) and a ceiling (upper circuit) beyond which no trades can be executed on that day.</p>
   <p>For most ordinary shares, NEPSE used to apply a daily limit of 10% in each direction. Since 20 April 2026 (7 Baisakh 2083) the band is 15%. A share cannot rise more than 15% above the previous day's closing price, or fall more than 15% below it, in one trading day. In the pre-open session the band is tighter, at ±5%.</p>
   <p>Newly listed shares follow their own rule on the first day. Since early 2026, NEPSE has set their opening range at up to three times the face value (or three times the net worth per share, if that is below Rs 100). This can surprise investors. When Reliance Spinning Mills listed in February 2026, its shares opened at about Rs 300 — three times its Rs 100 face value — although public investors had paid Rs 820.80. That price was so high because it was a book-built IPO. Instead of the usual fixed Rs 100, the issue price was set by bids from large investors, who paid even more (Rs 912). The public price was set 10% below theirs (Lesson 14.3). It took a run of 12 rising days, into March, before those investors were back to break-even. Other limits can apply in special cases, so always check NEPSE's latest notice.</p>
+<!-- cv:cv-10-ipo -->
+<figure class="cv-figure">
+<figcaption>Reliance Spinning Mills: an opening-rule surprise, February 2026</figcaption>
+<p class="cv-sub">Rs per share. The opening range was capped at three times face value, far below what IPO investors had paid; it took 12 rising days to close the gap.</p>
+<div class="cv-chart"></div>
+<script type="application/json" class="cv-spec">{"type": "hbars", "categories": ["Large investors' bid price", "Public IPO price", "First opening price", "After 12 days at +10%"], "values": [912, 820.8, 300, 941.5], "colors": [9, 1, 2, 3], "unit": "", "decimals": 1, "alt": "Large investors paid Rs 912, the public Rs 820.80; the share opened near Rs 300 and after twelve 10% rises reached about Rs 941."}</script>
+<details><summary>See the numbers</summary><div style="overflow-x:auto;"><table class="figures"><tr><th scope="col">Price</th><th scope="col">Rs</th><th scope="col">How it is worked out</th></tr><tr><td>Large investors (book-built)</td><td>912.00</td><td>bids</td></tr><tr><td>Public</td><td>820.80</td><td>912 × 0.90</td></tr><tr><td>Opening price</td><td>about 300</td><td>3 × Rs 100 face value</td></tr><tr><td>After 12 rises of 10%</td><td>about 941</td><td>300 × 1.10¹²; the 10% band applied before April 2026</td></tr></table></div></details>
+<p class="cv-source">Source: the figures in this lesson; the last bar is arithmetic, not a quoted price.</p>
+</figure>
+<!-- /cv:cv-10-ipo -->
   <h3>Why Circuit Limits Exist</h3>
   <p>The rationale for circuit limits is investor protection and market stability. Without any price bands, a panic sell-off could theoretically drive a stock to near zero in a single session on the basis of rumour, misinformation, or coordinated selling. Similarly, speculative frenzy could drive prices to absurd multiples of fair value in one trading day. Circuit limits force a cooling-off: once the limit is hit, the stock cannot trade beyond that price for the rest of the day — it can still trade at the limit if buyers and sellers meet there — and participants must wait until the next session for the price to move further.</p>
   <p>There is also an information rationale. Extreme intraday moves often represent either a dramatic news event or a lack of news combined with thin liquidity and irrational behaviour. By imposing a pause, circuit limits give investors time to seek information, verify facts, and make considered decisions rather than reacting to price signals alone.</p>
@@ -168,6 +213,13 @@
   </div>
   <h3>Index-Level Circuit Breakers</h3>
   <p>Beyond individual stock limits, NEPSE also has market-wide circuit breakers. Since 20 April 2026 (7 Baisakh 2083) there are two levels. If the NEPSE index moves 5% within the first two hours of trading, all trading pauses for 15 minutes. If it moves 8% at any point in the day, trading stops for the rest of the session. (Before April 2026 there were three levels, at 4%, 5% and 6%.) Like the whistle on a pressure cooker, these halts let some steam out before panic — or euphoria — gets out of control.</p>
+<!-- cv:cv-10-limits -->
+<div class="cv-figure" role="group" aria-label="NEPSE's price limits at a glance">
+<p class="cv-head">NEPSE's price limits at a glance</p>
+<p class="cv-sub">In force since 20 April 2026 (7 Baisakh 2083).</p>
+<div class="cv-cards"><div class="cv-card"><div class="cv-card-label">One share, one day</div><div class="cv-card-num">±15%</div><div class="cv-card-note">from the previous close (was ±10%)</div></div><div class="cv-card"><div class="cv-card-label">Pre-open orders</div><div class="cv-card-num">±5%</div><div class="cv-card-note">from the previous close (was ±2%)</div></div><div class="cv-card"><div class="cv-card-label">After Market Orders</div><div class="cv-card-num">±15%</div><div class="cv-card-note">of the previous close</div></div><div class="cv-card"><div class="cv-card-label">Whole market: 5%</div><div class="cv-card-num">15-minute halt</div><div class="cv-card-note">if the index moves 5% in the first two hours</div></div><div class="cv-card"><div class="cv-card-label">Whole market: 8%</div><div class="cv-card-num">Day halt</div><div class="cv-card-note">trading stops for the rest of the session</div></div></div>
+</div>
+<!-- /cv:cv-10-limits -->
   <h2 id="lesson-10-6-t-2-settlement-why-it-is-slower-and-what-it">Lesson 10.6 — T+2 Settlement: Why It Is Slower and What It Means for Cash Management</h2>
   <h3>What Settlement Means</h3>
   <p>When a trade is executed on NEPSE, the transaction is not immediately complete. The buyer does not instantly receive shares and the seller does not instantly receive cash. Settlement is the process by which these obligations are formally fulfilled — shares transferred to the buyer's demat account and cash transferred to the seller's account. The time between the trade date (T) and the settlement date is the settlement cycle.</p>
@@ -189,8 +241,22 @@
   </div>
   <p>Settlement Fails: The 20% Close-Out Penalty</p>
   <p>A failed delivery is expensive for the seller. If you sell shares but they do not reach the buyer by the T+2 deadline — most often because the seller forgot to approve EDIS — the trade becomes a 'close-out'. The seller must pay the buyer 20% of the trade value as compensation, and a quarter of that goes to the government as windfall-gains tax. In FY 2025/26 (2082/83) there were 20,280 close-out cases, costing sellers about Rs 99 million (Rs 9.9 crore). It is like agreeing to sell your motorbike and then not handing over the keys: you owe the buyer for the trouble.</p>
+<!-- cv:cv-10-close -->
+<div class="cv-figure" role="group" aria-label="Worked example: what a missed EDIS costs">
+<p class="cv-head">Worked example: what a missed EDIS costs</p>
+<p class="cv-sub">Imaginary sale. If the shares are not delivered by T+2, the sale becomes a close-out.</p>
+<div class="cv-cards"><div class="cv-card"><div class="cv-card-label">You sell</div><div class="cv-card-num">Rs 1,00,000</div><div class="cv-card-note">of shares, but forget EDIS</div></div><div class="cv-card"><div class="cv-card-label">You pay</div><div class="cv-card-num">Rs 20,000</div><div class="cv-card-note">20% of the trade value</div></div><div class="cv-card"><div class="cv-card-label">Buyer receives</div><div class="cv-card-num">Rs 15,000</div><div class="cv-card-note">three-quarters</div></div><div class="cv-card"><div class="cv-card-label">Government</div><div class="cv-card-num">Rs 5,000</div><div class="cv-card-note">a quarter, as windfall-gains tax</div></div><div class="cv-card"><div class="cv-card-label">FY 2082/83</div><div class="cv-card-num">20,280 cases</div><div class="cv-card-note">about Rs 99 million paid by sellers</div></div></div>
+</div>
+<!-- /cv:cv-10-close -->
   <p>Why T+2 Persists in Nepal</p>
   <p>The persistence of T+2 in NEPSE is partly infrastructural and partly institutional. The Nepalese capital market ecosystem — brokers, clearing houses, depository systems, and banks — has not yet been upgraded to support the faster data reconciliation and fund movement required by T+1. CDS and Clearing Limited (CDSC) is the entity responsible for clearing and settlement, and its capacity is constrained by the overall state of Nepal's financial infrastructure. SEBON has expressed intent to modernise settlement timelines, but change requires coordinated upgrades across multiple institutions. Until then, T+2 is the operative reality. One practical fix is under way: SEBON's August 2026 directives ordered a direct link between brokers' TMS and CDSC so that sell-side approvals can happen automatically ('auto EDIS'), removing a common cause of failed deliveries.</p>
+<!-- cv:cv-10-t2 -->
+<div class="cv-figure" role="group" aria-label="T+2, day by day">
+<p class="cv-head">T+2, day by day</p>
+<p class="cv-sub">T is the trade day; only business days count.</p>
+<ol class="cv-timeline"><li><time>T (Monday)</time>Trade done. Seller: approve EDIS in MeroShare the same day.</li><li><time>T+1 (Tuesday)</time>Buyer pays the broker by its deadline; seller's EDIS must be in before the broker's cut-off.</li><li><time>T+2 (Wednesday)</time>CDSC moves shares to the buyer and money to the seller.</li><li><time>T+3 (Thursday)</time>Money still missing? Ask your broker: SEBON expects payment within T+2.</li></ol>
+</div>
+<!-- /cv:cv-10-t2 -->
   <h2 id="lesson-10-7-meroshare-demat-system-edis-online-ipo">Lesson 10.7 — MEROSHARE: Demat System, EDIS, Online IPO Application, and Portfolio View</h2>
   <h3>The Role of MEROSHARE</h3>
   <p>MEROSHARE is the online portal for investors run by CDSC (CDS and Clearing Limited). In practice, it is the digital system through which most Nepali retail investors handle the formal side of owning shares. It is not where you trade. It is where you see your ownership records, apply for IPOs, check dividend history and handle share transfers. If you are a serious investor in Nepal, MEROSHARE is not optional. Knowing it well is part of handling your investments competently.</p>
@@ -234,6 +300,13 @@
   <h2 id="lesson-10-9-short-selling-why-it-does-not-exist-on-nepse">Lesson 10.9 — Short Selling: Why It Does Not Exist on NEPSE and the Consequences for Price Discovery</h2>
   <h3>What Short Selling Is</h3>
   <p>Short selling means selling shares you do not own yet, with a promise to buy them back later. It works through a share-borrowing system. You borrow shares from a willing lender, usually a large institution. You sell them at today's price. Later you buy them back — ideally at a lower price — and return them to the lender. Your profit is the gap between your selling price and your buy-back price, minus the cost of borrowing. It is like borrowing a neighbour's sack of rice, selling it for Rs 3,000, and later buying another sack for Rs 2,500 to give back. But if the price rises instead, your loss has no ceiling, because there is no limit to how high a price can go.</p>
+<!-- cv:cv-10-short -->
+<div class="cv-figure" role="group" aria-label="How short selling works (not allowed on NEPSE)">
+<p class="cv-head">How short selling works (not allowed on NEPSE)</p>
+<p class="cv-sub">The rice-sack version from this lesson.</p>
+<ol class="cv-flow"><li><strong>Borrow</strong>A neighbour lends you a sack of rice.</li><li><strong>Sell</strong>You sell it today for Rs 3,000.</li><li><strong>Buy back</strong>Later you buy another sack for Rs 2,500.</li><li><strong>Return</strong>You give the neighbour his sack and keep Rs 500, minus the borrowing fee.</li></ol><p class="cv-flow-note">If the price rises instead, your loss has no ceiling. NEPSE has no share lending, so every sell order must match shares already in the seller's demat account.</p>
+</div>
+<!-- /cv:cv-10-short -->
   <p>Short selling serves two broad functions in markets. First, it allows investors who believe a stock is overvalued to profit from that belief. This has an information function: short sellers have strong incentives to conduct rigorous negative research on companies, and their trading activity communicates bearish information to the market. Second, it provides liquidity by creating additional sellers in the market, widening the pool of participants on each side.</p>
   <h3>Why Short Selling Does Not Exist on NEPSE</h3>
   <p>NEPSE does not allow short selling. There is no system for borrowing and lending shares, and no approved way to sell shares you do not hold. Every sell order on NATS must match shares actually sitting in the seller's BOID (demat account). This limit is partly structural: short selling needs lending infrastructure — custodians, legal rules, margin systems — that Nepal's market does not yet have. It is also a regulatory choice. SEBON is cautious about tools that can make prices swing more. This may change slowly. The government's September 2026 plan proposes amending the Securities Act to allow securities lending and short selling, and SEBON's new broker policy lists short selling as a service that brokers may offer later, with separate approval. None of it is available yet.</p>
@@ -252,13 +325,34 @@
   <h3>Cash Dividends</h3>
   <p>A cash dividend is a direct payment of money to shareholders, distributed on a per-share basis. If a company declares a dividend of Rs 25 per share and you hold 100 shares, you receive Rs 2,500. In Nepal, tax on dividends is withheld at source — 5% for individuals under recent Finance Acts (check the current year's Finance Act, since rates can change). That means the company deducts the tax before sending the cash to your account. The net amount you receive is the gross dividend minus the tax withheld.</p>
   <p>The dividend process in NEPSE follows a defined sequence. The company's board of directors proposes a dividend at its board meeting. The proposal is then put to shareholders for approval at the Annual General Meeting (AGM). Once approved, the company announces a book closure date or record date — the date by which you must be a registered shareholder to be entitled to the dividend. To be entitled, you must buy early enough for the trade to settle (T+2) before the book closure date; buy later and that dividend is not yours. Cash dividends are then disbursed within a regulatory deadline — SEBON mandates payment within a specified period after AGM approval — typically to your bank account linked through your BOID.</p>
+<!-- cv:cv-10-div -->
+<div class="cv-figure" role="group" aria-label="From profit to cash dividend">
+<p class="cv-head">From profit to cash dividend</p>
+<p class="cv-sub">The order of events; dates come in NEPSE and company notices.</p>
+<ol class="cv-timeline"><li><time>Board meeting</time>Directors propose a dividend (and any bonus).</li><li><time>AGM</time>Shareholders approve it.</li><li><time>Book closure / record date</time>Be on the register by then: buy early enough for your trade to settle (T+2).</li><li><time>Payment</time>Cash, after 5% tax, to the bank account linked to your BOID; bonus shares later to MeroShare.</li></ol>
+</div>
+<!-- /cv:cv-10-div -->
   <h3>Bonus Shares</h3>
   <p>Bonus shares — also called stock dividends — are new shares issued to existing shareholders at no cost, in proportion to their current holdings. If a company announces a 20% bonus share, every shareholder receives 20 additional shares for every 100 they currently hold. Bonus shares do not transfer cash out of the company; they convert retained earnings (or share premium reserves) into paid-up capital.</p>
   <p>Bonus shares are taxed too. The 5% tax applies to the face value of the bonus shares, so companies usually declare a small cash dividend alongside the bonus just to pay it. For a 20% bonus, that cash portion is about 1.05% (20 × 5 ÷ 95), and it goes to the tax office, not your bank account.</p>
+<!-- cv:cv-10-bonus -->
+<div class="cv-figure" role="group" aria-label="Worked example: a 20% bonus issue, with its tax">
+<p class="cv-head">Worked example: a 20% bonus issue, with its tax</p>
+<p class="cv-sub">100 shares at Rs 1,000. Tax is 5% of the bonus shares' face value, paid from a small cash dividend that is itself taxed.</p>
+<div class="cv-cards"><div class="cv-card"><div class="cv-card-label">Shares after</div><div class="cv-card-num">120</div><div class="cv-card-note">20 new for every 100</div></div><div class="cv-card"><div class="cv-card-label">Price after</div><div class="cv-card-num">~Rs 833</div><div class="cv-card-note">Rs 1,000 ÷ 1.2</div></div><div class="cv-card"><div class="cv-card-label">Value after</div><div class="cv-card-num">Rs 1,00,000</div><div class="cv-card-note">unchanged</div></div><div class="cv-card"><div class="cv-card-label">Cash dividend needed</div><div class="cv-card-num">1.05%</div><div class="cv-card-note">20 × 5 ÷ 95 of paid-up capital, all of it to the tax office</div></div></div>
+</div>
+<!-- /cv:cv-10-bonus -->
   <p>It is critical to understand that bonus shares do not add intrinsic value to a shareholder's position at the moment of issuance. If you hold 100 shares at Rs 1,000 each (total value Rs 100,000) and receive a 20% bonus, you now hold 120 shares. The theoretical post-bonus price, all else equal, adjusts to approximately Rs 833 per share — so your total value remains Rs 100,000. The market, however, sometimes reacts irrationally to bonus announcements, treating them as value-creating events and bidding the price up. This psychological effect, well documented in South Asian markets, can create trading opportunities but should not be confused with genuine value creation.</p>
   <p>Bonus shares are credited to your BOID after regulatory processes complete, which can take several weeks to a few months after AGM approval. MEROSHARE will reflect the credit once CDSC processes the allotment.</p>
   <h3>Rights Issues</h3>
   <p>A rights issue is an offering of new shares to existing shareholders at a predetermined price — almost always below the current market price — in proportion to their existing holdings. Rights issues are a primary mechanism by which listed companies raise new capital from their existing shareholder base. If you hold 100 shares and the company announces a 1:4 rights issue at Rs 100 per share, you have the right to purchase 25 additional shares at Rs 100, regardless of the current market price.</p>
+<!-- cv:cv-10-rights -->
+<div class="cv-figure" role="group" aria-label="Worked example: the 1:4 rights issue in this lesson">
+<p class="cv-head">Worked example: the 1:4 rights issue in this lesson</p>
+<p class="cv-sub">You hold 100 shares; one new share at Rs 100 for every four held. Assume an imaginary market price of Rs 200. Price after (in theory) = (4 × 200 + 1 × 100) ÷ 5.</p>
+<div class="cv-cards"><div class="cv-card"><div class="cv-card-label">Your right</div><div class="cv-card-num">25 shares</div><div class="cv-card-note">at Rs 100 each = Rs 2,500</div></div><div class="cv-card"><div class="cv-card-label">Price after</div><div class="cv-card-num">Rs 180</div><div class="cv-card-note">(800 + 100) ÷ 5</div></div><div class="cv-card"><div class="cv-card-label">Subscribe</div><div class="cv-card-num">Rs 22,500</div><div class="cv-card-note">125 × Rs 180 = Rs 20,000 + the Rs 2,500 paid in</div></div><div class="cv-card"><div class="cv-card-label">Let it lapse</div><div class="cv-card-num">Rs 18,000</div><div class="cv-card-note">100 × Rs 180: Rs 2,000 lost, and rights cannot be sold</div></div></div>
+</div>
+<!-- /cv:cv-10-rights -->
   <p>Rights carry intrinsic economic value. The right to buy shares at below-market prices is a valuable entitlement. Shareholders cannot sell their rights on NEPSE: rights are not traded there, and shares left unsubscribed are auctioned, with the premium going to the company. If you choose not to exercise your rights before they expire, you experience dilution — your proportional ownership in the company decreases as new shares are issued to others.</p>
   <p>The rights application process typically involves submitting your application and payment through your bank during the specified subscription period, which is announced by the company via NEPSE and SEBON notifications. Applications can also often be submitted through MEROSHARE. Missing the subscription deadline means forfeiting your rights — there is no extension.</p>
   <h3>Tracking Corporate Actions via NEPSE Announcements</h3>
@@ -366,6 +460,7 @@
 
 <script src="../js/audio-reader.js" defer></script>
 <script src="../js/translate.js" defer></script>
+<script src="../js/canon-charts.js" defer></script>
 <script src="../js/search.js" defer></script>
 <!-- Visitor counting: GoatCounter, no cookies (see /analytics.js) -->
 <script src="/analytics.js" defer></script>
