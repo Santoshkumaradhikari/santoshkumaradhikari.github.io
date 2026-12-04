@@ -565,9 +565,8 @@ def ch_0_3():
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chapter_visuals_part1  # noqa: E402
-import chapter_visuals_part2  # noqa: E402
 
-CHAPTERS = [ch_0_1, ch_0_2, ch_0_3] + chapter_visuals_part1.build(sys.modules[__name__]) + chapter_visuals_part2.build(sys.modules[__name__])
+CHAPTERS = [ch_0_1, ch_0_2, ch_0_3] + chapter_visuals_part1.build(sys.modules[__name__])
 
 
 def find(s, anchor):
