@@ -562,7 +562,18 @@ def ch_0_3():
     ]
 
 
-CHAPTERS = [ch_0_1, ch_0_2, ch_0_3]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import chapter_visuals_part1  # noqa: E402
+
+CHAPTERS = [ch_0_1, ch_0_2, ch_0_3] + chapter_visuals_part1.build(sys.modules[__name__])
+
+
+def find(s, anchor):
+    """The anchor as written, or with curly apostrophes if the page uses them."""
+    if s.count(anchor) == 0 and "'" in anchor and s.count(anchor.replace("'", "\u2019")) == 1:
+        return anchor.replace("'", "\u2019")
+    return anchor
 
 
 def apply(fname, items):
@@ -580,6 +591,7 @@ def apply(fname, items):
                 sys.exit(f"STOP {fname} {vid}: replace anchor found {s.count(anchor)} times")
             continue
         s = re.sub(r"<!-- cv:%s -->.*?<!-- /cv:%s -->\n?" % (vid, vid), "", s, flags=re.S)
+        anchor = find(s, anchor)
         if s.count(anchor) != 1:
             sys.exit(f"STOP {fname} {vid}: anchor found {s.count(anchor)} times")
         wrapped = f"<!-- cv:{vid} -->\n{block}\n<!-- /cv:{vid} -->\n"
