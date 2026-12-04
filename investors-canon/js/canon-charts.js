@@ -135,18 +135,17 @@
 
   function drawBars(fig, box, spec, horizontal) {
     var W = box.clientWidth, n = spec.categories.length, svg, c = spec.c || 1, d = spec.decimals;
-    var lo = Math.min(0, Math.min.apply(null, spec.values)) * 1.15, hi = Math.max(0, Math.max.apply(null, spec.values)) * 1.15 || 1;
+    var lo = Math.min(0, Math.min.apply(null, spec.values)), hi = Math.max.apply(null, spec.values) * 1.15;
     if (horizontal) {
       var rowH = 34, padL = Math.min(170, W * 0.42), padR = 56, H = n * rowH + 8;
       svg = el("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": spec.alt || "" });
       var Xh = function (v) { return padL + (W - padL - padR) * ((v - lo) / (hi - lo)); };
-      if (lo < 0) el("line", { x1: Xh(0), x2: Xh(0), y1: 2, y2: H - 2, class: "cv-zero" }, svg);
       spec.categories.forEach(function (cat, i) {
-        var y = 4 + i * rowH, v = spec.values[i], x0 = Xh(0), x1 = Xh(v), bx = Math.min(x0, x1), w = Math.max(1, Math.abs(x1 - x0));
+        var y = 4 + i * rowH, v = spec.values[i], w = Math.max(1, Xh(v) - Xh(0));
         txt(svg, padL - 8, y + rowH / 2 + 4, cat, { class: "cv-cat", "text-anchor": "end" });
-        var b = el("rect", { x: bx, y: y + 6, width: w, height: rowH - 12, rx: 4, class: "cv-bar cv-f" + (spec.colors ? spec.colors[i] : c) }, svg);
-        txt(svg, v < 0 ? x0 + 6 : x1 + 6, y + rowH / 2 + 4, fmt(v, spec.unit, d), { class: "cv-val" });
-        b.addEventListener("pointerenter", function (ev) { showTip(fig, "<strong>" + cat + "</strong><br>" + fmt(v, spec.unit, d), bx + w, y, W); });
+        var b = el("rect", { x: Xh(0), y: y + 6, width: w, height: rowH - 12, rx: 4, class: "cv-bar cv-f" + (spec.colors ? spec.colors[i] : c) }, svg);
+        txt(svg, Xh(0) + w + 6, y + rowH / 2 + 4, fmt(v, spec.unit, d), { class: "cv-val" });
+        b.addEventListener("pointerenter", function (ev) { showTip(fig, "<strong>" + cat + "</strong><br>" + fmt(v, spec.unit, d), Xh(0) + w, y, W); });
         b.addEventListener("pointerleave", function () { hideTip(fig); });
       });
       return svg;
