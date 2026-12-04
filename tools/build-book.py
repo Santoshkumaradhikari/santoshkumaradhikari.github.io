@@ -304,6 +304,7 @@ TEMPLATE = """<!DOCTYPE html>
     }});
   }})();
 </script>
+<script src="js/canon-charts.js" defer></script>
 <script src="js/translate.js" defer></script>
 <!-- Visitor counting: GoatCounter, no cookies (see /analytics.js) -->
 <script src="/analytics.js" defer></script>
