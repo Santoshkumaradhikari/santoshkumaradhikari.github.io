@@ -22,7 +22,7 @@ DATA = ROOT / "data" / "formula-register.csv"
 SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "formula-register.html"
 CHECKED = "4 December 2026 (18 Mangsir 2083)"
-DONE_UP_TO = "Chapter 12"
+DONE_UP_TO = "Chapter 38"
 
 STATUS = OrderedDict([
     ("verified", ("Verified", "The formula matches its standard source, and the numbers in the chapter were recomputed and agree")),

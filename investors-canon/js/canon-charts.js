@@ -135,17 +135,24 @@
 
   function drawBars(fig, box, spec, horizontal) {
     var W = box.clientWidth, n = spec.categories.length, svg, c = spec.c || 1, d = spec.decimals;
-    var lo = Math.min(0, Math.min.apply(null, spec.values)), hi = Math.max.apply(null, spec.values) * 1.15;
+    var lo = Math.min(0, Math.min.apply(null, spec.values)) * 1.15, hi = Math.max(0, Math.max.apply(null, spec.values)) * 1.15 || 1;
     if (horizontal) {
-      var rowH = 34, padL = Math.min(170, W * 0.42), padR = 56, H = n * rowH + 8;
+      var longest = Math.max.apply(null, spec.categories.map(function (c) { return String(c).length; }));
+      var stacked = longest * 6.4 > Math.min(170, W * 0.42) - 8;
+      var rowH = stacked ? 46 : 34, padL = stacked ? 2 : Math.min(170, W * 0.42), padR = 56, H = n * rowH + 8;
       svg = el("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": spec.alt || "" });
       var Xh = function (v) { return padL + (W - padL - padR) * ((v - lo) / (hi - lo)); };
+      // a full-height zero line would cross stacked labels, so stacked rows get a short line beside each bar
+      if (lo < 0 && !stacked) el("line", { x1: Xh(0), x2: Xh(0), y1: 2, y2: H - 2, class: "cv-zero" }, svg);
       spec.categories.forEach(function (cat, i) {
-        var y = 4 + i * rowH, v = spec.values[i], w = Math.max(1, Xh(v) - Xh(0));
-        txt(svg, padL - 8, y + rowH / 2 + 4, cat, { class: "cv-cat", "text-anchor": "end" });
-        var b = el("rect", { x: Xh(0), y: y + 6, width: w, height: rowH - 12, rx: 4, class: "cv-bar cv-f" + (spec.colors ? spec.colors[i] : c) }, svg);
-        txt(svg, Xh(0) + w + 6, y + rowH / 2 + 4, fmt(v, spec.unit, d), { class: "cv-val" });
-        b.addEventListener("pointerenter", function (ev) { showTip(fig, "<strong>" + cat + "</strong><br>" + fmt(v, spec.unit, d), Xh(0) + w, y, W); });
+        var y = 4 + i * rowH, v = spec.values[i], x0 = Xh(0), x1 = Xh(v), bx = Math.min(x0, x1), w = Math.max(1, Math.abs(x1 - x0));
+        var by = stacked ? y + 18 : y + 6, bh = stacked ? 20 : rowH - 12;
+        if (stacked && lo < 0) el("line", { x1: x0, x2: x0, y1: by - 3, y2: by + bh + 3, class: "cv-zero" }, svg);
+        if (stacked) txt(svg, 2, y + 13, cat, { class: "cv-cat", "text-anchor": "start" });
+        else txt(svg, padL - 8, y + rowH / 2 + 4, cat, { class: "cv-cat", "text-anchor": "end" });
+        var b = el("rect", { x: bx, y: by, width: w, height: bh, rx: 4, class: "cv-bar cv-f" + (spec.colors ? spec.colors[i] : c) }, svg);
+        txt(svg, v < 0 ? x0 + 6 : x1 + 6, by + bh / 2 + 4, fmt(v, spec.unit, d), { class: "cv-val" });
+        b.addEventListener("pointerenter", function (ev) { showTip(fig, "<strong>" + cat + "</strong><br>" + fmt(v, spec.unit, d), bx + w, y, W); });
         b.addEventListener("pointerleave", function () { hideTip(fig); });
       });
       return svg;
@@ -155,7 +162,8 @@
     var ticks = niceTicks(lo, hi, 4), top = ticks[ticks.length - 1];
     var Y = function (v) { return Hh - padB - (Hh - padB - padT) * ((v - lo) / (top - lo)); };
     var g = el("g", { class: "cv-grid" }, svg);
-    ticks.forEach(function (t) { el("line", { x1: padL, x2: W - 4, y1: Y(t), y2: Y(t) }, g); txt(svg, padL - 6, Y(t) + 4, fmt(t, spec.unit, 0), { class: "cv-axis", "text-anchor": "end" }); });
+    var ad = top < 1 ? 2 : top < 10 ? 1 : 0;
+    ticks.forEach(function (t) { el("line", { x1: padL, x2: W - 4, y1: Y(t), y2: Y(t) }, g); txt(svg, padL - 6, Y(t) + 4, fmt(t, spec.unit, ad), { class: "cv-axis", "text-anchor": "end" }); });
     var slot = (W - padL - 8) / n, bw = Math.min(56, slot * 0.6);
     spec.categories.forEach(function (cat, i) {
       var v = spec.values[i], x = padL + slot * i + (slot - bw) / 2, y = Y(v), h = Y(0) - y;
