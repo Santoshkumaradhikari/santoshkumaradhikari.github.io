@@ -241,7 +241,16 @@ def build(V):
              ("4. Asset accounting", "Plant, intangible or financial asset; write-off method."),
              ("5. Tax and royalty", "Current band, and the year each turns."),
              ("6. Debt and governance", "Foreign currency, latest AGM date, rating actions.")])
+        ttm = cards(
+            "One monsoon quarter × 4 flatters hydropower",
+            "49 listed hydropower companies with first-quarter FY 2083/84 results (Shrawan–Asoj, the wet season), read 1 December 2026.",
+            [("Annualised quarter ÷ last 12 months", "1.8×", "median, 35 companies profitable on both"),
+             ("Median P/E on the annualised quarter", "about 25", "what many websites show"),
+             ("Median P/E on TTM EPS", "about 46", "the last four quarters added together"),
+             ("Profitable only when annualised", "10 of 49", "no profit or a loss over 12 months")],
+            '<p class="cv-flow-note">Source: real-example-hydro-peers.csv (company tearsheets on nepsetrading.com). Use TTM EPS for hydropower; never one quarter multiplied by four.</p>')
         return "ch-32-hydropower-accounting.html", [
+            ("cv-32-ttm", "hotels in the trekking months.</p>\n", "after", ttm),
             ("cv-32-lives", H2("32.2"), "before", lives),
             ("cv-32-ut", H2("32.3"), "before", ut),
             ("cv-32-tariff", H3("Take-or-pay versus take-and-pay"), "before", tariff),
