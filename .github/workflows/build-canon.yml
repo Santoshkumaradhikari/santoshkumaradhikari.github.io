@@ -18,11 +18,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python for validation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Rebuild nav, dates, feed.xml and sitemap.xml
         run: python3 build.py
 
       - name: Rebuild the Whole Book page
         run: python3 tools/build-book.py
+
+      - name: Validate all Canon pages, score rules and calculators
+        run: |
+          python3 tools/test-publication.py
+          python3 investors-canon/data/canon_score_reconcile_v1_6_0.py
+          python3 investors-canon/data/canon_score_reference_v1_6_1_rc1.py
+          python3 investors-canon/data/canon_score_properties_v1_6_1_rc1.py
+          python3 tools/test-canon-edge-cases-v1.6.1-rc1.py
+          node tools/test-canon-engine.js
+          node tools/test-canon-release-candidate.js
+          node tools/test-canon-checklist.js
 
       - name: Commit and push
         run: |
