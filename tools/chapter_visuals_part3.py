@@ -476,11 +476,11 @@ def build(V):
              ("+ mature-market premium 4.23%", "8.89%", "total for Nepal")])
         pe = figure(
             "Higher government yields, lower fair P/E",
-            "Fair P/E at three government yields, for a no-growth company paying out all profits: fair P/E = 1 ÷ cost of equity. Beta 1.0 and an 8.89% premium.",
-            {"type": "bars", "categories": ["3%", "5%", "7%"], "values": [8.4, 7.2, 6.3], "colors": [1, 9, 2], "unit": "×", "decimals": 1,
-             "alt": "Fair P/E of 8.4 at a 3% government yield, 7.2 at 5% and 6.3 at 7%."},
-            ["Government yield", "Cost of equity", "Fair P/E"], [["3%", "11.9%", "8.4×"], ["5%", "13.9%", "7.2×"], ["7%", "15.9%", "6.3×"]],
-            "Source: the CAPM table in this lesson. Four points on the government yield cut the fair price by about a quarter.")
+            "Fair P/E at three government yields, for a no-growth company paying out all profits: fair P/E = 1 ÷ cost of equity. Cost of equity = (yield − 3.06 default spread) + beta 1.0 × 8.89%.",
+            {"type": "bars", "categories": ["5%", "6%", "7%"], "values": [9.2, 8.5, 7.8], "colors": [1, 9, 2], "unit": "×", "decimals": 1,
+             "alt": "Fair P/E of 9.2 at a 5% government yield, 8.5 at 6% and 7.8 at 7%."},
+            ["Government yield", "Cost of equity", "Fair P/E"], [["5%", "10.8%", "9.2×"], ["6%", "11.8%", "8.5×"], ["7%", "12.8%", "7.8×"]],
+            "Source: the CAPM table in this lesson (Damodaran's local-currency method). Two points on the government yield cut the fair price by about a sixth.")
         cyc = timeline(
             "Rate cycles and NEPSE, 2019–2026",
             "Each step fits the chain from NRB to share prices, but each also had other causes.",

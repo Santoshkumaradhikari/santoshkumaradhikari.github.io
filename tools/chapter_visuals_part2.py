@@ -115,7 +115,16 @@ def build(V):
              ("<strong>CD ratio against the 90% ceiling?</strong>", chip("good", "Plenty of room"), "About 73% (commercial banks, mid-July 2026)."),
              ("<strong>Are margin loans growing fast?</strong>", chip("watch", "Yes"), "More than doubled in three years, to about Rs 162.9 arba (Chapter 2).")],
             "Also check: the pipeline of new shares, social-media mood, the banking sub-index's P/E and P/B against five years, IPO oversubscription, and NRB's words about \"asset price inflation\".")
+        mcgdp = figure(
+            "Market value ÷ GDP, against its own five-year average",
+            "1.0 means the ratio equals its average over the previous five fiscal years. Each label gives NEPSE's change over the following year.",
+            {"type": "hbars", "categories": ['Mid-2009: next year −36%', 'Mid-2010: next year −24%', 'Mid-2011: next year +7%', 'Mid-2012: next year +33%', 'Mid-2013: next year +100%', 'Mid-2014: next year −7%', 'Mid-2015: next year +79%', 'Mid-2016: next year −8%', 'Mid-2017: next year −23%', 'Mid-2018: next year +4%', 'Mid-2019: next year +8%', 'Mid-2020: next year +112%', 'Mid-2021: next year −30%', 'Mid-2022: next year +4%', 'Mid-2023: next year +7%', 'Mid-2024: next year +25%'], "values": [2.51, 1.09, 0.58, 0.67, 0.88, 1.27, 1.4, 2.36, 1.46, 0.85, 0.8, 0.9, 1.8, 1.05, 1.02, 1.05], "colors": [2, 9, 3, 3, 3, 9, 2, 2, 2, 3, 3, 3, 2, 9, 9, 9], "unit": "×", "decimals": 2,
+             "alt": "Readings of 1.4 times or more in 2009, 2015, 2016, 2017 and 2021 were followed by falls in four of five years; readings of 0.9 or less in 2011–2013 and 2018–2020 were all followed by rises."},
+            ["Reading", "Ratio ÷ its five-year average", "NEPSE over the next year"], [['Mid-July 2009', '2.51', '−36%'], ['Mid-July 2010', '1.09', '−24%'], ['Mid-July 2011', '0.58', '+7%'], ['Mid-July 2012', '0.67', '+33%'], ['Mid-July 2013', '0.88', '+100%'], ['Mid-July 2014', '1.27', '−7%'], ['Mid-July 2015', '1.40', '+79%'], ['Mid-July 2016', '2.36', '−8%'], ['Mid-July 2017', '1.46', '−23%'], ['Mid-July 2018', '0.85', '+4%'], ['Mid-July 2019', '0.80', '+8%'], ['Mid-July 2020', '0.90', '+112%'], ['Mid-July 2021', '1.80', '−30%'], ['Mid-July 2022', '1.05', '+4%'], ['Mid-July 2023', '1.02', '+7%'], ['Mid-July 2024', '1.05', '+25%']],
+            "Source: market-cap-gdp-nepal-2004-2024.csv and market_cap_gdp_test.py in this book's data folder. The 0.9 and 1.4 cut-offs were chosen after seeing these data.",
+            legend=[("1.4× or more", 2), ("0.9× or less", 3), ("Between", 9)])
         return "ch-07-nepse-reality.html", [
+            ("cv-7-mcgdp", "cash-based rule missed.</p>\n", "after", mcgdp),
             ("cv-7-three", "covery, and the process of capital formation.</p>\n", "after", three),
             ("cv-7-history", "obal risk appetite in the conventional sense.</p>\n", "after", hist),
             ("cv-7-size", "<p>Scale: The Liquidity Chasm", "before", size),

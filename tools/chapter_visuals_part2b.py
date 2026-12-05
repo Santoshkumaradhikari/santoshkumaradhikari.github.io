@@ -182,7 +182,7 @@ def build(V):
             "Source: the examples in this lesson.")
         size = scale(
             "Days to exit, and what they mean",
-            "Days to exit = your position ÷ (10% of average daily turnover).",
+            "Days to exit = your position ÷ (10% of median daily turnover); plan for up to double.",
             0, 50,
             [(5, "New buy limit: <b>5</b>", True, "up"), (10, "Liquid up to <b>10</b>", False, "down"), (30, "Manageable to <b>30</b>", False, "up"), (40, "Illiquid past <b>30–40</b>", False, "down")],
             ("← Easy to adjust", "Long-term holder →"),

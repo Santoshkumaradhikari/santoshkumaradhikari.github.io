@@ -165,7 +165,16 @@ def build(V):
              ("Use the calendar", "AGM season, results, lock-in expiries."),
              ("Avoid big bets on tiny floats", "That is where insiders do most damage."),
              ("Record and report", "SEBON does act on complaints.")])
+        spikes = cards(
+            "After a volume spike: 3,235 NEPSE cases",
+            "Days when a share traded at least 5× its usual (median) day and jumped 5% or more, January 2015 to November 2026.",
+            [("Cases", "3,235", "in 274 shares"),
+             ("20 trading days later", "−0.5%", "median change from the spike day's close"),
+             ("Lower than the spike close", "52%", "a coin toss"),
+             ("Against the typical share", "−0.7 points", "same year, same 20 days")],
+            '<p class="cv-flow-note">Source: volume-spikes-2015-2026.csv (NEPSE daily data). We cannot see the news behind each day, so these are unusual-trading days, not proven insider trades.</p>')
         return "ch-21-insider-trading.html", [
+            ("cv-21-spikes", "The rule stands: wait for published facts.</p>\n", "after", spikes),
             ("cv-21-law", '  <h2 id="lesson-21-2-', "before", law),
             ("cv-21-penalty", "  <p>Even with tougher penalties", "before", pen),
             ("cv-21-cases", '  <h2 id="lesson-21-3-', "before", cases),

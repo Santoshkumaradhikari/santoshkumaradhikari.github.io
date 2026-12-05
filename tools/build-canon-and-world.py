@@ -26,7 +26,7 @@ SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "canon-and-the-world.html"
 PAGE = "/investors-canon/canon-and-the-world.html"
 START, END = "<!-- canon-world:start -->", "<!-- canon-world:end -->"
-CHECKED = "3 December 2026 (17 Mangsir 2083)"
+CHECKED = "4 December 2026 (18 Mangsir 2083)"
 
 VERDICT = {
     "canon": ("Canon's way", "Use the Canon's way in Nepal"),
@@ -138,7 +138,7 @@ def page(rows, titles):
   </div>
 
   <h2>So far</h2>
-  <p>{done} of 122 chapter pages compared, {len(allrows)} methods in all: {n["world"]} where the international way is better (and the text now uses it), {n["both"]} where the two work best together, {n["canon"]} where the Canon's way suits Nepal better, and {n["same"]} where the Canon already uses the international method. The full list is also a spreadsheet: <a href="data/canon-and-the-world.csv">canon-and-the-world.csv</a>.</p>
+  <p>{done} of 122 chapter pages compared, {len(allrows)} methods in all: {n["world"]} where the international way is better (and the text now uses it), {n["both"]} where the two work best together, {n["canon"]} where the Canon's way suits Nepal better, and {n["same"]} where the Canon already uses the international method. The full list is also a spreadsheet: <a href="data/canon-and-the-world.csv">canon-and-the-world.csv</a>. For the arithmetic behind each formula, and how it fits Nepal's rules, see the companion <a href="formula-register.html">Formula Register</a>.</p>
 
   <h2>Where the text changed</h2>
   <ul>

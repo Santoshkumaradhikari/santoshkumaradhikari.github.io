@@ -62,8 +62,8 @@ def build(V):
             "What happens to Rs 100 of new deposits at a commercial bank",
             "The reserve rules come off the top before a single loan is made.",
             [("CRR", "Rs 4", "kept at NRB, earning nothing"),
-             ("SLR", "Rs 12", "in treasury bills and bonds; may include the CRR cash"),
-             ("Locked away", "Rs 12–16", "depending on whether the CRR cash counts toward the SLR"),
+             ("SLR", "Rs 12", "in cash, treasury bills and bonds; the CRR cash counts toward it"),
+             ("Locked away", "about Rs 12", "the CRR sits inside the SLR, so the two are not added"),
              ("CD ceiling", "Rs 90", "the most loans allowed per Rs 100 of deposits"),
              ("Actually lent", "~Rs 73", "commercial banks' CD ratio, mid-July 2026")],
             '<p class="cv-flow-note">Banks can lend more than "deposits minus reserves" because their own capital also funds loans. That is why the 90% ceiling, not the reserve ratios, is usually the limit that bites.</p>')
@@ -177,7 +177,7 @@ def build(V):
              ("Call level", "80%", "loan ÷ value that triggers a call (illustrative)"),
              ("Call when value is", "Rs 8.75 lakh", "Rs 7 lakh ÷ 0.80"),
              ("Fall that triggers it", "12.5%", "1 − 70 ÷ 80")],
-            '<p class="cv-flow-note">Formula: price fall that triggers a call = 1 − (starting loan-to-value ÷ call level). Borrow at 50% instead of 70% and the same call level needs a 37.5% fall.</p>')
+            '<p class="cv-flow-note">Formula: price fall that triggers a call = 1 − (starting loan-to-value ÷ call level). Borrow at 50% instead of 70% and the same call level needs a 37.5% fall. Nepal sizes the loan on the lower of the 180-day average and the latest price, so after a rally the cushion is bigger (see below).</p>')
         coll = donut(
             "What secures Nepal's bank loans",
             "Share of all outstanding bank credit by type of security, first half of FY 2025/26 (2082/83).",
@@ -571,13 +571,14 @@ def build(V):
              ("<strong>5. NRB rates, CRR, CD ceiling, margin limits</strong>", chip("good", "No change"), "Nothing tightened yet."),
              ("<strong>6. Interbank rate</strong>", chip("good", "Loose"), "At the 2.75% floor in mid-October 2026.")])
         stress = cards(
-            "Worked example: a one-line stress test",
-            "Loss to the portfolio = share of the portfolio in the sector × the sector's fall.",
-            [("Bad but possible case", "Banks −25%", "Gulf hiring halves again, remittances fall, NRB tightens"),
-             ("Your exposure", "60%", "of the portfolio in bank shares"),
-             ("Portfolio loss", "−15%", "0.60 × 25%"),
-             ("With 30% in banks", "−7.5%", "the same shock, half the damage")],
-            '<p class="cv-flow-note">A checklist tells you what to watch; a stress test tells you whether you could live with it.</p>')
+            "Worked example: a Nepal stress test",
+            "Loss = sum of (share of the portfolio in each sector × that sector's fall). The bad case is Nepal's own 2021–22 squeeze.",
+            [("Bad but possible case", "2021–22 again", "median share: banks −42%, hydropower −59%, microfinance −42%"),
+             ("Your portfolio", "60 / 40", "banks / hydropower"),
+             ("Portfolio loss", "−49%", "0.60 × 42% + 0.40 × 59%"),
+             ("Swap 30 points of banks for microfinance", "−49%", "no help: the sectors fell together"),
+             ("Swap them for fixed deposits", "−36%", "0.30 × 42% + 0.40 × 59%")],
+            '<p class="cv-flow-note">Source: sector-falls-2021-2022.csv (linked in the text above), NEPSE daily data from 18 August 2021 to 25 September 2022. A checklist tells you what to watch; a stress test tells you whether you could live with it.</p>')
         return "ch-06-global-macro-risk.html", [
             ("cv-6-pipes", "Lesson 6.5 follows that shock link by link.</p>\n", "after", pipes),
             ("cv-6-chain", "who are forced to sell and turn a dip into a rout.</p>\n", "after", chain),
