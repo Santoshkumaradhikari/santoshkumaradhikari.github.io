@@ -6,7 +6,7 @@
   var page = document.querySelector('.fpc-page');
   if (!page) { return; }
 
-  var KEY = 'canon-fpc-v1';
+  var KEY = 'canon-fpc-v1.6.1-rc1'; // keep old checklist records untouched
   var bar = page.querySelector('.fpc-bar');
   var nameInput = document.getElementById('fpc-company');
   var saved = document.getElementById('fpc-saved');
@@ -15,6 +15,7 @@
   var answerBox = page.querySelector('.fpc-answer');
   var result = page.querySelector('.fpc-result');
   var boxes = Array.prototype.slice.call(page.querySelectorAll('.fpc-item input[type="checkbox"]'));
+  var preOrderBoxes = boxes.filter(function (b) { return !['j5','j6','j7','j8'].includes(b.getAttribute('data-id')); });
   var calcEls = Array.prototype.slice.call(page.querySelectorAll('[data-calc]'));
   var recEls = Array.prototype.slice.call(page.querySelectorAll('[data-rec]'));
   var sections = Array.prototype.slice.call(page.querySelectorAll('.fpc-sec'));
@@ -94,14 +95,14 @@
       (current ? ' for <strong>' + esc(current) + '</strong>' : '') + ' · ' +
       (gates ? '<span class="is-bad">' + gates + ' gate' + (gates > 1 ? 's' : '') + ' still open</span>' : 'all gates passed');
     var calc = calculate();
-    suggest(done, openGate1, openGate2, openEv, openWait, calc);
+    suggest(preOrderBoxes.filter(function(b){return b.checked;}).length, openGate1, openGate2, openEv, openWait, calc);
   }
 
   /* ---------- calculator (Chapter 64 and 66 rules) ---------- */
   function num(k) {
     var el = page.querySelector('[data-calc="' + k + '"]');
     if (!el || el.value === '') { return null; }
-    var v = parseFloat(el.value); return isNaN(v) ? null : v;
+    var v = Number(el.value); return Number.isFinite(v) ? v : null;
   }
   var BANDS = [
     { name: 'Exceptional', min: 85, lo: 6, hi: 8 },
@@ -120,7 +121,7 @@
     Object.keys(parts).forEach(function (k) {
       v[k] = num(k);
       if (v[k] === null) { missing.push(k); }
-      else if (v[k] < 0 || v[k] > parts[k]) { bad.push(k); }
+      else if (!Number.isInteger(v[k]) || v[k] < 0 || v[k] > parts[k]) { bad.push(k); }
     });
     if (missing.length) {
       result.innerHTML = '<p>Enter the seven scores to see the total, band and ceilings.</p>';
@@ -130,8 +131,8 @@
       result.innerHTML = '<p>Enter the unverified or estimated points too (0 if every part was checked). A blank is not treated as zero.</p>';
       return null;
     }
-    if (bad.length) {
-      result.innerHTML = '<p><strong>Check your entries:</strong> a score is above its maximum or below zero.</p>';
+    if (bad.length || !Number.isInteger(num('unv')) || num('unv') < 0 || num('unv') > 100) {
+      result.innerHTML = '<p><strong>Check your entries:</strong> scores and flagged points must be whole numbers within their allowed ranges.</p>';
       return null;
     }
     var bq = v.fin + v.gov + v.dur + v.gro + v.div, sa = v.liq + v.val, total = bq + sa;
@@ -154,17 +155,20 @@
     if (phase === '2') { notes.push('Phase 2: the active part buys nothing new, however good the score.'); }
     if (phase === '3' && shown < 70) { notes.push('Phase 3: only scores of 70 or more, at low prices.'); }
     var value = num('value'), price = num('price'), mos = null;
-    if (value !== null && price !== null && value > 0) {
+    if (value !== null && price !== null && value > 0 && price > 0) {
       mos = (value - price) / value;
       notes.push('Margin of safety: (' + value + ' − ' + price + ') ÷ ' + value + ' = ' + Math.round(mos * 1000) / 10 + '%. The most you pay at a 35% margin is Rs ' + (Math.round(value * 0.65 * 100) / 100) + '.' + (mos >= 0.35 ? ' Passes.' : ' Fails: Wait.'));
     }
     var money = num('money'), active = num('active'), adv = num('adv'), sector = num('sector');
     var secpct = num('secpct'); if (secpct === null) { secpct = 25; }
+    var holding = num('holding'), order = num('order');
+    var sizingComplete = [money,active,adv,sector,holding,secpct].every(Number.isFinite) && money > 0 && active >= 0 && active <= money && adv >= 0 && sector >= holding && sector <= money && holding >= 0 && secpct > 0 && secpct <= 30;
     var limits = [], max = null;
-    if (money !== null) {
+    if (sizingComplete) {
       limits.push('Limit 1, band ceiling: ' + (cb.hi ? cb.lo + '–' + cb.hi + '% = ' + rs(money * cb.lo / 100) + ' to ' + rs(money * cb.hi / 100) : 'no new money'));
-      max = cb.hi ? money * cb.hi / 100 : 0;
-      if (adv !== null) { limits.push('Limit 2, liquidity: half a day\'s turnover = ' + rs(adv / 2)); max = Math.min(max, adv / 2); }
+      max = Math.max(0, money * cb.hi / 100 - holding);
+      limits.push('Existing holding deducted from position ceiling: ' + rs(holding));
+      if (adv !== null) { limits.push('Limit 2, liquidity: half a day\'s turnover = ' + rs(adv / 2)); max = Math.min(max, Math.max(0, adv / 2 - holding)); }
       if (sector !== null) { var room = Math.max(0, money * secpct / 100 - sector); limits.push('Limit 3, sector room at ' + secpct + '%: ' + rs(room)); max = Math.min(max, room); }
       if (active !== null) { limits.push('Season allowance from Step 2: ' + rs(active)); max = Math.min(max, active); }
       if (seasonBlock) { limits.push('Season check: no new buying now'); max = 0; }
@@ -175,18 +179,20 @@
     if (notes.length) { html += '<ul>' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>'; }
     if (limits.length) {
       html += '<p style="margin-top:8px"><strong>How much:</strong></p><ul>' + limits.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>';
-      html += '<p><strong>Most you may hold: ' + rs(max) + '.</strong> This is a ceiling, not a target: buy less if the price is only fair or it would be hard to sell.</p>';
+      html += '<p><strong>Maximum additional purchase: ' + rs(max) + '.</strong> This is a ceiling, not a target: buy less if the price is only fair or it would be hard to sell.</p>';
     } else {
-      html += '<p>Add your share money (and turnover, sector holdings, season allowance) to see the rupee limits.</p>';
+      html += '<p>Enter valid share money, remaining season allowance, turnover, sector holdings and existing company holding. No purchase ceiling can be computed with missing or inconsistent inputs.</p>';
     }
     result.innerHTML = html;
-    return { total: shown, eligible: shown >= 55, grade: grade, max: max, band: band.name, phase: phase, seasonBlock: seasonBlock, value: value, price: price, mos: mos };
+    return { total: shown, eligible: shown >= 55, grade: grade, max: max, band: band.name, phase: phase, seasonBlock: seasonBlock, value: value, price: price, mos: mos, capOn: capOn, sizingComplete:sizingComplete, order:order };
   }
 
   /* ---------- suggested answer ---------- */
   function suggest(done, g1, g2, ev, wt, calc) {
     var cls = '', msg = '';
-    if (g1.length) {
+    if (page.querySelector('[data-calc="cap"]').checked || (calc && calc.capOn)) {
+      cls = 'a-reject'; msg = '<strong>Reject for now.</strong> A known hard cap applies, irrespective of other open checks.';
+    } else if (g1.length) {
       cls = 'a-stop'; msg = '<strong>Stop: Part 1 is not finished.</strong> ' + g1.length + ' readiness or season gate' + (g1.length > 1 ? 's are' : ' is') + ' still open. Fix that before studying any company.';
     } else if (g2.length) {
       cls = 'a-reject'; msg = '<strong>Not yet: ' + g2.length + ' company gate' + (g2.length > 1 ? 's' : '') + ' open.</strong> If a gate truly fails, the answer is <strong>Reject</strong>. If you have not checked it yet, check it.';
@@ -196,20 +202,24 @@
       cls = ''; msg = done ? '<strong>Enter the seven scores in the calculator</strong> to finish the decision.' : '';
     } else if (!calc.eligible) {
       cls = 'a-wait'; msg = '<strong>Wait or Reject.</strong> The total (' + calc.total + ') is under 55, so no new money. Wait if only the price is wrong; Reject if the business is weak or capped.';
-    } else if (!calc.phase) {
+    } else if (!['1','2','3','4'].includes(calc.phase)) {
       cls = ''; msg = '<strong>Choose the season</strong> (Step 2) in the calculator to finish the decision.';
     } else if (calc.seasonBlock) {
       cls = 'a-wait'; msg = '<strong>Wait.</strong> The season check fails: ' + (calc.phase === '2' ? 'in Phase 2 the active part buys nothing new.' : 'in Phase 3 only scores of 70 or more are bought.');
-    } else if (calc.value === null || calc.price === null) {
+    } else if (calc.value === null || calc.price === null || calc.value <= 0 || calc.price <= 0 || calc.mos === null) {
       cls = 'a-ev'; msg = '<strong>Not enough evidence yet.</strong> The price check needs your own value estimate and today\'s price. Enter both in the calculator.';
     } else if (calc.mos < 0.35) {
       cls = 'a-wait'; msg = '<strong>Wait.</strong> The price check fails: the margin of safety is ' + Math.round(calc.mos * 1000) / 10 + '%, below the 35% needed. A price of Rs ' + (Math.round(calc.value * 0.65 * 100) / 100) + ' or less would pass, if your value estimate still holds.';
+    } else if (!calc.sizingComplete || calc.max === null || calc.order === null || calc.order <= 0) {
+      cls = 'a-ev'; msg = '<strong>Not enough execution evidence.</strong> Enter valid amounts and the planned purchase value.';
+    } else if (calc.max <= 0 || calc.order > calc.max) {
+      cls = 'a-wait'; msg = '<strong>Wait.</strong> No room or the planned order exceeds the additional purchase ceiling. Reduce or cancel the order.';
     } else if (wt.length) {
       cls = 'a-wait'; msg = '<strong>Wait:</strong> ' + wt.length + ' price or season check' + (wt.length > 1 ? 's are' : ' is') + ' not ticked.';
-    } else if (done < boxes.length) {
-      cls = 'a-wait'; msg = '<strong>Almost:</strong> every gate is passed and the total is ' + calc.total + ' (' + calc.band + '), but ' + (boxes.length - done) + ' checks are not ticked yet. Finish them, especially the sell rules, before you buy.';
+    } else if (done < preOrderBoxes.length) {
+      cls = 'a-wait'; msg = '<strong>Almost:</strong> every gate is passed and the total is ' + calc.total + ' (' + calc.band + '), but ' + (preOrderBoxes.length - done) + ' checks are not ticked yet. Finish them, especially the sell rules, before you buy.';
     } else {
-      cls = 'a-buy'; msg = '<strong>Buy is allowed' + (calc.max !== null ? ', up to ' + rs(calc.max) : '') + '.</strong> Every check is ticked and every gate passed. Buying is still your choice, and buying less than the limit is often wiser.';
+      cls = 'a-buy'; msg = '<strong>All entered pre-order checks pass' + (calc.max !== null ? ', up to ' + rs(calc.max) : '') + '.</strong> This is a manual self-check, not independent evidence or an investment recommendation. Buying is still your choice. Post-trade checks remain for after the order fills.';
     }
     answerBox.className = 'fpc-answer ' + cls;
     answerBox.innerHTML = msg ? '<span class="fpc-tag" style="background:#1b1a17">Suggested answer</span> ' + msg : '';
