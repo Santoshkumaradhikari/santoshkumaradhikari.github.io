@@ -77,7 +77,8 @@ def build(V):
             [("Equity", "Rs 100", "the owners' cushion"),
              ("Loans", "Rs 1,100", "11 times equity"),
              ("Loans lose 2%", "−Rs 22", "2% × Rs 1,100"),
-             ("Equity left", "Rs 78", "22% of the owners' money gone")])
+             ("Equity left", "Rs 78", "22% of the owners' money gone, before tax"),
+             ("After 30% tax", "≈ Rs 85", "about 15% gone if the loss is deductible: 22 × 0.70")])
         prov = figure(
             "NRB's minimum provisions by loan class",
             "Percent of the loan set aside. Substandard, Doubtful and Loss are non-performing loans.",

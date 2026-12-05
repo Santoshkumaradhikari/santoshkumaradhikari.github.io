@@ -28,7 +28,7 @@ PAGE = "/investors-canon/nepal-fit-check.html"
 START, END = "<!-- nepal-fit:start -->", "<!-- nepal-fit:end -->"
 CW = "<!-- canon-world:start -->"
 CHECKED = "5 December 2026 (19 Mangsir 2083)"
-DONE_UP_TO = "Chapter 23"
+DONE_UP_TO = "Chapter 28"
 
 VERDICT = OrderedDict([
     ("keep", ("Keep", "Already the best version for NEPSE; the evidence is given")),
