@@ -62,10 +62,9 @@ def extract_article(path, own_anchor, chapter_anchors):
     body = m.group(1)
     # prev/next navigation is meaningless in a single continuous document
     body = re.sub(r'<div class="chapter-nav">.*?</div>', "", body, flags=re.S)
-    # the per-chapter mini-TOC links to heading ids that are not unique once
-    # 121 chapters share one page, so drop it and the ids it points at
+    # Drop the per-chapter mini-TOC, but keep lesson heading IDs: they are
+    # prefixed below so same-book links remain unique and continue to work.
     body = re.sub(r'<nav class="chapter-toc".*?</nav>', "", body, flags=re.S)
-    body = re.sub(r'<h2 id="[^"]*">', "<h2>", body)
     # a document has one <h1>; chapter titles become styled <h2>s here
     body = re.sub(r"<h1>(.*?)</h1>", r'<h2 class="bk-ch-title">\1</h2>', body, flags=re.S)
     # Prefix article IDs so headings and figures remain unique in the merged
@@ -198,11 +197,11 @@ TEMPLATE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Investor's Canon &mdash; Complete Book (Print Edition)</title>
-<meta name="description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
+<meta name="description" content="The complete Investor's Canon on one page: 121 numbered chapters plus Case Study 64A (122 chapter pages) across four volumes, formatted for printing or saving as one PDF.">
 <link rel="canonical" href="{domain}/investors-canon/book.html">
 <meta property="og:type" content="book">
 <meta property="og:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta property="og:description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
+<meta property="og:description" content="The complete Investor's Canon on one page: 121 numbered chapters plus Case Study 64A (122 chapter pages) across four volumes, formatted for printing or saving as one PDF.">
 <meta property="og:url" content="{domain}/investors-canon/book.html">
 <meta property="og:image" content="{domain}/og-image.png?v=2">
 <meta property="og:image:width" content="1200">
@@ -213,7 +212,7 @@ TEMPLATE = """<!DOCTYPE html>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{domain}/og-image.png?v=2">
 <meta name="twitter:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta name="twitter:description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
+<meta name="twitter:description" content="The complete Investor's Canon on one page: 121 numbered chapters plus Case Study 64A (122 chapter pages) across four volumes, formatted for printing or saving as one PDF.">
 <meta name="author" content="Santosh Kumar Adhikari">
 <meta name="robots" content="noindex, follow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
