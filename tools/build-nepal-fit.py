@@ -27,7 +27,7 @@ OUT = ROOT / "nepal-fit-check.html"
 PAGE = "/investors-canon/nepal-fit-check.html"
 START, END = "<!-- nepal-fit:start -->", "<!-- nepal-fit:end -->"
 CW = "<!-- canon-world:start -->"
-CHECKED = "5 December 2026 (19 Mangsir 2083)"
+CHECKED = "6 December 2026 (20 Mangsir 2083)"
 DONE_UP_TO = "Chapter 44"
 
 VERDICT = OrderedDict([

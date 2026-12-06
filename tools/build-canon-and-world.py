@@ -26,7 +26,7 @@ SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "canon-and-the-world.html"
 PAGE = "/investors-canon/canon-and-the-world.html"
 START, END = "<!-- canon-world:start -->", "<!-- canon-world:end -->"
-CHECKED = "4 December 2026 (18 Mangsir 2083)"
+CHECKED = "6 December 2026 (20 Mangsir 2083)"
 
 VERDICT = {
     "canon": ("Canon's way", "Use the Canon's way in Nepal"),
