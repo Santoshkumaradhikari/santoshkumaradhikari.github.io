@@ -30,6 +30,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 <meta name="theme-color" content="#c8102e">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/home.css">
 <noscript><style>.nav-audio-btn,.audio-bar{display:none}</style></noscript>
 <link rel="alternate" type="application/atom+xml" title="Canon Updates" href="https://santoshkumaradhikari.com.np/investors-canon/feed.xml">
 <style>
@@ -107,6 +108,32 @@
   </p>
 </div>
 
+<section class="home-start" aria-labelledby="home-start-title">
+  <div class="home-section-heading">
+    <span class="home-eyebrow">A SIMPLE WAY IN</span>
+    <h2 id="home-start-title">Choose your next step</h2>
+    <p>Start with the question you have today. Each route opens a useful place in the Canon.</p>
+  </div>
+  <div class="home-route-grid">
+    <a class="home-route route-foundations" href="chapters/ch-0-1-credit-cycle.html">
+      <span class="route-index">01 · LEARN</span><span class="route-title">Understand the market</span>
+      <span class="route-copy">Begin with Nepal’s credit cycle and see why liquidity matters to NEPSE.</span><span class="route-link">Start with Chapter 0.1 <span aria-hidden="true">→</span></span>
+    </a>
+    <a class="home-route route-first" href="first-purchase.html">
+      <span class="route-index">02 · PRACTISE</span><span class="route-title">Plan a first purchase</span>
+      <span class="route-copy">Work through readiness, research, price, position size and exit rules.</span><span class="route-link">Open the 8-step guide <span aria-hidden="true">→</span></span>
+    </a>
+    <a class="home-route route-score" href="chapters/ch-64-seven-dimension-score.html">
+      <span class="route-index">03 · ANALYSE</span><span class="route-title">Assess a company</span>
+      <span class="route-copy">See the seven-dimension Canon Score and how its 75/25 structure works.</span><span class="route-link">Read Chapter 64 <span aria-hidden="true">→</span></span>
+    </a>
+    <a class="home-route route-evidence" href="formula-register.html">
+      <span class="route-index">04 · VERIFY</span><span class="route-title">Check a formula or claim</span>
+      <span class="route-copy">Trace formulas to their sources and see what has, and has not, been checked.</span><span class="route-link">Open the formula register <span aria-hidden="true">→</span></span>
+    </a>
+  </div>
+</section>
+
 <section class="features-band" aria-labelledby="features-h">
   <h2 id="features-h">Everything on this site</h2>
   <p class="features-intro">Guides, reading tools, the Canon Score toolkit, open data and research — each one a tap away. The four volumes below each have their own colour.</p>
@@ -155,7 +182,13 @@
 
 <div class="toc-filter">
   <label class="visually-hidden" for="chapter-filter">Filter chapters by title</label>
-  <input id="chapter-filter" type="search" placeholder="Filter the 121 chapters by title — e.g. tax, hydropower, IPO…" autocomplete="off">
+  <label for="chapter-filter" class="filter-heading">Find a chapter by topic or title</label>
+  <input id="chapter-filter" type="search" placeholder="Try hydropower, tax, valuation, IPO…" autocomplete="off" aria-describedby="chapter-count chapter-filter-help">
+  <p id="chapter-filter-help" class="filter-help">Quick filters:</p>
+  <div class="topic-chips" aria-label="Popular chapter topics">
+    <button type="button" data-topic="bank">Banking</button><button type="button" data-topic="hydropower">Hydropower</button><button type="button" data-topic="valuation">Valuation</button><button type="button" data-topic="ipo">IPOs</button><button type="button" data-topic="rights">Rights issues</button><button type="button" data-topic="tax">Tax</button><button type="button" data-topic="case-study">Case studies</button>
+  </div>
+  <p id="chapter-count" class="chapter-count" role="status" aria-live="polite"></p>
   <p class="toc-filter-empty" role="status">No chapter titles match. The term may still be covered inside a chapter — try the Glossary.</p>
 </div>
 <section class="roadmap">
@@ -410,10 +443,11 @@
     input.addEventListener('input', function () {
       var q = input.value.trim().toLowerCase();
       var any = false;
+      var visibleCount = 0;
       rows.forEach(function (r) {
         var hit = !q || r.getAttribute('data-search').indexOf(q) !== -1;
         r.style.display = hit ? '' : 'none';
-        if (hit) { any = true; }
+        if (hit) { any = true; visibleCount += 1; }
       });
       parts.forEach(function (p) {
         var visible = p.querySelector('.chapter-row:not([style*="none"])');
@@ -427,6 +461,17 @@
       // a filter is active so they can't jump to a hidden heading.
       if (volNav) { volNav.style.display = q ? 'none' : ''; }
       if (empty) { empty.style.display = any ? 'none' : 'block'; }
+      var count = document.getElementById('chapter-count');
+      if (count) { count.textContent = q ? ('Showing ' + visibleCount + ' of ' + rows.length + ' chapter pages') : (rows.length + ' chapter pages · includes Case Study 64A'); }
+    });
+    var count = document.getElementById('chapter-count');
+    if (count) { count.textContent = rows.length + ' chapter pages · includes Case Study 64A'; }
+    document.querySelectorAll('.topic-chips [data-topic]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        input.value = button.getAttribute('data-topic');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      });
     });
   })();
 </script>
