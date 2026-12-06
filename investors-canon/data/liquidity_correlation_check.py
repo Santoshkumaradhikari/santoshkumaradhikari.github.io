@@ -1,11 +1,12 @@
-# Re-check of Chapter 0.1, Table 0.1.1: block-shuffle test and the 60-combination search. Run: python3 liquidity_correlation_check.py
-# Robustness check for Chapter 0.1's correlations (Table 0.1.1)
+# Reproduction and sensitivity checks for Chapter 0.1, Table 0.1.1.
+# Run: python3 liquidity_correlation_check.py
 import csv, math, random
-r=sorted(csv.DictReader(open(__import__('pathlib').Path(__file__).with_name('regime-test-data-2015-2026.csv'))),key=lambda x:x['month'])
+from pathlib import Path
+r=sorted(csv.DictReader(Path(__file__).with_name('regime-test-data-2015-2026.csv').open()),key=lambda x:x['month'])
 n=len(r)
 cg=[float(x['cg']) for x in r]; dg=[float(x['dg']) for x in r]; ib=[float(x['ib']) for x in r]; nx=[float(x['nepse']) for x in r]
-def corr(x,y):
-    p=[(a,b) for a,b in zip(x,y) if a is not None and b is not None]
+def corr(x,y,keep=None):
+    p=[(a,b) for i,(a,b) in enumerate(zip(x,y)) if a is not None and b is not None and (keep is None or keep[i])]
     mx=sum(a for a,_ in p)/len(p); my=sum(b for _,b in p)/len(p)
     sxy=sum((a-mx)*(b-my) for a,b in p); sx=math.sqrt(sum((a-mx)**2 for a,_ in p)); sy=math.sqrt(sum((b-my)**2 for _,b in p))
     return sxy/sx/sy
@@ -39,5 +40,33 @@ for _ in range(B):
     for k in table:
         if abs(c[k])>=abs(obs[k]): cnt[k]+=1
     if max(abs(v) for v in c.values())>=best_obs: cnt_max+=1
-for k in table: print(k, round(obs[k],2), 'p=%.3f'%(cnt[k]/B))
-print('combinations tried', len(obs), 'best', round(best_obs,2), 'chance the best of all 60 is this strong:', round(cnt_max/B,3))
+for k in table: print(k, round(obs[k],3), 'shuffle_exceedance_frequency=%.3f'%(cnt[k]/B))
+print('combinations searched', len(obs), 'maximum absolute correlation', round(best_obs,3), 'frequency max >= observed=%.3f'%(cnt_max/B))
+print('Interpretation: Monte Carlo frequencies under this chosen block-shuffle scheme; not conventional p-values or out-of-sample validation.')
+
+# Sensitivity: exclude any predictor reading that uses an interpolated credit/deposit value.
+interpolated={i for i,row in enumerate(r) if 'interpolated' in row['source'].lower()}
+Y=series(nx)
+for a,L,b in table:
+    keep=[]
+    for t in range(n):
+        signal=t-L
+        if a in ('cg','dg','dcg'):
+            source_rows={signal}
+            if a=='dcg': source_rows.add(signal-4)
+            keep.append(signal>=0 and not (source_rows & interpolated))
+        else:
+            keep.append(True)
+    x=lag(X[a],L)
+    value=corr(x,Y[b],keep)
+    count=sum(1 for i,(u,v) in enumerate(zip(x,Y[b])) if u is not None and v is not None and keep[i])
+    print('exclude_interpolated_predictors',a,L,b,round(value,3),'pairs',count)
+
+# The source note says the published interbank series changes to a BFI population in Oct 2023.
+# Split by signal-date population; small segment samples are descriptive only.
+for L,b in [(2,'ch12'),(0,'fwd6')]:
+    x=lag(ib,L); y=Y[b]
+    for label,lo,hi in [('pre_BFI_series',0,32),('BFI_series_from_2023-10',32,n)]:
+        keep=[lo<=t<hi for t in range(n)]
+        count=sum(1 for i,(u,v) in enumerate(zip(x,y)) if u is not None and v is not None and keep[i])
+        print('interbank_population_sensitivity',label,L,b,round(corr(x,y,keep),3),'pairs',count)
