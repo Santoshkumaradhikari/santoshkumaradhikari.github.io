@@ -99,7 +99,14 @@ def inject(stem, rows):
 def page(rows, titles):
     allrows = [r for rs in rows.values() for r in rs]
     n = Counter(r["verdict"] for r in allrows)
-    changed = [r for r in allrows if r["text_change"].strip()]
+    changed = []
+    seen_changes = set()
+    for row in allrows:
+        note = row["text_change"].strip()
+        key = (row["chapter"], note)
+        if note and key not in seen_changes:
+            changed.append(row)
+            seen_changes.add(key)
     vols = []
     for name, lo, hi in VOLUMES:
         stems = [s for s in rows if lo <= chap_num(s) <= hi]
