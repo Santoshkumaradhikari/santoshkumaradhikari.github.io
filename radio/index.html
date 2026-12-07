@@ -13,7 +13,19 @@
     @media(max-width:370px){.grid{grid-template-columns:1fr}.action{font-size:11px}}
     .auditbox{display:flex;gap:10px;align-items:flex-start;margin:10px 0 12px;padding:12px;border:1px solid #655334;border-radius:16px;background:#241f16;color:#f1dfba;font-size:11px;line-height:1.5}.auditicon{width:28px;height:28px;display:grid;place-items:center;border-radius:10px;background:#3b301c;color:#ffd273;flex:none}.open{width:42px;min-height:44px;display:flex;align-items:center;justify-content:center;color:#d9e3ef;text-decoration:none;font-size:20px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.open:focus-visible,.listen:focus-visible,.fav:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
     @media(max-width:560px){.grid{grid-template-columns:1fr}.card{padding:13px}.listen,.fav,.open{min-height:46px}.notice,.auditbox{font-size:11px}.player{padding-bottom:calc(10px + env(safe-area-inset-bottom))}}
-  </style>
+  
+/* Radio cards: compact three-column desktop, two-column phone layout. */
+.grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.card{border-radius:14px;padding:12px;transition:border-color .18s,transform .18s,background .18s}
+.card:hover{border-color:#65738a;transform:translateY(-1px)}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardfoot{display:grid;grid-template-columns:minmax(0,1fr) 42px 42px;gap:7px}
+.listen{min-width:0}
+.controls{grid-template-columns:minmax(0,1fr) 190px 190px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.controls{grid-template-columns:1fr 1fr}.search{grid-column:1/-1}}
+@media(max-width:560px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.card{padding:10px}.stationicon{width:40px;height:40px}.cardtop{gap:7px}.name{font-size:12px}.place{font-size:10px}.details{gap:4px}.tag{font-size:9px;padding:3px 6px}.cardfoot{grid-template-columns:minmax(0,1fr) 34px 34px;gap:5px}.listen{font-size:11px;padding:8px 5px}.fav,.open{width:34px;min-height:42px}.controls{grid-template-columns:1fr}.search{grid-column:auto}}
+@media(max-width:350px){.grid{grid-template-columns:1fr!important}}
+</style>
 </head>
 <body>
   <header class="top"><div class="bar">
@@ -45,7 +57,22 @@
         function showPlaybackFailure(x){if(!x||active?.id!==x.id)return;const reason=x.stream_url.startsWith('http:')?'सुरक्षित साइटले HTTP स्ट्रिम रोक्न सक्छ।':'यो स्टेशनको स्ट्रिम अहिले सुरु भएन।';$('nowMeta').textContent=reason+' पपअपबिना पुनः प्रयास गर्न स्टेशनको प्ले बटन थिच्नुहोस्।'}
     function player(){$('toggle').textContent=audio.paused?'▶':'Ⅱ';$('toggle').setAttribute('aria-label',audio.paused?'चलाउनुहोस्':'रोक्नुहोस्');render()}
     fetch('./radios.json').then(r=>{if(!r.ok)throw Error('data');return r.json()}).then(j=>{data=j.stations||[];init()}).catch(()=>{$('stations').innerHTML='<div class="empty">स्टेशन सूची लोड भएन। index.html र radios.json एउटै फोल्डरमा राख्नुहोस् र इन्टरनेट जडान जाँच्नुहोस्।</div>'});
-  </script>
+  </script><script>
+(()=>{
+  const controls=document.querySelector('.controls');
+  const filter=document.createElement('select');
+  filter.className='filter';
+  filter.setAttribute('aria-label','HTTPS लिंक छान्नुहोस्');
+  filter.innerHTML='<option value="all">सबै लिंक</option><option value="https">HTTPS लिंक मात्र</option>';
+  controls.append(filter);
+  const originalFiltered=filtered;
+  filtered=function(){const rows=originalFiltered();return filter.value==='https'?rows.filter(x=>String(x.stream_url||'').startsWith('https://')):rows};
+  const originalRender=render;
+  render=function(){originalRender();const total=data.length,https=data.filter(x=>String(x.stream_url||'').startsWith('https://')).length;$('count').textContent=filter.value==='https'?`${filtered().length} स्टेशन · HTTPS URL`:`${filtered().length} स्टेशन · ${https}/${total} HTTPS लिंक`};};
+  filter.addEventListener('change',render);
+})();
+</script>
+
 </body>
 </html>
 
@@ -58,28 +85,3 @@
 
 
 <style>
-/* Compact radio directory inspired by the requested station-card layout. */
-.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.card{border-radius:14px;padding:12px;transition:border-color .18s,transform .18s,background .18s}
-.card:hover{border-color:#65738a;transform:translateY(-1px)}
-.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cardfoot{display:grid;grid-template-columns:minmax(0,1fr) 42px 42px;gap:7px}
-.listen{min-width:0}
-@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.controls{grid-template-columns:1fr 1fr}.search{grid-column:1/-1}}
-@media(max-width:420px){.wrap{padding-left:10px;padding-right:10px}.grid{gap:8px}.card{padding:9px}.cardtop{gap:7px}.stationicon{width:38px;height:38px}.name{font-size:12px}.place{font-size:10px}.details{gap:4px}.tag{font-size:9px;padding:3px 6px}.cardfoot{grid-template-columns:minmax(0,1fr) 34px 34px;gap:5px}.listen{font-size:11px;padding:8px 5px}.fav,.open{width:34px;min-height:40px}.controls{grid-template-columns:1fr}.search{grid-column:auto}}
-@media(max-width:350px){.grid{grid-template-columns:1fr}}
-</style>
-<script>
-(()=>{
-  const controls=document.querySelector('.controls');
-  const filter=document.createElement('select');
-  filter.className='filter';filter.setAttribute('aria-label','स्ट्रिम URL छान्नुहोस्');
-  filter.innerHTML='<option value="all">सबै सूचीबद्ध स्टेशन</option><option value="https">HTTPS URL भएका</option>';
-  controls.append(filter);
-  const baseFiltered=filtered;
-  filtered=function(){const rows=baseFiltered();return filter.value==='https'?rows.filter(x=>String(x.stream_url||'').startsWith('https://')):rows};
-  const baseRender=render;
-  render=function(){baseRender();const total=data.length,https=data.filter(x=>String(x.stream_url||'').startsWith('https://')).length;document.getElementById('count').textContent=filter.value==='https'?`${filtered().length} station · HTTPS URL`:`${filtered().length} station · ${https}/${total} HTTPS URLs`;};
-  filter.addEventListener('change',render);
-})();
-</script>
