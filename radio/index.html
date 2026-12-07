@@ -55,3 +55,31 @@
 
 
 
+
+
+<style>
+/* Compact radio directory inspired by the requested station-card layout. */
+.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{border-radius:14px;padding:12px;transition:border-color .18s,transform .18s,background .18s}
+.card:hover{border-color:#65738a;transform:translateY(-1px)}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardfoot{display:grid;grid-template-columns:minmax(0,1fr) 42px 42px;gap:7px}
+.listen{min-width:0}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.controls{grid-template-columns:1fr 1fr}.search{grid-column:1/-1}}
+@media(max-width:420px){.wrap{padding-left:10px;padding-right:10px}.grid{gap:8px}.card{padding:9px}.cardtop{gap:7px}.stationicon{width:38px;height:38px}.name{font-size:12px}.place{font-size:10px}.details{gap:4px}.tag{font-size:9px;padding:3px 6px}.cardfoot{grid-template-columns:minmax(0,1fr) 34px 34px;gap:5px}.listen{font-size:11px;padding:8px 5px}.fav,.open{width:34px;min-height:40px}.controls{grid-template-columns:1fr}.search{grid-column:auto}}
+@media(max-width:350px){.grid{grid-template-columns:1fr}}
+</style>
+<script>
+(()=>{
+  const controls=document.querySelector('.controls');
+  const filter=document.createElement('select');
+  filter.className='filter';filter.setAttribute('aria-label','स्ट्रिम URL छान्नुहोस्');
+  filter.innerHTML='<option value="all">सबै सूचीबद्ध स्टेशन</option><option value="https">HTTPS URL भएका</option>';
+  controls.append(filter);
+  const baseFiltered=filtered;
+  filtered=function(){const rows=baseFiltered();return filter.value==='https'?rows.filter(x=>String(x.stream_url||'').startsWith('https://')):rows};
+  const baseRender=render;
+  render=function(){baseRender();const total=data.length,https=data.filter(x=>String(x.stream_url||'').startsWith('https://')).length;document.getElementById('count').textContent=filter.value==='https'?`${filtered().length} station · HTTPS URL`:`${filtered().length} station · ${https}/${total} HTTPS URLs`;};
+  filter.addEventListener('change',render);
+})();
+</script>
