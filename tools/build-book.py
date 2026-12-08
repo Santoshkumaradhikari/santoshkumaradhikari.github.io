@@ -53,7 +53,7 @@ def build_structure(idx):
             yield ("chapter", m.group("file"), m.group("num"), m.group("title"))
 
 
-def extract_article(path, own_anchor, chapter_anchors):
+def extract_article(path):
     """Pull a chapter's <article> body, minus anything that is page furniture."""
     c = read(path)
     m = re.search(r'<article class="chapter">(.*?)</article>', c, re.S)
@@ -62,59 +62,19 @@ def extract_article(path, own_anchor, chapter_anchors):
     body = m.group(1)
     # prev/next navigation is meaningless in a single continuous document
     body = re.sub(r'<div class="chapter-nav">.*?</div>', "", body, flags=re.S)
-    # Drop the per-chapter mini-TOC, but keep lesson heading IDs: they are
-    # prefixed below so same-book links remain unique and continue to work.
+    # the per-chapter mini-TOC links to heading ids that are not unique once
+    # 121 chapters share one page, so drop it and the ids it points at
     body = re.sub(r'<nav class="chapter-toc".*?</nav>', "", body, flags=re.S)
+    body = re.sub(r'<h2 id="[^"]*">', "<h2>", body)
     # a document has one <h1>; chapter titles become styled <h2>s here
     body = re.sub(r"<h1>(.*?)</h1>", r'<h2 class="bk-ch-title">\1</h2>', body, flags=re.S)
-    # Prefix article IDs so headings and figures remain unique in the merged
-    # document, then retain local fragment links using the prefixed IDs.
-    ids = {}
-
-    def prefix_id(match):
-        old = match.group(1)
-        new = own_anchor + "--" + old
-        ids[old] = new
-        return 'id="' + new + '"'
-
-    body = re.sub(r'\bid="([^"]+)"', prefix_id, body)
-
-    # Chapter links become in-book links. Links to other Canon pages and data
-    # files are rooted at the publication path because the book lives beside
-    # index.html, while the source chapters live one directory deeper.
-    def rewrite_href(match):
-        quote, href = match.group(1), match.group(2)
-        path, marker, fragment = href.partition("#")
-        if not path:
-            if marker and fragment in ids:
-                return f'href={quote}#{ids[fragment]}{quote}'
-            return match.group(0)
-
-        normalized = path.lstrip("/")
-        if normalized.startswith("investors-canon/chapters/"):
-            filename = normalized.rsplit("/", 1)[-1]
-            target_anchor = chapter_anchors.get(filename)
-            if target_anchor:
-                target = "#" + target_anchor
-                if marker and fragment:
-                    target += "--" + fragment
-                return f'href={quote}{target}{quote}'
-        elif normalized in chapter_anchors:
-            target = "#" + chapter_anchors[normalized]
-            if marker and fragment:
-                target += "--" + fragment
-            return f'href={quote}{target}{quote}'
-
-        if path.startswith("../"):
-            path = "/investors-canon/" + path[3:]
-        elif path.startswith("chapters/"):
-            path = "/investors-canon/" + path
-        elif not path.startswith("/") and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", path):
-            path = "/investors-canon/chapters/" + path
-
-        return f'href={quote}{path}{("#" + fragment) if marker else ""}{quote}'
-
-    body = re.sub(r'href=(["\'])(.*?)\1', rewrite_href, body)
+    # Chapters link to each other by filename. Inside the merged book those
+    # relative paths do not resolve, so point them at the in-page anchors.
+    body = re.sub(
+        r'href="(ch-[0-9-]+)-[^"#]*\.html"',
+        lambda mm: 'href="#' + mm.group(1).rstrip("-") + '"',
+        body,
+    )
     return body.strip()
 
 
@@ -123,17 +83,11 @@ def main():
         sys.exit("Run this from the repository root.")
 
     idx = read(os.path.join(CANON, "index.html"))
-    items = list(build_structure(idx))
-    chapter_anchors = {
-        item[1]: "ch-" + item[2].replace(".", "-")
-        for item in items
-        if item[0] == "chapter"
-    }
     pieces = []
     toc = []
     n_ch = n_vol = n_part = 0
 
-    for item in items:
+    for item in build_structure(idx):
         if item[0] == "volume":
             n_vol += 1
             title = html.unescape(item[1])
@@ -161,12 +115,12 @@ def main():
         else:
             _, fname, num, title = item
             path = os.path.join(CANON, "chapters", fname)
-            anchor = "ch-" + num.replace(".", "-")
-            body = extract_article(path, anchor, chapter_anchors)
+            body = extract_article(path)
             if body is None:
                 print("  skipped (no article): " + fname)
                 continue
             n_ch += 1
+            anchor = "ch-" + num.replace(".", "-")
             pieces.append(
                 f'<article class="chapter bk-chapter" id="{anchor}">\n{body}\n</article>'
             )
@@ -197,11 +151,11 @@ TEMPLATE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Investor's Canon &mdash; Complete Book (Print Edition)</title>
-<meta name="description" content="The complete Investor's Canon on one page: 121 numbered chapters plus Case Study 64A (122 chapter pages) across four volumes, formatted for printing or saving as one PDF.">
+<meta name="description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
 <link rel="canonical" href="{domain}/investors-canon/book.html">
 <meta property="og:type" content="book">
 <meta property="og:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta property="og:description" content="The complete Investor's Canon on one page: 121 numbered chapters plus Case Study 64A (122 chapter pages) across four volumes, formatted for printing or saving as one PDF.">
+<meta property="og:description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
 <meta property="og:url" content="{domain}/investors-canon/book.html">
 <meta property="og:image" content="{domain}/og-image.png?v=2">
 <meta property="og:image:width" content="1200">
@@ -212,7 +166,7 @@ TEMPLATE = """<!DOCTYPE html>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{domain}/og-image.png?v=2">
 <meta name="twitter:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta name="twitter:description" content="The complete Investor's Canon on one page: 121 numbered chapters plus Case Study 64A (122 chapter pages) across four volumes, formatted for printing or saving as one PDF.">
+<meta name="twitter:description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
 <meta name="author" content="Santosh Kumar Adhikari">
 <meta name="robots" content="noindex, follow">
 <link rel="preconnect" href="https://fonts.googleapis.com">

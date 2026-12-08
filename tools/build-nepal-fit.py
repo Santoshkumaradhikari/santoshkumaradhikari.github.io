@@ -27,8 +27,8 @@ OUT = ROOT / "nepal-fit-check.html"
 PAGE = "/investors-canon/nepal-fit-check.html"
 START, END = "<!-- nepal-fit:start -->", "<!-- nepal-fit:end -->"
 CW = "<!-- canon-world:start -->"
-CHECKED = "6 December 2026 (20 Mangsir 2083)"
-DONE_UP_TO = "Chapter 44"
+CHECKED = "8 December 2026 (22 Mangsir 2083)"
+DONE_UP_TO = "Chapter 53"
 
 VERDICT = OrderedDict([
     ("keep", ("Keep", "Already the best version for NEPSE; the evidence is given")),
@@ -80,12 +80,8 @@ def table(rows):
 def box(stem, rows):
     n = Counter(r["verdict"] for r in rows)
     ch = n["changed"] + n["added"]
-    if ch == 1:
-        lead = f"One of this chapter's {len(rows)} main tools was changed or added for Nepal; the rest are kept, with the evidence."
-    elif ch > 1:
-        lead = f"{ch} of this chapter's {len(rows)} main tools were changed or added for Nepal; the rest are kept, with the evidence."
-    else:
-        lead = f"All {len(rows)} of this chapter's main tools were judged right for Nepal; the evidence is below."
+    lead = (f"{ch} of this chapter's {len(rows)} main tools were changed or added for Nepal; the rest are kept, with the evidence."
+            if ch else f"All {len(rows)} of this chapter's main tools were judged right for Nepal; the evidence is below.")
     return (f'{START}\n  <section class="nf-box" id="nepal-fit-{stem}" aria-labelledby="nepal-fit-{stem}-h">\n'
             f'    <h3 id="nepal-fit-{stem}-h">Nepal Fit Check</h3>\n'
             f'    <p>Is each concept, formula and rule in this chapter the best version for NEPSE? Checked on {rows[0]["checked"] or CHECKED}. {lead} '

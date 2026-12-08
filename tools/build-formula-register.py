@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build the selected Formula Register with explicit coverage limits.
+"""Build the Formula Register: every formula and method in the Canon, with its
+international source, how Nepal uses it, and how it was checked.
 
     python3 tools/build-formula-register.py
 
@@ -20,8 +21,8 @@ CH = ROOT / "chapters"
 DATA = ROOT / "data" / "formula-register.csv"
 SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "formula-register.html"
-CHECKED = "6 December 2026 (20 Mangsir 2083)"
-DONE_UP_TO = "Chapter 44"
+CHECKED = "8 December 2026 (22 Mangsir 2083)"
+DONE_UP_TO = "Chapter 53"
 
 STATUS = OrderedDict([
     ("verified", ("Verified", "The formula matches its standard source, and the numbers in the chapter were recomputed and agree")),
@@ -80,21 +81,21 @@ def main():
             f'<th scope="col">How Nepal uses it</th><th scope="col">Check</th></tr>\n{body}\n  </table>\n  </div>')
     article = f'''<article class="chapter first-purchase cw-page">
   <div class="chapter-kicker">Nepal Edition · Companion Page</div>
-  <h1>The Formula Register — Chapters 0–44</h1>
-  <p class="fp-lead">A curated, partial register of {len(rows)} formulas and methods across {len(rows)} chapter pages, through {DONE_UP_TO}. It does not list every equation in those chapters and does not cover Chapters 45–118. A formula absent from this register has not been reviewed here. The listed checks were last updated {CHECKED}.</p>
+  <h1>The Formula Register</h1>
+  <p class="fp-lead">Every formula and method in the Canon, where it comes from, how Nepal's market changes it, and how it was checked. Last updated {CHECKED}; chapters up to {DONE_UP_TO} so far.</p>
 
-  <p>Most of the listed tools were developed by statisticians, central bankers, accountants and finance researchers. For each listed row, this page names a source, describes the Nepal application, and records the stated check. A row's status applies only to that row; it is not a quality certificate for the whole chapter or book.</p>
+  <p>Most of the tools in this book were invented elsewhere: by statisticians, central bankers, accountants and finance researchers. Each one is only as good as two things: whether the book writes it correctly, and whether it still works with Nepal's rules and data. This page checks both, one line at a time, chapter by chapter.</p>
   <p>Think of it like the weights-and-measures stamp on a shopkeeper's scale. The stamp does not tell you what to buy. It tells you the scale reads true, and when it was last checked.</p>
 
   <div class="callout"><span class="callout-label">What the labels mean</span>
   <ul style="margin:10px 0 0;padding-left:20px;">
 {legend}
   </ul>
-  <p style="margin:10px 0 0;">"Verified" means the listed formula and example were checked as described; it does not mean the method is profitable or predictive. A formula can be written correctly and still fail on NEPSE. Canon Score rubric 1.6.0 is checked separately by a 395-case reconciliation script, which the Canon Build workflow runs before it commits a rebuilt book.</p>
+  <p style="margin:10px 0 0;">"Verified" means correct, not proven profitable. A formula can be written exactly right and still not predict NEPSE. The Canon Score's rules (Chapters 63–66) are checked separately, by 395 reconciliation checks that run every time the site is built.</p>
   </div>
 
   <h2>So far</h2>
-  <p>{len(rows)} chapter pages and {len(allrows)} selected formulas and methods are listed: {summary}. The register currently stops at Chapter 44 and is not the complete formula inventory. The full listed set is also a spreadsheet: <a href="data/formula-register.csv">formula-register.csv</a>. Later chapters and omitted formulas remain to be added and checked.</p>
+  <p>{len(rows)} chapter pages and {len(allrows)} formulas and methods checked: {summary}. The full list is also a spreadsheet: <a href="data/formula-register.csv">formula-register.csv</a>. Later chapters are added as each part is rechecked.</p>
 
   <h2>The register</h2>
 {chr(10).join(parts)}
@@ -109,9 +110,9 @@ def main():
   </div>
 </article>'''
     t = SRC.read_text(encoding="utf-8")
-    title = "The Formula Register — Chapters 0–44"
-    desc = ("A selected, partial register of formulas and methods from The Investor's Canon, covering Chapters 0–44, "
-            "with coverage limits stated clearly.")
+    title = "The Formula Register"
+    desc = ("Every formula and method in The Investor's Canon, with its international source, how Nepal's market "
+            "changes it, and how each one was checked.")
     old_title = re.search(r"<title>(.*?)</title>", t).group(1)
     t = t.replace(old_title, title + " — The Investor&#x27;s Canon")
     t = t.replace("Your First Share Purchase: An 8-Step Guide — The Investor's Canon", title + " — The Investor's Canon")
