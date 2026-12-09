@@ -262,6 +262,138 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
 @media (max-width:640px){.appbtn span{display:none}.appbtn{padding:9px 10px}}
 
 @media (max-width:760px){.clock{flex-wrap:wrap}.clock span{display:inline}}
+
+/* ===== v3: classic printed-patro look + phone layout ===== */
+:root{--pc:#c8102e;--pc2:#8a0a1f;--flag:#003893;--pcsoft:#fbe9ec;--pcink:#7d0b1f;--satbg:#fff7f8}
+:root[data-theme="dark"]{--pcsoft:#2a1519;--pcink:#ff9aaa;--satbg:#1d171c}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pcsoft:#2a1519;--pcink:#ff9aaa;--satbg:#1d171c}}
+
+/* hero: crimson with the blue border of the flag */
+.todaybox{background:linear-gradient(135deg,var(--pc),var(--pc2));box-shadow:inset 0 -5px 0 var(--flag),0 14px 30px rgba(200,16,46,.22)}
+.leaf .mo{background:var(--pc2)}
+
+/* month header band */
+.calcard{overflow:hidden}
+.calcard .calhead{background:linear-gradient(180deg,var(--pc),#a50d26);color:#fff;border-bottom:4px solid var(--flag)}
+.calcard .calhead .ttl b{color:#fff}
+.calcard .calhead .ttl span{color:rgba(255,255,255,.86)}
+.calcard .ib{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.45);color:#fff}
+.calcard .ib:hover{background:rgba(255,255,255,.26)}
+.calcard .tbtn{background:#fff;color:var(--pc);border-color:#fff}
+.calcard .pick{background:var(--surface)}
+
+/* grid drawn like a printed table */
+.calcard .grid{gap:0;padding:0;border-top:1px solid var(--line);touch-action:pan-y}
+.calcard .grid>*{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0}
+.calcard .grid>:nth-child(7n){border-right:0}
+.calcard .wh{background:var(--pcsoft);color:var(--pcink);padding:7px 0;font-size:.95rem}
+.calcard .wh small{color:var(--muted)}
+.calcard .wh.sat{background:var(--pc);color:#fff}
+.calcard .wh.sat small{color:rgba(255,255,255,.85)}
+.calcard .day{min-height:92px;align-items:center;text-align:center;padding:18px 4px 6px;background:var(--surface);gap:1px;outline:0}
+.calcard .day:hover{background:var(--surface2)}
+.calcard .day.blank{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--surface2) 6px 7px);min-height:0}
+.calcard .day .n{display:grid;place-items:center;height:2.6rem;min-width:2.6rem;font-size:1.8rem;line-height:1;border-radius:50%}
+.calcard .day .a{top:5px;right:7px;bottom:auto;left:auto;font-size:.74rem}
+.calcard .day .ti{font-size:.72rem;color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calcard .day .h{font-size:.7rem;max-width:100%;-webkit-line-clamp:2}
+.calcard .day.sat{background:var(--satbg)}
+.calcard .day.hol{background:var(--red-soft)}
+.calcard .day.part{background:var(--amber-soft)}
+.calcard .day.hol .h{color:var(--red)}
+.calcard .day.obs .h{color:var(--blue)}
+.calcard .day.pa .ti{color:var(--amber);font-weight:800}
+.calcard .day.today{outline:0}
+.calcard .day.today::after{display:none}
+.calcard .day.today .n{background:var(--flag);color:#fff;box-shadow:0 3px 10px rgba(0,56,147,.35)}
+:root[data-theme="dark"] .calcard .day.today .n{background:#2f6bff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .calcard .day.today .n{background:#2f6bff}}
+.calcard .day.sel{box-shadow:inset 0 0 0 2px var(--ink);z-index:1}
+.calcard .day.sel.ecl{box-shadow:inset 0 0 0 2px var(--ink)}
+.calcard .day.hol::before,.calcard .day.part::before,.calcard .day.obs::before{content:none}
+.calcard .day .eb{left:6px;right:auto;top:4px;bottom:auto;font-size:.8rem}
+.calcard .legend{padding:10px 14px 12px;border-bottom:1px solid var(--line)}
+.calcard .legend .swipe{display:none}
+.grid.sl{animation:slL .22s ease-out}.grid.sr{animation:slR .22s ease-out}
+@keyframes slL{from{opacity:.3;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes slR{from{opacity:.3;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.grid.sl,.grid.sr{animation:none}}
+
+/* phone section tabs (hidden on wide screens) */
+.mtabs{display:none}
+.shx{display:none}
+.scrim[hidden]{display:none}
+
+@media (max-width:760px){
+  .top{position:static}
+  .mtabs{display:flex;position:sticky;top:0;z-index:30;gap:6px;padding:8px 12px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  .mtabs button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 6px;border-radius:12px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);font-weight:800;font-size:.86rem;line-height:1.1}
+  .mtabs button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mtabs svg{width:18px;height:18px;flex:none}
+  .mtabs button[aria-pressed="true"]{background:var(--pc);border-color:var(--pc);color:#fff;box-shadow:0 4px 12px rgba(200,16,46,.3)}
+  body[data-mt="cal"] [data-tab]:not([data-tab="cal"]),
+  body[data-mt="fest"] [data-tab]:not([data-tab="fest"]),
+  body[data-mt="tools"] [data-tab]:not([data-tab="tools"]){display:none!important}
+  body[data-mt="fest"] .cols,body[data-mt="tools"] .cols{margin-top:0}
+  body[data-mt="fest"] aside>[data-tab]:first-of-type,body[data-mt="tools"] aside>[data-tab]{margin-top:14px!important}
+  body:not([data-mt="cal"]) .yearlist,body:not([data-mt="cal"]) .note{margin-top:14px}
+  .calcard .legend .swipe{display:block;flex-basis:100%;color:var(--dim);font-size:.72rem}
+  .calcard .legend .swipe::before{content:"⇆ ";font-weight:800}
+
+  /* the day sheet: tap a date, details slide up from the bottom */
+  body.sheet{overflow:hidden}
+  .scrim{position:fixed;inset:0;z-index:55;background:rgba(10,12,18,.5)}
+  body.sheet #detail{position:fixed;left:0;right:0;bottom:0;z-index:60;max-height:80vh;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:0;border-radius:22px 22px 0 0;box-shadow:0 -14px 40px rgba(0,0,0,.3);padding:26px 16px calc(22px + env(safe-area-inset-bottom));animation:sheetUp .22s ease-out}
+  body.sheet #detail::before{content:"";position:absolute;top:9px;left:50%;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--line2)}
+  body.sheet .shx{display:grid;place-items:center;position:absolute;top:12px;right:12px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:var(--surface2);color:var(--ink);font-size:1rem;font-weight:800}
+  body.sheet #detail b.big{padding-right:44px}
+}
+@keyframes sheetUp{from{transform:translateY(40%);opacity:.4}to{transform:none;opacity:1}}
+
+@media (max-width:640px){
+  .calcard .calhead{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;grid-template-areas:"p t n" "p d n";gap:2px 8px;align-items:center;padding:10px}
+  .calcard .navg{display:contents}
+  .calcard #prev{grid-area:p}.calcard #next{grid-area:n}
+  .calcard .calhead .ttl{grid-area:t;margin:0;text-align:center}
+  .calcard .calhead .ttl b{font-size:1.4rem}
+  .calcard .calhead .ttl span{font-size:.74rem;line-height:1.3}
+  .calcard #goToday{grid-area:d;justify-self:center;padding:4px 14px;font-size:.8rem;margin-top:4px}
+  .calcard .ib{width:40px;height:40px}
+  .calcard .pick{padding:8px 10px;gap:6px}.calcard .pick select{flex:1;min-width:0}
+  .calcard .wh{font-size:.8rem;padding:6px 0}
+  .calcard .wh small{display:none}
+  .calcard .day{min-height:68px;padding:14px 1px 3px}
+  .calcard .day .n{height:1.95rem;min-width:1.95rem;font-size:1.28rem}
+  .calcard .day .a{top:2px;right:3px;font-size:.6rem}
+  .calcard .day .ti{display:block;font-size:.58rem;line-height:1.15}
+  .calcard .day .h{display:block;font-size:.58rem;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .calcard .day:has(.h) .ti{display:none}
+  .calcard .day .eb{left:3px;top:2px;font-size:.62rem}
+  .calcard .legend{font-size:.72rem;gap:4px 10px;padding:8px 12px}
+  .calcard .legend i{width:10px;height:10px}
+}
+@media (max-width:640px){
+  .todaybox>div:nth-child(2){min-width:0}
+  .todaybox{padding:12px 14px 14px;gap:8px 12px;border-radius:18px}
+  .leaf{width:62px;border-radius:12px}.leaf .mo{font-size:.76rem;padding:3px}.leaf .dy{font-size:1.85rem;padding:2px 0 0}.leaf .wd{font-size:.68rem;padding-bottom:5px}
+  .todaybox h1{font-size:1.1rem}.todaybox .en{font-size:.78rem;margin-top:2px}.todaybox .tp{font-size:.76rem;margin-top:2px}
+  .todaybox .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:6px;gap:5px}.todaybox .chips::-webkit-scrollbar{display:none}
+  .todaybox .chip{flex:none;font-size:.72rem;padding:2px 8px;white-space:nowrap}
+  .clock{align-items:center;gap:0 10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.22)}
+  .clock b{order:1;font-size:1.55rem;line-height:1.1}
+  .clock .tzsw{order:2;flex-basis:auto;margin:0 0 0 auto}
+  .clock .tzsw button{font-size:.74rem;padding:5px 10px}
+  .clock>span{order:3;font-size:.74rem;opacity:.9}
+  .clock #clockLab{display:none}
+  .clock .c2{flex-basis:100%}
+}
+@media (max-width:380px){
+  .calcard .day{min-height:62px}
+  .calcard .day .n{font-size:1.15rem;height:1.8rem;min-width:1.8rem}
+  .calcard .day .ti,.calcard .day .h{font-size:.54rem}
+  .mtabs button{font-size:.8rem;gap:4px}.mtabs svg{width:16px;height:16px}
+}
+@media print{.mtabs,.scrim{display:none!important}}
 </style>
 </head>
 <body>
@@ -279,8 +411,13 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
   <button class="themebtn" id="themeBtn" aria-label="Switch light or dark colours"></button>
 </div></header>
 
+<nav class="mtabs" id="mtabs" aria-label="Patro sections">
+  <button data-t="cal" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span data-i="mtCal">Calendar</span></button>
+  <button data-t="fest" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c2 3 2 5 0 7-2-2-2-4 0-7z"/><path d="M5 13h14l-1.5 8h-11z"/><path d="M9 13v-2h6v2"/></svg><span data-i="mtFest">Festivals</span></button>
+  <button data-t="tools" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg><span data-i="mtTools">Converter</span></button>
+</nav>
 <main class="wrap">
-  <section class="todaybox" aria-label="Today in Nepal">
+  <section class="todaybox" data-tab="cal" aria-label="Today in Nepal">
     <div class="leaf np" aria-hidden="true"><div class="mo" id="tMo"></div><div class="dy" id="tDy"></div><div class="wd" id="tWd"></div></div>
     <div>
       <h1 class="np" id="tNp"></h1>
@@ -294,7 +431,7 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
   </section>
 
   <div class="cols">
-    <section class="card" aria-label="Month calendar">
+    <section class="card calcard" data-tab="cal" aria-label="Month calendar">
       <div class="calhead">
         <div class="ttl"><b class="np" id="mTitle"></b><span id="mSub"></span></div>
         <div class="navg"><button class="ib" id="prev" aria-label="Previous month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -307,33 +444,33 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
         <span class="srcnote" id="srcNote"></span>
       </div>
       <div class="grid" id="grid" role="grid"></div>
-      <div class="legend"><span><i style="background:var(--red)"></i><span data-i="lgHol">Saturday &amp; public holiday</span></span><span><i style="background:var(--amber)"></i><span data-i="lgPart">Holiday for some groups or places</span></span><span><i style="background:var(--blue)"></i><span data-i="lgObs">Festival or special day</span></span><span><i style="background:#7c3aed"></i><span data-i="lgEcl">Eclipse</span></span><span><i style="background:transparent;outline:2px solid var(--blue)"></i><span data-i="lgToday">Today</span></span></div>
+      <div class="legend"><span class="swipe" data-i="swipe">Swipe the calendar left or right to change month</span><span><i style="background:var(--red)"></i><span data-i="lgHol">Saturday &amp; public holiday</span></span><span><i style="background:var(--amber)"></i><span data-i="lgPart">Holiday for some groups or places</span></span><span><i style="background:var(--blue)"></i><span data-i="lgObs">Festival or special day</span></span><span><i style="background:#7c3aed"></i><span data-i="lgEcl">Eclipse</span></span><span><i style="background:#003893;border-radius:50%"></i><span data-i="lgToday">Today</span></span></div>
       <div class="detail" id="detail" aria-live="polite"></div>
       <div class="detail"><h2 style="--sc:var(--red)" data-i="hMonth">Festivals and holidays this month</h2><ul class="hl" id="monthHol"></ul></div>
     </section>
 
     <aside>
-      <section class="card appcard app-only-web">
+      <section class="card appcard app-only-web" data-tab="tools">
         <img src="/app/icon-192.png" alt="" width="60" height="60">
         <div><b>Nepal Radio &amp; Patro app</b><span data-i="appTxt">This Patro and 415 live FM stations in one Android app. Free · Android 5 and newer.</span>
         <a class="alink" href="/app/nepal-radio-patro.apk">https://santoshkumaradhikari.com.np/app/nepal-radio-patro.apk</a></div>
         <a class="dlbtn" href="/app/nepal-radio-patro.apk" download="nepal-radio-patro.apk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-i="dlApk">Download APK</span></a>
       </section>
-      <section class="card pad" style="margin-top:20px">
+      <section class="card pad" data-tab="fest" style="margin-top:20px">
         <h2 style="--sc:var(--green)" data-i="hNext">Coming up</h2>
         <ul class="hl" id="nextHol"></ul>
       </section>
-      <section class="card pad" style="margin-top:20px">
+      <section class="card pad" data-tab="fest" style="margin-top:20px">
         <h2 style="--sc:var(--amber)" data-i="hWhen">When is it?</h2>
         <label class="sr" for="fSel">Choose a festival</label>
         <select id="fSel" style="width:100%;margin-top:8px"></select>
         <div id="fOut"></div>
       </section>
-      <section class="card pad" style="margin-top:20px">
+      <section class="card pad" data-tab="tools" style="margin-top:20px">
         <h2 style="--sc:#7c3aed" data-i="hEcl">Eclipses seen from Nepal</h2>
         <ul class="hl" id="eclList"></ul>
       </section>
-      <section class="card pad" style="margin-top:20px">
+      <section class="card pad" data-tab="tools" style="margin-top:20px">
         <h2 style="--sc:var(--blue)" data-i="hConv">Date converter</h2>
         <div class="conv">
           <div>
@@ -348,11 +485,11 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
           </div>
         </div>
       </section>
-      <a class="card mini" href="/radio/"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg></span><span><b>Nepal FM Radio</b><span data-i="radioTxt">Listen to 415 Nepali stations live →</span></span></a>
+      <a class="card mini" data-tab="tools" href="/radio/"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg></span><span><b>Nepal FM Radio</b><span data-i="radioTxt">Listen to 415 Nepali stations live →</span></span></a>
     </aside>
   </div>
 
-  <section class="card yearlist" aria-label="All festivals of the year">
+  <section class="card yearlist" data-tab="fest" aria-label="All festivals of the year">
     <div class="yh"><h2 style="--sc:var(--red)" id="yTitle"></h2><span id="ySub"></span>
       <label class="tgl"><input type="checkbox" id="showMinor"> <span data-i="showMinor">Also show Ekadashi, Purnima, Aunsi and Sankranti</span></label>
       <button class="icsbtn" id="icsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5 12 18l2.5-2.5"/></svg><span data-i="ics">Add this year to my calendar (.ics)</span></button>
@@ -360,7 +497,7 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
     <div class="ycols" id="yList"></div>
   </section>
 
-  <section class="card note">
+  <section class="card note" data-tab="tools">
     <h2 style="--sc:var(--dim)" data-i="hHow">How this Patro is made</h2>
     <ul>
       <li><b>200 years:</b> the calendar runs from 1983 BS to 2183 BS (13 April 1926 to 14 April 2127), about 100 years before and after today.</li>
@@ -374,6 +511,7 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
     </ul>
   </section>
 </main>
+<div class="scrim" id="scrim" hidden></div>
 
 <script src="data.js"></script>
 <script>
@@ -419,7 +557,7 @@ const I18N = {
        more:"More about this festival", sat:"Saturday – weekly holiday", today:"Today", tomorrow:"Tomorrow", yesterday:"Yesterday", inDays:"In {n} days", ago:"{n} days ago",
        left:"{n} days left in {m}", lastDay:"Last day of {m}", nextHol:"Next public holiday in {n} days", calc:"Month lengths calculated (can be 1 day off)",
        noList:"The Government's {y} holiday list is not published yet; red days show the usual holidays.", eclSolar:"Solar eclipse", eclLunar:"Lunar eclipse",
-       eclT:"total", eclP:"partial", eclA:"annular", eclN:"penumbral", visible:"seen from Kathmandu", mag:"magnitude", tzNp:"Nepal time", tzLoc:"My time", yourTime:"Your time", nepalTime:"Nepal time", timesIn:"Times in", sinceTxt:""},
+       eclT:"total", eclP:"partial", eclA:"annular", eclN:"penumbral", visible:"seen from Kathmandu", mag:"magnitude", tzNp:"Nepal time", tzLoc:"My time", yourTime:"Your time", nepalTime:"Nepal time", timesIn:"Times in", mtCal:"Calendar", mtFest:"Festivals", mtTools:"Converter", swipe:"Swipe the calendar left or right to change month", close:"Close", sinceTxt:""},
   ne: {nHome:"गृहपृष्ठ", nRadio:"रेडियो", nPatro:"नेपाली पात्रो", nFest:"सबै चाडपर्व", nCanon:"इन्भेस्टर्स क्यानन", npt:"नेपाल समय (UTC+५:४५)",
        lgHol:"शनिबार र सार्वजनिक बिदा", lgPart:"केही समूह वा ठाउँका लागि बिदा", lgObs:"चाडपर्व वा विशेष दिन", lgEcl:"ग्रहण", lgToday:"आज",
        hMonth:"यो महिनाका चाडपर्व र बिदा", hNext:"आउँदा दिनहरू", hWhen:"कहिले पर्छ?", hEcl:"नेपालबाट देखिने ग्रहण", hConv:"मिति रूपान्तरण",
@@ -432,7 +570,7 @@ const I18N = {
        more:"यो चाडको बारेमा थप", sat:"शनिबार – साप्ताहिक बिदा", today:"आज", tomorrow:"भोलि", yesterday:"हिजो", inDays:"{n} दिनपछि", ago:"{n} दिन अघि",
        left:"{m} सकिन {n} दिन बाँकी", lastDay:"{m}को अन्तिम दिन", nextHol:"अर्को सार्वजनिक बिदा {n} दिनपछि", calc:"महिनाको दिन गणना गरिएको (एक दिन फरक पर्न सक्छ)",
        noList:"सरकारको {y} सालको बिदा सूची अझै प्रकाशित भएको छैन; रातो दिनले प्रायः हुने बिदा देखाउँछ।", eclSolar:"सूर्य ग्रहण", eclLunar:"चन्द्र ग्रहण",
-       eclT:"पूर्ण", eclP:"आंशिक", eclA:"कंकण", eclN:"उपच्छाया", visible:"काठमाडौंबाट देखिने", mag:"मात्रा", tzNp:"नेपाल समय", tzLoc:"मेरो समय", yourTime:"तपाईंको समय", nepalTime:"नेपाल समय", timesIn:"समय", sinceTxt:""}
+       eclT:"पूर्ण", eclP:"आंशिक", eclA:"कंकण", eclN:"उपच्छाया", visible:"काठमाडौंबाट देखिने", mag:"मात्रा", tzNp:"नेपाल समय", tzLoc:"मेरो समय", yourTime:"तपाईंको समय", nepalTime:"नेपाल समय", timesIn:"समय", mtCal:"पात्रो", mtFest:"चाडपर्व", mtTools:"रूपान्तर", swipe:"महिना बदल्न पात्रोलाई दायाँ वा बायाँ सार्नुहोस्", close:"बन्द", sinceTxt:""}
 };
 const T = (k, o) => { let s = (I18N[LANG][k] ?? I18N.en[k] ?? k); if (o) for (const [a,b] of Object.entries(o)) s = s.replace("{"+a+"}", b); return s; };
 const NE = LANG === "ne";
@@ -659,6 +797,7 @@ function render(){
     const lab = `${ME[vm-1]} ${d}, ${vy} BS, ${WEL[w]} ${nToAd(n).toISOString().slice(0,10)}, ${tithiName(t,false)}${names.length?", "+names.join(", "):""}${ecl?", eclipse":""}`;
     h += `<button class="${cls}" data-n="${n}" aria-label="${esc(lab)}"><span class="n np">${ND(d)}</span><span class="a">${nToAd(n).getUTCDate()}</span><span class="ti np">${tithiName(t,true)}</span>${names.length?`<span class="h">${esc(names.join(" · "))}</span>`:""}${ecl?`<span class="eb" title="${esc(eclText(ecl[0]).title)}">◐</span>`:""}</button>`;
   }
+  for (let i = 0, tr = (7 - (lead + L) % 7) % 7; i < tr; i++) h += `<div class="day blank" aria-hidden="true"></div>`;
   $("grid").innerHTML = h;
   const list = [];
   for (let n = first; n <= lastN; n++) { for (const e of eventsOf(n, true)) list.push(item(n, e, true)); for (const e of (ECLD[n]||[])) list.push(eclItem(n, e)); }
@@ -683,7 +822,7 @@ function showDetail(n){
       <div class="fa"><a class="gc" href="${gcalUrl(e.f, n)}" target="_blank" rel="noopener">＋ ${T("gcal")}</a>${pageOf(e.f)?`<a class="gc" href="${pageOf(e.f)}">${T("more")} →</a>`:""}</div></div>`
     : `<div class="fe ${e.off[5]?"part":"hol"}"><b>${esc(LANG==="ne"?e.off[4]:e.off[3])}</b>${typeTag(e, b.y)}</div>`).join("")
     + ecl.map(e => { const x = eclText(e); return `<div class="fe eclipse"><b>◐ ${esc(x.title)}</b><p>${esc(x.sub)}</p></div>`; }).join("");
-  $("detail").innerHTML = `<b class="big np">${ND(b.y)} ${MN[b.m-1]} ${ND(b.d)}, ${WN[w]}</b>
+  $("detail").innerHTML = `<button class="shx" data-close aria-label="${T("close")}">✕</button><b class="big np">${ND(b.y)} ${MN[b.m-1]} ${ND(b.d)}, ${WN[w]}</b>
     <div class="sub">${ME[b.m-1]} ${b.d}, ${b.y} BS = ${WEL[w]}, ${a.getUTCDate()} ${AM[a.getUTCMonth()]} ${a.getUTCFullYear()} · ${rel}</div>
     <div class="pg">
       <div><span>${T("tithi")}${LANG==="ne"?"":" · तिथि"}</span><b class="np">${p.np}</b><small>${p.en}${D.tEnd?` · ${till(D.tEnd)}`:""}${D.tStart?` · ${T("from")} ${npTime(D.tStart, n)}`:""}</small></div>
@@ -700,7 +839,12 @@ function showDetail(n){
 }
 function go(y, m){ if (y < Y0) { y = Y0; m = 1; } if (y > Y1) { y = Y1; m = 12; } vy = y; vm = m; render(); }
 function step(d){ let m = vm + d, y = vy; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } if (y < Y0 || y > Y1) return; go(y, m); }
-function goN(n){ const b = nToBs(n); sel = n; go(b.y, b.m); document.querySelector(".cols").scrollIntoView({behavior:"smooth", block:"start"}); }
+function goN(n){ const b = nToBs(n); sel = n; if (MOB.matches) { setTab("cal"); go(b.y, b.m); openSheet(); return; } go(b.y, b.m); document.querySelector(".cols").scrollIntoView({behavior:"smooth", block:"start"}); }
+/* ---------- Phone layout: section tabs, day sheet, swipe ---------- */
+const MOB = matchMedia("(max-width:760px)");
+function setTab(t){ document.body.dataset.mt = t; document.querySelectorAll("#mtabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === t)); }
+function openSheet(){ if (!MOB.matches) return; document.body.classList.add("sheet"); $("scrim").hidden = false; $("detail").scrollTop = 0; }
+function closeSheet(){ document.body.classList.remove("sheet"); $("scrim").hidden = true; }
 
 /* ---------- All festivals of the year + .ics ---------- */
 function paintYear(){
@@ -776,7 +920,18 @@ $("selY").onchange = () => go(+$("selY").value, vm);
 $("selM").onchange = () => go(vy, +$("selM").value);
 $("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
 $("goToday").onclick = () => { const b = nToBs(todayN()); sel = todayN(); go(b.y, b.m); };
-$("grid").addEventListener("click", e => { const c = e.target.closest(".day[data-n]"); if (!c) return; sel = +c.dataset.n; render(); });
+$("grid").addEventListener("click", e => { const c = e.target.closest(".day[data-n]"); if (!c) return; sel = +c.dataset.n; render(); openSheet(); });
+$("mtabs").addEventListener("click", e => { const b = e.target.closest("button[data-t]"); if (!b) return; closeSheet(); setTab(b.dataset.t); scrollTo({top:0, behavior:"smooth"}); });
+$("scrim").onclick = closeSheet;
+document.addEventListener("click", e => { if (e.target.closest("[data-close]")) closeSheet(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+MOB.addEventListener && MOB.addEventListener("change", () => { if (!MOB.matches) closeSheet(); });
+(() => { let x0 = null, y0 = 0; const g = $("grid");
+  g.addEventListener("touchstart", e => { if (e.touches.length !== 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, {passive:true});
+  g.addEventListener("touchend", e => { if (x0 === null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) { step(dx < 0 ? 1 : -1); g.classList.remove("sl","sr"); void g.offsetWidth; g.classList.add(dx < 0 ? "sl" : "sr"); } }, {passive:true});
+})();
+setTab("cal");
 document.addEventListener("click", e => { if (e.target.closest("a")) return; const g = e.target.closest("[data-go]"); if (g && !g.closest("#grid")) goN(+g.dataset.go); });
 document.addEventListener("keydown", e => { if (e.target.closest("input,select,textarea")) return; if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); });
 $("cY").onchange = () => { fillDays(); convBs(); }; $("cM").onchange = () => { fillDays(); convBs(); }; $("cD").onchange = convBs;
@@ -796,6 +951,7 @@ applyLang(); fillFinder();
 const hmatch = location.hash.match(/^#(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/);
 if (hmatch && +hmatch[1] >= Y0 && +hmatch[1] <= Y1 && +hmatch[2] >= 1 && +hmatch[2] <= 12) { if (hmatch[3]) sel = bsToN(+hmatch[1], +hmatch[2], Math.min(+hmatch[3], len(+hmatch[1], +hmatch[2]))); go(+hmatch[1], +hmatch[2]); } else go(TT.y, TT.m);
 addEventListener("hashchange", () => { const h = location.hash.match(/^#(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/); if (h && +h[1] >= Y0 && +h[1] <= Y1 && +h[2] >= 1 && +h[2] <= 12) { if (h[3]) sel = bsToN(+h[1], +h[2], Math.min(+h[3], len(+h[1], +h[2]))); go(+h[1], +h[2]); } });
+$("tzNp").setAttribute("aria-pressed", TZM === "np"); $("tzLoc").setAttribute("aria-pressed", TZM === "loc");
 paintToday(); paintNext(); paintFinder(); paintTheme(); tick();
 paintToday.n = todayN();
 setInterval(() => { tick(); const n = todayN(); if (n !== paintToday.n) { paintToday.n = n; paintToday(); paintNext(); } }, 1000);
