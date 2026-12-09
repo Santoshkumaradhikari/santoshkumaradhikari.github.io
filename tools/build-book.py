@@ -243,6 +243,8 @@ TEMPLATE = """<!DOCTYPE html>
       <a href="first-purchase.html" title="Your first share purchase: an 8-step buying guide">First Purchase</a>
       <a href="glossary.html">Glossary</a>
       <a href="explore.html" class="is-explore">Explore</a>
+      <a href="/radio/" class="is-radio" title="Listen to 415 Nepali FM and online radio stations live, with backup links"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2.5"></rect><circle cx="8.5" cy="15" r="2.5"></circle><path d="M14 13.5h4M14 16.5h4M7 9l10-5"></path></svg>Radio</a>
+      <a href="/patro/" class="is-patro" title="Nepali Patro: today's Nepali date, the month calendar with holidays, and a BS to AD date converter"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Nepali Patro</a>
       <a href="{domain}/">Santosh Adhikari &rarr;</a>
       <button type="button" class="nav-translate-btn notranslate" aria-pressed="false" aria-label="Read this page in Nepali (Google Translate)" title="Read this page in Nepali (Google Translate)">नेपाली</button>
     </nav>

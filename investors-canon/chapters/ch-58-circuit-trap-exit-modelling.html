@@ -22,7 +22,7 @@
 <meta name="twitter:description" content="The mechanics and cascading math of NEPSE's price-band circuit breakers, how a circuit-trapped exit can compound over days, and three mitigation strategies for avoiding a locked-out position.">
 <meta name="author" content="Santosh Kumar Adhikari">
 <meta name="robots" content="index, follow">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Circuit Trap Exit Modelling — The Investor's Canon", "description": "The mechanics and cascading math of NEPSE's price-band circuit breakers, how a circuit-trapped exit can compound over days, and three mitigation strategies for avoiding a locked-out position.", "url": "https://santoshkumaradhikari.com.np/investors-canon/chapters/ch-58-circuit-trap-exit-modelling.html", "inLanguage": "en", "author": {"@type": "Person", "name": "Santosh Kumar Adhikari", "url": "https://santoshkumaradhikari.com.np/"}, "publisher": {"@type": "Person", "name": "Santosh Kumar Adhikari"}, "isPartOf": {"@type": "Book", "name": "The Investor's Canon", "url": "https://santoshkumaradhikari.com.np/investors-canon/"}, "datePublished": "2026-08-23", "dateModified": "2026-12-05", "image": "https://santoshkumaradhikari.com.np/og-image.png?v=2", "mainEntityOfPage": "https://santoshkumaradhikari.com.np/investors-canon/chapters/ch-58-circuit-trap-exit-modelling.html"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Circuit Trap Exit Modelling — The Investor's Canon", "description": "The mechanics and cascading math of NEPSE's price-band circuit breakers, how a circuit-trapped exit can compound over days, and three mitigation strategies for avoiding a locked-out position.", "url": "https://santoshkumaradhikari.com.np/investors-canon/chapters/ch-58-circuit-trap-exit-modelling.html", "inLanguage": "en", "author": {"@type": "Person", "name": "Santosh Kumar Adhikari", "url": "https://santoshkumaradhikari.com.np/"}, "publisher": {"@type": "Person", "name": "Santosh Kumar Adhikari"}, "isPartOf": {"@type": "Book", "name": "The Investor's Canon", "url": "https://santoshkumaradhikari.com.np/investors-canon/"}, "datePublished": "2026-08-23", "dateModified": "2026-12-03", "image": "https://santoshkumaradhikari.com.np/og-image.png?v=2", "mainEntityOfPage": "https://santoshkumaradhikari.com.np/investors-canon/chapters/ch-58-circuit-trap-exit-modelling.html"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "The Investor's Canon", "item": "https://santoshkumaradhikari.com.np/investors-canon/"}, {"@type": "ListItem", "position": 2, "name": "Circuit Trap Exit Modelling", "item": "https://santoshkumaradhikari.com.np/investors-canon/chapters/ch-58-circuit-trap-exit-modelling.html"}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -51,6 +51,8 @@
       <a href="../first-purchase.html" title="Your first share purchase: an 8-step buying guide">First Purchase</a>
       <a href="../glossary.html">Glossary</a>
       <a href="../explore.html" class="is-explore">Explore</a>
+      <a href="/radio/" class="is-radio" title="Listen to 415 Nepali FM and online radio stations live, with backup links"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2.5"></rect><circle cx="8.5" cy="15" r="2.5"></circle><path d="M14 13.5h4M14 16.5h4M7 9l10-5"></path></svg>Radio</a>
+      <a href="/patro/" class="is-patro" title="Nepali Patro: today's Nepali date, the month calendar with holidays, and a BS to AD date converter"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Nepali Patro</a>
       <a href="https://santoshkumaradhikari.com.np/">Santosh Adhikari →</a>
       <button type="button" class="nav-print-btn" data-print="" aria-label="Print or save this page as PDF" title="Print / Save as PDF">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
@@ -129,7 +131,7 @@
   <p>That formula is correct and useful — under normal, two-sided trading conditions. The entire point of this chapter is that a circuit trap invalidates the formula's core assumption. ADV is a historical average computed from days when the stock traded normally. On a day when the stock is locked at its lower circuit with no counterparty, effective tradeable volume for a seller trying to exit is not 20% of ADV, or even 5% of ADV — it can be zero. The days-to-exit formula needs a second, more pessimistic version that accounts for this.</p>
   <div class="callout">
     <span class="callout-label">PRACTICAL TOOL</span>
-    A two-scenario days-to-exit model. Orderly-market days-to-exit = Position size ÷ (Participation rate × ADV), using the normal formula from Chapter 56. Circuit-trapped days-to-exit = Position size ÷ (Fraction of days with any real liquidity × Participation rate × Circuit-day effective volume), where "circuit-day effective volume" is the much-reduced volume actually available to sellers on the days a buyer does show up, and the fraction-of-days term accounts for consecutive locked sessions where zero shares trade at all. Use the same units for position and ADV. Include all scheduled trading sessions in normal ADV, even zero-turnover days. In the stress formula the volume is conditional on executable sessions, so do not apply a zero-session fraction twice. If participation, executable-session probability or accessible volume is zero, no finite exit estimate exists. Round up to whole trading sessions and treat the result as a scenario, not a promise.
+    A two-scenario days-to-exit model. Orderly-market days-to-exit = Position size ÷ (Participation rate × ADV), using the normal formula from Chapter 56. Circuit-trapped days-to-exit = Position size ÷ (Fraction of days with any real liquidity × Participation rate × Circuit-day effective volume), where "circuit-day effective volume" is the much-reduced volume actually available to sellers on the days a buyer does show up, and the fraction-of-days term accounts for consecutive locked sessions where zero shares trade at all. Model both numbers before sizing a position, not just the first.
   </div>
   <p>To make this concrete, the table below models days-to-exit for a position under three liquidity regimes: a normal market (the Chapter 56 baseline), a stressed market (volume has thinned but the stock is still two-sided), and a circuit-trapped market (the stock is locked most days, with only intermittent thin trading). Position size is expressed as a multiple of the stock's normal 20-day ADV, which is the convention this Part has used since Chapter 56.</p>
   <div style="overflow-x:auto;">
@@ -194,9 +196,7 @@
     <span class="callout-label">CAUTION</span>
     None of the mitigations in this lesson work retroactively. If a position is already circuit-locked with no buy-side liquidity, staged-exit ladders and bounce-day rules are moot — there is no liquidity event to execute into. These techniques are exit-risk management applied before or at the earliest edge of a decline, not rescue techniques for a position that has already fully trapped. Build the discipline into your process before you need it, because you cannot build it in the moment you discover you need it.
   </div>
-
-<aside class="callout audit-example"><span class="callout-label">WORKED CHECK · 4 DEC 2026</span><p>Four executable sessions after two zero-fill sessions require at least six market sessions.</p><p><strong>Evidence / use limit:</strong> Zero accessible liquidity means no finite planned exit; model cumulative capacity and discontinuous prices.</p></aside>
-<!-- canon-world:start -->
+  <!-- canon-world:start -->
   <section class="cw-box" id="canon-world-ch-58-circuit-trap-exit-modelling" aria-labelledby="canon-world-ch-58-circuit-trap-exit-modelling-h">
     <h3 id="canon-world-ch-58-circuit-trap-exit-modelling-h">The Canon and the World</h3>
     <p>How this chapter's main methods compare with the best-known international ones, and which to use in Nepal. The whole book's list is on <a href="/investors-canon/canon-and-the-world.html">The Canon and the World</a>.</p>
@@ -232,15 +232,6 @@
     If a figure here disagrees with the primary source, trust the primary source and
     <a href="https://santoshkumaradhikari.com.np/">tell me</a>.
   </div>
-
-<section class="lesson forensic-audit" id="forensic-audit-58">
-<h2>Forensic audit · Chapter 58</h2>
-<p><small>Reviewed 4 December 2026</small></p>
-<p><strong>Decision test.</strong> Five consecutive declines compound multiplicatively. Even the correct end price gives no executable exit if the bid queue stays empty.</p>
-<p><strong>Worked check.</strong> Four executable sessions after two zero-fill sessions require at least six market sessions.</p>
-<p><strong>Still to verify.</strong> Zero accessible liquidity means no finite planned exit; model cumulative capacity and discontinuous prices.</p>
-<p><a href="/investors-canon/Canon_Chapter_Forensic_Audit.html#ch58">Chapter evidence and source references</a></p>
-</section>
 
   <div class="chapter-nav">
     <a href="ch-57-free-float-allocation-limits.html">← Free Float-Based Allocation Limits</a>
