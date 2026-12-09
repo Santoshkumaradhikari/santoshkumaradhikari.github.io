@@ -194,6 +194,20 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
 .ym h3 span{font-family:Outfit,sans-serif;font-weight:600;color:var(--muted);font-size:.86rem}
 .ym .hl{margin-top:8px}
 .ym .hl li{padding:8px 10px}
+.in-app .app-only-web{display:none!important}
+.appbtn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;background:var(--green);color:#fff;font-weight:800;font-size:.92rem;text-decoration:none}
+.appbtn svg{width:17px;height:17px}
+.appcard{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:16px;border:1.5px solid color-mix(in srgb,var(--green) 45%,var(--line))}
+.appcard img{width:60px;height:60px;border-radius:15px}
+.appcard b{display:block;font-size:1.05rem}
+.appcard span{display:block;font-size:.86rem;color:var(--muted)}
+.appcard .alink{display:block;margin-top:4px;font-size:.8rem;color:var(--blue);word-break:break-all}
+.appcard .dlbtn{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border-radius:999px;background:var(--green);color:#fff;font-weight:800;text-decoration:none}
+.appcard .dlbtn svg{width:20px;height:20px}
+:root[data-theme="dark"] .appbtn,:root[data-theme="dark"] .appcard .dlbtn{color:#06301a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .appbtn,:root:not([data-theme="light"]) .appcard .dlbtn{color:#06301a}}
+@media (max-width:640px){.appbtn span{display:none}.appbtn{padding:9px 10px}}
+
 @media (max-width:760px){.clock{flex-wrap:wrap}.clock span{display:inline}}
 </style>
 </head>
@@ -207,6 +221,7 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
     <a href="/investors-canon/">Investor's Canon</a>
     <a href="/research/">Research</a>
   </nav>
+  <a class="appbtn app-only-web" href="/app/nepal-radio-patro.apk" download="nepal-radio-patro.apk" title="Download the Nepal Radio &amp; Patro Android app (APK)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span>App</span></a>
   <button class="themebtn" id="themeBtn" aria-label="Switch light or dark colours"></button>
 </div></header>
 
@@ -242,7 +257,13 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
     </section>
 
     <aside>
-      <section class="card pad">
+      <section class="card appcard app-only-web">
+        <img src="/app/icon-192.png" alt="" width="60" height="60">
+        <div><b>Nepal Radio &amp; Patro app</b><span>This Patro and 415 live FM stations in one Android app. Free · Android 5 and newer.</span>
+        <a class="alink" href="/app/nepal-radio-patro.apk">https://santoshkumaradhikari.com.np/app/nepal-radio-patro.apk</a></div>
+        <a class="dlbtn" href="/app/nepal-radio-patro.apk" download="nepal-radio-patro.apk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Download APK</a>
+      </section>
+      <section class="card pad" style="margin-top:20px">
         <h2 style="--sc:var(--green)">Coming up</h2>
         <ul class="hl" id="nextHol"></ul>
       </section>
@@ -554,6 +575,7 @@ paintToday(); paintNext(); paintFinder(); paintTheme(); tick();
 paintToday.n = todayN();
 setInterval(() => { tick(); const n = todayN(); if (n !== paintToday.n) { paintToday.n = n; paintToday(); paintNext(); } }, 1000);
 </script>
+<script src="/app/inapp.js"></script>
 <script src="/analytics.js" defer></script>
 </body>
 </html>
