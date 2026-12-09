@@ -1,0 +1,86 @@
+name: Android app (APK)
+
+# Builds the Nepal FM Radio Android app and puts the APK on the repo's Releases page.
+# Download link that always gives the newest APK:
+#   https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/latest/download/nepal-fm-radio.apk
+#
+# The signing key is NOT in the repo. Add two repository secrets once
+# (Settings > Secrets and variables > Actions > New repository secret):
+#   NFM_KEYSTORE_B64       the key file, as base64 text
+#   NFM_KEYSTORE_PASSWORD  its password
+
+on:
+  push:
+    paths:
+      - "android-app/**"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      NFM_KEYSTORE_B64: ${{ secrets.NFM_KEYSTORE_B64 }}
+      NFM_KEYSTORE_PASSWORD: ${{ secrets.NFM_KEYSTORE_PASSWORD }}
+    steps:
+      - name: Check the signing secrets
+        id: keys
+        run: |
+          if [ -z "$NFM_KEYSTORE_B64" ] || [ -z "$NFM_KEYSTORE_PASSWORD" ]; then
+            echo "::warning::Signing secrets are missing. Add NFM_KEYSTORE_B64 and NFM_KEYSTORE_PASSWORD, then run this workflow again from the Actions tab."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.keys.outputs.ok == 'true'
+
+      - uses: actions/setup-java@v4
+        if: steps.keys.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        if: steps.keys.outputs.ok == 'true'
+
+      - name: Build the signed APK
+        if: steps.keys.outputs.ok == 'true'
+        working-directory: android-app
+        env:
+          NFM_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          echo "$NFM_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nepalfm.keystore"
+          export NFM_KEYSTORE="$RUNNER_TEMP/nepalfm.keystore"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/nepal-fm-radio.apk"
+          rm -f "$RUNNER_TEMP/nepalfm.keystore"
+          ls -la "$RUNNER_TEMP/out"
+
+      - name: Publish on the Releases page
+        if: steps.keys.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="radio-app-v${{ github.run_number }}"
+          gh release create "$TAG" "$RUNNER_TEMP/out/nepal-fm-radio.apk" \
+            --repo "${{ github.repository }}" \
+            --title "Nepal FM Radio app – build ${{ github.run_number }}" \
+            --notes "Android app for https://santoshkumaradhikari.com.np/radio/ . Install: open this file on your Android phone and allow installs from your browser if asked." \
+            --latest
+
+      - uses: actions/upload-artifact@v4
+        if: steps.keys.outputs.ok == 'true'
+        with:
+          name: nepal-fm-radio-apk
+          path: ${{ runner.temp }}/out/nepal-fm-radio.apk

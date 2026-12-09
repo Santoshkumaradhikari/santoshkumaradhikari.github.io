@@ -15,6 +15,10 @@
 <meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1117" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nepal FM">
 <script>/* Apply the saved light/dark choice before the page draws, so it does not flash. */
 try{var th=localStorage.getItem("nfm-theme");if(th==="light"||th==="dark")document.documentElement.setAttribute("data-theme",th);}catch(e){}</script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23c8102e'/%3E%3Cstop offset='1' stop-color='%231d4ed8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M22 22a14 14 0 0 0 0 20M42 22a14 14 0 0 1 0 20M15 15a24 24 0 0 0 0 34M49 15a24 24 0 0 1 0 34'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='6' fill='%23fff'/%3E%3C/svg%3E">
@@ -109,6 +113,9 @@ svg{display:block}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .bigplay{color:var(--accent-ink)}}
 .bigplay svg{width:20px;height:20px}
 .bigplay:hover{filter:brightness(1.07)}
+.appbtn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;border:1.5px solid var(--line2);background:var(--surface);color:var(--ink);font-weight:800;font-size:.95rem}
+.appbtn:hover{border-color:var(--on);color:var(--on)}
+.appbtn svg{width:20px;height:20px;color:#3ddc84}
 .stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .stat{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:.86rem;color:var(--muted);font-weight:600}
 .stat b{color:var(--ink)}
@@ -391,6 +398,7 @@ svg{display:block}
           <li><b>FM-only stations:</b> the province pages also list <span data-n="off"></span> stations from a full Nepal directory that have no online stream we could play. They show a frequency and place only, with no play button.</li>
           <li id="relayNote" hidden><b>Relay:</b> <span data-n="relayOnly"></span> extra stations stream only on old “http” links. They play here through this site's own https relay, which passes their audio on unchanged. Those links were listed as live by the open list on 31 October 2026.</li>
           <li><b>Backup links:</b> <span data-n="multi">211</span> stations have two or more working links, and <span data-n="three">97</span> have three or more. If the link playing now drops, the page moves to the next one by itself. You can also pick a link by hand with the <b>Links</b> button.</li>
+          <li id="appNote"><b>Android app:</b> <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/latest/download/nepal-fm-radio.apk">download the free APK</a>. It opens this same radio full screen through Chrome, keeps playing with the screen off and always has the newest station list. Your phone may ask you to allow installs from your browser the first time.</li>
           <li>Radio stations sometimes go off air for a few hours, and stream addresses change. If a station will not start on any link, tap <b>Next</b>.</li>
           <li id="authNote" hidden><b>Accounts:</b> signing in is optional. It uses Google Firebase. We keep only your name, email, picture (if your Google or Facebook account has one) and the list of your favourite and recent stations, so they follow you to other devices. Sign out at any time from the round account button.</li>
           <li>Station pictures are drawn for this page from each station's name. They are not the stations' own logos. The streams, names and programmes belong to their stations.</li>
@@ -489,6 +497,9 @@ const STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" wid
 const HEART = '<svg viewBox="0 0 24 24" fill="currentColor">'+ICONS.heart+'</svg>';
 
 const $ = id => document.getElementById(id);
+/* Android app: a free APK built by GitHub from this site. Inside the app the button is hidden. */
+const APK = "https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/latest/download/nepal-fm-radio.apk";
+const IN_APP = matchMedia("(display-mode: standalone)").matches || document.referrer.startsWith("android-app://") || /[?&]source=app/.test(location.search);
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 function hash(str){let h=2166136261;for(const ch of str){h^=ch.codePointAt(0);h=Math.imul(h,16777619)}return h>>>0}
 function slug(s){return s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
@@ -629,7 +640,7 @@ function setHero(title, text, list, color, count){
   const on = list.filter(s=>LIVE[s.id]==="on").length, off = list.filter(s=>LIVE[s.id]==="off").length;
   $("hero").innerHTML = `<div class="htxt"><h1>${esc(title)}</h1><p>${text}</p>
     <div class="stats"><span class="stat"><i></i><b>${n}</b> station${n===1?"":"s"} online in our test</span>${on||off?`<span class="stat"><i></i><b>${on}</b> answered just now</span>`:""}${off?`<span class="stat"><i class="r"></i><b>${off}</b> offline just now</span>`:""}</div>
-    <div class="acts">${list.length?`<button class="bigplay" data-shuffle="1">${PLAY}Play a random station</button>`:""}</div></div>`;
+    <div class="acts">${list.length?`<button class="bigplay" data-shuffle="1">${PLAY}Play a random station</button>`:""}${IN_APP?"":`<a class="appbtn" href="${APK}" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22A11.4 11.4 0 0 0 12 8.1c-1.77 0-3.43.39-4.92 1.04L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>Get the Android app</a>`}</div></div>`;
 }
 function render(){
   const q = query.trim().toLowerCase();
@@ -916,6 +927,8 @@ function topH(){ document.documentElement.style.setProperty("--toph", document.q
 addEventListener("resize", topH); topH();
 
 render(); openHash();
+/* Lets the page open fast and work as an installed app */
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 </script>
 <script type="module" src="auth.js"></script>
 <script src="/analytics.js" defer></script>
