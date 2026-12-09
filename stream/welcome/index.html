@@ -36,6 +36,8 @@ input:focus{outline:none;border-color:var(--r2)}
 .small{font-size:.78rem;color:var(--m);text-align:center;margin-top:14px}
 .me{display:flex;gap:12px;align-items:center}
 .av{width:48px;height:48px;border-radius:50%;background:var(--r);display:grid;place-items:center;font-weight:800;font-size:1.2rem;flex:none}
+.sw{display:flex;gap:12px;align-items:center;justify-content:space-between;font-weight:400;color:#fff;margin:6px 0 4px}
+.sw small{color:var(--m)}.sw input{width:46px;height:26px;accent-color:var(--r);flex:none}
 [hidden]{display:none!important}
 </style></head><body><div class="w">
 
@@ -83,6 +85,13 @@ input:focus{outline:none;border-color:var(--r2)}
   </div>
 </section>
 
+<section class="card" id="prefs" hidden style="margin-top:14px">
+  <h2>Nepal Stream settings</h2>
+  <label class="sw"><span><b>Block extension pop-ups</b><br><small>Skips donation and other pop-ups that extensions open by themselves. Turn off if an extension's own settings window does not open.</small></span><input type="checkbox" id="popup"></label>
+  <a class="btn ghost" href="https://santoshkumaradhikari.com.np/stream/versions/">All versions and what is new</a>
+  <a class="btn ghost" href="https://santoshkumaradhikari.com.np/stream/">Nepal Stream website</a>
+</section>
+
 <label class="repo" id="repoRow" hidden><input type="checkbox" id="repo" checked><span><b>Add the Nepal Stream Repo</b><br>Nepali radio, Hindi &amp; English radio, YouTube, Kick and classic movies. You can install them in one tap after this.</span></label>
 
 <button class="btn ghost skip" id="skip" type="button">Skip for now · पछि गर्छु</button>
@@ -99,6 +108,10 @@ input:focus{outline:none;border-color:var(--r2)}
   var inApp = !!A;
   if (A && A.version) $("ver").textContent = "Version " + A.version();
   if (inApp && !fromSettings) $("repoRow").hidden = false;
+  if (A && A.popupBlock && fromSettings) {
+    $("prefs").hidden = false; $("popup").checked = A.popupBlock();
+    $("popup").onchange = function(){ A.setPopupBlock($("popup").checked); };
+  }
   if (fromSettings) { $("skip").textContent = "Close"; $("hTitle").textContent = "Your Nepal Stream account"; }
   var repo = function(){ return !$("repo").hidden && $("repo").checked; };
   var leave = function(signed, user){
