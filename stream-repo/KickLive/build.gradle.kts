@@ -1,5 +1,5 @@
 // Kick: live streams from kick.com
-version = 1
+version = 2
 
 cloudstream {
     description = "Watch live streams from kick.com: top live channels, Nepali and Indian streamers, and search any channel by name."

@@ -1,5 +1,5 @@
 // Hindi and English radio from the free Radio Browser directory (radio-browser.info)
-version = 1
+version = 2
 
 cloudstream {
     description = "Thousands of live Hindi, Bollywood and English radio stations from the free community directory radio-browser.info"

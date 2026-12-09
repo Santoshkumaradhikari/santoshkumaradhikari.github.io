@@ -1,5 +1,5 @@
 // Free classic movies from the Internet Archive (public domain feature films)
-version = 1
+version = 2
 
 cloudstream {
     description = "Free, legal classic movies from the Internet Archive: public-domain feature films, film noir, westerns, comedy, horror, silent films and cartoons."

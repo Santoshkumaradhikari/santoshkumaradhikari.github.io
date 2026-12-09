@@ -1,5 +1,5 @@
 // YouTube: Nepali, Hindi and English videos and live news, played with the YouTube support already inside the app
-version = 1
+version = 2
 
 dependencies {
     // Already inside Nepal Stream / CloudStream (used for trailers); only needed to compile.
