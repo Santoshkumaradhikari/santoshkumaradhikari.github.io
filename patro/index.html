@@ -394,6 +394,55 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
   .mtabs button{font-size:.8rem;gap:4px}.mtabs svg{width:16px;height:16px}
 }
 @media print{.mtabs,.scrim{display:none!important}}
+
+/* ===== v4: everything in the month ===== */
+.calcard .day .mn{font-size:.66rem;font-weight:600;color:var(--dim);line-height:1.2;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tg.wd{background:color-mix(in srgb,#0f766e 14%,var(--surface));color:#0f766e}
+:root[data-theme="dark"] .tg.wd{color:#5eead4}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tg.wd{color:#5eead4}}
+.glh{margin:10px 0 0;font-size:.95rem;color:var(--muted)}
+.pg.mg{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.pg.mg b{font-size:.92rem}
+.mfilt{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px}
+.mfilt button{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:999px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);font-weight:700;font-size:.84rem;cursor:pointer}
+.mfilt button small{font-size:.72rem;color:var(--dim);font-weight:800}
+.mfilt button[aria-pressed="true"]{background:var(--pc);border-color:var(--pc);color:#fff}
+.mfilt button[aria-pressed="true"] small{color:rgba(255,255,255,.85)}
+.mlist li{align-items:start}
+.mlist li.hol .dt b{color:var(--red)}
+.mlist .mday{display:block;font-size:.78rem;color:var(--dim);font-weight:700;margin-bottom:2px}
+.mlist .me{padding:3px 0}
+.mlist .me+.me{border-top:1px dashed var(--line)}
+.mlist .me b{display:inline;font-size:.93rem}
+.mlist .me .tg{margin-left:4px;vertical-align:1px}
+.mlist .me.min b{font-weight:600;color:var(--muted)}
+.mlist .me.eclipse b{color:#7c3aed}
+.mlist .ds{margin:2px 0 0}
+.cgw{margin-top:12px}
+.cgw h3{margin:0 0 6px;font-size:1rem}
+.cgw h3 span{color:var(--muted);font-weight:600}
+.cgt{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cgh{display:block;font-size:.8rem;color:var(--dim);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px}
+.cg{display:flex;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:8px;font-size:.82rem;margin-bottom:3px;border:1px solid transparent}
+.cg span{font-variant-numeric:tabular-nums;color:var(--muted)}
+.cg i{font-style:normal;font-weight:800}
+.cg.good{background:color-mix(in srgb,var(--green) 12%,var(--surface))}.cg.good i{color:var(--green)}
+.cg.mid{background:var(--blue-soft)}.cg.mid i{color:var(--blue)}
+.cg.bad{background:var(--red-soft)}.cg.bad i{color:var(--red)}
+.cg.now{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.cgnote{margin:6px 0 0;font-size:.78rem;color:var(--dim)}
+.todaybox .cgchip[hidden]{display:none}
+.todaybox .cgchip.good::before{content:"● ";color:#7CF29C}
+.todaybox .cgchip.mid::before{content:"● ";color:#9cc3ff}
+.todaybox .cgchip.bad::before{content:"● ";color:#ffb3bf}
+@media (max-width:640px){
+  .calcard .day .mn{display:none}
+  .calcard .day.hm:not(:has(.h))::after{content:"";display:block;position:absolute;left:4px;top:5px;width:5px;height:5px;border-radius:50%;background:var(--dim)}
+  .pg.mg{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cg{font-size:.76rem;padding:4px 6px}
+  .mfilt button{font-size:.8rem;padding:5px 10px}
+}
+.mlist .mday span{display:inline;font-size:inherit;color:inherit}
 </style>
 </head>
 <body>
@@ -446,7 +495,7 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
       <div class="grid" id="grid" role="grid"></div>
       <div class="legend"><span class="swipe" data-i="swipe">Swipe the calendar left or right to change month</span><span><i style="background:var(--red)"></i><span data-i="lgHol">Saturday &amp; public holiday</span></span><span><i style="background:var(--amber)"></i><span data-i="lgPart">Holiday for some groups or places</span></span><span><i style="background:var(--blue)"></i><span data-i="lgObs">Festival or special day</span></span><span><i style="background:#7c3aed"></i><span data-i="lgEcl">Eclipse</span></span><span><i style="background:#003893;border-radius:50%"></i><span data-i="lgToday">Today</span></span></div>
       <div class="detail" id="detail" aria-live="polite"></div>
-      <div class="detail"><h2 style="--sc:var(--red)" data-i="hMonth">Festivals and holidays this month</h2><ul class="hl" id="monthHol"></ul></div>
+      <div class="detail"><h2 style="--sc:var(--red)" data-i="hMonth">Everything this month: festivals, vrats and days</h2><div id="mGlance"></div><div class="mfilt" id="mFilt" role="group" aria-label="Show"></div><ul class="hl mlist" id="monthHol"></ul></div>
     </section>
 
     <aside>
@@ -491,7 +540,7 @@ select,input[type=date]{padding:9px 12px;border-radius:12px;border:1.5px solid v
 
   <section class="card yearlist" data-tab="fest" aria-label="All festivals of the year">
     <div class="yh"><h2 style="--sc:var(--red)" id="yTitle"></h2><span id="ySub"></span>
-      <label class="tgl"><input type="checkbox" id="showMinor"> <span data-i="showMinor">Also show Ekadashi, Purnima, Aunsi and Sankranti</span></label>
+      <label class="tgl"><input type="checkbox" id="showMinor"> <span data-i="showMinor">Also show vrats, tithi days and world days</span></label>
       <button class="icsbtn" id="icsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5 12 18l2.5-2.5"/></svg><span data-i="ics">Add this year to my calendar (.ics)</span></button>
     </div>
     <div class="ycols" id="yList"></div>
@@ -534,6 +583,7 @@ const LMS = [], LMN = [], LMA = []; { let k = 0; for (let i = 0; i < PD.LM.lengt
 function lunarIdx(n){ let lo = 0, hi = LMS.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (LMS[mid] <= n) lo = mid; else hi = mid - 1; } return lo; }
 /* festivals: type P usually public holiday, H for some groups/places, O festival/special day, M minor (Ekadashi, Purnima, Aunsi, Sankranti) */
 const FE = PD.FE.map(f => ({key:f[0], en:f[1], ne:f[2], type:f[3], desc:f[4], rule:f[5], descNe:f[6], ruleNe:f[7], since:f[8]}));
+const isMin = f => f.type === "M" || f.type === "W";
 const EVD = {}; { let k = 0; for (let i = 0; i < PD.EV.length; i += 2) { k += PD.EV[i]; (EVD[k] ||= []).push(PD.EV[i+1]); } }
 const EVKEYS = Object.keys(EVD).map(Number).sort((a,b)=>a-b);
 const ECLD = {}; for (const e of PD.ECL) (ECLD[e[0]] ||= []).push(e);
@@ -547,26 +597,26 @@ let LANG = "en"; try { if (localStorage.getItem("patro-lang") === "ne") LANG = "
 const I18N = {
   en: {nHome:"Home", nRadio:"Radio", nPatro:"Nepali Patro", nFest:"All festivals", nCanon:"Investor's Canon", npt:"Nepal time (NPT, UTC+5:45)",
        lgHol:"Saturday & public holiday", lgPart:"Holiday for some groups or places", lgObs:"Festival or special day", lgEcl:"Eclipse", lgToday:"Today",
-       hMonth:"Festivals and holidays this month", hNext:"Coming up", hWhen:"When is it?", hEcl:"Eclipses seen from Nepal", hConv:"Date converter",
+       hMonth:"Everything this month: festivals, vrats and days", hNext:"Coming up", hWhen:"When is it?", hEcl:"Eclipses seen from Nepal", hConv:"Date converter",
        hHow:"How this Patro is made", appTxt:"This Patro and 415 live FM stations in one Android app. Free · Android 5 and newer.", dlApk:"Download APK",
-       radioTxt:"Listen to 415 Nepali stations live →", showMinor:"Also show Ekadashi, Purnima, Aunsi and Sankranti", ics:"Add this year to my calendar (.ics)",
+       radioTxt:"Listen to 415 Nepali stations live →", showMinor:"Also show vrats, tithi days and world days", ics:"Add this year to my calendar (.ics)",
        tithi:"Tithi", nak:"Nakshatra", yoga:"Yoga", karana:"Karana", rashi:"Moon in", ns:"Nepal Sambat", sun:"Sunrise · Sunset", moon:"Moonrise · Moonset",
        rahu:"Rahu Kaal", until:"until", from:"from", nextDay:"next day", prevDay:"previous day", none:"—", allYear:"All festivals and holidays of",
        noFest:"No festival this month, apart from Saturdays.", pub:"Usually a public holiday", part:"Usually a holiday for some groups or places", obs:"Festival / special day",
-       minor:"Tithi day", gov:"Public holiday · Government list", govPart:"Holiday only for", notList:"Festival (not on the holiday list)", rule:"Rule", gcal:"Add to Google Calendar",
+       minor:"Vrat / tithi day", wday:"World or national day", mAll:"All", mHol:"Holidays", mFest:"Festivals", mVrat:"Vrat & tithi", mWorld:"World days", glance:"This month at a glance", lunarM:"Lunar months", nsM:"Nepal Sambat", cntHol:"Public holidays", cntSat:"Saturdays", cntFest:"Festivals", cntVrat:"Vrat days", ekad:"Ekadashi", purn:"Purnima", auns:"Aunsi", sunR:"Sunrise", sunS:"Sunset", dayLen:"Day length", ecls:"Eclipses", noneM:"none", cgh:"Choghadiya", cgDay:"Day", cgNight:"Night", gulika:"Gulika Kaal", yama:"Yamaganda", abhijit:"Abhijit Muhurta", cgNow:"Choghadiya now", cgNote:"Amrit, Shubh and Labh are seen as good times, Char as neutral, and Udveg, Kaal and Rog as times to avoid starting new work.", nothing:"Nothing in this group this month.", gov:"Public holiday · Government list", govPart:"Holiday only for", notList:"Festival (not on the holiday list)", rule:"Rule", gcal:"Add to Google Calendar",
        more:"More about this festival", sat:"Saturday – weekly holiday", today:"Today", tomorrow:"Tomorrow", yesterday:"Yesterday", inDays:"In {n} days", ago:"{n} days ago",
        left:"{n} days left in {m}", lastDay:"Last day of {m}", nextHol:"Next public holiday in {n} days", calc:"Month lengths calculated (can be 1 day off)",
        noList:"The Government's {y} holiday list is not published yet; red days show the usual holidays.", eclSolar:"Solar eclipse", eclLunar:"Lunar eclipse",
        eclT:"total", eclP:"partial", eclA:"annular", eclN:"penumbral", visible:"seen from Kathmandu", mag:"magnitude", tzNp:"Nepal time", tzLoc:"My time", yourTime:"Your time", nepalTime:"Nepal time", timesIn:"Times in", mtCal:"Calendar", mtFest:"Festivals", mtTools:"Converter", swipe:"Swipe the calendar left or right to change month", close:"Close", sinceTxt:""},
   ne: {nHome:"गृहपृष्ठ", nRadio:"रेडियो", nPatro:"नेपाली पात्रो", nFest:"सबै चाडपर्व", nCanon:"इन्भेस्टर्स क्यानन", npt:"नेपाल समय (UTC+५:४५)",
        lgHol:"शनिबार र सार्वजनिक बिदा", lgPart:"केही समूह वा ठाउँका लागि बिदा", lgObs:"चाडपर्व वा विशेष दिन", lgEcl:"ग्रहण", lgToday:"आज",
-       hMonth:"यो महिनाका चाडपर्व र बिदा", hNext:"आउँदा दिनहरू", hWhen:"कहिले पर्छ?", hEcl:"नेपालबाट देखिने ग्रहण", hConv:"मिति रूपान्तरण",
+       hMonth:"यो महिनाका सबै चाडपर्व, व्रत र दिवस", hNext:"आउँदा दिनहरू", hWhen:"कहिले पर्छ?", hEcl:"नेपालबाट देखिने ग्रहण", hConv:"मिति रूपान्तरण",
        hHow:"यो पात्रो कसरी बनाइएको हो", appTxt:"यो पात्रो र ४१५ एफएम स्टेशन एउटै एन्ड्रोइड एपमा। निःशुल्क · एन्ड्रोइड ५ वा नयाँ।", dlApk:"एप डाउनलोड",
-       radioTxt:"४१५ नेपाली स्टेशन लाइभ सुन्नुहोस् →", showMinor:"एकादशी, पूर्णिमा, औंसी र संक्रान्ति पनि देखाउनुहोस्", ics:"यो वर्ष मेरो क्यालेन्डरमा थप्नुहोस् (.ics)",
+       radioTxt:"४१५ नेपाली स्टेशन लाइभ सुन्नुहोस् →", showMinor:"व्रत, तिथि र विश्व दिवस पनि देखाउनुहोस्", ics:"यो वर्ष मेरो क्यालेन्डरमा थप्नुहोस् (.ics)",
        tithi:"तिथि", nak:"नक्षत्र", yoga:"योग", karana:"करण", rashi:"चन्द्र राशि", ns:"नेपाल सम्वत्", sun:"सूर्योदय · सूर्यास्त", moon:"चन्द्रोदय · चन्द्रास्त",
        rahu:"राहु काल", until:"सम्म", from:"देखि", nextDay:"भोलिपल्ट", prevDay:"अघिल्लो दिन", none:"—", allYear:"सबै चाडपर्व र बिदा –",
        noFest:"यो महिना शनिबार बाहेक चाडपर्व छैन।", pub:"प्रायः सार्वजनिक बिदा", part:"प्रायः केही समूह वा ठाउँका लागि बिदा", obs:"चाडपर्व / विशेष दिन",
-       minor:"तिथि", gov:"सार्वजनिक बिदा · सरकारी सूची", govPart:"बिदा यिनका लागि मात्र", notList:"चाडपर्व (बिदा सूचीमा छैन)", rule:"नियम", gcal:"गुगल क्यालेन्डरमा थप्नुहोस्",
+       minor:"व्रत / तिथि", wday:"विश्व वा राष्ट्रिय दिवस", mAll:"सबै", mHol:"बिदा", mFest:"चाडपर्व", mVrat:"व्रत र तिथि", mWorld:"दिवस", glance:"यो महिना एक नजरमा", lunarM:"चान्द्र मास", nsM:"नेपाल सम्वत्", cntHol:"सार्वजनिक बिदा", cntSat:"शनिबार", cntFest:"चाडपर्व", cntVrat:"व्रतका दिन", ekad:"एकादशी", purn:"पूर्णिमा", auns:"औंसी", sunR:"सूर्योदय", sunS:"सूर्यास्त", dayLen:"दिनको लम्बाइ", ecls:"ग्रहण", noneM:"छैन", cgh:"चौघडिया", cgDay:"दिन", cgNight:"रात", gulika:"गुलिक काल", yama:"यमगण्ड", abhijit:"अभिजित मुहूर्त", cgNow:"अहिलेको चौघडिया", cgNote:"अमृत, शुभ र लाभलाई राम्रो, चरलाई सामान्य, र उद्वेग, काल र रोगलाई नयाँ काम सुरु गर्न नहुने समय मानिन्छ।", nothing:"यो महिना यस समूहमा केही छैन।", gov:"सार्वजनिक बिदा · सरकारी सूची", govPart:"बिदा यिनका लागि मात्र", notList:"चाडपर्व (बिदा सूचीमा छैन)", rule:"नियम", gcal:"गुगल क्यालेन्डरमा थप्नुहोस्",
        more:"यो चाडको बारेमा थप", sat:"शनिबार – साप्ताहिक बिदा", today:"आज", tomorrow:"भोलि", yesterday:"हिजो", inDays:"{n} दिनपछि", ago:"{n} दिन अघि",
        left:"{m} सकिन {n} दिन बाँकी", lastDay:"{m}को अन्तिम दिन", nextHol:"अर्को सार्वजनिक बिदा {n} दिनपछि", calc:"महिनाको दिन गणना गरिएको (एक दिन फरक पर्न सक्छ)",
        noList:"सरकारको {y} सालको बिदा सूची अझै प्रकाशित भएको छैन; रातो दिनले प्रायः हुने बिदा देखाउँछ।", eclSolar:"सूर्य ग्रहण", eclLunar:"चन्द्र ग्रहण",
@@ -689,19 +739,36 @@ function details(n){
   const yg = Math.floor(yogaOf(sr)/(360/27)), ygEnd = crossing(yogaOf, ((yg+1)*360/27) % 360, sr, sr + 1.6);
   const k = Math.floor(elongOf(sr)/6), kar = KARF[k] || KAR[(k - 1) % 7];
   const part = (st[1] - st[0])/8, ri = [8,2,7,5,6,4,3][nToAd(n).getUTCDay()] - 1;
-  return {st, tEnd, tStart, nk, nkEnd, yg, ygEnd, kar, rashi: RASHI[Math.floor(ml/30)], rahu:[st[0] + ri*part, st[0] + (ri+1)*part], moon: moonRiseSet(n)};
+  const w = nToAd(n).getUTCDay(), gi = [7,6,5,4,3,2,1][w] - 1, yi = [5,4,3,2,1,7,6][w] - 1, mid = (st[0] + st[1])/2, ah = (st[1] - st[0])/30;
+  return {st, tEnd, tStart, nk, nkEnd, yg, ygEnd, kar, rashi: RASHI[Math.floor(ml/30)], rahu:[st[0] + ri*part, st[0] + (ri+1)*part], moon: moonRiseSet(n),
+    gulika:[st[0] + gi*part, st[0] + (gi+1)*part], yama:[st[0] + yi*part, st[0] + (yi+1)*part], abhijit:[mid - ah, mid + ah], cg: choghadiya(n, st)};
+}
+/* Choghadiya: day and night each split into 8 parts; the first part depends on the weekday */
+const CGN = [["Udveg","उद्वेग","bad"],["Char","चर","mid"],["Labh","लाभ","good"],["Amrit","अमृत","good"],["Kaal","काल","bad"],["Shubh","शुभ","good"],["Rog","रोग","bad"]];
+function choghadiya(n, st){
+  st = st || sunTimes(n); const w = nToAd(n).getUTCDay(), nx = sunTimes(n + 1)[0] + 1440, dp = (st[1] - st[0])/8, np = (nx - st[1])/8;
+  const d0 = [0,3,6,2,5,1,4][w], n0 = [5,1,4,0,3,6,2][w], day = [], night = [];
+  for (let i = 0; i < 8; i++) { day.push([CGN[(d0 + i) % 7], st[0] + i*dp, st[0] + (i+1)*dp]); night.push([CGN[((n0 - 2*i) % 7 + 7) % 7], st[1] + i*np, st[1] + (i+1)*np]); }
+  return {day, night};
+}
+function cgNow(){
+  const np = nepalNow(), n = adToN(np.getUTCFullYear(), np.getUTCMonth()+1, np.getUTCDate()), mins = np.getUTCHours()*60 + np.getUTCMinutes() + np.getUTCSeconds()/60;
+  const today = choghadiya(n), prev = choghadiya(n - 1);
+  for (const [s, base] of [[today.day, n], [today.night, n], [prev.night, n - 1]]) for (const c of s) { const m = base === n ? mins : mins + 1440; if (m >= c[1] && m < c[2]) return {c, base}; }
+  return null;
 }
 const hm = m => { m = Math.round(m); m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`; };
 const hh = h => h == null ? "—" : hm(h*60);
-const tm = (n, minutes) => npTime(npJd(n, minutes), n);        // a Kathmandu moment, shown in the chosen time zone
+const tm = (n, minutes) => npTime(npJd(n, minutes), n);
+const tmS = (n, minutes) => tm(n, minutes).replace(/\s*\(.*\)$/, "");   // short form, no "next day" note        // a Kathmandu moment, shown in the chosen time zone
 
 /* ---------- Events of a day ---------- */
 let showMinor = false; try { showMinor = localStorage.getItem("patro-minor") === "1"; } catch(e){}
 function eventsOf(n, withMinor){
   const y = nToBs(n).y, out = [];
-  for (const i of (EVD[n] || [])) { const f = FE[i]; if (f.type === "M" && !withMinor) continue; out.push({f, fi: i}); }
+  for (const i of (EVD[n] || [])) { const f = FE[i]; if (isMin(f) && !withMinor) continue; out.push({f, fi: i}); }
   if (y === OFFICIAL_YEAR && OFFD[n]) {
-    const offs = OFFD[n], majors = out.filter(e => e.f.type !== "M");
+    const offs = OFFD[n], majors = out.filter(e => !isMin(e.f));
     if (majors.length) { const pub = offs.find(h => !h[5]); for (const e of majors) e.gov = pub ? [pub] : offs; }
     else for (const h of offs) out.push({off: h});
   }
@@ -719,10 +786,11 @@ function dayKind(n){
   if (ev.some(e => e.f.type === "H")) return "part";
   return ev.length ? "obs" : "";
 }
+function allNames(n){ const seen = new Set(), maj = [], min = []; for (const e of eventsOf(n, true)) { const nm = e.f ? fname(e.f) : (LANG === "ne" ? e.off[4] : e.off[3]); if (seen.has(nm)) continue; seen.add(nm); (e.f && isMin(e.f) ? min : maj).push(nm); } return {maj, min}; }
 function evNames(n){ const seen = new Set(), names = []; for (const e of eventsOf(n, false)) { const nm = e.f ? fname(e.f) : (LANG === "ne" ? e.off[4] : e.off[3]); if (!seen.has(nm)) { seen.add(nm); names.push(nm); } } return names; }
 function kindOf(e, y){
   if (e.off) return e.off[5] ? "part" : "hol";
-  if (e.f.type === "M") return "min";
+  if (isMin(e.f)) return "min";
   if (y === OFFICIAL_YEAR) return e.gov ? (e.gov[0][5] ? "part" : "hol") : "obs";
   return ({P:"hol",H:"part",O:"obs"})[e.f.type];
 }
@@ -730,6 +798,7 @@ function typeTag(e, y){
   if (e.off) return e.off[5] ? `<em class="tg part">${T("govPart")}: ${esc(e.off[5])} · ${ND(OFFICIAL_YEAR)}</em>` : `<em class="tg hol">${T("gov")} ${OFFICIAL_YEAR}</em>`;
   const t = e.f.type;
   if (t === "M") return `<em class="tg min">${T("minor")}</em>`;
+  if (t === "W") return `<em class="tg wd">${T("wday")}</em>`;
   if (y === OFFICIAL_YEAR) {
     if (e.gov) { const h = e.gov[0]; return h[5] ? `<em class="tg part">${T("govPart")}: ${esc(h[5])} · ${OFFICIAL_YEAR}</em>` : `<em class="tg hol">${T("gov")} ${OFFICIAL_YEAR}</em>`; }
     return `<em class="tg obs">${t==="O"?T("obs"):T("notList")}</em>`;
@@ -742,7 +811,7 @@ function gcalUrl(f, n){
   const det = `${LANG==="ne"?f.descNe:f.desc}\n\n${ME[bs.m-1]} ${bs.d}, ${bs.y} BS · https://santoshkumaradhikari.com.np/patro/`;
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(fname(f))}&dates=${ymd(a)}/${ymd(b)}&details=${encodeURIComponent(det)}&ctz=Asia/Kathmandu`;
 }
-const pageOf = f => f.type === "M" ? null : `/patro/festival/${f.key}/`;
+const pageOf = f => isMin(f) ? null : `/patro/festival/${f.key}/`;
 function eclText(e){
   const kind = e[1] === "s" ? T("eclSolar") : T("eclLunar"), sub = ({t:T("eclT"),p:T("eclP"),a:T("eclA"),n:T("eclN")})[e[2]];
   const et = h => h == null ? "—" : tm(e[0], h*60); return {title: `${kind} (${sub})`, sub: `${T("visible")} · ${et(e[4])} – ${et(e[5])} · ${T("mag")} ${e[6]}`};
@@ -759,13 +828,14 @@ function paintToday(){
   $("tEn").textContent = `${ME[b.m-1]} ${b.d}, ${b.y} BS · ${WEL[w]}, ${a.getUTCDate()} ${AM[a.getUTCMonth()]} ${a.getUTCFullYear()}`;
   $("tTi").textContent = `${p.np} · ${p.ns}`;
   $("tSun").textContent = `${T("sun")}${TZM==="loc"?" (Kathmandu)":""} ${tm(n, st[0])} · ${tm(n, st[1])}`;
-  const chips = [], names = evNames(n);
-  if (names.length) chips.push(`🎉 ${names.join(", ")}`); else if (w === 6) chips.push(T("sat"));
+  const chips = [], an = allNames(n), names = an.maj.concat(an.min);
+  if (names.length) chips.push(`🎉 ${names.join(" · ")}`); else if (w === 6) chips.push(T("sat"));
   const left = len(b.y, b.m) - b.d, mname = LANG === "ne" ? MN[b.m-1] : ME[b.m-1];
   chips.push(left ? T("left", {n: LANG==="ne"?ND(left):left, m: mname}) : T("lastDay", {m: mname}));
   const nx = nextHoliday(n); if (nx !== null) chips.push(T("nextHol", {n: LANG==="ne"?ND(nx-n):nx-n}));
-  $("tChips").innerHTML = chips.map(c => `<span class="chip">${esc(c)}</span>`).join("");
+  $("tChips").innerHTML = chips.map(c => `<span class="chip">${esc(c)}</span>`).join("") + `<span class="chip cgchip" id="tCg"></span>`; paintCg();
 }
+function paintCg(){ const el = $("tCg"); if (!el) return; const x = cgNow(); if (!x) { el.hidden = true; return; } el.hidden = false; el.className = "chip cgchip " + x.c[0][2]; el.textContent = `${T("cgNow")}: ${LANG==="ne"?x.c[0][1]:x.c[0][0]} · ${tmS(x.base, x.c[1])}–${tmS(x.base, x.c[2])}`; }
 function tick(){
   const now = new Date(), np = nepalNow(), f = (h,m,s) => [h,m,s].map(x => String(x).padStart(2,"0")).join(":");
   const npS = f(np.getUTCHours(), np.getUTCMinutes(), np.getUTCSeconds()), loS = f(now.getHours(), now.getMinutes(), now.getSeconds());
@@ -792,28 +862,66 @@ function render(){
   const lead = a1.getUTCDay();
   for (let i = 0; i < lead; i++) h += `<div class="day blank" aria-hidden="true"></div>`;
   for (let d = 1; d <= L; d++){
-    const n = first + d - 1, w = (lead + d - 1) % 7, kind = dayKind(n), names = evNames(n), t = tithiOf(n), ecl = ECLD[n];
-    const cls = ["day", w===6?"sat":"", kind, n===tn?"today":"", n===sel?"sel":"", (t===15||t===30)?"pa":"", ecl?"ecl":""].join(" ");
-    const lab = `${ME[vm-1]} ${d}, ${vy} BS, ${WEL[w]} ${nToAd(n).toISOString().slice(0,10)}, ${tithiName(t,false)}${names.length?", "+names.join(", "):""}${ecl?", eclipse":""}`;
-    h += `<button class="${cls}" data-n="${n}" aria-label="${esc(lab)}"><span class="n np">${ND(d)}</span><span class="a">${nToAd(n).getUTCDate()}</span><span class="ti np">${tithiName(t,true)}</span>${names.length?`<span class="h">${esc(names.join(" · "))}</span>`:""}${ecl?`<span class="eb" title="${esc(eclText(ecl[0]).title)}">◐</span>`:""}</button>`;
+    const n = first + d - 1, w = (lead + d - 1) % 7, kind = dayKind(n), nm = allNames(n), names = nm.maj, t = tithiOf(n), ecl = ECLD[n];
+    const cls = ["day", w===6?"sat":"", kind, n===tn?"today":"", n===sel?"sel":"", (t===15||t===30)?"pa":"", ecl?"ecl":"", nm.min.length?"hm":""].join(" ");
+    const lab = `${ME[vm-1]} ${d}, ${vy} BS, ${WEL[w]} ${nToAd(n).toISOString().slice(0,10)}, ${tithiName(t,false)}${names.length?", "+names.join(", "):""}${nm.min.length?", "+nm.min.join(", "):""}${ecl?", eclipse":""}`;
+    h += `<button class="${cls}" data-n="${n}" aria-label="${esc(lab)}"><span class="n np">${ND(d)}</span><span class="a">${nToAd(n).getUTCDate()}</span><span class="ti np">${tithiName(t,true)}</span>${names.length?`<span class="h">${esc(names.join(" · "))}</span>`:""}${nm.min.length?`<span class="mn">${esc(nm.min.join(" · "))}</span>`:""}${ecl?`<span class="eb" title="${esc(eclText(ecl[0]).title)}">◐</span>`:""}</button>`;
   }
   for (let i = 0, tr = (7 - (lead + L) % 7) % 7; i < tr; i++) h += `<div class="day blank" aria-hidden="true"></div>`;
   $("grid").innerHTML = h;
-  const list = [];
-  for (let n = first; n <= lastN; n++) { for (const e of eventsOf(n, true)) list.push(item(n, e, true)); for (const e of (ECLD[n]||[])) list.push(eclItem(n, e)); }
-  $("monthHol").innerHTML = list.length ? list.join("") : `<li class="none"><p class="empty">${T("noFest")}</p></li>`;
+  paintMonthList(first, lastN);
   showDetail(sel !== undefined && sel >= first && sel <= lastN ? sel : (tn >= first && tn <= lastN ? tn : first));
   paintYear();
+}
+/* ---------- Everything this month: summary, filters, one row per day ---------- */
+let mFilter = "all";
+const catOf = (e, y) => e.off || (e.gov && !isMin(e.f)) ? "hol" : e.f.type === "W" ? "world" : e.f.type === "M" ? "vrat" : (e.f.type === "P" || e.f.type === "H") && y !== OFFICIAL_YEAR ? "hol" : "fest";
+function paintMonthList(first, lastN){
+  const y = nToBs(first).y, num = x => LANG==="ne" ? ND(x) : x, rows = [], cnt = {hol:0, fest:0, vrat:0, world:0, ecl:0};
+  let sats = 0, holDays = 0; const ek = [], pu = [], au = [];
+  for (let n = first; n <= lastN; n++) {
+    const b = nToBs(n), a = nToAd(n), w = a.getUTCDay(), t = tithiOf(n), ev = eventsOf(n, true), ecl = ECLD[n] || [];
+    if (w === 6) sats++; if (dayKind(n) === "hol" && w !== 6) holDays++;
+    if (t === 11 || t === 26) ek.push(num(b.d)); if (t === 15) pu.push(num(b.d)); if (t === 30) au.push(num(b.d));
+    const parts = [];
+    for (const e of ev) { const c = catOf(e, y); cnt[c]++; if (mFilter !== "all" && mFilter !== c) continue;
+      const main = e.off ? (LANG==="ne"?e.off[4]:e.off[3]) : fname(e.f);
+      const desc = e.f && !isMin(e.f) ? `<p class="ds">${esc(LANG==="ne"?e.f.descNe:e.f.desc)}</p>` : "";
+      parts.push(`<div class="me ${kindOf(e, y)}"><b>${esc(main)}</b> ${typeTag(e, y)}${desc}</div>`); }
+    for (const e of ecl) { cnt.ecl++; if (mFilter === "all" || mFilter === "fest") { const x = eclText(e); parts.push(`<div class="me eclipse"><b>◐ ${esc(x.title)}</b><p class="ds">${esc(x.sub)}</p></div>`); } }
+    if (!parts.length) continue;
+    const k = dayKind(n) || (w === 6 ? "hol" : "");
+    rows.push(`<li class="${k}" data-go="${n}">${dtBox(n)}<div class="tx"><span class="mday">${LANG==="ne"?WN[w]:WEL[w]} · <span class="np">${tithiName(t,true)}</span>${LANG==="ne"?"":" ("+tithiName(t,false)+")"}</span>${parts.join("")}</div></li>`);
+  }
+  // summary
+  const p1 = panchang(first), p2 = panchang(lastN), s1 = sunTimes(first), s2 = sunTimes(lastN), dl = s => { const m = Math.round(s[1] - s[0]); return `${Math.floor(m/60)}h ${String(m%60).padStart(2,"0")}m`; };
+  const box = (k, v) => `<div><span>${T(k)}</span><b>${v}</b></div>`;
+  $("mGlance").innerHTML = `<h3 class="glh">${T("glance")}</h3><div class="pg mg">
+    ${box("lunarM", `${esc(LANG==="ne"?p1.np:p1.en)} → ${esc(LANG==="ne"?p2.np:p2.en)}`)}
+    ${box("nsM", `${esc(p1.ns.replace(/^नेपाल सम्वत् /,""))} → ${esc(p2.ns.replace(/^नेपाल सम्वत् /,""))}`)}
+    ${box("cntHol", `${num(holDays)} · ${T("cntSat")} ${num(sats)}`)}
+    ${box("cntFest", `${num(cnt.fest)} · ${T("cntVrat")} ${num(cnt.vrat)}`)}
+    ${box("ekad", ek.join(", ") || T("noneM"))}
+    ${box("purn", (pu.join(", ") || T("noneM")) + " · " + T("auns") + " " + (au.join(", ") || T("noneM")))}
+    ${box("sunR", `${tm(first, s1[0])} → ${tm(lastN, s2[0])}`)}
+    ${box("sunS", `${tm(first, s1[1])} → ${tm(lastN, s2[1])}`)}
+    ${box("dayLen", `${dl(s1)} → ${dl(s2)}`)}
+    ${box("ecls", cnt.ecl ? num(cnt.ecl) : T("noneM"))}
+  </div>`;
+  const fb = [["all","mAll",cnt.hol+cnt.fest+cnt.vrat+cnt.world+cnt.ecl],["hol","mHol",cnt.hol],["fest","mFest",cnt.fest+cnt.ecl],["vrat","mVrat",cnt.vrat],["world","mWorld",cnt.world]];
+  $("mFilt").innerHTML = fb.map(([k, l, c]) => `<button data-mf="${k}" aria-pressed="${mFilter===k}">${T(l)} <small>${num(c)}</small></button>`).join("");
+  $("monthHol").innerHTML = rows.length ? rows.join("") : `<li class="none"><p class="empty">${T(mFilter==="all"?"noFest":"nothing")}</p></li>`;
 }
 function dtBox(n){ const b = nToBs(n), a = nToAd(n); return `<div class="dt"><b class="np">${ND(b.d)}</b><span>${ME[b.m-1].slice(0,3)} · ${a.getUTCDate()} ${AM[a.getUTCMonth()].slice(0,3)}</span></div>`; }
 function item(n, e, withDesc){
   const y = nToBs(n).y, a = nToAd(n), k = kindOf(e, y);
   const main = e.off ? (LANG==="ne"?e.off[4]:e.off[3]) : fname(e.f), other = e.off ? (LANG==="ne"?e.off[3]:e.off[4]) : fother(e.f);
-  const desc = withDesc && e.f && e.f.type !== "M" ? `<p class="ds">${esc(LANG==="ne"?e.f.descNe:e.f.desc)}</p>` : "";
+  const desc = withDesc && e.f && !isMin(e.f) ? `<p class="ds">${esc(LANG==="ne"?e.f.descNe:e.f.desc)}</p>` : "";
   return `<li class="${k}" data-go="${n}">${dtBox(n)}<div class="tx"><b>${esc(main)}</b><span class="${LANG==="ne"?"":"np"}">${esc(other)} · ${LANG==="ne"?WN[a.getUTCDay()]:WEL[a.getUTCDay()]}</span>${typeTag(e, y)}${desc}</div></li>`;
 }
 function eclItem(n, e){ const x = eclText(e); return `<li class="eclipse" data-go="${n}">${dtBox(n)}<div class="tx"><b>◐ ${esc(x.title)}</b><span>${esc(x.sub)}</span></div></li>`; }
 function showDetail(n){
+  const cgCur = cgNow();
   const b = nToBs(n), a = nToAd(n), w = a.getUTCDay(), tn = todayN(), p = panchang(n), D = details(n), ev = eventsOf(n, true), ecl = ECLD[n] || [];
   const diff = n - tn, num = x => LANG==="ne"?ND(x):x;
   const rel = diff === 0 ? T("today") : diff === 1 ? T("tomorrow") : diff === -1 ? T("yesterday") : diff > 0 ? T("inDays",{n:num(diff)}) : T("ago",{n:num(-diff)});
@@ -833,7 +941,13 @@ function showDetail(n){
       <div><span>${T("sun")}</span><b>${tm(n, D.st[0])} · ${tm(n, D.st[1])}</b></div>
       <div><span>${T("moon")}</span><b>${D.moon[0]?npTime(D.moon[0], n):"—"} · ${D.moon[1]?npTime(D.moon[1], n):"—"}</b></div>
       <div><span>${T("rahu")}</span><b>${tm(n, D.rahu[0])} – ${tm(n, D.rahu[1])}</b></div>
+      <div><span>${T("gulika")}</span><b>${tm(n, D.gulika[0])} – ${tm(n, D.gulika[1])}</b></div>
+      <div><span>${T("yama")}</span><b>${tm(n, D.yama[0])} – ${tm(n, D.yama[1])}</b></div>
+      <div><span>${T("abhijit")}</span><b>${tm(n, D.abhijit[0])} – ${tm(n, D.abhijit[1])}</b></div>
     </div>
+    <div class="cgw"><h3>${T("cgh")} <span class="np">· चौघडिया</span></h3><div class="cgt">
+      ${[["cgDay", D.cg.day, 0], ["cgNight", D.cg.night, 0]].map(([k, list]) => `<div><b class="cgh">${k==="cgDay"?"☀":"☾"} ${T(k)}</b>${list.map(c => `<div class="cg ${c[0][2]}${cgCur && cgCur.base === n && Math.abs(cgCur.c[1] - c[1]) < 0.01 ? " now" : ""}"><span>${tmS(n, c[1])}–${tmS(n, c[2])}</span><i>${LANG==="ne"?c[0][1]:c[0][0]}</i></div>`).join("")}</div>`).join("")}
+    </div><p class="cgnote">${T("cgNote")}</p></div>
     <p class="tznote">🕒 ${T("timesIn")}: ${esc(tzLabel())} · Kathmandu</p>
     ${fest ? `<div class="fx">${fest}</div>` : (w===6 ? `<div class="fx"><div class="fe hol"><b>${T("sat")}</b></div></div>` : "")}`;
 }
@@ -915,7 +1029,7 @@ const years = []; for (let y = Y0; y <= Y1; y++) years.push(`<option value="${y}
 $("selY").innerHTML = years.join(""); $("cY").innerHTML = years.join("");
 const months = MN.map((m,i) => `<option value="${i+1}">${m} · ${ME[i]}</option>`).join("");
 $("selM").innerHTML = months; $("cM").innerHTML = months;
-function fillFinder(){ const keep = $("fSel").value; $("fSel").innerHTML = FE.map((f,i) => [fname(f), i, f.type]).filter(x => x[2] !== "M" || /Ekadashi|एकादशी/.test(x[0])).sort((a,b) => a[0].localeCompare(b[0])).map(([nm,i]) => `<option value="${i}">${esc(nm)}</option>`).join(""); $("fSel").value = keep || FE.findIndex(f => f.key === "dashami"); }
+function fillFinder(){ const keep = $("fSel").value; $("fSel").innerHTML = FE.map((f,i) => [fname(f), i, f.type]).filter(x => (x[2] !== "M" && x[2] !== "W") || /Ekadashi|एकादशी/.test(x[0])).sort((a,b) => a[0].localeCompare(b[0])).map(([nm,i]) => `<option value="${i}">${esc(nm)}</option>`).join(""); $("fSel").value = keep || FE.findIndex(f => f.key === "dashami"); }
 $("selY").onchange = () => go(+$("selY").value, vm);
 $("selM").onchange = () => go(vy, +$("selM").value);
 $("prev").onclick = () => step(-1); $("next").onclick = () => step(1);
@@ -923,6 +1037,7 @@ $("goToday").onclick = () => { const b = nToBs(todayN()); sel = todayN(); go(b.y
 $("grid").addEventListener("click", e => { const c = e.target.closest(".day[data-n]"); if (!c) return; sel = +c.dataset.n; render(); openSheet(); });
 $("mtabs").addEventListener("click", e => { const b = e.target.closest("button[data-t]"); if (!b) return; closeSheet(); setTab(b.dataset.t); scrollTo({top:0, behavior:"smooth"}); });
 $("scrim").onclick = closeSheet;
+$("mFilt").addEventListener("click", e => { const b = e.target.closest("[data-mf]"); if (!b) return; mFilter = b.dataset.mf; const f = bsToN(vy, vm, 1); paintMonthList(f, f + len(vy, vm) - 1); });
 document.addEventListener("click", e => { if (e.target.closest("[data-close]")) closeSheet(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 MOB.addEventListener && MOB.addEventListener("change", () => { if (!MOB.matches) closeSheet(); });
@@ -954,7 +1069,7 @@ addEventListener("hashchange", () => { const h = location.hash.match(/^#(\d{4})-
 $("tzNp").setAttribute("aria-pressed", TZM === "np"); $("tzLoc").setAttribute("aria-pressed", TZM === "loc");
 paintToday(); paintNext(); paintFinder(); paintTheme(); tick();
 paintToday.n = todayN();
-setInterval(() => { tick(); const n = todayN(); if (n !== paintToday.n) { paintToday.n = n; paintToday(); paintNext(); } }, 1000);
+setInterval(() => { tick(); if (Date.now() % 30000 < 1000) paintCg(); const n = todayN(); if (n !== paintToday.n) { paintToday.n = n; paintToday(); paintNext(); } }, 1000);
 </script>
 <script src="/app/inapp.js"></script>
 <script src="/analytics.js" defer></script>
