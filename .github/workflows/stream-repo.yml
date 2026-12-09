@@ -1,0 +1,68 @@
+# Builds the Nepal Stream extensions in stream-repo/ and publishes them to the "stream-builds" branch.
+# The app reads them through https://santoshkumaradhikari.com.np/stream/repo.json
+name: Nepal Stream extensions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'stream-repo/**'
+      - '.github/workflows/stream-repo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stream-repo
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build extensions
+        working-directory: stream-repo
+        run: |
+          chmod +x gradlew
+          ./gradlew make makePluginsJson --stacktrace
+
+      - name: Collect the .cs3 files and plugins.json
+        run: |
+          mkdir -p out
+          cp stream-repo/*/build/*.cs3 out/
+          cp stream-repo/build/plugins.json out/
+          python3 - <<'PY'
+          import json, os
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = f"https://raw.githubusercontent.com/{repo}/stream-builds/"
+          plugins = json.load(open("out/plugins.json"))
+          for p in plugins:
+              p["url"] = base + os.path.basename(p["url"])
+              p["repositoryUrl"] = f"https://github.com/{repo}/tree/main/stream-repo"
+          json.dump(plugins, open("out/plugins.json", "w"), indent=2, ensure_ascii=False)
+          print(len(plugins), "extensions")
+          PY
+          ls -la out
+
+      - name: Publish to the stream-builds branch
+        run: |
+          cd out
+          git init -q -b stream-builds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Build ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" stream-builds
