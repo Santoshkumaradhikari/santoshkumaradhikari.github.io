@@ -13,6 +13,12 @@ public class TabWebView extends WebView {
 
     public TabWebView(Context c) { super(c); }
 
+    /** Switching to another tab hides this one; while it plays, the engine is told it is still visible. */
+    @Override
+    protected void onVisibilityChanged(android.view.View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, keepVisible && visibility != VISIBLE ? VISIBLE : visibility);
+    }
+
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(keepVisible && visibility != VISIBLE ? VISIBLE : visibility);

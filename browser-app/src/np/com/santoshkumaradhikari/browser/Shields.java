@@ -38,8 +38,31 @@ public final class Shields {
             {"oisd", "OISD small", "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt", "GPL-3.0", "hosts"},
             {"adaway", "AdAway default hosts", "https://adaway.org/hosts.txt", "CC BY 3.0", "hosts"},
             {"anudeep", "AdServers by anudeepND", "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt", "MIT", "hosts"},
+            // Extreme level only
+            {"agdns", "AdGuard DNS filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_15_DnsFilter/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agtrack", "AdGuard Tracking Protection", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_3_Spyware/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agsocial", "AdGuard Social media", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_4_Social/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agcookies", "AdGuard Cookie Notices", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_18_Annoyances_Cookies/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agpopups", "AdGuard Popups", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_19_Annoyances_Popups/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agappbanners", "AdGuard Mobile App Banners", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_20_Annoyances_MobileApp/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agother", "AdGuard Other Annoyances", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_21_Annoyances_Other/filter.txt", "GPL-3.0", "abp", "x"},
+            {"agwidgets", "AdGuard Widgets", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_22_Annoyances_Widgets/filter.txt", "GPL-3.0", "abp", "x"},
     };
-    public static final int MAXIMUM = 3;
+    public static final int MAXIMUM = 3, EXTREME = 4;
+
+    static boolean extremeOnly(String[] l) { return l.length > 5 && "x".equals(l[5]); }
+
+    /** Extreme level: also blocks other companies' servers whose name starts with a clear ad or tracking word
+     *  (ads.example.com, pagead2..., tracker...). A few sites may break; turn Shields off for them. */
+    static final java.util.Set<String> AD_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "ad", "ads", "adserver", "adservice", "adservices", "adsrv", "adx", "adtech", "pagead", "pagead2", "ads-api",
+            "track", "tracker", "tracking", "pixel", "analytics", "metrics", "telemetry", "beacon", "stats", "doubleclick", "banners"));
+
+    public static boolean adWordHost(String host) {
+        if (host == null) return false;
+        int d = host.indexOf('.');
+        return d > 0 && AD_WORDS.contains(host.substring(0, d));
+    }
 
     static volatile long[] dom = new long[0];                  // sorted fingerprints of blocked domains
     static volatile Set<String> allow = new HashSet<String>();   // sites where Shields are off (replaced, never changed in place: safe across threads)
@@ -74,7 +97,7 @@ public final class Shields {
     /** 0 Off, 1 Standard, 2 Aggressive, 3 Maximum. Version 1.0 had an on/off switch called "shields". */
     public static int level(Context c) {
         SharedPreferences p = prefs(c);
-        return Math.max(0, Math.min(MAXIMUM, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
+        return Math.max(0, Math.min(EXTREME, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
     }
 
     /** Growable list of domain fingerprints, sorted and de-duplicated at the end. */
@@ -304,6 +327,11 @@ public final class Shields {
     /** Maximum level: downloads every list that is missing (or older than a week when update is true), then reloads once.
      *  progress gets (done, total) after each list. Returns how many lists failed. */
     public static int downloadAll(Context c, boolean update, Progress progress) {
+        return downloadAll(c, update, progress, level(c) >= EXTREME);
+    }
+
+    /** extreme = also the Extreme-level lists. */
+    public static int downloadAll(Context c, boolean update, Progress progress, boolean extreme) {
         if (busy) return 0;
         busy = true;
         int failed = 0, done = 0;
@@ -311,6 +339,7 @@ public final class Shields {
             java.util.List<String> want = new java.util.ArrayList<String>();
             long week = 7L * 24 * 3600 * 1000;
             for (String[] l : LISTS) {
+                if (extremeOnly(l) && !extreme) continue;
                 boolean have = has(c, l[0]);
                 if (!have || (update && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
             }

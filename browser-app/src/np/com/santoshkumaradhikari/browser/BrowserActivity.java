@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.5.3";
+    public static final String VERSION = "1.6.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -93,7 +93,9 @@ public class BrowserActivity extends Activity {
     long leftPipAt = 0;
     boolean lowRam = false;
     AppLock lock;                    // PIN screen (first PIN 2047)
-    boolean safeStart = false;          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
+    boolean safeStart = false;
+    boolean visibleNow = false;      // between onStart and onStop (Android lets us start the media service then)
+    Tab audioTab;                    // tab playing sound that the page helper cannot see (a video inside another site's player)          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
     android.content.BroadcastReceiver pipRx;
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.PIP_BUTTON";
     WebChromeClient.CustomViewCallback customCb;
@@ -140,6 +142,7 @@ public class BrowserActivity extends Activity {
         level = Shields.level(this);
         placeBar();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
+        content.postDelayed(audioCheck, 30000);
         try {
             lock = new AppLock(this, "Nepal Browser", "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
             lock.simple = safeStart;
@@ -210,6 +213,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        bgOnLeave();                         // still on screen: Android allows starting the media service now
         saveSession();
         prefs().edit().putLong("stat_blocked", statBlocked).putLong("stat_popups", statPopups).putLong("stat_https", statHttps).putLong("stat_params", statParams).apply();
         CookieManager.getInstance().flush();
@@ -218,6 +222,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        visibleNow = true;
         if (lock != null) lock.onStart();
     }
 
@@ -232,6 +237,8 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        visibleNow = false;
+        bgOnLeave();                         // before Android tells the pages they are hidden
         if (lock != null) lock.onStop();
         // The floating window was closed (swiped away or X): stop the video, as Android asks.
         // Not when the screen just turned off: then it keeps playing.
@@ -240,7 +247,7 @@ public class BrowserActivity extends Activity {
         if (leftPipAt > 0 && System.currentTimeMillis() - leftPipAt < 2000 && screenOn) mediaCmd("pause");
         leftPipAt = 0;
         // Not playing in the background: let the page know it is hidden, as normal
-        if (mediaTab != null && !(mediaPlaying && on("bg_play", true))) keep(mediaTab, false);
+        if (mediaTab != null && mediaTab != audioTab && !(mediaPlaying && on("bg_play", true))) keep(mediaTab, false);
     }
 
     @Override
@@ -417,12 +424,20 @@ public class BrowserActivity extends Activity {
     }
 
     void select(Tab t) {
+        Tab prev = cur;
+        try {
+            // Background play inside the browser: the tab you leave keeps playing
+            if (prev != null && prev != t && !prev.home && on("bg_play", true)) {
+                if (prev == mediaTab && mediaPlaying) keep(prev, true);
+                else if (mediaTab == null && audioActive()) { audioTab = prev; keep(prev, true); }
+            }
+        } catch (Throwable e) { problem("tab switch", e); }
         cur = t;
         if (t.pending != null) { String p = t.pending; t.pending = null; load(t, p); }
         for (Tab x : tabs) {
             x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
             // Battery saver: tabs you are not looking at sleep (animations and timers pause)
-            if (x != t && on("sleep_tabs", true) && !(x == mediaTab && mediaPlaying)) x.web.onPause(); else x.web.onResume();
+            if (x != t && on("sleep_tabs", true) && !(x == mediaTab && mediaPlaying) && x != audioTab) x.web.onPause(); else x.web.onResume();
         }
         if (t.home) showPanel("home"); else hidePanel();
         updateBar();
@@ -438,6 +453,7 @@ public class BrowserActivity extends Activity {
             while (closed.size() > 10) closed.remove(closed.size() - 1);
         }
         if (t == mediaTab) mediaGone(t);
+        if (t == audioTab) { audioTab = null; if (mediaTab == null) MediaService.stop(this); }
         content.removeView(t.web);
         t.web.destroy();
         if (tabs.isEmpty()) newTab(null, false, true);
@@ -567,6 +583,48 @@ public class BrowserActivity extends Activity {
 
     // ================= video and music: picture-in-picture and background play =================
 
+    /** Sound is playing on this phone (used for videos inside other sites' players, which the page helper cannot see). */
+    boolean audioActive() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            return am != null && am.isMusicActive();
+        } catch (Throwable e) { return false; }
+    }
+
+    /** Leaving the app (Home, another app, screen off) while something plays: keep it playing. */
+    void bgOnLeave() {
+        try {
+            if (!on("bg_play", true) || isFinishing()) return;
+            if (mediaTab != null && mediaPlaying) {
+                keep(mediaTab, true);
+                String site = mediaTab.host == null ? "" : Shields.site(mediaTab.host);
+                MediaService.update(this, mediaTab.title == null || mediaTab.title.length() == 0 ? site : mediaTab.title, site, true, true);
+                return;
+            }
+            if (mediaTab == null && audioActive()) {
+                Tab t = audioTab != null ? audioTab : cur;
+                if (t == null || t.home) return;
+                audioTab = t;
+                keep(t, true);
+                String site = t.host == null ? "" : Shields.site(t.host);
+                MediaService.update(this, t.title == null || t.title.length() == 0 ? site : t.title, site, true, true);
+            }
+        } catch (Throwable e) { problem("background play", e); }
+    }
+
+    /** Every 30 s: a video inside another site's player stopped? Then let that tab rest again. */
+    final Runnable audioCheck = new Runnable() { public void run() {
+        try {
+            if (audioTab != null && audioTab != mediaTab && !audioActive()) {
+                Tab t = audioTab;
+                audioTab = null;
+                if (t != cur) keep(t, false);
+                if (mediaTab == null) MediaService.update(BrowserActivity.this, MediaService.title, MediaService.site, false, false);
+            }
+        } catch (Throwable ignored) { }
+        if (inst == BrowserActivity.this && content != null) content.postDelayed(this, 30000);
+    } };
+
     /** Adds the media helper to the page (once per page; safe to call again). */
     void injectMedia(WebView v) {
         try {
@@ -607,7 +665,7 @@ public class BrowserActivity extends Activity {
         if (bg) {
             if (playing) askNotifications();
             String site = t.host == null ? "" : Shields.site(t.host);
-            MediaService.update(this, title == null || title.length() == 0 ? site : title, site, playing, !isFinishing() && hasWindowFocus());
+            MediaService.update(this, title == null || title.length() == 0 ? site : title, site, playing, visibleNow && !isFinishing());
         }
         updatePip();
     }
@@ -625,8 +683,8 @@ public class BrowserActivity extends Activity {
     /** A button in the notification, lock screen, headphones or floating window. */
     void mediaCmd(final String cmd) {
         ui(new Runnable() { public void run() {
-            Tab t = mediaTab;
-            if (t == null) return;
+            Tab t = mediaTab != null ? mediaTab : audioTab;
+            if (t == null) { if ("stop".equals(cmd)) MediaService.stop(BrowserActivity.this); return; }
             String js = "play".equals(cmd) ? "play()" : "pause".equals(cmd) || "stop".equals(cmd) ? "pause()"
                     : "back".equals(cmd) ? "seek(-10)" : "fwd".equals(cmd) ? "seek(10)" : "toggle()";
             t.web.evaluateJavascript("window.__nbMedia&&__nbMedia." + js, null);
@@ -719,7 +777,7 @@ public class BrowserActivity extends Activity {
         if (level < Shields.MAXIMUM || t.host == null || !Shields.onFor(this, t.host)) return;
         Filters f = Filters.cur;
         if (f.isEmpty() || f.pageAllowed(t.host.toLowerCase())) return;
-        String js = f.hideScript(t.host.toLowerCase(), !lowRam);
+        String js = f.hideScript(t.host.toLowerCase(), !lowRam || level >= Shields.EXTREME);
         if (js != null) try { v.evaluateJavascript(js, null); } catch (Exception ignored) { }
     }
 
@@ -952,6 +1010,7 @@ public class BrowserActivity extends Activity {
                 String url = r.getUrl().toString().toLowerCase();
                 if (block) block = !f.allowed(url, h, page, third);
                 else block = f.check(url, h, page, third) > 0;
+                if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
             }
             if (!block) return null;
             t.blocked++;
@@ -1494,6 +1553,24 @@ public class BrowserActivity extends Activity {
     }
 
     public class Bridge {
+        // ---- battery saver (Settings) ----
+        @JavascriptInterface public boolean batteryFree() {
+            try {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                return Build.VERSION.SDK_INT < 23 || pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+            } catch (Throwable e) { return true; }
+        }
+        @JavascriptInterface public void openBattery() {
+            ui(new Runnable() { public void run() {
+                try {
+                    Intent i = new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Exception e) {
+                    try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser → Battery → Unrestricted"); }
+                }
+            } });
+        }
+
         // ---- app lock (Settings) ----
         @JavascriptInterface public String lockInfo() { return AppLock.enabled(BrowserActivity.this) ? "1" : "0"; }
         @JavascriptInterface public String lockSet(String pin, boolean on) { return AppLock.setOn(BrowserActivity.this, pin, on); }
@@ -1643,7 +1720,7 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface public void setLevel(final int lv) {
             ui(new Runnable() { public void run() {
-                level = Math.max(0, Math.min(Shields.MAXIMUM, lv));
+                level = Math.max(0, Math.min(Shields.EXTREME, lv));
                 prefs().edit().putInt("level", level).apply();
                 if (level >= Shields.MAXIMUM) getAllLists();
                 if (cur != null && !cur.home) { cur.blocked = 0; cur.web.reload(); }
@@ -1702,6 +1779,7 @@ public class BrowserActivity extends Activity {
 
     void burnAll() {
         if (mediaTab != null) mediaGone(mediaTab);
+        audioTab = null;
         for (Tab t : new ArrayList<Tab>(tabs)) { tabs.remove(t); content.removeView(t.web); t.web.clearCache(true); t.web.clearHistory(); t.web.destroy(); }
         CookieManager.getInstance().removeAllCookies(null);
         CookieManager.getInstance().flush();
