@@ -2,6 +2,8 @@ package np.com.santoshkumaradhikari.browser;
 
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.PendingIntent;
+import android.os.PowerManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -64,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.4.0";
+    public static final String VERSION = "1.4.1";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -81,6 +83,16 @@ public class BrowserActivity extends Activity {
     FrameLayout content, full;
     View bar, main;
     View customView;
+    static volatile BrowserActivity inst;   // for the media notification's buttons
+
+    // ---- media playing in a page (for picture-in-picture and background play) ----
+    Tab mediaTab;                    // tab whose page reported a video or song
+    boolean mediaPlaying, mediaVideo;
+    int mediaW = 16, mediaH = 9;
+    boolean inPip = false, askedNotif = false;
+    long leftPipAt = 0;              // when the floating window last closed or expanded
+    android.content.BroadcastReceiver pipRx;
+    static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.PIP_BUTTON";
     WebChromeClient.CustomViewCallback customCb;
     ValueCallback<Uri[]> fileCb;
     long statBlocked, statPopups, statHttps, statParams;
@@ -105,6 +117,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        inst = this;
         setContentView(getResources().getIdentifier("main", "layout", getPackageName()));
         main = findViewById(id("main"));
         bar = findViewById(id("bar"));
@@ -120,6 +133,7 @@ public class BrowserActivity extends Activity {
         statParams = prefs().getLong("stat_params", 0);
         level = Shields.level(this);
         placeBar();
+        registerPipButtons();
 
         new Thread(new Runnable() { public void run() {
             Shields.load(BrowserActivity.this);
@@ -210,7 +224,29 @@ public class BrowserActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        leftPipAt = 0;                      // expanded back to full screen: keep playing
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // The floating window was closed (swiped away or X): stop the video, as Android asks.
+        // Not when the screen just turned off: then it keeps playing.
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        boolean screenOn = pm == null || pm.isInteractive();
+        if (leftPipAt > 0 && System.currentTimeMillis() - leftPipAt < 2000 && screenOn) mediaCmd("pause");
+        leftPipAt = 0;
+        // Not playing in the background: let the page know it is hidden, as normal
+        if (mediaTab != null && !(mediaPlaying && on("bg_play", true))) ((TabWebView) mediaTab.web).keepVisible = false;
+    }
+
+    @Override
     protected void onDestroy() {
+        inst = null;
+        MediaService.stop(this);
+        if (pipRx != null) try { unregisterReceiver(pipRx); } catch (Exception ignored) { }
         if (isFinishing() && on("clear_on_exit", false)) clearData(true, true, true);
         for (Tab t : tabs) t.web.destroy();
         panel.destroy();
@@ -240,7 +276,7 @@ public class BrowserActivity extends Activity {
     Tab newTab(String address, boolean priv, boolean select) {
         final Tab t = new Tab();
         t.priv = priv;
-        t.web = new WebView(this);
+        t.web = new TabWebView(this);
         setup(t);
         content.addView(t.web, content.indexOfChild(panel));
         t.web.setVisibility(View.GONE);
@@ -267,10 +303,11 @@ public class BrowserActivity extends Activity {
         for (Tab x : tabs) {
             x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
             // Battery saver: tabs you are not looking at sleep (animations and timers pause)
-            if (x != t && on("sleep_tabs", true)) x.web.onPause(); else x.web.onResume();
+            if (x != t && on("sleep_tabs", true) && !(x == mediaTab && mediaPlaying)) x.web.onPause(); else x.web.onResume();
         }
         if (t.home) showPanel("home"); else hidePanel();
         updateBar();
+        updatePip();
     }
 
     void closeTab(Tab t) {
@@ -281,6 +318,7 @@ public class BrowserActivity extends Activity {
             closed.add(0, new String[]{t.url, t.title});
             while (closed.size() > 10) closed.remove(closed.size() - 1);
         }
+        if (t == mediaTab) mediaGone(t);
         content.removeView(t.web);
         t.web.destroy();
         if (tabs.isEmpty()) newTab(null, false, true);
@@ -323,6 +361,8 @@ public class BrowserActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, !on("block_3p", true));
         w.setWebViewClient(new Client(t));
         w.setWebChromeClient(new Chrome(t));
+        // Only reports "a video/song is playing or paused" from the page; it cannot read or change anything else.
+        w.addJavascriptInterface(new MediaBridge(t), "NBMedia");
         w.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) { return longPress(t); }
         });
@@ -404,6 +444,150 @@ public class BrowserActivity extends Activity {
 
     static boolean isLocal(String h) {
         return h.equals("localhost") || h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("127.") || h.endsWith(".local");
+    }
+
+    // ================= video and music: picture-in-picture and background play =================
+
+    /** Adds the media helper to the page (once per page; safe to call again). */
+    void injectMedia(WebView v) {
+        try {
+            v.evaluateJavascript(Extras.MEDIA_JS, null);
+            if (on("bg_play", true)) v.evaluateJavascript(Extras.BG_JS, null);
+        } catch (Exception ignored) { }
+    }
+
+    /** Receives "playing / paused" from a page. It can only report state; it cannot read or change anything else. */
+    class MediaBridge {
+        final Tab t;
+        MediaBridge(Tab t) { this.t = t; }
+        @JavascriptInterface public void state(final String s, final String title) {
+            ui(new Runnable() { public void run() { onMedia(t, s, title); } });
+        }
+    }
+
+    /** s = "has,playing,isVideo,width,height" */
+    void onMedia(Tab t, String s, String title) {
+        if (!tabs.contains(t)) return;
+        String[] p = s == null ? new String[0] : s.split(",");
+        if (p.length < 5) return;
+        boolean has = "1".equals(p[0]), playing = "1".equals(p[1]), video = "1".equals(p[2]);
+        int w = 0, h = 0;
+        try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
+        if (!has) { if (t == mediaTab) mediaGone(t); return; }
+        if (mediaTab != null && mediaTab != t) {
+            if (!playing) return;                                   // another tab's paused video does not take over
+            ((TabWebView) mediaTab.web).keepVisible = false;
+            mediaTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pause()", null);   // one thing plays at a time
+        }
+        mediaTab = t;
+        mediaPlaying = playing;
+        mediaVideo = video;
+        if (w > 0 && h > 0) { mediaW = w; mediaH = h; }
+        boolean bg = on("bg_play", true);
+        ((TabWebView) t.web).keepVisible = playing && bg;
+        if (bg) {
+            if (playing) askNotifications();
+            String site = t.host == null ? "" : Shields.site(t.host);
+            MediaService.update(this, title == null || title.length() == 0 ? site : title, site, playing, !isFinishing() && hasWindowFocus());
+        }
+        updatePip();
+    }
+
+    /** The page with the video was closed or left. */
+    void mediaGone(Tab t) {
+        if (t != mediaTab) return;
+        try { ((TabWebView) t.web).keepVisible = false; } catch (Exception ignored) { }
+        mediaTab = null;
+        mediaPlaying = mediaVideo = false;
+        MediaService.stop(this);
+        updatePip();
+    }
+
+    /** A button in the notification, lock screen, headphones or floating window. */
+    void mediaCmd(final String cmd) {
+        ui(new Runnable() { public void run() {
+            Tab t = mediaTab;
+            if (t == null) return;
+            String js = "play".equals(cmd) ? "play()" : "pause".equals(cmd) || "stop".equals(cmd) ? "pause()"
+                    : "back".equals(cmd) ? "seek(-10)" : "fwd".equals(cmd) ? "seek(10)" : "toggle()";
+            t.web.evaluateJavascript("window.__nbMedia&&__nbMedia." + js, null);
+            if ("stop".equals(cmd)) { ((TabWebView) t.web).keepVisible = false; MediaService.stop(BrowserActivity.this); }
+        } });
+    }
+
+    /** Android 13+: the media notification needs permission; asked once, the first time something plays. */
+    void askNotifications() {
+        if (askedNotif || Build.VERSION.SDK_INT < 33) return;
+        askedNotif = true;
+        if (prefs().getBoolean("asked_notif", false)) return;
+        try {
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+                prefs().edit().putBoolean("asked_notif", true).apply();
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 31);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** A video is playing (or full screen) and the person allows the floating window. */
+    boolean pipWanted() {
+        if (Build.VERSION.SDK_INT < 24 || !on("pip", true)) return false;
+        return customView != null || (mediaTab != null && mediaTab == cur && mediaPlaying && mediaVideo);
+    }
+
+    boolean enterPip() {
+        if (Build.VERSION.SDK_INT < 24) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 26) return enterPictureInPictureMode(pipParams());
+            enterPictureInPictureMode();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Shape of the floating window (the video's own shape, within Android's limits) and its buttons. */
+    android.app.PictureInPictureParams pipParams() {
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder();
+        int w = mediaW, h = mediaH;
+        if (customView != null && (w <= 0 || h <= 0)) { w = 16; h = 9; }
+        double r = h > 0 ? (double) w / h : 16.0 / 9;
+        if (r > 2.39) { w = 239; h = 100; } else if (r < 1 / 2.39) { w = 100; h = 239; }
+        b.setAspectRatio(new android.util.Rational(w, h));
+        java.util.ArrayList<android.app.RemoteAction> acts = new java.util.ArrayList<android.app.RemoteAction>();
+        acts.add(pipButton("ic_back10", "Back 10 seconds", "back", 51));
+        acts.add(pipButton(mediaPlaying || mediaTab == null ? "ic_pause" : "ic_play", mediaPlaying || mediaTab == null ? "Pause" : "Play", "toggle", 52));
+        acts.add(pipButton("ic_fwd10", "Forward 10 seconds", "fwd", 53));
+        b.setActions(acts);
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setAutoEnterEnabled(pipWanted());       // Home button or gesture: Android opens the floating window by itself
+            b.setSeamlessResizeEnabled(false);       // video: no blurry stretch while resizing
+        }
+        return b.build();
+    }
+
+    android.app.RemoteAction pipButton(String icon, String label, String cmd, int code) {
+        Intent i = new Intent(PIP_ACTION).setPackage(getPackageName()).putExtra("cmd", cmd);
+        int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(this, code, i, fl);
+        return new android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, Res.id(this, "drawable", icon)), label, label, pi);
+    }
+
+    void updatePip() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
+    }
+
+    void registerPipButtons() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        pipRx = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context c, Intent i) {
+                String cmd = i == null ? null : i.getStringExtra("cmd");
+                if (cmd != null) mediaCmd(cmd);
+            }
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter(PIP_ACTION);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipRx, f, 4);     // 4 = RECEIVER_NOT_EXPORTED: only our own buttons
+            else registerReceiver(pipRx, f);
+        } catch (Exception ignored) { }
     }
 
     /** Maximum level: ad boxes named by the downloaded filter lists are hidden on this page. */
@@ -685,6 +869,7 @@ public class BrowserActivity extends Activity {
         public void onPageStarted(WebView v, String u, Bitmap icon) {
             if (u.startsWith("about:blank") && t.home) return;
             if (googleSignIn(u)) { v.stopLoading(); signInHelp(t, u); if (v.canGoBack()) v.goBack(); return; }
+            if (t == mediaTab) mediaGone(t);        // a new page: the old video is gone
             String h = Uri.parse(u).getHost();
             if (h != null && !h.equals(t.host)) t.blocked = 0;
             t.host = h;
@@ -695,12 +880,13 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onPageCommitVisible(WebView v, String u) {
-            if (!t.home && u.startsWith("http")) hideAds(v, t);
+            if (!t.home && u.startsWith("http")) { hideAds(v, t); injectMedia(v); }
         }
 
         @Override
         public void onPageFinished(WebView v, String u) {
             if (t.home) return;
+            if (u.startsWith("http")) injectMedia(v);
             if (t.errorPage) { t.errorPage = false; if (t == cur) { updateBar(); progress.setVisibility(View.GONE); } return; }
             t.canBack = v.canGoBack();
             t.canFwd = v.canGoForward();
@@ -731,7 +917,7 @@ public class BrowserActivity extends Activity {
         public void doUpdateVisitedHistory(WebView v, String u, boolean reload) {
             t.canBack = v.canGoBack();
             t.canFwd = v.canGoForward();
-            if (u.startsWith("http")) { t.url = u; if (t == cur && !url.hasFocus()) showUrl(); }
+            if (u.startsWith("http")) { t.url = u; if (t == cur && !url.hasFocus()) showUrl(); injectMedia(v); }
         }
 
         void fallBack() {
@@ -823,6 +1009,7 @@ public class BrowserActivity extends Activity {
             main.setVisibility(View.GONE);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            updatePip();
         }
 
         @Override
@@ -839,6 +1026,7 @@ public class BrowserActivity extends Activity {
         if (customCb != null) customCb.onCustomViewHidden();
         customCb = null;
         updateBar();
+        updatePip();
     }
 
     @Override
@@ -952,12 +1140,30 @@ public class BrowserActivity extends Activity {
         else if ("download".equals(what)) download(u, null, null, null);
     }
 
-    /** Leaving the app while a video is full screen: keep watching in a small floating window. */
+    /** Leaving the app (Home button or gesture) while a video plays: keep watching in a small floating window.
+     *  Android 12 and newer do this by themselves (auto-enter, set in updatePip); older versions need this call. */
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (customView != null && Build.VERSION.SDK_INT >= 24 && on("pip", true)) {
-            try { enterPictureInPictureMode(); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT < 31 && pipWanted()) enterPip();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean pip) {
+        super.onPictureInPictureModeChanged(pip);
+        inPip = pip;
+        if (pip) {
+            leftPipAt = 0;
+            hidePanel();
+            bar.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
+            // A video that is not full screen: make it fill the small window (the page is put back afterwards)
+            if (customView == null && mediaTab != null) mediaTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(true)", null);
+        } else {
+            leftPipAt = System.currentTimeMillis();
+            bar.setVisibility(View.VISIBLE);
+            if (mediaTab != null) mediaTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(false)", null);
+            updateBar();
         }
     }
 
@@ -1139,8 +1345,8 @@ public class BrowserActivity extends Activity {
         b.append("]}");
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
-                "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing"};
-        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true};
+                "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play"};
+        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100)).append('}');
         b.append(",\"speaking\":").append(tts != null && tts.isSpeaking());
@@ -1219,6 +1425,11 @@ public class BrowserActivity extends Activity {
                 if ("safe_browsing".equals(key) && Build.VERSION.SDK_INT >= 26) for (Tab t : tabs) t.web.getSettings().setSafeBrowsingEnabled(v);
                 if ("bar_bottom".equals(key)) placeBar();
                 if ("sleep_tabs".equals(key) && cur != null) select(cur);
+                if ("pip".equals(key)) updatePip();
+                if ("bg_play".equals(key) && !v) {
+                    if (mediaTab != null) ((TabWebView) mediaTab.web).keepVisible = false;
+                    MediaService.stop(BrowserActivity.this);
+                }
             } });
         }
 
@@ -1354,6 +1565,13 @@ public class BrowserActivity extends Activity {
     }
 
     void doAction(String a) {
+        if ("pip".equals(a)) {
+            hidePanel();
+            if (Build.VERSION.SDK_INT < 24) { toast("Floating video needs Android 7 or newer"); return; }
+            if (customView == null && (mediaTab == null || mediaTab != cur || !mediaVideo)) { toast("Play a video first, then tap Floating video"); return; }
+            if (!enterPip()) toast("This phone did not open the floating window. Check Settings → Apps → Nepal Browser → Picture-in-picture.");
+            return;
+        }
         Tab t = cur;
         if (a.startsWith("panel:")) { panelMode = a.substring(6); layoutPanel(); return; }
         if ("reader".equals(a)) {

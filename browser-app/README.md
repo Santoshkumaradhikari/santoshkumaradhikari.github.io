@@ -1,9 +1,13 @@
-# Nepal Browser — source (version 1.4.0, build 7)
+# Nepal Browser — source (version 1.4.1, build 8)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
 - `BrowserActivity` – tabs, address bar, Shields blocking (`shouldInterceptRequest`), HTTPS first, pop-up blocker,
   cross-site cookie blocking, GPC/DNT headers, downloads, file uploads, full-screen video, dark pages.
+- `MediaService` – background play: a media-playback foreground service with notification, lock-screen and headphone
+  controls, a wake lock and a Wi-Fi lock while something plays. `TabWebView` keeps the page "visible" to the web engine
+  while media plays, so the screen turning off does not pause it. Picture-in-picture is in `BrowserActivity`
+  (`pipParams`, `onPictureInPictureModeChanged`), with `Extras.MEDIA_JS` making an inline video fill the floating window.
 - `Filters` – the Maximum level: reads Adblock Plus–format filter lists (EasyList, EasyPrivacy, AdGuard, IndianList):
   network rules with exceptions, third-party and domain= options, and element-hiding rules. Script-injecting rules are not used.
 - `Shields` – built-in list `app/assets/blocklist.txt` (our own list of well-known ad and tracker domains) and the optional
