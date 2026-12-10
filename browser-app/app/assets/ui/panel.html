@@ -117,7 +117,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m7.5 15 3-4.5 2 2.5 1.5-2 2.5 4"/></svg></div>
       <div><h1>Nepal Browser</h1><p>Private, fast, no ads · निजी र छिटो</p></div></div>
     <div class="today" id="today" hidden></div>
-    <form class="sb" id="sbForm"><input id="sbIn" type="search" placeholder="Search or type an address" autocomplete="off" enterkeyhint="go"><button aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
+    <form class="sb" id="sbForm"><input id="sbIn" type="search" placeholder="Search or type an address" autocomplete="off" enterkeyhint="go"><button type="button" data-act="voice" aria-label="Voice search" style="background:transparent;color:var(--ink)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
     <div class="stats">
       <div class="stat main"><b id="sBlocked">0</b><span>Ads and trackers blocked · रोकिएका विज्ञापन र ट्र्याकर</span></div>
       <div class="stat"><b id="sTime">0 s</b><span>Time saved</span></div>
@@ -125,6 +125,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <div class="stat"><b id="sHttps">0</b><span>Upgraded to HTTPS</span></div>
       <div class="stat"><b id="sParams">0</b><span>Links cleaned of tracking tags</span></div>
     </div>
+    <div id="myLinks"></div>
     <h2>Quick links</h2>
     <div class="quick" id="quick"></div>
     <div id="bmBox"></div>
@@ -146,14 +147,24 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="bookmark" id="mStar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Bookmark</button>
     <button data-act="share" id="mShare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>Share</button>
   </div>
+  <div class="icons">
+    <button data-act="reader" id="mReader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-7a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h7z"/></svg>Reader</button>
+    <button data-act="listen" id="mListen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><span id="listenTxt">Listen</span></button>
+    <button data-act="translate" id="mTrans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-7 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/></svg>Translate</button>
+    <button data-act="offline" id="mOff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/><circle cx="19" cy="5" r="2"/></svg>Save offline</button>
+    <button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>
+  </div>
   <hr>
   <div class="list">
     <button data-go="newtab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New tab</button>
     <button data-go="newpriv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>New private tab</button>
     <button data-go="bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarks</button>
     <button data-go="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
+    <button data-go="offlinepages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M5 7v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 3h6l2 4H7z"/></svg>Offline pages</button>
     <button data-act="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Downloads</button>
     <button data-go="find" id="mFind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Find in page</button>
+    <button data-act="quickadd" id="mQuick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg><span id="quickTxt">Add to quick links</span><span class="chk" id="quickChk"></span></button>
+    <button data-act="homescreen" id="mHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 8v6M9 11h6"/></svg>Add to home screen</button>
     <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
     <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
     <button data-act="exit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Exit</button>
@@ -179,6 +190,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="wrap">
     <div class="bar"><button class="pill" data-go="newtab">+ New tab</button><button class="pill dark" data-go="newpriv">+ Private tab</button><button class="pill ghost" id="closeAll">Close all</button></div>
     <div class="tabs" id="tabList"></div>
+    <div id="closedBox"></div>
   </div>
 </section>
 
@@ -220,6 +232,16 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Clear data when I exit</b><small>Deletes cookies, cache and history when you tap Exit.</small></span><span class="sw"><input type="checkbox" data-set="clear_on_exit"><i></i></span></label>
       <label class="row"><span class="tx"><b>JavaScript</b><small>Turn off only if you know you need to. Many sites stop working without it.</small></span><span class="sw"><input type="checkbox" data-set="js"><i></i></span></label>
     </div>
+    <h2>Battery and data</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Picture-in-picture video</b><small>A full-screen video keeps playing in a small window when you go to the home screen.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
+    </div>
+    <h2>Security</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Warn me about dangerous sites</b><small>Google Safe Browsing, built into Android's web engine, warns before phishing and malware pages. It checks a short code made from the address, not your browsing history. Android 8 and newer.</small></span><span class="sw"><input type="checkbox" data-set="safe_browsing"><i></i></span></label>
+    </div>
     <h2>Hide more from your internet provider</h2>
     <div class="card">
       <div class="tip"><b>Private DNS (free, all apps).</b> Your internet provider can see every site name you look up. Turn on Private DNS so these look-ups are encrypted: Android Settings → Network &amp; internet → Private DNS → <i>Private DNS provider hostname</i> → type <code>dns.quad9.net</code> (Quad9) or <code>one.one.one.one</code> (Cloudflare). Android 9 and newer.<br><button class="pill" data-act="privatedns" style="margin-top:8px">Open network settings</button></div>
@@ -229,6 +251,9 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <div class="card" id="engines"></div>
     <h2>Appearance</h2>
     <div class="card">
+      <label class="row"><span class="tx"><b>Address bar at the bottom</b><small>Easier to reach with one thumb on big phones.</small></span><span class="sw"><input type="checkbox" data-set="bar_bottom"><i></i></span></label>
+      <div class="row" style="display:block"><b>Text size · <span id="zoomVal">100%</span></b><small>Makes the words on web pages bigger or smaller.</small>
+        <input type="range" id="zoom" min="50" max="200" step="10" style="width:100%;accent-color:var(--red);margin-top:8px"></div>
       <label class="row"><span class="tx"><b>Dark web pages</b><small>When your phone is in dark mode, pages are shown dark too (Android 10 and newer).</small></span><span class="sw"><input type="checkbox" data-set="dark_pages"><i></i></span></label>
     </div>
     <h2>Clear browsing data</h2>
@@ -239,12 +264,12 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <button class="pill" id="clearBtn" style="margin-top:6px">Clear now</button>
       <button class="pill ghost" id="resetStats" style="margin-top:6px">Reset blocked counts</button>
     </div>
-    <div class="row" style="display:block"><b>Delete everything</b><small>Closes all tabs and deletes cookies, sign-ins, site data, cache, saved form data, history and bookmarks. Your settings stay. This cannot be undone.</small>
+    <div class="row" style="display:block"><b>Delete everything</b><small>Closes all tabs and deletes cookies, sign-ins, site data, cache, saved form data, history, bookmarks and offline pages. Your settings and quick links stay. This cannot be undone.</small>
       <button class="pill" id="burnBtn" style="margin-top:8px;background:#7f1d1d">🔥 Delete all browsing data</button></div>
     </div>
     <h2>About</h2>
     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. It uses your phone's own Android System WebView engine, which Google keeps updated through the Play Store, so keep that up to date for security fixes.<br><br><b>Privacy:</b> Nepal Browser collects nothing. No account, no analytics, no data sent to us. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
-      <div class="cred"><b>Credits and licences</b><br>Built-in block list: our own list of well-known ad and tracking companies.<br>Optional lists, downloaded from their projects only if you tap Download (not included in the app):<br>· Steven Black, <i>Unified hosts</i> – MIT licence<br>· OISD, <i>small</i> list – GPL-3.0 licence<br>· anudeepND, <i>AdServers</i> – MIT licence<br>Nepali dates: the Nepali Patro at santoshkumaradhikari.com.np/patro.</div></div>
+      <div class="cred"><b>Credits and licences</b><br>Built-in block list: our own list of well-known ad and tracking companies.<br>Optional lists, downloaded from their projects only if you tap Download (not included in the app):<br>· Steven Black, <i>Unified hosts</i> – MIT licence<br>· OISD, <i>small</i> list – GPL-3.0 licence<br>· anudeepND, <i>AdServers</i> – MIT licence<br>Nepali dates: the Nepali Patro at santoshkumaradhikari.com.np/patro.<br><br><b>Phone features used</b><br>Voice search and Listen use your phone's own speech services. Translate opens the page in Google Translate. Dangerous-site warnings come from Google Safe Browsing in Android's web engine.</div></div>
   </div>
 </section>
 
@@ -277,7 +302,7 @@ const UI = {
     mode = m; load();
     document.body.classList.toggle("priv", !!S.priv && m === "home");
     document.querySelectorAll(".view").forEach(v => v.classList.remove("on"));
-    const id = m === "tabs" ? "tabsV" : (m === "bookmarks" || m === "history") ? "listV" : m;
+    const id = m === "tabs" ? "tabsV" : (m === "bookmarks" || m === "history" || m === "offlinepages") ? "listV" : m;
     const v = $(id); if (!v) return;
     v.classList.add("on"); v.scrollTop = 0;
     paint(m);
@@ -297,7 +322,7 @@ function paint(m){
   else if (m === "menu") paintMenu();
   else if (m === "shields") paintShields();
   else if (m === "tabs") paintTabs();
-  else if (m === "bookmarks" || m === "history") paintList(m);
+  else if (m === "bookmarks" || m === "history" || m === "offlinepages") paintList(m);
   else if (m === "settings") paintSettings();
 }
 
@@ -306,6 +331,11 @@ function paintHome(){
   $("sBlocked").textContent = fmt(st.blocked); $("sTime").textContent = timeSaved(st.blocked); $("sPop").textContent = fmt(st.popups);
   $("sHttps").textContent = fmt(st.https || 0); $("sParams").textContent = fmt(st.params || 0);
   if (S.today) { $("today").hidden = false; $("today").innerHTML = "<b>आज</b> " + esc(S.today); } else $("today").hidden = true;
+  let my = []; try { my = JSON.parse(NB.quick()); } catch(e){}
+  const COL = ["#c8102e","#1d4ed8","#0f766e","#7c3aed","#b45309","#15803d","#be185d"];
+  const hcode = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+  $("myLinks").innerHTML = my.length ? "<h2>Your links</h2><div class='quick'>" + my.map(q => { const host = q.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0];
+    return `<a href="${esc(q.url)}" style="position:relative"><i style="background:${COL[hcode(host) % COL.length]}">${esc(host.charAt(0).toUpperCase())}</i>${esc(q.title.length > 18 ? q.title.slice(0, 17) + "…" : q.title)}<span data-qrm="${esc(q.url)}" style="position:absolute;top:-6px;right:6px;background:var(--card);border:1px solid var(--line);border-radius:50%;width:20px;height:20px;line-height:18px;font-size:13px;color:var(--muted)">×</span></a>`; }).join("") + "</div>" : "";
   if (!$("quick").childElementCount) $("quick").innerHTML = QUICK.map(q => `<a href="${q[1]}"><i style="background:${q[2]}">${q[3]}</i>${esc(q[0])}</a>`).join("");
   let bm = []; try { bm = JSON.parse(NB.bookmarks()).slice(0, 6); } catch(e){}
   $("bmBox").innerHTML = bm.length ? "<h2>Bookmarks</h2><div class='card'>" + bm.map(b => `<a class="row" style="text-decoration:none;color:inherit" href="${esc(b.url)}"><span class="tx"><b class="u">${esc(b.title)}</b><small class="u">${esc(b.url.replace(/^https?:\/\/(www\.)?/,""))}</small></span></a>`).join("") + "</div>" : "";
@@ -318,6 +348,9 @@ function paintMenu(){
   $("mReload").disabled = !page; $("mShare").disabled = !page; $("mStar").disabled = !page; $("mFind").disabled = !page;
   $("mStar").classList.toggle("on", !!S.bookmarked);
   $("deskChk").textContent = S.desktop ? "✓" : "";
+  ["mReader","mListen","mTrans","mOff","mPrint","mQuick","mHome"].forEach(id => $(id).disabled = !page);
+  $("listenTxt").textContent = S.speaking ? "Stop" : "Listen";
+  $("quickChk").textContent = S.inQuick ? "✓" : "";
 }
 
 const LVNAME = ["Off", "Standard", "Aggressive"];
@@ -333,15 +366,27 @@ function paintShields(){
   $("shAllOff").hidden = !!allOn;
 }
 
+function paintClosed(){
+  let c = []; try { c = JSON.parse(NB.closed()); } catch(e){}
+  $("closedBox").innerHTML = c.length ? "<h2>Recently closed</h2><div class='card'>" + c.map(x => `<button class="row" data-reopen="${x.i}" style="width:100%;border:0;background:transparent;text-align:left"><span class="tx"><b class="u">${esc(x.title || x.url)}</b><small class="u">${esc(x.url.replace(/^https?:\/\/(www\.)?/,""))}</small></span><small style="color:var(--red);font-weight:700">Reopen</small></button>`).join("") + "</div>" : "";
+}
 function paintTabs(){
+  paintClosed();
   let t = []; try { t = JSON.parse(NB.tabs()); } catch(e){}
   $("tabsTitle").textContent = t.length + (t.length === 1 ? " tab" : " tabs");
   $("tabList").innerHTML = t.map(x => `<div class="tab${x.cur?" cur":""}${x.priv?" priv":""}" data-tab="${x.i}"><b>${x.priv?"🕶 ":""}${esc(x.title)}</b><small>${esc(x.url.replace(/^https?:\/\/(www\.)?/,"")) || "New tab"}</small><button class="x" data-closetab="${x.i}" aria-label="Close tab">×</button></div>`).join("");
 }
 
 function paintList(which){
-  let rows = []; try { rows = JSON.parse(which === "history" ? NB.history() : NB.bookmarks()); } catch(e){}
-  $("listTitle").textContent = which === "history" ? "History" : "Bookmarks";
+  let rows = []; try { rows = JSON.parse(which === "history" ? NB.history() : which === "offlinepages" ? NB.offline() : NB.bookmarks()); } catch(e){}
+  $("listTitle").textContent = which === "history" ? "History" : which === "offlinepages" ? "Offline pages" : "Bookmarks";
+  if (which === "offlinepages") {
+    const day = t => new Date(t).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"});
+    $("clearHist").hidden = true;
+    $("listBox").innerHTML = rows.length ? rows.map(r => `<div class="row"><button class="tx" data-offopen="${esc(r.url)}" style="border:0;background:transparent;text-align:left;min-width:0;padding:0"><b class="u">${esc(r.title)}</b><small class="u">Saved ${r.t ? day(r.t) : ""} · works without internet</small></button><button class="x" data-del="${esc(r.url)}" data-which="offlinepages" aria-label="Delete">×</button></div>`).join("")
+      : `<div class="empty">No offline pages yet. Open a page, then Menu → Save offline. Good for reading later without using data.</div>`;
+    return;
+  }
   $("clearHist").hidden = which !== "history" || !rows.length;
   const day = t => { const d = new Date(t); return d.toLocaleDateString(undefined, {day:"numeric", month:"short"}) + " " + d.toLocaleTimeString(undefined, {hour:"2-digit", minute:"2-digit"}); };
   $("listBox").innerHTML = rows.length ? rows.slice(0, 300).map(r => `<div class="row"><a class="tx" style="text-decoration:none;color:inherit;min-width:0" href="${esc(r.url)}"><b class="u">${esc(r.title)}</b><small class="u">${esc(r.url.replace(/^https?:\/\/(www\.)?/,""))}${which === "history" && r.t ? " · " + day(r.t) : ""}</small></a><button class="x" data-del="${esc(r.url)}" data-which="${which}" aria-label="Remove">×</button></div>`).join("")
@@ -360,6 +405,7 @@ function paintSettings(){
   $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">On · ${fmt(l.size)} new domains, ${new Date(l.at).toLocaleDateString()}</span>` : ""}</small></span>
     <span style="display:flex;flex-direction:column;gap:6px"><button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
   $("ver").textContent = S.version || "";
+  $("zoom").value = s.zoom || 100; $("zoomVal").textContent = (s.zoom || 100) + "%";
 }
 
 /* ---------- taps ---------- */
@@ -379,7 +425,10 @@ document.addEventListener("click", e => {
   const dl = e.target.closest("[data-dl]"); if (dl) { dl.disabled = true; dl.textContent = "Downloading…"; NB.downloadList(dl.dataset.dl); return; }
   const rm = e.target.closest("[data-rm]"); if (rm) { rm.disabled = true; NB.removeList(rm.dataset.rm); return; }
   const d = e.target.closest("[data-del]");
-  if (d) { if (d.dataset.which === "history") NB.removeHistory(d.dataset.del); else NB.removeBookmark(d.dataset.del); paintList(d.dataset.which); return; }
+  if (d) { if (d.dataset.which === "history") NB.removeHistory(d.dataset.del); else if (d.dataset.which === "offlinepages") NB.offlineRemove(d.dataset.del); else NB.removeBookmark(d.dataset.del); paintList(d.dataset.which); return; }
+  const qr = e.target.closest("[data-qrm]"); if (qr) { e.preventDefault(); NB.quickRemove(qr.dataset.qrm); paintHome(); return; }
+  const oo = e.target.closest("[data-offopen]"); if (oo) { NB.openOffline(oo.dataset.offopen); return; }
+  const ro = e.target.closest("[data-reopen]"); if (ro) { NB.reopen(+ro.dataset.reopen); return; }
 });
 document.addEventListener("change", e => {
   const i = e.target;
@@ -393,6 +442,8 @@ $("closeAll").onclick = () => NB.closeAll(false);
 $("clearHist").onclick = () => { NB.clearData(false, false, true); setTimeout(() => paintList("history"), 200); };
 $("clearBtn").onclick = () => NB.clearData($("cCookies").checked, $("cCache").checked, $("cHist").checked);
 $("resetStats").onclick = () => NB.resetStats();
+$("zoom").addEventListener("input", e => { $("zoomVal").textContent = e.target.value + "%"; });
+$("zoom").addEventListener("change", e => NB.setZoom(+e.target.value));
 let burnArmed = 0;
 $("burnBtn").onclick = () => {
   if (Date.now() - burnArmed < 5000) { burnArmed = 0; $("burnBtn").textContent = "🔥 Delete all browsing data"; NB.burn(); return; }

@@ -10,6 +10,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.speech.tts.TextToSpeech;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
+import java.io.File;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -51,7 +58,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.2.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -72,6 +79,10 @@ public class BrowserActivity extends Activity {
     ValueCallback<Uri[]> fileCb;
     long statBlocked, statPopups, statHttps, statParams;
     volatile int level = 1;              // Shields level, cached for the network thread
+    final List<String[]> closed = new ArrayList<String[]>();   // recently closed tabs: url, title
+    TextToSpeech tts;
+    boolean ttsReady = false;
+    String pendingSpeech;
 
     SharedPreferences prefs() { return Shields.prefs(this); }
     boolean on(String k, boolean def) { return prefs().getBoolean(k, def); }
@@ -97,6 +108,7 @@ public class BrowserActivity extends Activity {
         statHttps = prefs().getLong("stat_https", 0);
         statParams = prefs().getLong("stat_params", 0);
         level = Shields.level(this);
+        placeBar();
 
         new Thread(new Runnable() { public void run() { Shields.load(BrowserActivity.this); } }).start();
 
@@ -177,6 +189,7 @@ public class BrowserActivity extends Activity {
         if (isFinishing() && on("clear_on_exit", false)) clearData(true, true, true);
         for (Tab t : tabs) t.web.destroy();
         panel.destroy();
+        if (tts != null) tts.shutdown();
         super.onDestroy();
     }
 
@@ -215,7 +228,11 @@ public class BrowserActivity extends Activity {
 
     void select(Tab t) {
         cur = t;
-        for (Tab x : tabs) x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
+        for (Tab x : tabs) {
+            x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
+            // Battery saver: tabs you are not looking at sleep (animations and timers pause)
+            if (x != t && on("sleep_tabs", true)) x.web.onPause(); else x.web.onResume();
+        }
         if (t.home) showPanel("home"); else hidePanel();
         updateBar();
     }
@@ -224,6 +241,10 @@ public class BrowserActivity extends Activity {
         int i = tabs.indexOf(t);
         if (i < 0) return;
         tabs.remove(i);
+        if (!t.priv && !t.home && t.url.startsWith("http")) {
+            closed.add(0, new String[]{t.url, t.title});
+            while (closed.size() > 10) closed.remove(closed.size() - 1);
+        }
         content.removeView(t.web);
         t.web.destroy();
         if (tabs.isEmpty()) newTab(null, false, true);
@@ -259,6 +280,9 @@ public class BrowserActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         if (t.priv) s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setTextZoom(prefs().getInt("text_zoom", 100));
+        s.setBlockNetworkImage(on("no_images", false));
+        if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(on("safe_browsing", true));
         dark(s);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, !on("block_3p", true));
         w.setWebViewClient(new Client(t));
@@ -648,8 +672,115 @@ public class BrowserActivity extends Activity {
         updateBar();
     }
 
+    /** Leaving the app while a video is full screen: keep watching in a small floating window. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (customView != null && Build.VERSION.SDK_INT >= 24 && on("pip", true)) {
+            try { enterPictureInPictureMode(); } catch (Exception ignored) { }
+        }
+    }
+
+    /** The address bar at the top (default) or at the bottom, easier to reach with one thumb. */
+    void placeBar() {
+        android.widget.LinearLayout m = (android.widget.LinearLayout) main;
+        m.removeView(bar);
+        m.removeView(progress);
+        if (on("bar_bottom", false)) { m.addView(progress); m.addView(bar); }
+        else { m.addView(bar, 0); m.addView(progress, 1); }
+    }
+
+    // ================= read aloud, voice search, print, home screen =================
+
+    void readAloud() {
+        if (cur == null || cur.home) return;
+        if (tts != null && tts.isSpeaking()) { tts.stop(); toast("Stopped reading"); return; }
+        cur.web.evaluateJavascript(Extras.TEXT_JS, new ValueCallback<String>() {
+            public void onReceiveValue(String v) {
+                String text = Extras.unjson(v);
+                if (text.trim().length() == 0) { toast("Nothing to read on this page"); return; }
+                if (tts == null) {
+                    pendingSpeech = text;
+                    tts = new TextToSpeech(BrowserActivity.this, new TextToSpeech.OnInitListener() {
+                        public void onInit(int status) {
+                            ttsReady = status == TextToSpeech.SUCCESS;
+                            if (!ttsReady) { toast("No text-to-speech voice on this phone"); return; }
+                            if (pendingSpeech != null) { Extras.speak(tts, pendingSpeech); pendingSpeech = null; }
+                        }
+                    });
+                } else if (ttsReady) Extras.speak(tts, text);
+                toast("Reading aloud · tap Listen again to stop");
+            }
+        });
+    }
+
+    void voiceSearch() {
+        Intent i = new Intent("android.speech.action.RECOGNIZE_SPEECH");
+        i.putExtra("android.speech.extra.LANGUAGE_MODEL", "web_search");
+        i.putExtra("android.speech.extra.PROMPT", "Say a website or what to search");
+        try { startActivityForResult(i, 9); } catch (Exception e) { toast("No voice input app on this phone"); }
+    }
+
+    void printPage() {
+        if (cur == null || cur.home) return;
+        try {
+            PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+            String name = (cur.title == null || cur.title.length() == 0 ? "Web page" : cur.title);
+            pm.print(name, cur.web.createPrintDocumentAdapter(name), new PrintAttributes.Builder().build());
+        } catch (Exception e) { toast("Printing is not available on this phone"); }
+    }
+
+    void addToHome() {
+        if (cur == null || cur.home) return;
+        if (Build.VERSION.SDK_INT < 26) { toast("Needs Android 8 or newer"); return; }
+        try {
+            ShortcutManager sm = (ShortcutManager) getSystemService("shortcut");
+            if (sm == null || !sm.isRequestPinShortcutSupported()) { toast("Your home screen does not allow this"); return; }
+            String label = cur.title == null || cur.title.length() == 0 ? Shields.site(cur.host) : cur.title;
+            if (label.length() > 24) label = label.substring(0, 24);
+            ShortcutInfo si = new ShortcutInfo.Builder(this, "nb" + Math.abs(cur.url.hashCode()))
+                    .setShortLabel(label)
+                    .setIcon(Icon.createWithBitmap(Extras.letterIcon(cur.host, cur.title)))
+                    .setIntent(Extras.viewIntent(this, cur.url))
+                    .build();
+            sm.requestPinShortcut(si, null);
+        } catch (Exception e) { toast("Could not add to home screen"); }
+    }
+
+    /** Saves the page on the phone to read later without internet (saves mobile data). */
+    void saveOffline() {
+        if (cur == null || cur.home) return;
+        final File dir = new File(getFilesDir(), "offline");
+        dir.mkdirs();
+        final String title = cur.title == null || cur.title.length() == 0 ? cur.url : cur.title;
+        final File f = new File(dir, System.currentTimeMillis() + ".mht");
+        cur.web.saveWebArchive(f.getAbsolutePath(), false, new ValueCallback<String>() {
+            public void onReceiveValue(String path) {
+                if (path == null) { toast("Could not save this page"); return; }
+                Store.add(BrowserActivity.this, "offline.txt", "file://" + path, title, 200);
+                toast("Saved for offline reading");
+            }
+        });
+    }
+
+    void openOffline(String fileUrl) {
+        Tab t = newTab(null, false, true);
+        t.home = false;
+        t.web.getSettings().setAllowFileAccess(true);       // only this tab, only to open the saved page
+        t.url = fileUrl;
+        t.web.loadUrl(fileUrl);
+        select(t);
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 9) {
+            if (res == RESULT_OK && data != null) {
+                ArrayList<String> r = data.getStringArrayListExtra("android.speech.extra.RESULTS");
+                if (r != null && !r.isEmpty()) go(r.get(0));
+            }
+            return;
+        }
         if (req == 7 && fileCb != null) {
             fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
             fileCb = null;
@@ -724,10 +855,13 @@ public class BrowserActivity extends Activity {
         }
         b.append("]}");
         b.append(",\"set\":{");
-        String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay"};
-        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true};
+        String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
+                "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing"};
+        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
-        b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append('}');
+        b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100)).append('}');
+        b.append(",\"speaking\":").append(tts != null && tts.isSpeaking());
+        b.append(",\"inQuick\":").append(t != null && !t.home && Store.has(this, "quick.txt", t.url));
         String today = "";
         try {
             Patro p = Patro.get(this);
@@ -806,6 +940,10 @@ public class BrowserActivity extends Activity {
                 if ("dark_pages".equals(key)) for (Tab t : tabs) dark(t.web.getSettings());
                 if ("js".equals(key)) for (Tab t : tabs) t.web.getSettings().setJavaScriptEnabled(v);
                 if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
+                if ("no_images".equals(key)) for (Tab t : tabs) t.web.getSettings().setBlockNetworkImage(v);
+                if ("safe_browsing".equals(key) && Build.VERSION.SDK_INT >= 26) for (Tab t : tabs) t.web.getSettings().setSafeBrowsingEnabled(v);
+                if ("bar_bottom".equals(key)) placeBar();
+                if ("sleep_tabs".equals(key) && cur != null) select(cur);
             } });
         }
 
@@ -830,6 +968,42 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface public void resetStats() {
             ui(new Runnable() { public void run() { statBlocked = 0; statPopups = 0; statHttps = 0; notifyPanel(); } });
+        }
+
+        @JavascriptInterface public String quick() { return Store.rows(Store.load(BrowserActivity.this, "quick.txt")); }
+        @JavascriptInterface public void quickRemove(String u) { Store.remove(BrowserActivity.this, "quick.txt", u); }
+        @JavascriptInterface public String offline() { return Store.rows(Store.load(BrowserActivity.this, "offline.txt")); }
+
+        @JavascriptInterface public void offlineRemove(String u) {
+            Store.remove(BrowserActivity.this, "offline.txt", u);
+            if (u.startsWith("file://")) new File(u.substring(7)).delete();
+        }
+
+        @JavascriptInterface public void openOffline(final String u) {
+            ui(new Runnable() { public void run() { if (u.startsWith("file://" + getFilesDir().getAbsolutePath())) BrowserActivity.this.openOffline(u); } });
+        }
+
+        @JavascriptInterface public String closed() {
+            StringBuilder b = new StringBuilder("[");
+            List<String[]> l = new ArrayList<String[]>(closed);
+            for (int i = 0; i < l.size(); i++) b.append(i > 0 ? "," : "").append("{\"i\":").append(i).append(",\"url\":").append(Store.q(l.get(i)[0])).append(",\"title\":").append(Store.q(l.get(i)[1])).append('}');
+            return b.append(']').toString();
+        }
+
+        @JavascriptInterface public void reopen(final int i) {
+            ui(new Runnable() { public void run() {
+                if (i < 0 || i >= closed.size()) return;
+                String[] c = closed.remove(i);
+                BrowserActivity.this.newTab(c[0], false, true);
+            } });
+        }
+
+        @JavascriptInterface public void setZoom(final int z) {
+            ui(new Runnable() { public void run() {
+                int v = Math.max(50, Math.min(200, z));
+                prefs().edit().putInt("text_zoom", v).apply();
+                for (Tab t : tabs) t.web.getSettings().setTextZoom(v);
+            } });
         }
 
         @JavascriptInterface public void setLevel(final int lv) {
@@ -887,6 +1061,12 @@ public class BrowserActivity extends Activity {
         db.clearHttpAuthUsernamePassword();
         Store.clear(this, "history.txt");
         Store.clear(this, "bookmarks.txt");
+        Store.clear(this, "offline.txt");
+        File off = new File(getFilesDir(), "offline");
+        File[] fs = off.listFiles();
+        if (fs != null) for (File f : fs) f.delete();
+        closed.clear();
+        if (tts != null) tts.stop();
         prefs().edit().putString("session", "").apply();
         cur = null;
         newTab(null, false, true);
@@ -896,6 +1076,32 @@ public class BrowserActivity extends Activity {
     void doAction(String a) {
         Tab t = cur;
         if (a.startsWith("panel:")) { panelMode = a.substring(6); layoutPanel(); return; }
+        if ("reader".equals(a)) {
+            hidePanel();
+            if (t == null || t.home) return;
+            t.web.evaluateJavascript(Extras.READER_JS, new ValueCallback<String>() {
+                public void onReceiveValue(String v) { if ("\"none\"".equals(v)) toast("No article found on this page for reader view"); }
+            });
+            return;
+        }
+        if ("listen".equals(a)) { hidePanel(); readAloud(); return; }
+        if ("voice".equals(a)) { voiceSearch(); return; }
+        if ("print".equals(a)) { hidePanel(); printPage(); return; }
+        if ("homescreen".equals(a)) { hidePanel(); addToHome(); return; }
+        if ("offline".equals(a)) { hidePanel(); saveOffline(); return; }
+        if ("translate".equals(a)) {
+            if (t == null || t.home || !t.url.startsWith("http")) return;
+            String tu = Extras.translateUrl(t.url, t.title);
+            if (tu != null) go(tu);
+            return;
+        }
+        if ("quickadd".equals(a)) {
+            if (t == null || t.home) return;
+            if (Store.has(this, "quick.txt", t.url)) { Store.remove(this, "quick.txt", t.url); toast("Removed from quick links"); }
+            else { Store.add(this, "quick.txt", t.url, t.title, 16); toast("Added to quick links on the new-tab page"); }
+            notifyPanel();
+            return;
+        }
         if ("privatedns".equals(a)) {
             try { startActivity(new Intent("android.settings.WIRELESS_SETTINGS")); } catch (Exception e) { toast("Open Settings → Network & internet → Private DNS"); }
             return;
