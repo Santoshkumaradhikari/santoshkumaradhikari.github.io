@@ -49,7 +49,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -501,7 +501,7 @@ public class BrowserActivity extends Activity {
                 String title = v.getTitle();
                 if (title != null) t.title = title;
                 if (!t.priv && on("save_history", true)) Store.add(BrowserActivity.this, "history.txt", u, t.title, Store.MAX_HISTORY);
-                if (on("cosmetic", true) && t.host != null && Shields.onFor(BrowserActivity.this, t.host)) {
+                if (on("cosmetic", false) && t.host != null && Shields.onFor(BrowserActivity.this, t.host)) {
                     v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(Shields.CSS)
                             + ";(document.head||document.documentElement).appendChild(s);}catch(e){}})()", null);
                 }
@@ -693,7 +693,7 @@ public class BrowserActivity extends Activity {
                 .append(",\"hasBig\":").append(Shields.hasBig(this)).append(",\"bigAt\":").append(prefs().getLong("big_at", 0)).append('}');
         b.append(",\"set\":{");
         String[] keys = {"shields", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay"};
-        boolean[] defs = {true, true, true, true, true, true, true, false, true, true, true};
+        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append('}');
         String today = "";
