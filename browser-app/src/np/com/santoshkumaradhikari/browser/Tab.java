@@ -1,0 +1,18 @@
+package np.com.santoshkumaradhikari.browser;
+
+import android.webkit.WebView;
+
+/** One browser tab. Fields are read by the page panel, so they are kept up to date on the UI thread. */
+public final class Tab {
+    public WebView web;
+    public boolean priv;
+    public boolean home = true;          // showing the new-tab page
+    public boolean desktop = false;
+    public volatile String host;          // host of the page, used by Shields on the network thread
+    public volatile int blocked = 0;      // ads and trackers blocked on this page
+    public String url = "";
+    public String title = "";
+    public boolean canBack, canFwd;
+    public String upgradedFrom;           // http address we upgraded to https (to fall back if https fails)
+    public boolean mainError;
+}

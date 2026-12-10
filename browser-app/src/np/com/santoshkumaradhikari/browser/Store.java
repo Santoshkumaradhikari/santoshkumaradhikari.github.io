@@ -1,0 +1,84 @@
+package np.com.santoshkumaradhikari.browser;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Bookmarks and history, kept on the phone only, as lines: url TAB title TAB time. */
+public final class Store {
+    public static final int MAX_HISTORY = 500;
+
+    public static List<String[]> load(Context c, String name) {
+        List<String[]> out = new ArrayList<String[]>();
+        try {
+            String t = Shields.text(new FileInputStream(new File(c.getFilesDir(), name)));
+            for (String l : t.split("\n")) {
+                String[] f = l.split("\t");
+                if (f.length >= 3 && f[0].length() > 0) out.add(f);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    public static void save(Context c, String name, List<String[]> rows) {
+        StringBuilder b = new StringBuilder();
+        for (String[] r : rows) b.append(clean(r[0])).append('\t').append(clean(r[1])).append('\t').append(r[2]).append('\n');
+        try {
+            FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), name));
+            o.write(b.toString().getBytes("UTF-8"));
+            o.close();
+        } catch (Exception ignored) { }
+    }
+
+    static String clean(String s) { return s == null ? "" : s.replace('\t', ' ').replace('\n', ' '); }
+
+    /** Newest first; the same address is kept only once. */
+    public static void add(Context c, String name, String url, String title, int max) {
+        List<String[]> rows = load(c, name);
+        for (int i = rows.size() - 1; i >= 0; i--) if (rows.get(i)[0].equals(url)) rows.remove(i);
+        rows.add(0, new String[]{url, title == null || title.length() == 0 ? url : title, String.valueOf(System.currentTimeMillis())});
+        while (rows.size() > max) rows.remove(rows.size() - 1);
+        save(c, name, rows);
+    }
+
+    public static void remove(Context c, String name, String url) {
+        List<String[]> rows = load(c, name);
+        for (int i = rows.size() - 1; i >= 0; i--) if (rows.get(i)[0].equals(url)) rows.remove(i);
+        save(c, name, rows);
+    }
+
+    public static boolean has(Context c, String name, String url) {
+        for (String[] r : load(c, name)) if (r[0].equals(url)) return true;
+        return false;
+    }
+
+    public static void clear(Context c, String name) { new File(c.getFilesDir(), name).delete(); }
+
+    // ---------- tiny JSON writer for the panel ----------
+
+    public static String q(String s) {
+        if (s == null) return "null";
+        StringBuilder b = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') b.append('\\').append(c);
+            else if (c < 0x20 || c == 0x2028 || c == 0x2029 || c == '<') b.append(String.format("\\u%04x", (int) c));
+            else b.append(c);
+        }
+        return b.append('"').toString();
+    }
+
+    public static String rows(List<String[]> rows) {
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            if (i > 0) b.append(',');
+            b.append("{\"url\":").append(q(r[0])).append(",\"title\":").append(q(r[1])).append(",\"t\":").append(r[2].matches("\\d+") ? r[2] : "0").append('}');
+        }
+        return b.append(']').toString();
+    }
+}

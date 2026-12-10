@@ -1,0 +1,870 @@
+package np.com.santoshkumaradhikari.browser;
+
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Message;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
+import android.net.http.SslError;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Nepal Browser: a small privacy browser on Android's own web engine.
+ * Shields block ads and trackers, HTTPS is tried first, pop-ups need a tap, third-party cookies are blocked,
+ * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
+ */
+public class BrowserActivity extends Activity {
+    public static final String VERSION = "1.0.0";
+    static final String PANEL = "file:///android_asset/ui/panel.html";
+    static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+    final List<Tab> tabs = new ArrayList<Tab>();
+    final Set<String> httpOnly = new HashSet<String>();   // sites that do not work over https
+    Tab cur;
+    WebView panel;
+    String panelMode = "";
+    boolean panelReady = false;
+    String pendingMode = null;
+    EditText url;
+    TextView tabsBtn, count;
+    ProgressBar progress;
+    FrameLayout content, full;
+    View bar, main;
+    View customView;
+    WebChromeClient.CustomViewCallback customCb;
+    ValueCallback<Uri[]> fileCb;
+    long statBlocked, statPopups, statHttps;
+
+    SharedPreferences prefs() { return Shields.prefs(this); }
+    boolean on(String k, boolean def) { return prefs().getBoolean(k, def); }
+    int id(String n) { return getResources().getIdentifier(n, "id", getPackageName()); }
+    int color(String n) { return getResources().getColor(getResources().getIdentifier(n, "color", getPackageName())); }
+
+    // ================= lifecycle =================
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setContentView(getResources().getIdentifier("main", "layout", getPackageName()));
+        main = findViewById(id("main"));
+        bar = findViewById(id("bar"));
+        url = (EditText) findViewById(id("url"));
+        tabsBtn = (TextView) findViewById(id("b_tabs"));
+        count = (TextView) findViewById(id("t_count"));
+        progress = (ProgressBar) findViewById(id("progress"));
+        content = (FrameLayout) findViewById(id("content"));
+        full = (FrameLayout) findViewById(id("full"));
+        statBlocked = prefs().getLong("stat_blocked", 0);
+        statPopups = prefs().getLong("stat_popups", 0);
+        statHttps = prefs().getLong("stat_https", 0);
+
+        new Thread(new Runnable() { public void run() { Shields.load(BrowserActivity.this); } }).start();
+
+        findViewById(id("b_shield")).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPanel("shields"); }
+        });
+        findViewById(id("b_menu")).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPanel("menu"); }
+        });
+        tabsBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showPanel("tabs"); }
+        });
+        url.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int action, KeyEvent e) {
+                go(url.getText().toString());
+                return true;
+            }
+        });
+        url.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean has) {
+                if (has) {
+                    url.setText(cur == null || cur.home ? "" : cur.url);
+                    url.selectAll();
+                } else showUrl();
+            }
+        });
+
+        panel = new WebView(this);
+        panel.setBackgroundColor(0);
+        WebSettings ps = panel.getSettings();
+        ps.setJavaScriptEnabled(true);
+        ps.setDomStorageEnabled(true);
+        panel.addJavascriptInterface(new Bridge(), "NB");
+        panel.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String u) {
+                if (u.startsWith("file:///android_asset/")) return false;
+                go(u);                       // links on the new-tab page open in the tab
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String u) {
+                panelReady = true;
+                if (pendingMode != null) { String m = pendingMode; pendingMode = null; showPanel(m); }
+            }
+        });
+        panel.setVisibility(View.GONE);
+        content.addView(panel);
+        panel.loadUrl(PANEL);
+
+        // Open the tabs from last time, or a new tab
+        String saved = prefs().getString("session", "");
+        Intent in = getIntent();
+        String start = in != null && Intent.ACTION_VIEW.equals(in.getAction()) && in.getData() != null ? in.getData().toString() : null;
+        if (saved.length() > 0) for (String s : saved.split("\n")) if (s.length() > 0) newTab(s, false, false);
+        if (start != null) newTab(start, false, true);
+        else if (tabs.isEmpty()) newTab(null, false, true);
+        else select(tabs.get(tabs.size() - 1));
+    }
+
+    @Override
+    protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        if (in != null && Intent.ACTION_VIEW.equals(in.getAction()) && in.getData() != null) newTab(in.getData().toString(), false, true);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        saveSession();
+        prefs().edit().putLong("stat_blocked", statBlocked).putLong("stat_popups", statPopups).putLong("stat_https", statHttps).apply();
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isFinishing() && on("clear_on_exit", false)) clearData(true, true, true);
+        for (Tab t : tabs) t.web.destroy();
+        panel.destroy();
+        super.onDestroy();
+    }
+
+    void saveSession() {
+        StringBuilder b = new StringBuilder();
+        for (Tab t : tabs) if (!t.priv && !t.home && t.url.startsWith("http")) b.append(t.url).append('\n');
+        prefs().edit().putString("session", b.toString()).apply();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (customView != null) { exitFullscreen(); return; }
+        if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
+        if (cur == null) { moveTaskToBack(true); return; }
+        if (!cur.home && cur.web.canGoBack()) { cur.web.goBack(); return; }
+        if (!cur.home) { goHome(cur); return; }
+        if (tabs.size() > 1) { closeTab(cur); return; }
+        moveTaskToBack(true);
+    }
+
+    // ================= tabs =================
+
+    Tab newTab(String address, boolean priv, boolean select) {
+        final Tab t = new Tab();
+        t.priv = priv;
+        t.web = new WebView(this);
+        setup(t);
+        content.addView(t.web, content.indexOfChild(panel));
+        t.web.setVisibility(View.GONE);
+        tabs.add(t);
+        if (address != null) { t.home = false; load(t, address); }
+        if (select) select(t);
+        updateBar();
+        return t;
+    }
+
+    void select(Tab t) {
+        cur = t;
+        for (Tab x : tabs) x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
+        if (t.home) showPanel("home"); else hidePanel();
+        updateBar();
+    }
+
+    void closeTab(Tab t) {
+        int i = tabs.indexOf(t);
+        if (i < 0) return;
+        tabs.remove(i);
+        content.removeView(t.web);
+        t.web.destroy();
+        if (tabs.isEmpty()) newTab(null, false, true);
+        else if (cur == t) select(tabs.get(Math.max(0, i - 1)));
+        updateBar();
+    }
+
+    void goHome(Tab t) {
+        t.home = true;
+        t.url = "";
+        t.title = "";
+        t.blocked = 0;
+        t.web.loadUrl("about:blank");
+        select(t);
+    }
+
+    // ================= web view set-up =================
+
+    void setup(final Tab t) {
+        WebView w = t.web;
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(on("js", true));
+        s.setDomStorageEnabled(true);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setMediaPlaybackRequiresUserGesture(on("no_autoplay", true));
+        s.setGeolocationEnabled(false);
+        s.setAllowFileAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        if (t.priv) s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        dark(s);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, !on("block_3p", true));
+        w.setWebViewClient(new Client(t));
+        w.setWebChromeClient(new Chrome(t));
+        w.setDownloadListener(new DownloadListener() {
+            public void onDownloadStart(String u, String ua, String cd, String mime, long len) { download(u, ua, cd, mime); }
+        });
+    }
+
+    void dark(WebSettings s) {
+        boolean d = on("dark_pages", true);
+        if (Build.VERSION.SDK_INT >= 33) s.setAlgorithmicDarkeningAllowed(d);
+        else if (Build.VERSION.SDK_INT >= 29) s.setForceDark(d ? WebSettings.FORCE_DARK_AUTO : WebSettings.FORCE_DARK_OFF);
+    }
+
+    Map<String, String> headers() {
+        Map<String, String> h = new HashMap<String, String>();
+        if (on("gpc", true)) { h.put("Sec-GPC", "1"); h.put("DNT", "1"); }
+        return h;
+    }
+
+    // ================= going somewhere =================
+
+    static boolean looksLikeAddress(String s) {
+        if (s.contains(" ")) return false;
+        if (s.startsWith("localhost")) return true;
+        String host = s.split("[/?#]")[0];
+        int colon = host.lastIndexOf(':');
+        if (colon > 0 && host.substring(colon + 1).matches("\\d+")) host = host.substring(0, colon);
+        if (host.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return true;
+        int dot = host.lastIndexOf('.');
+        return dot > 0 && host.substring(dot + 1).matches("(?i)[a-z][a-z0-9-]{1,23}");
+    }
+
+    String searchUrl(String q) {
+        String e;
+        try { e = URLEncoder.encode(q, "UTF-8"); } catch (Exception x) { e = q; }
+        String engine = prefs().getString("engine", "ddg");
+        if ("brave".equals(engine)) return "https://search.brave.com/search?q=" + e;
+        if ("google".equals(engine)) return "https://www.google.com/search?q=" + e;
+        if ("bing".equals(engine)) return "https://www.bing.com/search?q=" + e;
+        if ("startpage".equals(engine)) return "https://www.startpage.com/do/search?q=" + e;
+        if ("ecosia".equals(engine)) return "https://www.ecosia.org/search?q=" + e;
+        return "https://duckduckgo.com/?q=" + e;
+    }
+
+    /** Typed text or a tapped link: open it in the current tab. */
+    void go(String input) {
+        if (input == null) return;
+        String s = input.trim();
+        if (s.length() == 0) return;
+        String target;
+        if (s.matches("(?i)^(https?|about|data|file):.*")) target = s;
+        else if (s.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !s.matches("(?i)^[a-z0-9.-]+:\\d+.*")) { openOutside(s); return; }
+        else if (looksLikeAddress(s)) target = (on("https_first", true) ? "https://" : "http://") + s;
+        else target = searchUrl(s);
+        hideKeyboard();
+        if (cur == null) { newTab(target, false, true); return; }
+        cur.home = false;
+        load(cur, target);
+        select(cur);
+    }
+
+    void load(Tab t, String address) {
+        if (address.startsWith("http://") && on("https_first", true)) {
+            Uri u = Uri.parse(address);
+            if (u.getHost() != null && !httpOnly.contains(u.getHost()) && !isLocal(u.getHost())) {
+                t.upgradedFrom = address;
+                address = "https://" + address.substring(7);
+                statHttps++;
+            }
+        }
+        t.url = address;
+        t.web.loadUrl(address, headers());
+    }
+
+    static boolean isLocal(String h) {
+        return h.equals("localhost") || h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("127.") || h.endsWith(".local");
+    }
+
+    void openOutside(String u) {
+        try {
+            Intent i;
+            if (u.startsWith("intent:")) {
+                i = Intent.parseUri(u, Intent.URI_INTENT_SCHEME);
+                i.addCategory(Intent.CATEGORY_BROWSABLE);
+                i.setComponent(null);
+                i.setSelector(null);
+                try { startActivity(i); return; } catch (Exception e) {
+                    String fb = i.getStringExtra("browser_fallback_url");
+                    if (fb != null && fb.startsWith("http")) { go(fb); return; }
+                    throw e;
+                }
+            }
+            i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("No app on this phone can open this link");
+        }
+    }
+
+    // ================= bar =================
+
+    void updateBar() {
+        if (cur == null) return;
+        tabsBtn.setText(String.valueOf(tabs.size()));
+        int bg = color(cur.priv ? "bar_private" : "bar");
+        bar.setBackgroundColor(bg);
+        getWindow().setStatusBarColor(bg);
+        boolean night = (getResources().getConfiguration().uiMode & 0x30) == 0x20;
+        if (Build.VERSION.SDK_INT >= 23 && customView == null)
+            getWindow().getDecorView().setSystemUiVisibility(!cur.priv && !night ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
+        url.setHint(cur.priv ? "Private tab · search or address" : "Search or type an address");
+        url.setTextColor(color(cur.priv ? "ink_private" : "ink"));
+        url.setHintTextColor(color(cur.priv ? "muted_private" : "muted"));
+        count.setText(cur.blocked > 0 ? (cur.blocked > 99 ? "99+" : String.valueOf(cur.blocked)) : "");
+        count.setVisibility(cur.blocked > 0 ? View.VISIBLE : View.GONE);
+        if (!url.hasFocus()) showUrl();
+    }
+
+    void showUrl() {
+        if (cur == null || cur.home) { url.setText(""); return; }
+        String u = cur.url;
+        if (u.startsWith("https://")) u = u.substring(8);
+        else if (u.startsWith("http://")) u = "⚠ " + u.substring(7);
+        if (u.startsWith("www.")) u = u.substring(4);
+        if (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        url.setText(u);
+    }
+
+    void hideKeyboard() {
+        url.clearFocus();
+        InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (im != null) im.hideSoftInputFromWindow(url.getWindowToken(), 0);
+    }
+
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    // ================= panel (new-tab page, menu, tabs, settings) =================
+
+    void showPanel(String mode) {
+        hideKeyboard();
+        panelMode = mode;
+        layoutPanel();
+        panel.setVisibility(View.VISIBLE);
+        if (!panelReady) { pendingMode = mode; return; }
+        panel.evaluateJavascript("window.UI&&UI.show(" + Store.q(mode) + ")", null);
+    }
+
+    /** The find bar is a strip at the bottom; everything else covers the page. */
+    void layoutPanel() {
+        float d = getResources().getDisplayMetrics().density;
+        boolean find = "find".equals(panelMode);
+        panel.setLayoutParams(new FrameLayout.LayoutParams(-1, find ? (int) (64 * d) : -1, find ? Gravity.BOTTOM : Gravity.TOP));
+    }
+
+    void hidePanel() {
+        if ("find".equals(panelMode) && cur != null) cur.web.clearMatches();
+        if (cur != null && cur.home) { if (!"home".equals(panelMode)) showPanel("home"); return; }
+        panelMode = "";
+        panel.setVisibility(View.GONE);
+    }
+
+    void notifyPanel() {
+        if (panel.getVisibility() == View.VISIBLE && panelReady) panel.evaluateJavascript("window.UI&&UI.refresh()", null);
+    }
+
+    // ================= web page events =================
+
+    static String base(String h) {
+        if (h == null) return "";
+        String[] p = h.toLowerCase().split("\\.");
+        int n = p.length;
+        if (n <= 2) return h.toLowerCase();
+        String sld = p[n - 2];
+        boolean cc = p[n - 1].length() == 2 && (sld.equals("com") || sld.equals("org") || sld.equals("net") || sld.equals("gov")
+                || sld.equals("edu") || sld.equals("co") || sld.equals("ac") || sld.equals("mil"));
+        return cc ? p[n - 3] + "." + sld + "." + p[n - 1] : sld + "." + p[n - 1];
+    }
+
+    class Client extends WebViewClient {
+        final Tab t;
+        final Runnable countUi = new Runnable() { public void run() { if (t == cur) updateBar(); } };
+        Client(Tab t) { this.t = t; }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            if (r.isForMainFrame()) return null;
+            String h = r.getUrl().getHost();
+            String page = t.host;
+            if (h == null || page == null || !Shields.loaded) return null;
+            if (!Shields.onFor(BrowserActivity.this, page)) return null;
+            if (base(h).equals(base(page))) return null;           // the site's own files
+            if (!Shields.isBlocked(h)) return null;
+            t.blocked++;
+            statBlocked++;
+            runOnUiThread(countUi);
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            return handle(v, r.getUrl().toString(), r.isForMainFrame());
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, String u) {
+            return handle(v, u, true);
+        }
+
+        boolean handle(WebView v, String u, boolean main) {
+            String low = u.toLowerCase();
+            if (low.startsWith("http://") && main && on("https_first", true)) {
+                Uri p = Uri.parse(u);
+                if (p.getHost() != null && !httpOnly.contains(p.getHost()) && !isLocal(p.getHost())) {
+                    load(t, u);
+                    return true;
+                }
+            }
+            if (low.startsWith("http:") || low.startsWith("https:") || low.startsWith("about:") || low.startsWith("data:")
+                    || low.startsWith("blob:") || low.startsWith("javascript:")) return false;
+            openOutside(u);
+            return true;
+        }
+
+        @Override
+        public void onPageStarted(WebView v, String u, Bitmap icon) {
+            if (u.startsWith("about:blank") && t.home) return;
+            String h = Uri.parse(u).getHost();
+            if (h != null && !h.equals(t.host)) t.blocked = 0;
+            t.host = h;
+            t.url = u;
+            t.mainError = false;
+            if (t == cur) { updateBar(); progress.setVisibility(View.VISIBLE); }
+        }
+
+        @Override
+        public void onPageFinished(WebView v, String u) {
+            if (t.home) return;
+            t.canBack = v.canGoBack();
+            t.canFwd = v.canGoForward();
+            if (!t.mainError) t.upgradedFrom = null;
+            if (u.startsWith("http")) {
+                t.url = u;
+                String title = v.getTitle();
+                if (title != null) t.title = title;
+                if (!t.priv && on("save_history", true)) Store.add(BrowserActivity.this, "history.txt", u, t.title, Store.MAX_HISTORY);
+                if (on("cosmetic", true) && t.host != null && Shields.onFor(BrowserActivity.this, t.host)) {
+                    v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(Shields.CSS)
+                            + ";(document.head||document.documentElement).appendChild(s);}catch(e){}})()", null);
+                }
+            }
+            if (t == cur) { updateBar(); progress.setVisibility(View.GONE); }
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView v, String u, boolean reload) {
+            t.canBack = v.canGoBack();
+            t.canFwd = v.canGoForward();
+            if (u.startsWith("http")) { t.url = u; if (t == cur && !url.hasFocus()) showUrl(); }
+        }
+
+        void fallBack() {
+            if (t.upgradedFrom == null) return;
+            String back = t.upgradedFrom;
+            t.upgradedFrom = null;
+            Uri p = Uri.parse(back);
+            if (p.getHost() != null) httpOnly.add(p.getHost());
+            t.url = back;
+            t.web.loadUrl(back, headers());
+            toast("This site has no secure (https) version. Opened the normal one.");
+        }
+
+        @Override
+        public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+            if (r.isForMainFrame()) { t.mainError = true; fallBack(); }
+        }
+
+        @Override
+        public void onReceivedError(WebView v, int code, String desc, String failing) {
+            if (Build.VERSION.SDK_INT < 23 && failing != null && failing.equals(t.url)) { t.mainError = true; fallBack(); }
+        }
+
+        @Override
+        public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) {
+            h.cancel();
+            if (t.upgradedFrom != null) { t.mainError = true; fallBack(); }
+            else toast("This site's security certificate is not valid, so it was not opened");
+        }
+    }
+
+    class Chrome extends WebChromeClient {
+        final Tab t;
+        Chrome(Tab t) { this.t = t; }
+
+        @Override
+        public void onProgressChanged(WebView v, int p) {
+            if (t != cur) return;
+            progress.setProgress(p);
+            progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+        }
+
+        @Override
+        public void onReceivedTitle(WebView v, String title) { t.title = title; }
+
+        @Override
+        public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
+            if (on("block_popups", true) && !gesture) {
+                statPopups++;
+                toast("Pop-up blocked");
+                return false;
+            }
+            Tab n = newTab(null, t.priv, true);
+            n.home = false;
+            select(n);
+            WebView.WebViewTransport tr = (WebView.WebViewTransport) msg.obj;
+            tr.setWebView(n.web);
+            msg.sendToTarget();
+            return true;
+        }
+
+        @Override
+        public void onCloseWindow(WebView w) {
+            for (Tab x : new ArrayList<Tab>(tabs)) if (x.web == w) closeTab(x);
+        }
+
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+            if (fileCb != null) fileCb.onReceiveValue(null);
+            fileCb = cb;
+            try { startActivityForResult(p.createIntent(), 7); }
+            catch (Exception e) { fileCb = null; return false; }
+            return true;
+        }
+
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback cb) {
+            if (customView != null) { cb.onCustomViewHidden(); return; }
+            customView = view;
+            customCb = cb;
+            full.addView(view);
+            full.setVisibility(View.VISIBLE);
+            main.setVisibility(View.GONE);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+
+        @Override
+        public void onHideCustomView() { exitFullscreen(); }
+    }
+
+    void exitFullscreen() {
+        if (customView == null) return;
+        full.removeView(customView);
+        full.setVisibility(View.GONE);
+        main.setVisibility(View.VISIBLE);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        customView = null;
+        if (customCb != null) customCb.onCustomViewHidden();
+        customCb = null;
+        updateBar();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        updateBar();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 7 && fileCb != null) {
+            fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCb = null;
+            return;
+        }
+        super.onActivityResult(req, res, data);
+    }
+
+    // ================= downloads =================
+
+    void download(String u, String ua, String cd, String mime) {
+        if (!u.startsWith("http")) { toast("This kind of download cannot be saved"); return; }
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != 0) {
+            requestPermissions(new String[]{"android.permission.WRITE_EXTERNAL_STORAGE"}, 3);
+            toast("Allow storage, then tap the download again");
+            return;
+        }
+        try {
+            String name = URLUtil.guessFileName(u, cd, mime);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
+            if (mime != null) r.setMimeType(mime);
+            String ck = CookieManager.getInstance().getCookie(u);
+            if (ck != null) r.addRequestHeader("Cookie", ck);
+            if (ua != null) r.addRequestHeader("User-Agent", ua);
+            r.setTitle(name);
+            r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            toast("Downloading " + name);
+        } catch (Exception e) {
+            toast("Could not start the download");
+        }
+    }
+
+    // ================= clearing data =================
+
+    void clearData(boolean cookies, boolean cache, boolean history) {
+        if (cookies) { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); }
+        if (cache && !tabs.isEmpty()) tabs.get(0).web.clearCache(true);
+        if (history) {
+            Store.clear(this, "history.txt");
+            for (Tab t : tabs) t.web.clearHistory();
+            prefs().edit().putString("session", "").apply();
+        }
+    }
+
+    // ================= bridge for the local panel page =================
+
+    String stateJson() {
+        Tab t = cur;
+        StringBuilder b = new StringBuilder("{");
+        b.append("\"version\":").append(Store.q(VERSION));
+        b.append(",\"tabs\":").append(tabs.size());
+        if (t != null) {
+            b.append(",\"priv\":").append(t.priv).append(",\"home\":").append(t.home);
+            b.append(",\"url\":").append(Store.q(t.home ? "" : t.url)).append(",\"title\":").append(Store.q(t.title));
+            b.append(",\"host\":").append(Store.q(t.home ? "" : Shields.site(t.host)));
+            b.append(",\"blocked\":").append(t.blocked);
+            b.append(",\"siteOn\":").append(t.host == null || Shields.onFor(this, t.host));
+            b.append(",\"desktop\":").append(t.desktop).append(",\"canBack\":").append(t.canBack).append(",\"canFwd\":").append(t.canFwd);
+            b.append(",\"bookmarked\":").append(!t.home && Store.has(this, "bookmarks.txt", t.url));
+            b.append(",\"secure\":").append(t.url.startsWith("https://"));
+        }
+        b.append(",\"stats\":{\"blocked\":").append(statBlocked).append(",\"popups\":").append(statPopups).append(",\"https\":").append(statHttps).append('}');
+        b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"big\":").append(Shields.big).append(",\"total\":").append(Shields.count())
+                .append(",\"hasBig\":").append(Shields.hasBig(this)).append(",\"bigAt\":").append(prefs().getLong("big_at", 0)).append('}');
+        b.append(",\"set\":{");
+        String[] keys = {"shields", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay"};
+        boolean[] defs = {true, true, true, true, true, true, true, false, true, true, true};
+        for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
+        b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append('}');
+        String today = "";
+        try {
+            Patro p = Patro.get(this);
+            int n = p.today(this);
+            if (p.inRange(n)) {
+                today = Patro.WEEK_NE[p.weekday(n)] + ", " + p.bsText(n) + " · " + p.tithi(n);
+                String ev = p.event(n, true);
+                if (ev != null) today += " · " + ev;
+            }
+        } catch (Exception ignored) { }
+        b.append(",\"today\":").append(Store.q(today));
+        return b.append('}').toString();
+    }
+
+    public class Bridge {
+        @JavascriptInterface public String state() {
+            final String[] out = new String[1];
+            final Object lock = new Object();
+            runOnUiThread(new Runnable() { public void run() { synchronized (lock) { out[0] = stateJson(); lock.notifyAll(); } } });
+            synchronized (lock) {
+                long end = System.currentTimeMillis() + 2000;
+                while (out[0] == null && System.currentTimeMillis() < end) {
+                    try { lock.wait(200); } catch (InterruptedException e) { break; }
+                }
+            }
+            return out[0] == null ? "{}" : out[0];
+        }
+
+        @JavascriptInterface public String tabs() {
+            StringBuilder b = new StringBuilder("[");
+            List<Tab> l = new ArrayList<Tab>(BrowserActivity.this.tabs);
+            for (int i = 0; i < l.size(); i++) {
+                Tab t = l.get(i);
+                if (i > 0) b.append(',');
+                b.append("{\"i\":").append(i).append(",\"title\":").append(Store.q(t.home ? "New tab" : (t.title == null || t.title.length() == 0 ? t.url : t.title)))
+                        .append(",\"url\":").append(Store.q(t.home ? "" : t.url)).append(",\"priv\":").append(t.priv).append(",\"cur\":").append(t == cur).append('}');
+            }
+            return b.append(']').toString();
+        }
+
+        @JavascriptInterface public String bookmarks() { return Store.rows(Store.load(BrowserActivity.this, "bookmarks.txt")); }
+        @JavascriptInterface public String history() { return Store.rows(Store.load(BrowserActivity.this, "history.txt")); }
+
+        @JavascriptInterface public void go(final String s) { ui(new Runnable() { public void run() { BrowserActivity.this.go(s); } }); }
+
+        @JavascriptInterface public void newTab(final boolean priv) {
+            ui(new Runnable() { public void run() { BrowserActivity.this.newTab(null, priv, true); } });
+        }
+
+        @JavascriptInterface public void switchTab(final int i) {
+            ui(new Runnable() { public void run() { if (i >= 0 && i < tabs.size()) { Tab t = tabs.get(i); select(t); } } });
+        }
+
+        @JavascriptInterface public void closeTab(final int i) {
+            ui(new Runnable() { public void run() { if (i >= 0 && i < tabs.size()) BrowserActivity.this.closeTab(tabs.get(i)); notifyPanel(); } });
+        }
+
+        @JavascriptInterface public void closeAll(final boolean privOnly) {
+            ui(new Runnable() { public void run() {
+                for (Tab t : new ArrayList<Tab>(tabs)) if (!privOnly || t.priv) BrowserActivity.this.closeTab(t);
+                notifyPanel();
+            } });
+        }
+
+        @JavascriptInterface public void hide() { ui(new Runnable() { public void run() { hidePanel(); } }); }
+        @JavascriptInterface public void focusBar() { ui(new Runnable() { public void run() { url.requestFocus(); InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE); if (im != null) im.showSoftInput(url, 0); } }); }
+
+        @JavascriptInterface public void action(final String a) {
+            ui(new Runnable() { public void run() { doAction(a); } });
+        }
+
+        @JavascriptInterface public void set(final String key, final boolean v) {
+            ui(new Runnable() { public void run() {
+                prefs().edit().putBoolean(key, v).apply();
+                if ("block_3p".equals(key)) for (Tab t : tabs) CookieManager.getInstance().setAcceptThirdPartyCookies(t.web, !v);
+                if ("dark_pages".equals(key)) for (Tab t : tabs) dark(t.web.getSettings());
+                if ("js".equals(key)) for (Tab t : tabs) t.web.getSettings().setJavaScriptEnabled(v);
+                if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
+            } });
+        }
+
+        @JavascriptInterface public void setEngine(String e) { prefs().edit().putString("engine", e).apply(); }
+
+        @JavascriptInterface public void siteShields(final boolean onNow) {
+            ui(new Runnable() { public void run() {
+                if (cur == null || cur.host == null) return;
+                Shields.setSite(BrowserActivity.this, cur.host, onNow);
+                cur.blocked = 0;
+                cur.web.reload();
+                updateBar();
+            } });
+        }
+
+        @JavascriptInterface public void removeBookmark(String u) { Store.remove(BrowserActivity.this, "bookmarks.txt", u); }
+        @JavascriptInterface public void removeHistory(String u) { Store.remove(BrowserActivity.this, "history.txt", u); }
+
+        @JavascriptInterface public void clearData(final boolean cookies, final boolean cache, final boolean history) {
+            ui(new Runnable() { public void run() { BrowserActivity.this.clearData(cookies, cache, history); toast("Cleared"); notifyPanel(); } });
+        }
+
+        @JavascriptInterface public void resetStats() {
+            ui(new Runnable() { public void run() { statBlocked = 0; statPopups = 0; statHttps = 0; notifyPanel(); } });
+        }
+
+        @JavascriptInterface public void downloadList() {
+            new Thread(new Runnable() { public void run() {
+                final int n = Shields.downloadBig(BrowserActivity.this);
+                ui(new Runnable() { public void run() {
+                    panel.evaluateJavascript("window.UI&&UI.listDone(" + n + ")", null);
+                } });
+            } }).start();
+        }
+
+        @JavascriptInterface public void removeList() {
+            new Thread(new Runnable() { public void run() {
+                Shields.removeBig(BrowserActivity.this);
+                ui(new Runnable() { public void run() { notifyPanel(); } });
+            } }).start();
+        }
+
+        @JavascriptInterface public void find(final String q) {
+            ui(new Runnable() { public void run() { if (cur != null && !cur.home) cur.web.findAllAsync(q); } });
+        }
+
+        @JavascriptInterface public void findNext(final boolean fwd) {
+            ui(new Runnable() { public void run() { if (cur != null) cur.web.findNext(fwd); } });
+        }
+
+        @JavascriptInterface public void findClear() {
+            ui(new Runnable() { public void run() { if (cur != null) cur.web.clearMatches(); } });
+        }
+    }
+
+    void ui(Runnable r) { runOnUiThread(r); }
+
+    void doAction(String a) {
+        Tab t = cur;
+        if (a.startsWith("panel:")) { panelMode = a.substring(6); layoutPanel(); return; }
+        if ("back".equals(a)) { hidePanel(); if (t != null && t.web.canGoBack()) t.web.goBack(); }
+        else if ("forward".equals(a)) { hidePanel(); if (t != null && t.web.canGoForward()) t.web.goForward(); }
+        else if ("reload".equals(a)) { hidePanel(); if (t != null && !t.home) t.web.reload(); }
+        else if ("home".equals(a)) { if (t != null) goHome(t); }
+        else if ("bookmark".equals(a)) {
+            if (t == null || t.home) return;
+            if (Store.has(this, "bookmarks.txt", t.url)) { Store.remove(this, "bookmarks.txt", t.url); toast("Bookmark removed"); }
+            else { Store.add(this, "bookmarks.txt", t.url, t.title, 1000); toast("Bookmarked"); }
+            notifyPanel();
+        }
+        else if ("share".equals(a)) {
+            if (t == null || t.home) return;
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, t.url);
+            try { startActivity(Intent.createChooser(i, "Share page")); } catch (Exception ignored) { }
+        }
+        else if ("desktop".equals(a)) {
+            if (t == null) return;
+            t.desktop = !t.desktop;
+            t.web.getSettings().setUserAgentString(t.desktop ? DESKTOP_UA : null);
+            hidePanel();
+            if (!t.home) t.web.reload();
+        }
+        else if ("downloads".equals(a)) {
+            try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception e) { toast("No downloads app found"); }
+        }
+        else if ("exit".equals(a)) {
+            saveSession();
+            if (on("clear_on_exit", false)) { clearData(true, true, true); toast("Browsing data cleared"); }
+            finish();
+        }
+    }
+}
