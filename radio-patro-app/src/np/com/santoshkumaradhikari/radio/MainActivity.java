@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.DownloadListener;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
 import android.webkit.WebResourceRequest;
@@ -26,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.3.0";
+    public static final String VERSION = "1.3.1";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -90,6 +91,10 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
         }
         web.setWebChromeClient(new WebChromeClient());
+        // The web view cannot save files: hand downloads (for example app APKs) to the phone's browser
+        web.setDownloadListener(new DownloadListener() {
+            @Override public void onDownloadStart(String url, String ua, String cd, String mime, long len) { openOutside(url); }
+        });
         setContentView(web);
         String tab = getIntent() == null ? null : getIntent().getStringExtra("tab");
         web.loadUrl(HOME + ("patro".equals(tab) ? "#patro" : "radio".equals(tab) ? "#radio" : ""));
@@ -246,6 +251,14 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Opens a link in the phone's own browser (other websites, and downloads such as APK files). */
+    void openOutside(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+        catch (Exception e) {
+            try { android.widget.Toast.makeText(this, "No browser found to open this link", android.widget.Toast.LENGTH_LONG).show(); } catch (Exception ignored) { }
+        }
+    }
+
     class Client extends WebViewClient {
         /** App, radio list and Nepali Patro open from the copy on the phone: instant, and they work offline. */
         @Override
@@ -257,8 +270,10 @@ public class MainActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView view, String url) {
             Uri u = Uri.parse(url);
             String host = u.getHost();
-            if (host != null && host.endsWith("santoshkumaradhikari.com.np")) return false;
-            try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+            String path = u.getPath();
+            boolean apk = path != null && path.toLowerCase().endsWith(".apk");
+            if (!apk && host != null && host.endsWith("santoshkumaradhikari.com.np")) return false;
+            openOutside(url);
             return true;
         }
     }

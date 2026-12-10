@@ -1,6 +1,6 @@
 # Radio Patro (Nepal Radio & Patro) Android app — source
 
-Version 1.3.0 (build 4). The app shows https://santoshkumaradhikari.com.np/app/ (Radio and Patro tabs)
+Version 1.3.1 (build 5). The app shows https://santoshkumaradhikari.com.np/app/ (Radio and Patro tabs)
 and adds native parts the website cannot do on its own:
 
 - `RadioService` – plays the radio in the background (screen off or locked) with a notification,
