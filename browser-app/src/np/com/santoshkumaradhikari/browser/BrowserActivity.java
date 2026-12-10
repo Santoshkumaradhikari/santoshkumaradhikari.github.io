@@ -26,7 +26,9 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
+import android.webkit.WebViewDatabase;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -49,7 +51,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.0.1";
+    public static final String VERSION = "1.1.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -68,7 +70,8 @@ public class BrowserActivity extends Activity {
     View customView;
     WebChromeClient.CustomViewCallback customCb;
     ValueCallback<Uri[]> fileCb;
-    long statBlocked, statPopups, statHttps;
+    long statBlocked, statPopups, statHttps, statParams;
+    volatile int level = 1;              // Shields level, cached for the network thread
 
     SharedPreferences prefs() { return Shields.prefs(this); }
     boolean on(String k, boolean def) { return prefs().getBoolean(k, def); }
@@ -92,6 +95,8 @@ public class BrowserActivity extends Activity {
         statBlocked = prefs().getLong("stat_blocked", 0);
         statPopups = prefs().getLong("stat_popups", 0);
         statHttps = prefs().getLong("stat_https", 0);
+        statParams = prefs().getLong("stat_params", 0);
+        level = Shields.level(this);
 
         new Thread(new Runnable() { public void run() { Shields.load(BrowserActivity.this); } }).start();
 
@@ -163,7 +168,7 @@ public class BrowserActivity extends Activity {
     protected void onPause() {
         super.onPause();
         saveSession();
-        prefs().edit().putLong("stat_blocked", statBlocked).putLong("stat_popups", statPopups).putLong("stat_https", statHttps).apply();
+        prefs().edit().putLong("stat_blocked", statBlocked).putLong("stat_popups", statPopups).putLong("stat_https", statHttps).putLong("stat_params", statParams).apply();
         CookieManager.getInstance().flush();
     }
 
@@ -250,6 +255,7 @@ public class BrowserActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setMediaPlaybackRequiresUserGesture(on("no_autoplay", true));
         s.setGeolocationEnabled(false);
+        s.setSaveFormData(false);
         s.setAllowFileAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         if (t.priv) s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -317,6 +323,10 @@ public class BrowserActivity extends Activity {
     }
 
     void load(Tab t, String address) {
+        if (on("strip_tracking", true) && address.startsWith("http")) {
+            String c = Shields.clean(address);
+            if (!c.equals(address)) { statParams++; address = c; }
+        }
         if (address.startsWith("http://") && on("https_first", true)) {
             Uri u = Uri.parse(address);
             if (u.getHost() != null && !httpOnly.contains(u.getHost()) && !isLocal(u.getHost())) {
@@ -445,9 +455,12 @@ public class BrowserActivity extends Activity {
             String h = r.getUrl().getHost();
             String page = t.host;
             if (h == null || page == null || !Shields.loaded) return null;
-            if (!Shields.onFor(BrowserActivity.this, page)) return null;
-            if (base(h).equals(base(page))) return null;           // the site's own files
-            if (!Shields.isBlocked(h)) return null;
+            if (level == 0 || !Shields.onFor(BrowserActivity.this, page)) return null;
+            String site = base(page);
+            if (base(h).equals(site)) {
+                // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
+                if (level < 2 || !Shields.isBlocked(h, site)) return null;
+            } else if (!Shields.isBlocked(h)) return null;
             t.blocked++;
             statBlocked++;
             runOnUiThread(countUi);
@@ -466,9 +479,16 @@ public class BrowserActivity extends Activity {
 
         boolean handle(WebView v, String u, boolean main) {
             String low = u.toLowerCase();
-            if (low.startsWith("http://") && main && on("https_first", true)) {
-                Uri p = Uri.parse(u);
-                if (p.getHost() != null && !httpOnly.contains(p.getHost()) && !isLocal(p.getHost())) {
+            if (main && (low.startsWith("http://") || low.startsWith("https://"))) {
+                boolean upgrade = false;
+                if (low.startsWith("http://") && on("https_first", true)) {
+                    Uri p = Uri.parse(u);
+                    upgrade = p.getHost() != null && !httpOnly.contains(p.getHost()) && !isLocal(p.getHost());
+                }
+                String c = on("strip_tracking", true) ? Shields.clean(u) : u;
+                boolean cleaned = !c.equals(u) && !c.equals(t.lastClean);   // the guard stops a site that keeps adding tags
+                if (upgrade || cleaned) {
+                    t.lastClean = c;
                     load(t, u);
                     return true;
                 }
@@ -501,9 +521,14 @@ public class BrowserActivity extends Activity {
                 String title = v.getTitle();
                 if (title != null) t.title = title;
                 if (!t.priv && on("save_history", true)) Store.add(BrowserActivity.this, "history.txt", u, t.title, Store.MAX_HISTORY);
-                if (on("cosmetic", false) && t.host != null && Shields.onFor(BrowserActivity.this, t.host)) {
-                    v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(Shields.CSS)
+                if (t.host != null && level > 0 && Shields.onFor(BrowserActivity.this, t.host)) {
+                    String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 ? Shields.COOKIE_CSS : "");
+                    if (css.length() > 0) v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(css)
                             + ";(document.head||document.documentElement).appendChild(s);}catch(e){}})()", null);
+                    if (level >= 2) {
+                        final WebView w = v;
+                        progress.postDelayed(new Runnable() { public void run() { try { w.evaluateJavascript(Shields.COOKIE_JS, null); } catch (Exception ignored) { } } }, 1200);
+                    }
                 }
             }
             if (t == cur) { updateBar(); progress.setVisibility(View.GONE); }
@@ -688,11 +713,18 @@ public class BrowserActivity extends Activity {
             b.append(",\"bookmarked\":").append(!t.home && Store.has(this, "bookmarks.txt", t.url));
             b.append(",\"secure\":").append(t.url.startsWith("https://"));
         }
-        b.append(",\"stats\":{\"blocked\":").append(statBlocked).append(",\"popups\":").append(statPopups).append(",\"https\":").append(statHttps).append('}');
-        b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"big\":").append(Shields.big).append(",\"total\":").append(Shields.count())
-                .append(",\"hasBig\":").append(Shields.hasBig(this)).append(",\"bigAt\":").append(prefs().getLong("big_at", 0)).append('}');
+        b.append(",\"stats\":{\"blocked\":").append(statBlocked).append(",\"popups\":").append(statPopups).append(",\"https\":").append(statHttps)
+                .append(",\"params\":").append(statParams).append('}');
+        b.append(",\"level\":").append(level);
+        b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"total\":").append(Shields.count()).append(",\"items\":[");
+        for (int i = 0; i < Shields.LISTS.length; i++) {
+            String[] l = Shields.LISTS[i];
+            b.append(i > 0 ? "," : "").append("{\"id\":").append(Store.q(l[0])).append(",\"name\":").append(Store.q(l[1])).append(",\"lic\":").append(Store.q(l[3]))
+                    .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"size\":").append(Shields.size(l[0])).append(",\"at\":").append(prefs().getLong("at_" + l[0], 0)).append('}');
+        }
+        b.append("]}");
         b.append(",\"set\":{");
-        String[] keys = {"shields", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay"};
+        String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append('}');
@@ -800,20 +832,34 @@ public class BrowserActivity extends Activity {
             ui(new Runnable() { public void run() { statBlocked = 0; statPopups = 0; statHttps = 0; notifyPanel(); } });
         }
 
-        @JavascriptInterface public void downloadList() {
+        @JavascriptInterface public void setLevel(final int lv) {
+            ui(new Runnable() { public void run() {
+                level = Math.max(0, Math.min(2, lv));
+                prefs().edit().putInt("level", level).apply();
+                if (cur != null && !cur.home) { cur.blocked = 0; cur.web.reload(); }
+                updateBar();
+            } });
+        }
+
+        @JavascriptInterface public void downloadList(final String id) {
             new Thread(new Runnable() { public void run() {
-                final int n = Shields.downloadBig(BrowserActivity.this);
+                final int n = Shields.download(BrowserActivity.this, id);
                 ui(new Runnable() { public void run() {
-                    panel.evaluateJavascript("window.UI&&UI.listDone(" + n + ")", null);
+                    panel.evaluateJavascript("window.UI&&UI.listDone(" + Store.q(id) + "," + n + ")", null);
                 } });
             } }).start();
         }
 
-        @JavascriptInterface public void removeList() {
+        @JavascriptInterface public void removeList(final String id) {
             new Thread(new Runnable() { public void run() {
-                Shields.removeBig(BrowserActivity.this);
+                Shields.remove(BrowserActivity.this, id);
                 ui(new Runnable() { public void run() { notifyPanel(); } });
             } }).start();
+        }
+
+        /** One tap: close every tab and delete cookies, site data, cache, form data, history, bookmarks and the saved session. */
+        @JavascriptInterface public void burn() {
+            ui(new Runnable() { public void run() { burnAll(); } });
         }
 
         @JavascriptInterface public void find(final String q) {
@@ -831,9 +877,29 @@ public class BrowserActivity extends Activity {
 
     void ui(Runnable r) { runOnUiThread(r); }
 
+    void burnAll() {
+        for (Tab t : new ArrayList<Tab>(tabs)) { tabs.remove(t); content.removeView(t.web); t.web.clearCache(true); t.web.clearHistory(); t.web.destroy(); }
+        CookieManager.getInstance().removeAllCookies(null);
+        CookieManager.getInstance().flush();
+        WebStorage.getInstance().deleteAllData();
+        WebViewDatabase db = WebViewDatabase.getInstance(this);
+        db.clearFormData();
+        db.clearHttpAuthUsernamePassword();
+        Store.clear(this, "history.txt");
+        Store.clear(this, "bookmarks.txt");
+        prefs().edit().putString("session", "").apply();
+        cur = null;
+        newTab(null, false, true);
+        toast("All browsing data deleted");
+    }
+
     void doAction(String a) {
         Tab t = cur;
         if (a.startsWith("panel:")) { panelMode = a.substring(6); layoutPanel(); return; }
+        if ("privatedns".equals(a)) {
+            try { startActivity(new Intent("android.settings.WIRELESS_SETTINGS")); } catch (Exception e) { toast("Open Settings → Network & internet → Private DNS"); }
+            return;
+        }
         if ("back".equals(a)) { hidePanel(); if (t != null && t.web.canGoBack()) t.web.goBack(); }
         else if ("forward".equals(a)) { hidePanel(); if (t != null && t.web.canGoForward()) t.web.goForward(); }
         else if ("reload".equals(a)) { hidePanel(); if (t != null && !t.home) t.web.reload(); }

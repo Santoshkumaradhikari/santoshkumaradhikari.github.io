@@ -15,4 +15,5 @@ public final class Tab {
     public boolean canBack, canFwd;
     public String upgradedFrom;           // http address we upgraded to https (to fall back if https fails)
     public boolean mainError;
+    public String lastClean;             // last address we removed tracking tags from (stops loops)
 }

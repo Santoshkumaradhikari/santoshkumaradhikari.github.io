@@ -99,6 +99,14 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 .chkrow{display:flex;gap:10px;align-items:center;padding:8px 2px}
 .chkrow input{width:20px;height:20px;accent-color:var(--red)}
 .ok{color:var(--ok);font-weight:700}
+.lv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 14px}
+.lv button{border:1.5px solid var(--line);background:transparent;border-radius:14px;padding:10px 6px;text-align:center;font-size:.86rem}
+.lv button b{display:block;font-size:.95rem}.lv button small{display:block;color:var(--muted);font-size:.72rem;line-height:1.3;margin-top:2px}
+.lv button[aria-pressed="true"]{border-color:var(--red);background:rgba(200,16,46,.08)}
+details.more{border-top:1px solid var(--line)}details.more summary{padding:13px 14px;font-weight:650;cursor:pointer;list-style:none}
+details.more summary::after{content:"▾";float:right;color:var(--muted)}details.more[open] summary::after{content:"▴"}
+.tip{padding:12px 14px;font-size:.88rem;line-height:1.5}.tip code{background:var(--bg);padding:1px 6px;border-radius:6px}
+.cred{font-size:.82rem;color:var(--muted);line-height:1.55;padding:12px 14px}.cred b{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -114,6 +122,8 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
       <div class="stat main"><b id="sBlocked">0</b><span>Ads and trackers blocked · रोकिएका विज्ञापन र ट्र्याकर</span></div>
       <div class="stat"><b id="sTime">0 s</b><span>Time saved</span></div>
       <div class="stat"><b id="sPop">0</b><span>Pop-ups blocked</span></div>
+      <div class="stat"><b id="sHttps">0</b><span>Upgraded to HTTPS</span></div>
+      <div class="stat"><b id="sParams">0</b><span>Links cleaned of tracking tags</span></div>
     </div>
     <h2>Quick links</h2>
     <div class="quick" id="quick"></div>
@@ -158,7 +168,8 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
     <label class="row"><span class="tx"><b>Shields for this site</b><small>Blocks ads, trackers and pop-ups here. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
     <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>ads and trackers blocked on this page</small></span></div>
   </div>
-  <p class="note" id="shAllOff" hidden>Shields are turned off for all sites in Settings.</p>
+  <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button></div></details></div>
+  <p class="note" id="shAllOff" hidden>Shields are off for all sites. Choose Standard to turn them on.</p>
   <div class="list"><button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>All Shields settings</button></div>
 </div></section>
 
@@ -191,14 +202,16 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
   <div class="wrap">
     <h2>Shields</h2>
     <div class="card">
-      <label class="row"><span class="tx"><b>Shields</b><small>Block ads and trackers on all sites.</small></span><span class="sw"><input type="checkbox" data-set="shields"><i></i></span></label>
-      <label class="row"><span class="tx"><b>Hide empty ad boxes</b><small>Removes leftover ad spaces from pages. Off by default: it changes how pages look.</small></span><span class="sw"><input type="checkbox" data-set="cosmetic"><i></i></span></label>
+      <div class="row" style="padding-bottom:0"><span class="tx"><b>Shields level</b><small>Standard suits most people. Use Aggressive for fewer ads; turn it down for one site if it breaks.</small></span></div>
+      <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button></div>
+      <label class="row"><span class="tx"><b>Hide empty ad boxes</b><small>Removes leftover ad spaces from pages. Off by default in Standard (it changes how pages look); always on in Aggressive.</small></span><span class="sw"><input type="checkbox" data-set="cosmetic"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block pop-ups</b><small>New windows open only when you tap something.</small></span><span class="sw"><input type="checkbox" data-set="block_popups"><i></i></span></label>
       <div class="row"><span class="tx"><b>Block lists</b><small id="listInfo"></small></span></div>
-      <div class="row" id="bigRow"><span class="tx"><b>Bigger list (optional)</b><small>Steven Black's "Unified hosts" list: about 80,000 more ad, tracker and malware domains. Free under the MIT licence. About 3 MB download.</small></span><button class="pill" id="bigBtn">Download</button></div>
+      <div id="lists"></div>
     </div>
     <h2>Privacy and security</h2>
     <div class="card">
+      <label class="row"><span class="tx"><b>Remove tracking tags from links</b><small>Takes utm_, fbclid, gclid and similar tags out of web addresses before opening them.</small></span><span class="sw"><input type="checkbox" data-set="strip_tracking"><i></i></span></label>
       <label class="row"><span class="tx"><b>HTTPS first</b><small>Opens the secure version of sites. If a site has none, the normal version opens.</small></span><span class="sw"><input type="checkbox" data-set="https_first"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block cross-site cookies</b><small>Stops other companies' cookies following you from site to site.</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
       <label class="row"><span class="tx"><b>Ask sites not to sell or share my data</b><small>Sends the Global Privacy Control and Do Not Track signals.</small></span><span class="sw"><input type="checkbox" data-set="gpc"><i></i></span></label>
@@ -206,6 +219,11 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
       <label class="row"><span class="tx"><b>Save history</b><small>Private tabs never save history.</small></span><span class="sw"><input type="checkbox" data-set="save_history"><i></i></span></label>
       <label class="row"><span class="tx"><b>Clear data when I exit</b><small>Deletes cookies, cache and history when you tap Exit.</small></span><span class="sw"><input type="checkbox" data-set="clear_on_exit"><i></i></span></label>
       <label class="row"><span class="tx"><b>JavaScript</b><small>Turn off only if you know you need to. Many sites stop working without it.</small></span><span class="sw"><input type="checkbox" data-set="js"><i></i></span></label>
+    </div>
+    <h2>Hide more from your internet provider</h2>
+    <div class="card">
+      <div class="tip"><b>Private DNS (free, all apps).</b> Your internet provider can see every site name you look up. Turn on Private DNS so these look-ups are encrypted: Android Settings → Network &amp; internet → Private DNS → <i>Private DNS provider hostname</i> → type <code>dns.quad9.net</code> (Quad9) or <code>one.one.one.one</code> (Cloudflare). Android 9 and newer.<br><button class="pill" data-act="privatedns" style="margin-top:8px">Open network settings</button></div>
+      <div class="tip" style="border-top:1px solid var(--line)"><b>VPN.</b> Nepal Browser has no built-in VPN. To hide your address from sites, use a trusted VPN app, or the free <b>Orbot</b> app (Tor, by the Guardian Project) in VPN mode. Nepal Browser then goes through it automatically.</div>
     </div>
     <h2>Search engine</h2>
     <div class="card" id="engines"></div>
@@ -220,9 +238,13 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
       <label class="chkrow"><input type="checkbox" id="cHist">History</label>
       <button class="pill" id="clearBtn" style="margin-top:6px">Clear now</button>
       <button class="pill ghost" id="resetStats" style="margin-top:6px">Reset blocked counts</button>
-    </div></div>
+    </div>
+    <div class="row" style="display:block"><b>Delete everything</b><small>Closes all tabs and deletes cookies, sign-ins, site data, cache, saved form data, history and bookmarks. Your settings stay. This cannot be undone.</small>
+      <button class="pill" id="burnBtn" style="margin-top:8px;background:#7f1d1d">🔥 Delete all browsing data</button></div>
+    </div>
     <h2>About</h2>
-    <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. It uses your phone's own Android System WebView engine, which Google keeps updated through the Play Store, so keep that up to date for security fixes.<br><br><br><br><b>Privacy:</b> Nepal Browser collects nothing. No account, no analytics, no data sent to us. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Not made by or connected to Brave Software. Steven Black hosts list © Steven Black, MIT licence (downloaded only if you choose). Nepali dates come from the Nepali Patro at santoshkumaradhikari.com.np/patro.</small></span></div></div>
+    <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. It uses your phone's own Android System WebView engine, which Google keeps updated through the Play Store, so keep that up to date for security fixes.<br><br><b>Privacy:</b> Nepal Browser collects nothing. No account, no analytics, no data sent to us. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
+      <div class="cred"><b>Credits and licences</b><br>Built-in block list: our own list of well-known ad and tracking companies.<br>Optional lists, downloaded from their projects only if you tap Download (not included in the app):<br>· Steven Black, <i>Unified hosts</i> – MIT licence<br>· OISD, <i>small</i> list – GPL-3.0 licence<br>· anudeepND, <i>AdServers</i> – MIT licence<br>Nepali dates: the Nepali Patro at santoshkumaradhikari.com.np/patro.</div></div>
   </div>
 </section>
 
@@ -262,10 +284,9 @@ const UI = {
     if (m === "find") setTimeout(() => $("findIn").focus(), 50);
   },
   refresh(){ if (mode) { load(); paint(mode); } },
-  listDone(n){
-    $("bigBtn").disabled = false;
-    if (n < 0) { $("bigBtn").textContent = "Try again"; alertNote("Could not download the list. Check your internet and try again."); }
+  listDone(id, n){
     UI.refresh();
+    if (n < 0) alertNote("Could not download that list. Check your internet and try again.");
   }
 };
 window.UI = UI;
@@ -283,6 +304,7 @@ function paint(m){
 function paintHome(){
   const st = S.stats || {blocked:0,popups:0,https:0};
   $("sBlocked").textContent = fmt(st.blocked); $("sTime").textContent = timeSaved(st.blocked); $("sPop").textContent = fmt(st.popups);
+  $("sHttps").textContent = fmt(st.https || 0); $("sParams").textContent = fmt(st.params || 0);
   if (S.today) { $("today").hidden = false; $("today").innerHTML = "<b>आज</b> " + esc(S.today); } else $("today").hidden = true;
   if (!$("quick").childElementCount) $("quick").innerHTML = QUICK.map(q => `<a href="${q[1]}"><i style="background:${q[2]}">${q[3]}</i>${esc(q[0])}</a>`).join("");
   let bm = []; try { bm = JSON.parse(NB.bookmarks()).slice(0, 6); } catch(e){}
@@ -298,8 +320,11 @@ function paintMenu(){
   $("deskChk").textContent = S.desktop ? "✓" : "";
 }
 
+const LVNAME = ["Off", "Standard", "Aggressive"];
+function paintLevels(){ document.querySelectorAll("[data-level]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.level === S.level ? "true" : "false")); }
 function paintShields(){
-  const allOn = S.set && S.set.shields;
+  const allOn = S.level > 0;
+  $("shLvName").textContent = LVNAME[S.level] || ""; paintLevels();
   $("shHost").textContent = S.host || "New tab";
   $("shSecure").innerHTML = !S.url ? "" : S.secure ? '<span class="ok">🔒 Secure connection (https)</span>' : "⚠ Not secure (http)";
   $("shSite").checked = !!S.siteOn && allOn; $("shSite").disabled = !S.host || !allOn;
@@ -328,12 +353,13 @@ function paintSettings(){
   const s = S.set || {};
   document.querySelectorAll("[data-set]").forEach(i => i.checked = !!s[i.dataset.set]);
   $("engines").innerHTML = ENGINES.map(e => `<label class="radio"><input type="radio" name="eng" value="${e[0]}" ${s.engine === e[0] ? "checked" : ""}><span class="tx"><b>${e[1]}</b>${e[2] ? `<small>${e[2]}</small>` : ""}</span></label>`).join("");
-  const L = S.lists || {};
-  $("listInfo").textContent = `Built-in list: ${L.builtin || 0} domains` + (L.hasBig ? ` · Steven Black list: ${fmt(L.big || 0)} domains (updated ${new Date(L.bigAt).toLocaleDateString()})` : "") + `. Total ${fmt(L.total || 0)}.`;
-  $("bigBtn").textContent = L.hasBig ? "Update" : "Download";
+  paintLevels();
+  const L = S.lists || {items: []};
+  $("listInfo").textContent = `Built-in list: ${L.builtin || 0} domains. Total now ${fmt(L.total || 0)} domains.`;
+  const DESC = {steven: "About 80,000 ad, tracker and malware domains. About 3 MB.", oisd: "Popular list made to block ads without breaking sites. About 1 MB.", anudeep: "About 42,000 ad server domains. About 1 MB."};
+  $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">On · ${fmt(l.size)} new domains, ${new Date(l.at).toLocaleDateString()}</span>` : ""}</small></span>
+    <span style="display:flex;flex-direction:column;gap:6px"><button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
   $("ver").textContent = S.version || "";
-  if (L.hasBig && !$("bigRemove")) { const b = document.createElement("button"); b.className = "pill ghost"; b.id = "bigRemove"; b.textContent = "Remove"; b.style.marginLeft = "6px"; b.onclick = () => { NB.removeList(); }; $("bigRow").appendChild(b); }
-  if (!L.hasBig && $("bigRemove")) $("bigRemove").remove();
 }
 
 /* ---------- taps ---------- */
@@ -349,6 +375,9 @@ document.addEventListener("click", e => {
   }
   const ct = e.target.closest("[data-closetab]"); if (ct) { e.stopPropagation(); NB.closeTab(+ct.dataset.closetab); return; }
   const tb = e.target.closest("[data-tab]"); if (tb) { NB.switchTab(+tb.dataset.tab); return; }
+  const lv = e.target.closest("[data-level]"); if (lv) { NB.setLevel(+lv.dataset.level); S.level = +lv.dataset.level; paintLevels(); if (mode === "shields") setTimeout(UI.refresh, 300); return; }
+  const dl = e.target.closest("[data-dl]"); if (dl) { dl.disabled = true; dl.textContent = "Downloading…"; NB.downloadList(dl.dataset.dl); return; }
+  const rm = e.target.closest("[data-rm]"); if (rm) { rm.disabled = true; NB.removeList(rm.dataset.rm); return; }
   const d = e.target.closest("[data-del]");
   if (d) { if (d.dataset.which === "history") NB.removeHistory(d.dataset.del); else NB.removeBookmark(d.dataset.del); paintList(d.dataset.which); return; }
 });
@@ -364,7 +393,12 @@ $("closeAll").onclick = () => NB.closeAll(false);
 $("clearHist").onclick = () => { NB.clearData(false, false, true); setTimeout(() => paintList("history"), 200); };
 $("clearBtn").onclick = () => NB.clearData($("cCookies").checked, $("cCache").checked, $("cHist").checked);
 $("resetStats").onclick = () => NB.resetStats();
-$("bigBtn").onclick = () => { $("bigBtn").disabled = true; $("bigBtn").textContent = "Downloading…"; NB.downloadList(); };
+let burnArmed = 0;
+$("burnBtn").onclick = () => {
+  if (Date.now() - burnArmed < 5000) { burnArmed = 0; $("burnBtn").textContent = "🔥 Delete all browsing data"; NB.burn(); return; }
+  burnArmed = Date.now(); $("burnBtn").textContent = "Tap again to delete everything";
+  setTimeout(() => { if (burnArmed && Date.now() - burnArmed >= 5000) { burnArmed = 0; $("burnBtn").textContent = "🔥 Delete all browsing data"; } }, 5200);
+};
 let ft; $("findIn").addEventListener("input", e => { clearTimeout(ft); ft = setTimeout(() => NB.find(e.target.value), 200); });
 $("findIn").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); NB.findNext(true); } });
 $("findUp").onclick = () => NB.findNext(false);
