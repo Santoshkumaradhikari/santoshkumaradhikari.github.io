@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.4.1";
+    public static final String VERSION = "1.4.2";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -90,7 +90,8 @@ public class BrowserActivity extends Activity {
     boolean mediaPlaying, mediaVideo;
     int mediaW = 16, mediaH = 9;
     boolean inPip = false, askedNotif = false;
-    long leftPipAt = 0;              // when the floating window last closed or expanded
+    long leftPipAt = 0;
+    boolean lowRam = false;          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
     android.content.BroadcastReceiver pipRx;
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.PIP_BUTTON";
     WebChromeClient.CustomViewCallback customCb;
@@ -117,7 +118,9 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        CrashLog.install(getApplicationContext());
         inst = this;
+        lowRam = lowMemoryPhone();
         setContentView(getResources().getIdentifier("main", "layout", getPackageName()));
         main = findViewById(id("main"));
         bar = findViewById(id("bar"));
@@ -134,6 +137,7 @@ public class BrowserActivity extends Activity {
         level = Shields.level(this);
         placeBar();
         registerPipButtons();
+        offerCrashReport();
 
         new Thread(new Runnable() { public void run() {
             Shields.load(BrowserActivity.this);
@@ -175,29 +179,7 @@ public class BrowserActivity extends Activity {
             }
         });
 
-        panel = new WebView(this);
-        panel.setBackgroundColor(0);
-        WebSettings ps = panel.getSettings();
-        ps.setJavaScriptEnabled(true);
-        ps.setDomStorageEnabled(true);
-        panel.addJavascriptInterface(new Bridge(), "NB");
-        panel.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, String u) {
-                if (u.startsWith("file:///android_asset/")) return false;
-                go(u);                       // links on the new-tab page open in the tab
-                return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView v, String u) {
-                panelReady = true;
-                if (pendingMode != null) { String m = pendingMode; pendingMode = null; showPanel(m); }
-            }
-        });
-        panel.setVisibility(View.GONE);
-        content.addView(panel);
-        panel.loadUrl(PANEL);
+        makePanel(-1);
 
         // Open the tabs from last time, or a new tab
         String saved = prefs().getString("session", "");
@@ -239,7 +221,7 @@ public class BrowserActivity extends Activity {
         if (leftPipAt > 0 && System.currentTimeMillis() - leftPipAt < 2000 && screenOn) mediaCmd("pause");
         leftPipAt = 0;
         // Not playing in the background: let the page know it is hidden, as normal
-        if (mediaTab != null && !(mediaPlaying && on("bg_play", true))) ((TabWebView) mediaTab.web).keepVisible = false;
+        if (mediaTab != null && !(mediaPlaying && on("bg_play", true))) keep(mediaTab, false);
     }
 
     @Override
@@ -269,6 +251,123 @@ public class BrowserActivity extends Activity {
         if (!cur.home) { goHome(cur); return; }
         if (tabs.size() > 1) { closeTab(cur); return; }
         moveTaskToBack(true);
+    }
+
+    /** The panel (new-tab page, menu, settings) is a page from the app itself. Made again if its engine stops. */
+    void makePanel(int index) {
+        panelReady = false;
+        panel = new WebView(this);
+        panel.setBackgroundColor(0);
+        WebSettings ps = panel.getSettings();
+        ps.setJavaScriptEnabled(true);
+        ps.setDomStorageEnabled(true);
+        panel.addJavascriptInterface(new Bridge(), "NB");
+        panel.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String u) {
+                if (u.startsWith("file:///android_asset/")) return false;
+                go(u);                       // links on the new-tab page open in the tab
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String u) {
+                panelReady = true;
+                if (pendingMode != null) { String m = pendingMode; pendingMode = null; showPanel(m); }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                engineGone(v, d, null);
+                return true;                 // do not close the app
+            }
+        });
+        panel.setVisibility(View.GONE);
+        if (index >= 0) content.addView(panel, index); else content.addView(panel);
+        panel.loadUrl(PANEL);
+    }
+
+    /**
+     * Android closed the web engine (usually to free memory on a phone with little RAM, sometimes after an engine error).
+     * Before 1.4.2 this closed the whole browser. Now each page and the panel get a fresh engine, and the page
+     * reloads when you look at it again. All tabs share one engine, so this is called once for each of them.
+     */
+    void engineGone(WebView v, android.webkit.RenderProcessGoneDetail d, Tab t) {
+        boolean crashed = false;
+        try { crashed = d != null && d.didCrash(); } catch (Throwable ignored) { }
+        long now = System.currentTimeMillis();
+        if (now - engineNoteAt > 5000) {
+            engineNoteAt = now;
+            CrashLog.note(this, "web engine " + (crashed ? "crashed" : "was closed by Android to free memory") + "; tabs: " + tabs.size()
+                    + "; Shields level " + level + "; low-memory phone: " + lowRam);
+            toast(crashed ? "A page stopped working. Reloading…" : "Your phone needed memory, so pages were closed. They reload when you open them.");
+        }
+        if (v == panel) {
+            int idx = content.indexOfChild(panel);
+            boolean shown = panel.getVisibility() == View.VISIBLE;
+            String mode = panelMode;
+            content.removeView(panel);
+            try { panel.destroy(); } catch (Throwable ignored) { }
+            makePanel(idx);
+            if (shown && mode != null && mode.length() > 0) showPanel(mode);
+            return;
+        }
+        if (t == null || !tabs.contains(t) || t.web != v) return;
+        if (t == mediaTab) mediaGone(t);
+        int idx = content.indexOfChild(v);
+        content.removeView(v);
+        try { v.destroy(); } catch (Throwable ignored) { }
+        t.web = new TabWebView(this);
+        setup(t);
+        content.addView(t.web, idx >= 0 ? idx : content.indexOfChild(panel));
+        t.web.setVisibility(t == cur && !t.home ? View.VISIBLE : View.GONE);
+        boolean again = now - t.goneAt < 30000;          // the same page lost its engine twice in 30 s
+        t.goneAt = now;
+        if (t.home || t.url == null || !t.url.startsWith("http")) return;
+        if (t != cur) { t.pending = t.url; return; }    // other tabs reload when opened
+        if (again) showError(t, t.url, -100);              // do not keep reloading a page that is too heavy
+        else load(t, t.url);
+    }
+    long engineNoteAt = 0;
+
+    /** A phone with little memory (Android Go and similar): ad-box hiding uses only each site's own rules. */
+    boolean lowMemoryPhone() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            return am != null && (am.isLowRamDevice() || am.getMemoryClass() < 160);
+        } catch (Throwable e) { return false; }
+    }
+
+    /** Offers to copy the report of the last crash (kept on the phone only). */
+    void offerCrashReport() {
+        final String r = CrashLog.report(this);
+        if (r == null) return;
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Nepal Browser closed unexpectedly")
+                    .setMessage("Sorry. A report of the error was saved on this phone (no web addresses or history in it). "
+                            + "Copy it and send it to the developer so it can be fixed.\n\nब्राउजर अचानक बन्द भयो। त्रुटिको रिपोर्ट कपी गरेर पठाउनुहोस्।")
+                    .setPositiveButton("Copy report", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) {
+                            try {
+                                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                cm.setPrimaryClip(ClipData.newPlainText("Nepal Browser crash report", r));
+                                toast("Report copied. Paste it in a message to the developer.");
+                            } catch (Exception ignored) { }
+                            CrashLog.clear(BrowserActivity.this);
+                        }
+                    })
+                    .setNeutralButton("Delete", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) { CrashLog.clear(BrowserActivity.this); }
+                    })
+                    .setNegativeButton("Later", null)
+                    .show();
+        } catch (Exception ignored) { }
+    }
+
+    /** Sets "keep the page visible to the engine" on a tab (background play). */
+    static void keep(Tab t, boolean on) {
+        if (t != null && t.web instanceof TabWebView) ((TabWebView) t.web).keepVisible = on;
     }
 
     // ================= tabs =================
@@ -457,7 +556,7 @@ public class BrowserActivity extends Activity {
     }
 
     /** Receives "playing / paused" from a page. It can only report state; it cannot read or change anything else. */
-    class MediaBridge {
+    public class MediaBridge {
         final Tab t;
         MediaBridge(Tab t) { this.t = t; }
         @JavascriptInterface public void state(final String s, final String title) {
@@ -476,7 +575,7 @@ public class BrowserActivity extends Activity {
         if (!has) { if (t == mediaTab) mediaGone(t); return; }
         if (mediaTab != null && mediaTab != t) {
             if (!playing) return;                                   // another tab's paused video does not take over
-            ((TabWebView) mediaTab.web).keepVisible = false;
+            keep(mediaTab, false);
             mediaTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pause()", null);   // one thing plays at a time
         }
         mediaTab = t;
@@ -484,7 +583,7 @@ public class BrowserActivity extends Activity {
         mediaVideo = video;
         if (w > 0 && h > 0) { mediaW = w; mediaH = h; }
         boolean bg = on("bg_play", true);
-        ((TabWebView) t.web).keepVisible = playing && bg;
+        keep(t, playing && bg);
         if (bg) {
             if (playing) askNotifications();
             String site = t.host == null ? "" : Shields.site(t.host);
@@ -496,7 +595,7 @@ public class BrowserActivity extends Activity {
     /** The page with the video was closed or left. */
     void mediaGone(Tab t) {
         if (t != mediaTab) return;
-        try { ((TabWebView) t.web).keepVisible = false; } catch (Exception ignored) { }
+        keep(t, false);
         mediaTab = null;
         mediaPlaying = mediaVideo = false;
         MediaService.stop(this);
@@ -511,7 +610,7 @@ public class BrowserActivity extends Activity {
             String js = "play".equals(cmd) ? "play()" : "pause".equals(cmd) || "stop".equals(cmd) ? "pause()"
                     : "back".equals(cmd) ? "seek(-10)" : "fwd".equals(cmd) ? "seek(10)" : "toggle()";
             t.web.evaluateJavascript("window.__nbMedia&&__nbMedia." + js, null);
-            if ("stop".equals(cmd)) { ((TabWebView) t.web).keepVisible = false; MediaService.stop(BrowserActivity.this); }
+            if ("stop".equals(cmd)) { keep(t, false); MediaService.stop(BrowserActivity.this); }
         } });
     }
 
@@ -592,10 +691,14 @@ public class BrowserActivity extends Activity {
 
     /** Maximum level: ad boxes named by the downloaded filter lists are hidden on this page. */
     void hideAds(WebView v, Tab t) {
+        try { hideAds0(v, t); } catch (Throwable e) { problem("ad-box hiding", e); }
+    }
+
+    void hideAds0(WebView v, Tab t) {
         if (level < Shields.MAXIMUM || t.host == null || !Shields.onFor(this, t.host)) return;
         Filters f = Filters.cur;
         if (f.isEmpty() || f.pageAllowed(t.host.toLowerCase())) return;
-        String js = f.hideScript(t.host.toLowerCase());
+        String js = f.hideScript(t.host.toLowerCase(), !lowRam);
         if (js != null) try { v.evaluateJavascript(js, null); } catch (Exception ignored) { }
     }
 
@@ -806,6 +909,10 @@ public class BrowserActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            try { return intercept(r); } catch (Throwable e) { return null; }   // a blocking mistake must never close the browser
+        }
+
+        WebResourceResponse intercept(WebResourceRequest r) {
             if (r.isForMainFrame()) return null;
             String h = r.getUrl().getHost();
             String page = t.host;
@@ -918,6 +1025,12 @@ public class BrowserActivity extends Activity {
             t.canBack = v.canGoBack();
             t.canFwd = v.canGoForward();
             if (u.startsWith("http")) { t.url = u; if (t == cur && !url.hasFocus()) showUrl(); injectMedia(v); }
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+            engineGone(v, d, t);
+            return true;                     // do not close the app
         }
 
         void fallBack() {
@@ -1073,16 +1186,18 @@ public class BrowserActivity extends Activity {
     /** A friendly page instead of the engine's grey error page. */
     void showError(Tab t, String failed, int code) {
         boolean noNet = code == -2 || code == -6 || code == -7 || code == -8;   // host lookup, connect, I/O, timeout
-        if (!noNet && code != -11 && code != -12) return;                      // other errors: keep the engine's own message
-        String title = noNet ? "Can't reach this page" : "This page could not be opened safely";
-        String why = noNet ? "Check that Wi-Fi or mobile data is on, then try again. If the site's name is spelled wrong, fix it in the address bar."
+        boolean mem = code == -100;                                            // our own: the page's engine was closed twice
+        if (!noNet && !mem && code != -11 && code != -12) return;              // other errors: keep the engine's own message
+        String title = mem ? "This page needs more memory" : noNet ? "Can't reach this page" : "This page could not be opened safely";
+        String why = mem ? "Your phone closed this page twice to free memory. Close some tabs (or other apps), then try again."
+                : noNet ? "Check that Wi-Fi or mobile data is on, then try again. If the site's name is spelled wrong, fix it in the address bar."
                 : "The site's secure connection failed.";
         String host = Shields.site(Uri.parse(failed).getHost());
         String html = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><style>"
                 + ":root{color-scheme:light dark}body{margin:0;font:16px/1.55 system-ui,sans-serif;background:#f3f4f8;color:#141824;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}"
                 + "@media(prefers-color-scheme:dark){body{background:#0f1218;color:#f1f3f8}}div{padding:28px;max-width:420px}"
                 + "h1{font-size:1.35rem;margin:10px 0 6px}p{opacity:.8;margin:0 0 6px}a{display:inline-block;margin-top:16px;padding:12px 22px;border-radius:999px;background:#c8102e;color:#fff;text-decoration:none;font-weight:700}"
-                + ".i{font-size:44px}.h{font-size:.85rem;opacity:.6;word-break:break-all}</style></head><body><div><div class=i>" + (noNet ? "📶" : "🔒") + "</div>"
+                + ".i{font-size:44px}.h{font-size:.85rem;opacity:.6;word-break:break-all}</style></head><body><div><div class=i>" + (mem ? "⚠️" : noNet ? "📶" : "🔒") + "</div>"
                 + "<h1>" + title + "</h1><p>" + why + "</p><p class=h>" + host.replaceAll("[^a-z0-9.-]", "") + "</p><p class=h lang=ne>इन्टरनेट जाँच गरेर फेरि प्रयास गर्नुहोस्।</p>"
                 + "<a href=\"" + failed.replace("\"", "%22").replace("<", "%3C") + "\">Try again</a></div></body></html>";
         t.errorPage = true;
@@ -1361,7 +1476,10 @@ public class BrowserActivity extends Activity {
         @JavascriptInterface public String state() {
             final String[] out = new String[1];
             final Object lock = new Object();
-            runOnUiThread(new Runnable() { public void run() { synchronized (lock) { out[0] = stateJson(); lock.notifyAll(); } } });
+            runOnUiThread(new Runnable() { public void run() { synchronized (lock) {
+                try { out[0] = stateJson(); } catch (Throwable e) { out[0] = "{}"; problem("panel state", e); }
+                lock.notifyAll();
+            } } });
             synchronized (lock) {
                 long end = System.currentTimeMillis() + 2000;
                 while (out[0] == null && System.currentTimeMillis() < end) {
@@ -1427,7 +1545,7 @@ public class BrowserActivity extends Activity {
                 if ("sleep_tabs".equals(key) && cur != null) select(cur);
                 if ("pip".equals(key)) updatePip();
                 if ("bg_play".equals(key) && !v) {
-                    if (mediaTab != null) ((TabWebView) mediaTab.web).keepVisible = false;
+                    if (mediaTab != null) keep(mediaTab, false);
                     MediaService.stop(BrowserActivity.this);
                 }
             } });
@@ -1540,9 +1658,23 @@ public class BrowserActivity extends Activity {
         }
     }
 
-    void ui(Runnable r) { runOnUiThread(r); }
+    /** Runs on the screen thread. A mistake in one button or panel action is written to the crash report
+     *  instead of closing the whole browser. */
+    void ui(final Runnable r) {
+        runOnUiThread(new Runnable() { public void run() {
+            try { r.run(); } catch (Throwable e) { problem("screen action", e); }
+        } });
+    }
+
+    void problem(String where, Throwable e) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(sw));
+        String st = sw.toString();
+        CrashLog.note(this, where + ": " + (st.length() > 3000 ? st.substring(0, 3000) : st));
+    }
 
     void burnAll() {
+        if (mediaTab != null) mediaGone(mediaTab);
         for (Tab t : new ArrayList<Tab>(tabs)) { tabs.remove(t); content.removeView(t.web); t.web.clearCache(true); t.web.clearHistory(); t.web.destroy(); }
         CookieManager.getInstance().removeAllCookies(null);
         CookieManager.getInstance().flush();

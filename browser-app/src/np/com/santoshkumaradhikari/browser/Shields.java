@@ -42,7 +42,7 @@ public final class Shields {
     public static final int MAXIMUM = 3;
 
     static volatile long[] dom = new long[0];                  // sorted fingerprints of blocked domains
-    static final Set<String> allow = new HashSet<String>();   // sites where Shields are off
+    static volatile Set<String> allow = new HashSet<String>();   // sites where Shields are off (replaced, never changed in place: safe across threads)
     static final Map<String, Integer> sizes = new HashMap<String, Integer>();
     static volatile boolean loaded = false;
     static int builtIn = 0;
@@ -106,17 +106,28 @@ public final class Shields {
         try { builtIn = read(c.getAssets().open("blocklist.txt"), f, null); } catch (Exception ignored) { }
         File old = new File(c.getFilesDir(), "hosts.txt");                 // 1.0 kept Steven Black's list here
         if (old.exists()) old.renameTo(file(c, "steven"));
+        boolean rulesOk = true;
         for (String[] l : LISTS) {
             File fi = file(c, l[0]);
             if (!fi.exists()) continue;
-            try { sz.put(l[0], read(new FileInputStream(fi), f, "abp".equals(l[4]) ? fl : null)); } catch (Exception ignored) { }
+            try { sz.put(l[0], read(new FileInputStream(fi), f, "abp".equals(l[4]) && rulesOk ? fl : null)); }
+            catch (OutOfMemoryError oom) {
+                // Phone with little memory: keep the domain lists, drop the extra Maximum rules
+                rulesOk = false;
+                fl = new Filters();
+                System.gc();
+                CrashLog.note(c, "not enough memory for all filter rules; Maximum uses domain lists only");
+            } catch (Exception ignored) { }
         }
-        dom = f.done();
-        Filters.cur = fl;
+        long[] d;
+        try { d = f.done(); } catch (OutOfMemoryError oom) { d = dom; CrashLog.note(c, "not enough memory to update the block lists"); }
+        dom = d;
+        Filters.cur = rulesOk ? fl : new Filters();
         synchronized (sizes) { sizes.clear(); sizes.putAll(sz); }
-        allow.clear();
+        Set<String> al = new HashSet<String>();
         String a = prefs(c).getString("allow", "");
-        for (String s : a.split(",")) if (s.length() > 0) allow.add(s);
+        for (String s : a.split(",")) if (s.length() > 0) al.add(s);
+        allow = al;
         loaded = true;
     }
 
@@ -226,12 +237,20 @@ public final class Shields {
         return !allow.contains(site(host));
     }
 
+    static final Object siteLock = new Object();   // separate from the list loader, so the screen never waits for it
+
     public static void setSite(Context c, String host, boolean on) {
+        synchronized (siteLock) { setSite0(c, host, on); }
+    }
+
+    static void setSite0(Context c, String host, boolean on) {
         String s = site(host);
         if (s.length() == 0) return;
-        if (on) allow.remove(s); else allow.add(s);
+        Set<String> al = new HashSet<String>(allow);
+        if (on) al.remove(s); else al.add(s);
+        allow = al;
         StringBuilder b = new StringBuilder();
-        for (String x : allow) { if (b.length() > 0) b.append(','); b.append(x); }
+        for (String x : al) { if (b.length() > 0) b.append(','); b.append(x); }
         prefs(c).edit().putString("allow", b.toString()).apply();
     }
 

@@ -338,7 +338,10 @@ final class Filters {
 
     /** Script that hides ad boxes on this page. Each group of rules is added on its own, so one rule the
      *  phone's web view does not understand cannot cancel the others. Returns null when there is nothing to hide. */
-    String hideScript(String page) {
+    String hideScript(String page) { return hideScript(page, true); }
+
+    /** withGeneric = false: only the rules written for this site (lighter, for phones with little memory). */
+    String hideScript(String page, boolean withGeneric) {
         if (page == null) return null;
         ArrayList<String> own = new ArrayList<String>();
         HashSet<String> exHere = new HashSet<String>();
@@ -354,7 +357,7 @@ final class Filters {
             if (h.indexOf('.') < 0) break;
         }
         if (!exHere.isEmpty()) own.removeAll(exHere);
-        boolean gen = !generic.isEmpty() && !suffixIn(noGeneric, page);
+        boolean gen = withGeneric && !generic.isEmpty() && !suffixIn(noGeneric, page);
         String genJs = null;
         if (gen) {
             boolean touches = false;

@@ -143,8 +143,7 @@ public class MediaService extends Service {
         Notification n = build();
         try {
             if (!foreground) {
-                if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, 2);    // 2 = FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                else startForeground(NOTE_ID, n);
+                startForeground(NOTE_ID, n);         // the type (media playback) comes from the manifest
                 foreground = true;
             } else ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTE_ID, n);
         } catch (Exception e) { stopSelf(); }
@@ -154,7 +153,9 @@ public class MediaService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
         Intent open = new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        b.setSmallIcon(Res.id(this, "drawable", "ic_stat_media"))
+        int icon = Res.id(this, "drawable", "ic_stat_media");
+        if (icon == 0) icon = getApplicationInfo().icon;        // never an empty icon (Android would refuse the notification)
+        b.setSmallIcon(icon)
                 .setContentTitle(title.length() > 0 ? title : "Nepal Browser")
                 .setContentText((playing ? "Playing" : "Paused") + (site.length() > 0 ? " · " + site : ""))
                 .setShowWhen(false)
