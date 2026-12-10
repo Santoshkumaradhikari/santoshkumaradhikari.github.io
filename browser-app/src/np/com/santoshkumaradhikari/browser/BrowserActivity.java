@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.5.0";
+    public static final String VERSION = "1.5.1";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -92,7 +92,8 @@ public class BrowserActivity extends Activity {
     boolean inPip = false, askedNotif = false;
     long leftPipAt = 0;
     boolean lowRam = false;
-    AppLock lock;                    // PIN screen (first PIN 2047)          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
+    AppLock lock;                    // PIN screen (first PIN 2047)
+    boolean safeStart = false;          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
     android.content.BroadcastReceiver pipRx;
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.PIP_BUTTON";
     WebChromeClient.CustomViewCallback customCb;
@@ -120,6 +121,7 @@ public class BrowserActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         CrashLog.install(getApplicationContext());
+        safeStart = CrashLog.starting(this);      // the last start did not finish: skip optional start-up work
         inst = this;
         lowRam = lowMemoryPhone();
         setContentView(getResources().getIdentifier("main", "layout", getPackageName()));
@@ -137,16 +139,21 @@ public class BrowserActivity extends Activity {
         statParams = prefs().getLong("stat_params", 0);
         level = Shields.level(this);
         placeBar();
-        registerPipButtons();
-        lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
-        lock.onChange = new Runnable() { public void run() { updatePip(); } };
+        try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
+        try {
+            lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
+            lock.simple = safeStart;
+            lock.onChange = new Runnable() { public void run() { updatePip(); } };
+        } catch (Throwable e) { problem("app lock", e); }
         offerCrashReport();
 
         new Thread(new Runnable() { public void run() {
-            Shields.load(BrowserActivity.this);
-            today();
-            // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
-            if (Shields.level(BrowserActivity.this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(BrowserActivity.this, true, null);
+            try {
+                Shields.load(BrowserActivity.this);
+                today();
+                // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
+                if (!safeStart && Shields.level(BrowserActivity.this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(BrowserActivity.this, true, null);
+            } catch (Throwable e) { problem("loading block lists", e); }
         } }).start();
 
         findViewById(id("b_shield")).setOnClickListener(new View.OnClickListener() {
@@ -217,6 +224,8 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // On screen for 2 seconds: this start worked (see CrashLog.starting)
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() { public void run() { CrashLog.started(BrowserActivity.this); } }, 2000);
         leftPipAt = 0;                      // expanded back to full screen: keep playing
     }
 

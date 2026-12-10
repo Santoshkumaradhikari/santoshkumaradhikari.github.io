@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.4.0";
+    public static final String VERSION = "1.4.1";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -69,6 +69,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        CrashLog.install(getApplicationContext());
+        safeStart = CrashLog.starting(this);      // the last start did not finish: skip optional start-up work
         live = this;
         getWindow().setStatusBarColor(0xFFC8102E);
         web = new WebView(this);
@@ -96,12 +98,59 @@ public class MainActivity extends Activity {
             @Override public void onDownloadStart(String url, String ua, String cd, String mime, long len) { openOutside(url); }
         });
         setContentView(web);
-        lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Radio Patro → Storage → Clear data. That also deletes your favourites and settings.");
+        try {
+            lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Radio Patro → Storage → Clear data. That also deletes your favourites and settings.");
+            lock.simple = safeStart;
+        } catch (Throwable e) { problem("app lock", e); }
         String tab = getIntent() == null ? null : getIntent().getStringExtra("tab");
         web.loadUrl(HOME + ("patro".equals(tab) ? "#patro" : "radio".equals(tab) ? "#radio" : ""));
-        askNotifications();
-        DateNotify.refresh(this);
-        Widgets.updateAll(this);
+        offerCrashReport();
+        if (safeStart) return;                    // safe start: the rest waits until the next normal start
+        try { askNotifications(); } catch (Throwable e) { problem("notification permission", e); }
+        try { DateNotify.refresh(this); } catch (Throwable e) { problem("date notification", e); }
+        try { Widgets.updateAll(this); } catch (Throwable e) { problem("widgets", e); }
+    }
+
+    boolean safeStart = false;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // On screen for 2 seconds: this start worked (see CrashLog.starting)
+        if (web != null) web.postDelayed(new Runnable() { public void run() { CrashLog.started(MainActivity.this); } }, 2000);
+    }
+
+    void problem(String where, Throwable e) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(sw));
+        CrashLog.note(this, where + ": " + sw);
+    }
+
+    /** Offers to copy the report of the last crash (kept on the phone only). */
+    void offerCrashReport() {
+        final String r = CrashLog.report(this);
+        if (r == null) return;
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Radio Patro closed unexpectedly")
+                    .setMessage("Sorry. A report of the error was saved on this phone (no personal data in it). "
+                            + "Copy it and send it to the developer so it can be fixed.\n\nएप अचानक बन्द भयो। त्रुटिको रिपोर्ट कपी गरेर पठाउनुहोस्।")
+                    .setPositiveButton("Copy report", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) {
+                            try {
+                                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Radio Patro crash report", r));
+                                android.widget.Toast.makeText(MainActivity.this, "Report copied. Paste it in a message to the developer.", android.widget.Toast.LENGTH_LONG).show();
+                            } catch (Exception ignored) { }
+                            CrashLog.clear(MainActivity.this);
+                        }
+                    })
+                    .setNeutralButton("Delete", new android.content.DialogInterface.OnClickListener() {
+                        public void onClick(android.content.DialogInterface d, int w) { CrashLog.clear(MainActivity.this); }
+                    })
+                    .setNegativeButton("Later", null)
+                    .show();
+        } catch (Exception ignored) { }
     }
 
     @Override
@@ -120,7 +169,7 @@ public class MainActivity extends Activity {
         super.onStart();
         if (lock != null) lock.onStart();
         live = this;
-        OfflineStore.refresh(this);      // save newer copies of the pages when online (at most every 30 minutes)
+        if (!safeStart) try { OfflineStore.refresh(this); } catch (Throwable e) { problem("offline pages", e); }      // save newer copies of the pages when online (at most every 30 minutes)
     }
 
     @Override

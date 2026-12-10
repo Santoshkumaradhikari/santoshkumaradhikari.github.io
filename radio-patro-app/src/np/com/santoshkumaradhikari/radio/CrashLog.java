@@ -1,0 +1,95 @@
+package np.com.santoshkumaradhikari.radio;
+
+import android.content.Context;
+import android.os.Build;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+
+/**
+ * Crash report kept on the phone only. If the browser closes because of an error, the error is written to
+ * a small file; the next time the browser opens, it offers to copy the report so the person can send it
+ * to the developer. Nothing is sent anywhere by the app. The report holds no web addresses or history,
+ * only the error, the app and Android versions and the phone model.
+ */
+final class CrashLog {
+    static final int MAX = 24000;                 // keep the file small
+    static File file(Context c) { return new File(c.getFilesDir(), "crash.txt"); }
+
+    static void install(final Context app) {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread th, Throwable e) {
+                try {
+                    StringWriter sw = new StringWriter();
+                    e.printStackTrace(new PrintWriter(sw));
+                    write(app, "CRASH in thread \"" + th.getName() + "\"\n" + sw);
+                } catch (Throwable ignored) { }
+                if (prev != null) prev.uncaughtException(th, e);
+            }
+        });
+    }
+
+    /** Adds a line about a problem that did not close the app (for example the page engine restarting). */
+    static void note(Context c, String what) {
+        try { write(c, "NOTE: " + what + "\n"); } catch (Throwable ignored) { }
+    }
+
+    static synchronized void write(Context c, String body) throws Exception {
+        File f = file(c);
+        String old = "";
+        if (f.exists()) try { old = read(f); } catch (Exception ignored) { }
+        String head = "---- " + new java.util.Date() + " · Radio Patro " + MainActivity.VERSION
+                + " · Android API " + Build.VERSION.SDK_INT + " · " + Build.MANUFACTURER + " " + Build.MODEL + "\n";
+        String all = old + head + body + "\n";
+        if (all.length() > MAX) all = all.substring(all.length() - MAX);
+        FileOutputStream o = new FileOutputStream(f);
+        try { o.write(all.getBytes("UTF-8")); } finally { o.close(); }
+    }
+
+    /** The saved report, or null when there is none (or it only has notes). */
+    static String report(Context c) {
+        File f = file(c);
+        if (!f.exists()) return null;
+        try {
+            String t = read(f);
+            return t.contains("CRASH") ? t : null;
+        } catch (Exception e) { return null; }
+    }
+
+    static void clear(Context c) { file(c).delete(); }
+
+    static String read(File f) throws Exception {
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        try {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int r;
+            while ((r = in.read(b)) > 0) bo.write(b, 0, r);
+            return new String(bo.toByteArray(), "UTF-8");
+        } finally { in.close(); }
+    }
+
+    // ---------------- safe start ----------------
+    // If the app closed during its last start (before it was on screen for 2 seconds), the next start is a
+    // "safe start": the crash report is offered first and optional start-up work is skipped, so the app can open.
+
+    static android.content.SharedPreferences boot(Context c) { return c.getSharedPreferences("crashlog", 0); }
+
+    /** Call first in onCreate. Returns true when the previous start did not finish. */
+    static boolean starting(Context c) {
+        try {
+            android.content.SharedPreferences p = boot(c);
+            boolean bad = p.getBoolean("starting", false);
+            p.edit().putBoolean("starting", true).commit();
+            return bad;
+        } catch (Throwable e) { return false; }
+    }
+
+    /** Call when the app has been on screen for a moment: this start worked. */
+    static void started(Context c) {
+        try { boot(c).edit().putBoolean("starting", false).apply(); } catch (Throwable ignored) { }
+    }
+}

@@ -111,68 +111,150 @@ final class AppLock {
 
     // ---------------- the lock screen ----------------
 
-    /** Call from onStart. */
+    boolean simple = false;                       // safe start: use the plain lock screen built in code
+
+    /** Call from onStart. Never lets an error close the app. */
     void onStart() {
-        boolean away = first || System.currentTimeMillis() - stoppedAt > GRACE;
-        first = false;
-        if (enabled(a) && away) show();
+        try {
+            boolean away = first || System.currentTimeMillis() - stoppedAt > GRACE;
+            first = false;
+            if (enabled(a) && away) show();
+        } catch (Throwable e) { problem("lock start", e); }
     }
 
     /** Call from onStop. */
     void onStop() { if (!locked) stoppedAt = System.currentTimeMillis(); }
 
-    /** Call first in onBackPressed: while locked, Back leaves the app instead of reaching it. */
+    /** Call first in onBackPressed. While locked, Back only closes the keyboard; it does not leave the app
+     *  (before 1.5.1/1.4.1 it sent the app away, which looked like a crash). Home still leaves. */
     boolean onBack() {
         if (!locked) return false;
-        a.moveTaskToBack(true);
+        try {
+            InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null && pin != null) im.hideSoftInputFromWindow(pin.getWindowToken(), 0);
+            if (msg != null) msg.setText("Enter the PIN to open the app. Press Home to leave.");
+        } catch (Throwable ignored) { }
         return true;
     }
 
-    void show() {
-        if (root == null) {
-            root = View.inflate(a, Res.id(a, "layout", "lock"), null);
-            a.addContentView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            pin = (EditText) root.findViewById(Res.id(a, "id", "lock_pin"));
-            msg = (TextView) root.findViewById(Res.id(a, "id", "lock_msg"));
-            ((TextView) root.findViewById(Res.id(a, "id", "lock_help"))).setText(help);
-            root.findViewById(Res.id(a, "id", "lock_ok")).setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { tryUnlock(); }
-            });
-            pin.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-                public boolean onEditorAction(TextView v, int action, KeyEvent e) { tryUnlock(); return true; }
-            });
+    /** Makes the lock screen: the designed one (res/layout/lock.xml), or a plain one built in code if that fails. */
+    void build() {
+        if (!simple) {
+            try {
+                View r = View.inflate(a, Res.id(a, "layout", "lock"), null);
+                EditText p = (EditText) r.findViewById(Res.id(a, "id", "lock_pin"));
+                TextView m = (TextView) r.findViewById(Res.id(a, "id", "lock_msg"));
+                View ok = r.findViewById(Res.id(a, "id", "lock_ok"));
+                TextView h = (TextView) r.findViewById(Res.id(a, "id", "lock_help"));
+                if (p == null || m == null || ok == null) throw new IllegalStateException("lock layout incomplete");
+                if (h != null) h.setText(help);
+                wire(r, p, m, ok);
+                return;
+            } catch (Throwable e) { problem("designed lock screen", e); }
         }
+        float d = a.getResources().getDisplayMetrics().density;
+        android.widget.FrameLayout f = new android.widget.FrameLayout(a);
+        f.setBackgroundColor(0xFF7A0A1C);
+        f.setClickable(true);
+        android.widget.LinearLayout l = new android.widget.LinearLayout(a);
+        l.setOrientation(android.widget.LinearLayout.VERTICAL);
+        l.setGravity(1);                                                     // Gravity.CENTER_HORIZONTAL
+        int pad = (int) (28 * d);
+        l.setPadding(pad, pad, pad, pad);
+        TextView t = new TextView(a);
+        t.setText("Enter your PIN · पिन हाल्नुहोस्");
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(20);
+        t.setGravity(17);
+        EditText p = new EditText(a);
+        p.setInputType(18);                                                  // number + password
+        p.setTextColor(0xFFFFFFFF);
+        p.setTextSize(26);
+        p.setGravity(17);
+        TextView m = new TextView(a);
+        m.setTextColor(0xFFFFD7DC);
+        m.setTextSize(14);
+        m.setGravity(17);
+        android.widget.Button ok = new android.widget.Button(a);
+        ok.setText("Unlock · खोल्नुहोस्");
+        TextView h = new TextView(a);
+        h.setText(help);
+        h.setTextColor(0xB3FFFFFF);
+        h.setTextSize(12);
+        h.setGravity(17);
+        int w = (int) (220 * d);
+        l.addView(t, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        l.addView(p, new android.widget.LinearLayout.LayoutParams(w, -2));
+        l.addView(m, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        l.addView(ok, new android.widget.LinearLayout.LayoutParams(w, -2));
+        l.addView(h, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        f.addView(l, new android.widget.FrameLayout.LayoutParams(-1, -2, 17));
+        wire(f, p, m, ok);
+    }
+
+    void wire(View r, EditText p, TextView m, View ok) {
+        root = r;
+        pin = p;
+        msg = m;
+        a.addContentView(r, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ok.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { tryUnlock(); }
+        });
+        pin.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int action, KeyEvent e) {
+                if (e == null || e.getAction() == KeyEvent.ACTION_DOWN) tryUnlock();   // the Enter key sends two events: use one
+                return true;
+            }
+        });
+    }
+
+    void show() {
+        if (root == null) build();
         locked = true;
         root.setVisibility(View.VISIBLE);
         root.bringToFront();
-        if (onChange != null) onChange.run();
+        try { if (onChange != null) onChange.run(); } catch (Throwable e) { problem("lock change", e); }
         pin.setText("");
         long w = waitLeft(a);
         msg.setText(w > 0 ? "Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds." : "");
         pin.requestFocus();
         pin.postDelayed(new Runnable() { public void run() {
-            if (!locked) return;
-            InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (im != null) im.showSoftInput(pin, 0);
+            try {
+                if (!locked) return;
+                InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (im != null) im.showSoftInput(pin, 0);
+            } catch (Throwable ignored) { }
         } }, 250);
     }
 
     void tryUnlock() {
-        String p = pin.getText().toString().trim();
-        long w = waitLeft(a);
-        if (w > 0) { msg.setText("Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds."); pin.setText(""); return; }
-        if (check(a, p)) { hide(); return; }
-        pin.setText("");
-        w = waitLeft(a);
-        msg.setText(w > 0 ? "Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds."
-                : "Wrong PIN. Try again. · गलत पिन");
+        try {
+            if (!locked) return;
+            String p = pin.getText().toString().trim();
+            long w = waitLeft(a);
+            if (w > 0) { msg.setText("Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds."); pin.setText(""); return; }
+            if (p.length() == 0) { msg.setText("Type the PIN first."); return; }
+            if (check(a, p)) { hide(); return; }
+            pin.setText("");
+            w = waitLeft(a);
+            msg.setText(w > 0 ? "Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds."
+                    : "Wrong PIN. Try again. · गलत पिन");
+        } catch (Throwable e) { problem("unlock", e); }
     }
 
     void hide() {
         locked = false;
-        InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (im != null && pin != null) im.hideSoftInputFromWindow(pin.getWindowToken(), 0);
+        try {
+            InputMethodManager im = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null && pin != null) im.hideSoftInputFromWindow(pin.getWindowToken(), 0);
+        } catch (Throwable ignored) { }
         if (root != null) root.setVisibility(View.GONE);
-        if (onChange != null) onChange.run();
+        try { if (onChange != null) onChange.run(); } catch (Throwable e) { problem("lock change", e); }
+    }
+
+    void problem(String where, Throwable e) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(sw));
+        CrashLog.note(a, "app lock, " + where + ": " + sw);
     }
 }
