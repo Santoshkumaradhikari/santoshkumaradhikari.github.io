@@ -33,7 +33,9 @@ final class AppLock {
     long stoppedAt = 0;
     Runnable onChange;                            // told when the lock shows or hides
 
-    AppLock(Activity a, String help) { this.a = a; this.help = help; }
+    final String name;
+
+    AppLock(Activity a, String name, String help) { this.a = a; this.name = name; this.help = help; }
 
     // ---------------- stored PIN ----------------
 
@@ -111,7 +113,7 @@ final class AppLock {
 
     // ---------------- the lock screen ----------------
 
-    boolean simple = false;                       // safe start: use the plain lock screen built in code
+    boolean simple = false;                       // kept for older callers; the plain screen is always used now
 
     /** Call from onStart. Never lets an error close the app. */
     void onStart() {
@@ -137,21 +139,12 @@ final class AppLock {
         return true;
     }
 
-    /** Makes the lock screen: the designed one (res/layout/lock.xml), or a plain one built in code if that fails. */
+    /**
+     * Makes the lock screen in code. Version 1.5.0 / 1.4.0 used a layout file with the app's icon picture; on some
+     * phones that screen closed the app when Android first drew it (after the safety nets, so it could not be caught),
+     * while this plain screen worked (it is the one "safe start" showed). So only this screen is used now.
+     */
     void build() {
-        if (!simple) {
-            try {
-                View r = View.inflate(a, Res.id(a, "layout", "lock"), null);
-                EditText p = (EditText) r.findViewById(Res.id(a, "id", "lock_pin"));
-                TextView m = (TextView) r.findViewById(Res.id(a, "id", "lock_msg"));
-                View ok = r.findViewById(Res.id(a, "id", "lock_ok"));
-                TextView h = (TextView) r.findViewById(Res.id(a, "id", "lock_help"));
-                if (p == null || m == null || ok == null) throw new IllegalStateException("lock layout incomplete");
-                if (h != null) h.setText(help);
-                wire(r, p, m, ok);
-                return;
-            } catch (Throwable e) { problem("designed lock screen", e); }
-        }
         float d = a.getResources().getDisplayMetrics().density;
         android.widget.FrameLayout f = new android.widget.FrameLayout(a);
         f.setBackgroundColor(0xFF7A0A1C);
@@ -161,35 +154,69 @@ final class AppLock {
         l.setGravity(1);                                                     // Gravity.CENTER_HORIZONTAL
         int pad = (int) (28 * d);
         l.setPadding(pad, pad, pad, pad);
+        TextView lockIcon = new TextView(a);
+        lockIcon.setText("🔒");
+        lockIcon.setTextSize(40);
+        lockIcon.setGravity(17);
+        TextView title = new TextView(a);
+        title.setText(name);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(24);
+        title.setGravity(17);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         TextView t = new TextView(a);
         t.setText("Enter your PIN · पिन हाल्नुहोस्");
-        t.setTextColor(0xFFFFFFFF);
-        t.setTextSize(20);
+        t.setTextColor(0xE6FFFFFF);
+        t.setTextSize(16);
         t.setGravity(17);
         EditText p = new EditText(a);
         p.setInputType(18);                                                  // number + password
         p.setTextColor(0xFFFFFFFF);
         p.setTextSize(26);
         p.setGravity(17);
+        p.setSingleLine(true);
+        p.setBackground(round(0x26FFFFFF, 16 * d, (int) (1.5f * d), 0x80FFFFFF));
+        p.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
         TextView m = new TextView(a);
         m.setTextColor(0xFFFFD7DC);
         m.setTextSize(14);
         m.setGravity(17);
         android.widget.Button ok = new android.widget.Button(a);
         ok.setText("Unlock · खोल्नुहोस्");
+        ok.setAllCaps(false);
+        ok.setTextColor(0xFF7A0A1C);
+        ok.setTextSize(17);
+        ok.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        ok.setBackground(round(0xFFFFFFFF, 26 * d, 0, 0));
         TextView h = new TextView(a);
         h.setText(help);
         h.setTextColor(0xB3FFFFFF);
         h.setTextSize(12);
         h.setGravity(17);
-        int w = (int) (220 * d);
-        l.addView(t, new android.widget.LinearLayout.LayoutParams(-2, -2));
-        l.addView(p, new android.widget.LinearLayout.LayoutParams(w, -2));
-        l.addView(m, new android.widget.LinearLayout.LayoutParams(-2, -2));
-        l.addView(ok, new android.widget.LinearLayout.LayoutParams(w, -2));
-        l.addView(h, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        int w = (int) (230 * d);
+        l.addView(lockIcon, lp(-2, -2, 0, d));
+        l.addView(title, lp(-2, -2, 8, d));
+        l.addView(t, lp(-2, -2, 4, d));
+        l.addView(p, lp(w, (int) (60 * d), 22, d));
+        l.addView(m, lp(-2, -2, 10, d));
+        l.addView(ok, lp(w, (int) (54 * d), 6, d));
+        l.addView(h, lp(-2, -2, 24, d));
         f.addView(l, new android.widget.FrameLayout.LayoutParams(-1, -2, 17));
         wire(f, p, m, ok);
+    }
+
+    static android.widget.LinearLayout.LayoutParams lp(int w, int h, int topDp, float d) {
+        android.widget.LinearLayout.LayoutParams p = new android.widget.LinearLayout.LayoutParams(w, h);
+        p.topMargin = (int) (topDp * d);
+        return p;
+    }
+
+    static android.graphics.drawable.GradientDrawable round(int fill, float radius, int strokeW, int strokeColor) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(radius);
+        if (strokeW > 0) g.setStroke(strokeW, strokeColor);
+        return g;
     }
 
     void wire(View r, EditText p, TextView m, View ok) {

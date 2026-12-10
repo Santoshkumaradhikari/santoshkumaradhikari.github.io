@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.5.1";
+    public static final String VERSION = "1.5.2";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -141,7 +141,7 @@ public class BrowserActivity extends Activity {
         placeBar();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
         try {
-            lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
+            lock = new AppLock(this, "Nepal Browser", "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
             lock.simple = safeStart;
             lock.onChange = new Runnable() { public void run() { updatePip(); } };
         } catch (Throwable e) { problem("app lock", e); }
@@ -365,8 +365,8 @@ public class BrowserActivity extends Activity {
         try {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Nepal Browser closed unexpectedly")
-                    .setMessage("Sorry. A report of the error was saved on this phone (no web addresses or history in it). "
-                            + "Copy it and send it to the developer so it can be fixed.\n\nब्राउजर अचानक बन्द भयो। त्रुटिको रिपोर्ट कपी गरेर पठाउनुहोस्।")
+                    .setMessage("Please take a screenshot of this message and send it to the developer, or tap Copy report.\n\n"
+                            + "स्क्रिनसट लिएर पठाउनुहोस्।\n\n" + CrashLog.summary(r))
                     .setPositiveButton("Copy report", new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface d, int w) {
                             try {

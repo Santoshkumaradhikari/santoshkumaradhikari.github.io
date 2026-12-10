@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.4.1";
+    public static final String VERSION = "1.4.2";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         try {
-            lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Radio Patro → Storage → Clear data. That also deletes your favourites and settings.");
+            lock = new AppLock(this, "Radio Patro", "Forgot the PIN? Android Settings → Apps → Radio Patro → Storage → Clear data. That also deletes your favourites and settings.");
             lock.simple = safeStart;
         } catch (Throwable e) { problem("app lock", e); }
         String tab = getIntent() == null ? null : getIntent().getStringExtra("tab");
@@ -133,8 +133,8 @@ public class MainActivity extends Activity {
         try {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Radio Patro closed unexpectedly")
-                    .setMessage("Sorry. A report of the error was saved on this phone (no personal data in it). "
-                            + "Copy it and send it to the developer so it can be fixed.\n\nएप अचानक बन्द भयो। त्रुटिको रिपोर्ट कपी गरेर पठाउनुहोस्।")
+                    .setMessage("Please take a screenshot of this message and send it to the developer, or tap Copy report.\n\n"
+                            + "स्क्रिनसट लिएर पठाउनुहोस्।\n\n" + CrashLog.summary(r))
                     .setPositiveButton("Copy report", new android.content.DialogInterface.OnClickListener() {
                         public void onClick(android.content.DialogInterface d, int w) {
                             try {

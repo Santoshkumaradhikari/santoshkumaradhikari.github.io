@@ -61,6 +61,29 @@ final class CrashLog {
 
     static void clear(Context c) { file(c).delete(); }
 
+    /** The important lines of the last crash: what went wrong and where in our code (for a screenshot). */
+    static String summary(String report) {
+        if (report == null) return "";
+        int i = report.lastIndexOf("CRASH in thread");
+        int h = i < 0 ? -1 : report.lastIndexOf("---- ", i);
+        String block = i < 0 ? report : report.substring(i);
+        StringBuilder b = new StringBuilder();
+        if (h >= 0) { int e = report.indexOf('\n', h); b.append(report.substring(h + 5, e < 0 ? i : e).trim()).append('\n'); }
+        int ours = 0, lines = 0;
+        for (String l : block.split("\n")) {
+            String t = l.trim();
+            if (t.length() == 0) continue;
+            boolean head = !t.startsWith("at ") && !t.startsWith("...");
+            boolean mine = t.contains("santoshkumaradhikari");
+            if (head || (mine && ours < 6) || lines < 3) {
+                b.append(t.length() > 160 ? t.substring(0, 160) : t).append('\n');
+                if (mine) ours++;
+                if (++lines > 24) break;
+            }
+        }
+        return b.toString().trim();
+    }
+
     static String read(File f) throws Exception {
         java.io.FileInputStream in = new java.io.FileInputStream(f);
         try {
