@@ -13,13 +13,14 @@
 #pinGate .m{min-height:1.5em;margin:10px 0 0;color:#ffd7dc;font-size:.92rem}#pinGate a{color:#fff}</style>
 <script>(function(){var S="75d3206081fdcfecf0aa1ac3af0ba7fa",H="676b07b438204c15948c1bcd5280ecfef48117e52b0b6d27c270b718f5b1e66a",K="sk-pin-ok";
 try{if(sessionStorage.getItem(K)==="1")return}catch(e){}
+if(/NepalRadioPatro\//.test(navigator.userAgent)||window.NRPApp||window.NepalStream)return;
 if(!(window.crypto&&crypto.subtle&&window.TextEncoder))return;
 var d=document.documentElement;d.classList.add("pinlock");
 function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
 function bytes(h){var a=new Uint8Array(h.length/2);for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
 function check(p){return crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]).then(function(k){return crypto.subtle.deriveBits({name:"PBKDF2",salt:bytes(S),iterations:150000,hash:"SHA-256"},k,256)}).then(function(b){return hex(b)===H})}
 function build(){if(document.getElementById("pinGate"))return;var g=document.createElement("div");g.id="pinGate";
-g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/">Home</a> · <a href="/radio/">Radio</a> · <a href="/patro/">Nepali Patro</a></p></form>';
+g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/patro/">Nepali Patro</a> · <a href="/investors-canon/">The Investor\'s Canon</a></p></form>';
 document.body.appendChild(g);var f=g.querySelector("form"),i=g.querySelector("input"),m=g.querySelector(".m"),tries=0,until=0;i.focus();
 f.addEventListener("submit",function(e){e.preventDefault();var now=Date.now();if(now<until){m.textContent="Too many tries. Wait "+Math.ceil((until-now)/1000)+" seconds.";return}
 var p=i.value.trim();i.value="";if(!/^[0-9]{4,8}$/.test(p)){m.textContent="The PIN is 4 to 8 digits.";return}m.textContent="Checking…";

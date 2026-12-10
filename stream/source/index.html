@@ -1,0 +1,71 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html.pinlock body>*:not(#pinGate){display:none!important}
+#pinGate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:#7a0a1c;color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#pinGate form{width:100%;max-width:340px;text-align:center}#pinGate h1{font-size:1.4rem;margin:10px 0 4px}#pinGate p{margin:0 0 16px;opacity:.9}
+#pinGate input{display:block;width:100%;box-sizing:border-box;padding:14px;border-radius:16px;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.14);color:#fff;font-size:1.6rem;text-align:center;letter-spacing:.35em}
+#pinGate button{margin-top:12px;width:100%;padding:13px;border:0;border-radius:999px;background:#fff;color:#7a0a1c;font-weight:800;font-size:1rem;cursor:pointer}
+#pinGate .m{min-height:1.5em;margin:10px 0 0;color:#ffd7dc;font-size:.92rem}#pinGate a{color:#fff}</style>
+<script>(function(){var S="75d3206081fdcfecf0aa1ac3af0ba7fa",H="676b07b438204c15948c1bcd5280ecfef48117e52b0b6d27c270b718f5b1e66a",K="sk-pin-ok";
+try{if(sessionStorage.getItem(K)==="1")return}catch(e){}
+if(/NepalRadioPatro\//.test(navigator.userAgent)||window.NRPApp||window.NepalStream)return;
+if(!(window.crypto&&crypto.subtle&&window.TextEncoder))return;
+var d=document.documentElement;d.classList.add("pinlock");
+function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
+function bytes(h){var a=new Uint8Array(h.length/2);for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
+function check(p){return crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]).then(function(k){return crypto.subtle.deriveBits({name:"PBKDF2",salt:bytes(S),iterations:150000,hash:"SHA-256"},k,256)}).then(function(b){return hex(b)===H})}
+function build(){if(document.getElementById("pinGate"))return;var g=document.createElement("div");g.id="pinGate";
+g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/patro/">Nepali Patro</a> · <a href="/investors-canon/">The Investor\'s Canon</a></p></form>';
+document.body.appendChild(g);var f=g.querySelector("form"),i=g.querySelector("input"),m=g.querySelector(".m"),tries=0,until=0;i.focus();
+f.addEventListener("submit",function(e){e.preventDefault();var now=Date.now();if(now<until){m.textContent="Too many tries. Wait "+Math.ceil((until-now)/1000)+" seconds.";return}
+var p=i.value.trim();i.value="";if(!/^[0-9]{4,8}$/.test(p)){m.textContent="The PIN is 4 to 8 digits.";return}m.textContent="Checking…";
+check(p).then(function(ok){if(ok){try{sessionStorage.setItem(K,"1")}catch(e){}d.classList.remove("pinlock");g.remove();return}
+tries++;if(tries>=5){tries=0;until=Date.now()+30000;m.textContent="Too many tries. Wait 30 seconds."}else m.textContent="Wrong PIN. · गलत पिन"})})}
+if(document.body)build();else document.addEventListener("DOMContentLoaded",build)})();</script>
+<title>Nepal Stream source code | Santosh Adhikari</title>
+<meta name="description" content="Source code of Nepal Stream under the GNU GPL version 3: the CloudStream 4.9.1 source and the changed files of every Nepal Stream version.">
+<link rel="canonical" href="https://santoshkumaradhikari.com.np/stream/source/"><meta name="theme-color" content="#c8102e"><link rel="icon" href="/stream/icon-192.png">
+<style>
+:root{--bg:#f4f5f9;--s:#fff;--s2:#f0f2f7;--l:#e3e6ee;--i:#141824;--m:#4f5869;--r:#c8102e;--g:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1117;--s:#171b23;--s2:#1f2430;--l:#262c38;--i:#f2f4f8;--m:#b0b8c6;--r:#ff5c76;--g:#3ddc84}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--i);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:860px;margin:0 auto;padding:18px 16px 60px}
+nav.t{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}nav.t a{padding:7px 14px;border-radius:999px;border:1px solid var(--l);background:var(--s);text-decoration:none;color:var(--i);font-weight:700;font-size:.92rem}
+nav.t a.on{background:var(--r);border-color:var(--r);color:#fff}
+h1{margin:6px 0 4px;font-size:clamp(1.6rem,4.5vw,2.2rem)}.lead{color:var(--m);margin:0 0 10px}
+.v{background:var(--s);border:1px solid var(--l);border-radius:18px;padding:18px 20px;margin-top:14px}
+.v.latest{border:2px solid var(--g)}
+.vh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.vh h2{margin:0;font-size:1.25rem}
+.tag{padding:2px 10px;border-radius:999px;background:color-mix(in srgb,var(--g) 15%,var(--s));color:var(--g);font-weight:800;font-size:.8rem}
+.tag.old{background:var(--s2);color:var(--m)}
+.meta{margin:4px 0;color:var(--m);font-size:.9rem}ul{margin:6px 0 10px;padding-left:20px}
+.btn{display:inline-flex;padding:10px 18px;border-radius:999px;background:var(--g);color:#fff;font-weight:800;text-decoration:none}
+@media (prefers-color-scheme:dark){.btn{color:#06301a}}
+.v:not(.latest) .btn{background:var(--s2);color:var(--i);border:1px solid var(--l)}
+.sha{margin:8px 0 0;font-size:.78rem;color:var(--m);overflow-wrap:anywhere}
+.note{font-size:.9rem;color:var(--m)}
+</style>
+<body><div class="w">
+<nav class="t"><a href="/">Home</a><a href="/radio/">Radio</a><a href="/patro/">Nepali Patro</a><a href="/stream/" class="on">Nepal Stream</a><a href="/browser/">Nepal Browser</a><a href="/investors-canon/">Investor's Canon</a></nav>
+<h1>Nepal Stream source code</h1>
+<p class="lead">Nepal Stream is free software under the GNU General Public License version 3 (GPL-3.0). You may use, share and change it under that licence. Everything you need to rebuild every version is here.</p>
+<article class="v latest">
+  <div class="vh"><h2>1. The original source</h2></div>
+  <p>Nepal Stream is built from CloudStream 4.9.1 by the recloudstream developers.</p>
+  <ul>
+    <li><a href="/stream/source/cloudstream-4.9.1-source.zip">CloudStream 4.9.1 full source code</a> (7.1 MB): a copy of the v4.9.1 tag, kept here in case the original page moves.</li>
+    <li>Original project: <a href="https://github.com/recloudstream/cloudstream/tree/v4.9.1" rel="noopener">github.com/recloudstream/cloudstream (v4.9.1)</a></li>
+    <li><a href="/stream/source/LICENSE-GPL-3.0.txt">GPL-3.0 licence text</a></li>
+  </ul>
+</article>
+<article class="v">
+  <div class="vh"><h2>2. Our changes, for each version</h2></div>
+  <p>Each file holds every file we changed or added in that version, compared with the official CloudStream 4.9.1 app, plus a list of removed files and the build steps (CHANGES.txt and build-nepal-stream.sh).</p>
+  <ul><li><a href="/stream/source/nepal-stream-1.4.0-changes.zip">Nepal Stream 1.4.0: changed files</a> (1.4 MB)</li><li><a href="/stream/source/nepal-stream-1.3.0-changes.zip">Nepal Stream 1.3.0: changed files</a> (1.4 MB)</li><li><a href="/stream/source/nepal-stream-1.2.0-changes.zip">Nepal Stream 1.2.0: changed files</a> (1.4 MB)</li><li><a href="/stream/source/nepal-stream-1.1-changes.zip">Nepal Stream 1.1: changed files</a> (1.3 MB)</li><li><a href="/stream/source/nepal-stream-1.0-changes.zip">Nepal Stream 1.0: changed files</a> (1.3 MB)</li></ul>
+  <p class="note">How to rebuild: open the official CloudStream 4.9.1 APK with apktool, copy the changed files over it, delete the files listed as removed, build with apktool and sign with your own key.</p>
+</article>
+<article class="v">
+  <div class="vh"><h2>3. Nepal Stream Repo extensions</h2></div>
+  <p>The source of the extensions is in the <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/tree/main/stream-repo" rel="noopener">stream-repo folder on GitHub</a>.</p>
+</article>
+<p class="note">Questions about this source: open an issue on <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/issues" rel="noopener">GitHub</a>. Please do not send questions about Nepal Stream to the CloudStream team.</p>
+</div></body></html>
