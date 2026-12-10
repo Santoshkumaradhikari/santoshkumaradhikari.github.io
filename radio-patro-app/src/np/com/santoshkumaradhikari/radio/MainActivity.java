@@ -1,0 +1,265 @@
+package np.com.santoshkumaradhikari.radio;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/**
+ * Nepal Radio & Patro: the website's /app/ page (Radio and Patro tabs) in a WebView,
+ * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
+ */
+public class MainActivity extends Activity {
+    public static final String VERSION = "1.3.0";
+    static final String HOME = "https://santoshkumaradhikari.com.np/app/";
+
+    static MainActivity live;
+    WebView web;
+    boolean started = false;
+
+    public static PendingIntent open(Context c, String tab, int code) {
+        Intent i = new Intent(c, MainActivity.class);
+        i.putExtra("tab", tab);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        return PendingIntent.getActivity(c, code, i, fl);
+    }
+
+    /** Tell the page what the player is doing (it shows the same state as the notification). */
+    public static void emit(final String type, final String arg) {
+        final MainActivity a = live;
+        if (a == null || a.web == null) return;
+        a.runOnUiThread(new Runnable() {
+            public void run() {
+                if (a.web == null) return;
+                String js = "window.NRP_event&&NRP_event(" + q(type) + "," + (arg == null ? "null" : q(arg)) + ")";
+                try { a.web.evaluateJavascript(js, null); } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    static String q(String s) {
+        StringBuilder b = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') b.append('\\').append(c);
+            else if (c < 0x20 || c == 0x2028 || c == 0x2029) b.append(String.format("\\u%04x", (int) c));
+            else b.append(c);
+        }
+        return b.append('"').toString();
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        live = this;
+        getWindow().setStatusBarColor(0xFFC8102E);
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setUserAgentString(s.getUserAgentString() + " NepalRadioPatro/" + VERSION);
+        web.addJavascriptInterface(new Bridge(), "NRPApp");
+        web.setWebViewClient(new Client());
+        // Pages saved on the phone also serve the radio page's own service worker
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+                    @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) {
+                        return OfflineStore.intercept(MainActivity.this, r.getUrl(), false);
+                    }
+                });
+            } catch (Exception ignored) { }
+        }
+        web.setWebChromeClient(new WebChromeClient());
+        setContentView(web);
+        String tab = getIntent() == null ? null : getIntent().getStringExtra("tab");
+        web.loadUrl(HOME + ("patro".equals(tab) ? "#patro" : "radio".equals(tab) ? "#radio" : ""));
+        askNotifications();
+        DateNotify.refresh(this);
+        Widgets.updateAll(this);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String tab = i == null ? null : i.getStringExtra("tab");
+        if (web != null && ("patro".equals(tab) || "radio".equals(tab))) {
+            web.evaluateJavascript("window.show&&show('" + tab + "')", null);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        live = this;
+        OfflineStore.refresh(this);      // save newer copies of the pages when online (at most every 30 minutes)
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Background play switched off: stop the radio when the app is hidden or the screen goes off.
+        if (!Patro.prefs(this).getBoolean("bg_play", true) && RadioService.inst != null && RadioService.active() && !isChangingConfigurations()) {
+            RadioService.stopNow();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else moveTaskToBack(true);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (live == this) live = null;
+        if (web != null) { web.destroy(); web = null; }
+        super.onDestroy();
+    }
+
+    void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+            SharedPreferences p = Patro.prefs(this);
+            if (!p.getBoolean("asked_notif", false)) {
+                p.edit().putBoolean("asked_notif", true).apply();
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        DateNotify.refresh(this);
+        emit("settings", null);
+    }
+
+    boolean notifAllowed() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) return false;
+        if (Build.VERSION.SDK_INT >= 24) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            return nm.areNotificationsEnabled();
+        }
+        return true;
+    }
+
+    /** Called from the web pages as window.NRPApp.* */
+    public class Bridge {
+        @JavascriptInterface public int api() { return 1; }
+        @JavascriptInterface public String version() { return VERSION; }
+
+        /** Play a station: one line (see Station.parse) and the link to start with. */
+        @JavascriptInterface public void playStation(String line, int link) {
+            Intent i = RadioService.cmd(MainActivity.this, RadioService.A_PLAY);
+            i.putExtra("station", line);
+            i.putExtra("link", link);
+            RadioService.send(MainActivity.this, i);
+        }
+
+        @JavascriptInterface public void stop() {
+            runOnUiThread(new Runnable() { public void run() { RadioService.stopNow(); } });
+        }
+
+        @JavascriptInterface public void next() { RadioService.send(MainActivity.this, RadioService.cmd(MainActivity.this, RadioService.A_NEXT)); }
+        @JavascriptInterface public void prev() { RadioService.send(MainActivity.this, RadioService.cmd(MainActivity.this, RadioService.A_PREV)); }
+        @JavascriptInterface public void setVolume(float v) { RadioService.setVolume(v); }
+
+        /** The list the page is showing, so Next and Previous work from the notification and widget. */
+        @JavascriptInterface public void setStations(String text) { Station.saveList(MainActivity.this, text); }
+
+        /** "state|stationId|link|sleepMinutesLeft" */
+        @JavascriptInterface public String state() {
+            Station s = RadioService.cur;
+            long left = RadioService.sleepAt > 0 ? Math.max(1, (RadioService.sleepAt - System.currentTimeMillis() + 59999) / 60000) : 0;
+            return RadioService.state + "|" + (s == null ? "" : s.id) + "|" + RadioService.link + "|" + left;
+        }
+
+        @JavascriptInterface public void setSleep(int min) {
+            Intent i = RadioService.cmd(MainActivity.this, RadioService.A_SLEEP);
+            i.putExtra("min", min);
+            if (RadioService.active()) RadioService.send(MainActivity.this, i);
+        }
+
+        /** Settings: bg_play (default on), date_notif (default on), nepal_time (default off). */
+        @JavascriptInterface public boolean getBool(String key, boolean def) { return Patro.prefs(MainActivity.this).getBoolean(key, def); }
+
+        @JavascriptInterface public void setBool(String key, boolean v) {
+            Patro.prefs(MainActivity.this).edit().putBoolean(key, v).apply();
+            runOnUiThread(new Runnable() { public void run() { DateNotify.refresh(MainActivity.this); Widgets.updateAll(MainActivity.this); } });
+        }
+
+        @JavascriptInterface public boolean notificationsAllowed() { return notifAllowed(); }
+
+        @JavascriptInterface public void openNotificationSettings() {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 26) {
+                i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
+                i.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+            } else {
+                i = new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName()));
+            }
+            try { startActivity(i); } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface public boolean batteryFree() {
+            if (Build.VERSION.SDK_INT < 23) return true;
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return pm.isIgnoringBatteryOptimizations(getPackageName());
+        }
+
+        /** Ask Android to let the radio run in the background without being stopped to save battery. */
+        @JavascriptInterface public void openBattery() {
+            if (Build.VERSION.SDK_INT < 23) return;
+            try {
+                startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { }
+            }
+        }
+
+        /** Put a widget on the home screen (Android 8 and newer, on launchers that allow it). */
+        @JavascriptInterface public boolean pinWidget(String kind) {
+            if (Build.VERSION.SDK_INT < 26) return false;
+            Class<?> c = Widgets.provider(kind);
+            if (c == null) return false;
+            AppWidgetManager m = AppWidgetManager.getInstance(MainActivity.this);
+            if (!m.isRequestPinAppWidgetSupported()) return false;
+            return m.requestPinAppWidget(new ComponentName(MainActivity.this, c), null, null);
+        }
+    }
+
+    class Client extends WebViewClient {
+        /** App, radio list and Nepali Patro open from the copy on the phone: instant, and they work offline. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest r) {
+            return OfflineStore.intercept(MainActivity.this, r.getUrl(), r.isForMainFrame());
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            Uri u = Uri.parse(url);
+            String host = u.getHost();
+            if (host != null && host.endsWith("santoshkumaradhikari.com.np")) return false;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+            return true;
+        }
+    }
+}

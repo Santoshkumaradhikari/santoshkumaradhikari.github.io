@@ -16,6 +16,8 @@
 :root[data-theme="dark"]{--bg:#0e1117;--bar:#171b23;--line:#262c38;--ink:#f2f4f8;--muted:#9aa3b2;--red:#ff5c76;--blue:#7aa7ff;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+.offbar{position:fixed;left:0;right:0;top:0;z-index:4;height:30px;display:flex;align-items:center;justify-content:center;gap:6px;background:#334155;color:#fff;font-size:.78rem;font-weight:700;padding:0 10px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.off .frames{top:30px}
 .frames{position:fixed;left:0;right:0;top:0;bottom:calc(64px + env(safe-area-inset-bottom))}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);visibility:hidden}
 iframe.on{visibility:visible}
@@ -67,6 +69,7 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
 <script>try{var th=localStorage.getItem("nfm-theme");if(th==="light"||th==="dark")document.documentElement.setAttribute("data-theme",th);}catch(e){}</script>
 </head>
 <body>
+<div class="offbar" id="offBar" hidden>📶 Offline · अफलाइन — Patro works fully, radio needs internet</div>
 <div class="frames">
   <iframe id="fRadio" title="Nepal FM Radio" allow="autoplay; encrypted-media" data-src="/radio/?source=app"></iframe>
   <iframe id="fPatro" title="Nepali Patro" data-src="/patro/?source=app"></iframe>
@@ -110,7 +113,7 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
       <button class="btn ghost" id="credBtn" type="button" style="margin-top:10px">All credits and licences</button></span></div></div>
   </div></section>
 </div>
-<div class="upd" id="upd" hidden><span style="flex:1"><b>New app: version 1.2.0</b>The radio keeps playing with the screen off, with buttons in the notification, and there are home-screen widgets.</span><a href="https://santoshkumaradhikari.github.io/app/nepal-radio-patro.apk">Download</a><button type="button" id="updX" aria-label="Close">×</button></div>
+<div class="upd" id="upd" hidden><span style="flex:1"><b>New app: version 1.3.0</b>Works without internet: the Nepali Patro, festivals and the station list open offline. Also plays with the screen off and has home-screen widgets.</span><a href="https://santoshkumaradhikari.github.io/app/nepal-radio-patro.apk">Download</a><button type="button" id="updX" aria-label="Close">×</button></div>
 <nav role="tablist" aria-label="Radio and Patro">
   <button role="tab" id="tRadio" aria-controls="fRadio" class="rd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/></svg><span>Radio <span class="live" aria-hidden="true"></span></span><span class="np">रेडियो</span></button>
   <button role="tab" id="tPatro" aria-controls="fPatro" class="pt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Nepali Patro</span><span class="np">पात्रो</span></button>
@@ -191,11 +194,12 @@ if (APP) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && fSet.classList.contains("on")) paintSettings(); });
   setInterval(() => { if (fSet.classList.contains("on")) paintSleep(); }, 30000);
 }
-/* Old app (1.1.0) without the player bridge: offer the new version. The github.io link opens in the phone's browser. */
-if (!APP && /; wv\)/.test(navigator.userAgent)) {
-  let seen = false; try { seen = localStorage.getItem("upd-120") === "1"; } catch(e){}
+/* Older app (1.1.0 or 1.2.0): offer the new version. The github.io link opens in the phone's browser. */
+let appVer = ""; try { appVer = APP ? String(APP.version()) : ""; } catch(e){}
+if ((!APP && /; wv\)/.test(navigator.userAgent)) || /^1\.[0-2]\./.test(appVer)) {
+  let seen = false; try { seen = localStorage.getItem("upd-130") === "1"; } catch(e){}
   if (!seen) upd.hidden = false;
-  updX.onclick = () => { upd.hidden = true; try { localStorage.setItem("upd-120", "1"); } catch(e){} };
+  updX.onclick = () => { upd.hidden = true; try { localStorage.setItem("upd-130", "1"); } catch(e){} };
 }
 /* The app tells us what the player is doing; pass it on to the radio page */
 window.NRP_event = (t, a) => {
@@ -204,6 +208,9 @@ window.NRP_event = (t, a) => {
   if (t === "stopped" || t === "failed") tRadio.classList.remove("playing");
   if (fSet.classList.contains("on")) paintSettings();
 };
+/* Offline: say so at the top; Patro and the station list keep working from the phone copy */
+function netState(){ const off = navigator.onLine === false; offBar.hidden = !off; document.body.classList.toggle("off", off); }
+addEventListener("online", netState); addEventListener("offline", netState); netState();
 let start = "radio"; try { start = localStorage.getItem("app-tab") || "radio"; } catch(e){}
 if (start === "settings" && !APP) start = "radio";
 if (location.hash === "#patro") start = "patro";
