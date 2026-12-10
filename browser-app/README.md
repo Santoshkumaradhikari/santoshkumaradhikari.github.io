@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.2.0, build 4)
+# Nepal Browser — source (version 1.2.1, build 5)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
