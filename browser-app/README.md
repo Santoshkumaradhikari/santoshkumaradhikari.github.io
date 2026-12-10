@@ -1,9 +1,11 @@
-# Nepal Browser — source (version 1.3.0, build 6)
+# Nepal Browser — source (version 1.4.0, build 7)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
 - `BrowserActivity` – tabs, address bar, Shields blocking (`shouldInterceptRequest`), HTTPS first, pop-up blocker,
   cross-site cookie blocking, GPC/DNT headers, downloads, file uploads, full-screen video, dark pages.
+- `Filters` – the Maximum level: reads Adblock Plus–format filter lists (EasyList, EasyPrivacy, AdGuard, IndianList):
+  network rules with exceptions, third-party and domain= options, and element-hiding rules. Script-injecting rules are not used.
 - `Shields` – built-in list `app/assets/blocklist.txt` (our own list of well-known ad and tracker domains) and the optional
   Steven Black "Unified hosts" list (MIT), downloaded on the phone only if the person chooses.
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).

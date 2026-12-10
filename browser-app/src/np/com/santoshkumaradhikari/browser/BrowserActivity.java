@@ -64,7 +64,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.3.0";
+    public static final String VERSION = "1.4.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -121,7 +121,12 @@ public class BrowserActivity extends Activity {
         level = Shields.level(this);
         placeBar();
 
-        new Thread(new Runnable() { public void run() { Shields.load(BrowserActivity.this); today(); } }).start();
+        new Thread(new Runnable() { public void run() {
+            Shields.load(BrowserActivity.this);
+            today();
+            // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
+            if (Shields.level(BrowserActivity.this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(BrowserActivity.this, true, null);
+        } }).start();
 
         findViewById(id("b_shield")).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showPanel("shields"); }
@@ -401,6 +406,114 @@ public class BrowserActivity extends Activity {
         return h.equals("localhost") || h.startsWith("192.168.") || h.startsWith("10.") || h.startsWith("127.") || h.endsWith(".local");
     }
 
+    /** Maximum level: ad boxes named by the downloaded filter lists are hidden on this page. */
+    void hideAds(WebView v, Tab t) {
+        if (level < Shields.MAXIMUM || t.host == null || !Shields.onFor(this, t.host)) return;
+        Filters f = Filters.cur;
+        if (f.isEmpty() || f.pageAllowed(t.host.toLowerCase())) return;
+        String js = f.hideScript(t.host.toLowerCase());
+        if (js != null) try { v.evaluateJavascript(js, null); } catch (Exception ignored) { }
+    }
+
+    /** Downloads every block list that is missing (Maximum level), showing progress in the panel. */
+    void getAllLists() {
+        new Thread(new Runnable() { public void run() {
+            final int failed = Shields.downloadAll(BrowserActivity.this, false, new Shields.Progress() {
+                public void at(final int done, final int total) {
+                    ui(new Runnable() { public void run() {
+                        if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxProgress(" + done + "," + total + ")", null);
+                    } });
+                }
+            });
+            ui(new Runnable() { public void run() {
+                if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxDone(" + failed + ")", null);
+                notifyPanel();
+                if (cur != null && !cur.home) cur.web.reload();
+            } });
+        } }).start();
+    }
+
+    boolean unmetered() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return cm != null && !cm.isActiveNetworkMetered();
+        } catch (Exception e) { return false; }
+    }
+
+    // ---------- Google sign-in ----------
+    // Google does not allow signing in to a Google account inside apps that show web pages with Android's
+    // web view (this browser is one), to protect accounts from fake sign-in pages. Nepal Browser does not try to
+    // get around that check. Instead it offers the two ways Google supports: the YouTube app, or a secure browser tab.
+
+    static final java.util.regex.Pattern SIGN_IN = java.util.regex.Pattern.compile(
+            "(?i)^/(ServiceLogin|ServiceLoginAuth|signin|v3/signin|AccountChooser|InteractiveLogin|AddSession|o/oauth2|lifecycle/steps/signup|signup)");
+    long signInShown = 0;
+
+    static boolean googleSignIn(String u) {
+        if (u == null || !u.startsWith("http")) return false;
+        try {
+            Uri p = Uri.parse(u);
+            String h = p.getHost(), path = p.getPath();
+            return h != null && h.equalsIgnoreCase("accounts.google.com") && path != null && SIGN_IN.matcher(path).find();
+        } catch (Exception e) { return false; }
+    }
+
+    void signInHelp(final Tab t, final String u) {
+        long now = System.currentTimeMillis();
+        if (now - signInShown < 2500) return;
+        signInShown = now;
+        String back = null;
+        try { back = Uri.parse(u).getQueryParameter("continue"); } catch (Exception ignored) { }
+        if (back == null && t.url != null && t.url.startsWith("http") && !googleSignIn(t.url)) back = t.url;
+        boolean yt = false;
+        try { String bh = back == null ? null : Uri.parse(back).getHost(); yt = bh != null && (bh.endsWith("youtube.com") || bh.equals("youtu.be")); } catch (Exception ignored) { }
+        final String target = back;
+        final boolean isYt = yt;
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle("Sign in to Google · गुगल साइन इन")
+                .setMessage("Google does not let anyone sign in to a Google or YouTube account inside browsers built on Android's web view, "
+                        + "like Nepal Browser. It does this to protect accounts from fake sign-in pages, and Nepal Browser cannot change it.\n\n"
+                        + (isYt ? "To use your YouTube account, open the YouTube app (it uses the account on your phone), or sign in in a secure browser tab.\n\n"
+                                : "Sign in in a secure browser tab instead. The site opens there, signed in.\n\n")
+                        + "गुगलले यस्तो ब्राउजरभित्र साइन इन गर्न दिँदैन। YouTube एप वा सुरक्षित ब्राउजर ट्याब प्रयोग गर्नुहोस्।")
+                .setNeutralButton("Secure tab", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface d, int w) { secureTab(u); }
+                })
+                .setNegativeButton("Cancel", null);
+        if (isYt) b.setPositiveButton("YouTube app", new android.content.DialogInterface.OnClickListener() {
+            public void onClick(android.content.DialogInterface d, int w) { youtubeApp(target, u); }
+        });
+        try { b.show(); } catch (Exception e) { secureTab(u); }
+    }
+
+    /** Opens the page in the YouTube app; if it is not installed, in a secure browser tab. */
+    void youtubeApp(String yt, String signIn) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(yt != null ? yt : "https://www.youtube.com/"));
+            i.setPackage("com.google.android.youtube");
+            startActivity(i);
+        } catch (Exception e) { secureTab(signIn); }
+    }
+
+    static final String[] BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "com.microsoft.emmx",
+            "com.sec.android.app.sbrowser", "com.opera.browser", "com.chrome.beta"};
+
+    /** Opens a page in a "Custom Tab" of the phone's full browser (Chrome, Brave, Firefox, Edge, Samsung, Opera), where Google allows sign-in. */
+    void secureTab(String u) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+        android.os.Bundle extras = new android.os.Bundle();
+        extras.putBinder("android.support.customtabs.extra.SESSION", null);      // asks for a Custom Tab
+        i.putExtras(extras);
+        i.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xffc8102e);
+        for (String pkg : BROWSERS) {
+            try { i.setPackage(pkg); startActivity(i); return; } catch (Exception ignored) { }
+        }
+        try {
+            Intent plain = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            startActivity(Intent.createChooser(plain, "Open with a browser"));
+        } catch (Exception e) { toast("Install Chrome or another full browser to sign in to Google"); }
+    }
+
     void openOutside(String u) {
         try {
             Intent i;
@@ -514,11 +627,21 @@ public class BrowserActivity extends Activity {
             String page = t.host;
             if (h == null || page == null || !Shields.loaded) return null;
             if (level == 0 || !Shields.onFor(BrowserActivity.this, page)) return null;
+            h = h.toLowerCase();
+            page = page.toLowerCase();
             String site = base(page);
-            if (base(h).equals(site)) {
-                // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
-                if (level < 2 || !Shields.isBlocked(h, site)) return null;
-            } else if (!Shields.isBlocked(h)) return null;
+            boolean third = !base(h).equals(site);
+            // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
+            boolean block = third ? Shields.isBlocked(h) : level >= 2 && Shields.isBlocked(h, site);
+            if (level >= Shields.MAXIMUM) {
+                // Maximum: every rule of the downloaded filter lists, with their exceptions (so sites keep working)
+                Filters f = Filters.cur;
+                if (f.pageAllowed(page)) return null;
+                String url = r.getUrl().toString().toLowerCase();
+                if (block) block = !f.allowed(url, h, page, third);
+                else block = f.check(url, h, page, third) > 0;
+            }
+            if (!block) return null;
             t.blocked++;
             statBlocked++;
             runOnUiThread(countUi);
@@ -537,6 +660,7 @@ public class BrowserActivity extends Activity {
 
         boolean handle(WebView v, String u, boolean main) {
             String low = u.toLowerCase();
+            if (main && googleSignIn(u)) { signInHelp(t, u); return true; }
             if (main && (low.startsWith("http://") || low.startsWith("https://"))) {
                 boolean upgrade = false;
                 if (low.startsWith("http://") && on("https_first", true)) {
@@ -560,12 +684,18 @@ public class BrowserActivity extends Activity {
         @Override
         public void onPageStarted(WebView v, String u, Bitmap icon) {
             if (u.startsWith("about:blank") && t.home) return;
+            if (googleSignIn(u)) { v.stopLoading(); signInHelp(t, u); if (v.canGoBack()) v.goBack(); return; }
             String h = Uri.parse(u).getHost();
             if (h != null && !h.equals(t.host)) t.blocked = 0;
             t.host = h;
             t.url = u;
             t.mainError = false;
             if (t == cur) { updateBar(); progress.setVisibility(View.VISIBLE); }
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView v, String u) {
+            if (!t.home && u.startsWith("http")) hideAds(v, t);
         }
 
         @Override
@@ -587,6 +717,7 @@ public class BrowserActivity extends Activity {
                     String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 ? Shields.COOKIE_CSS : "");
                     if (css.length() > 0) v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(css)
                             + ";(document.head||document.documentElement).appendChild(s);}catch(e){}})()", null);
+                    hideAds(v, t);
                     if (level >= 2) {
                         final WebView w = v;
                         progress.postDelayed(new Runnable() { public void run() { try { w.evaluateJavascript(Shields.COOKIE_JS, null); } catch (Exception ignored) { } } }, 1200);
@@ -996,7 +1127,10 @@ public class BrowserActivity extends Activity {
         b.append(",\"stats\":{\"blocked\":").append(statBlocked).append(",\"popups\":").append(statPopups).append(",\"https\":").append(statHttps)
                 .append(",\"params\":").append(statParams).append('}');
         b.append(",\"level\":").append(level);
-        b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"total\":").append(Shields.count()).append(",\"items\":[");
+        Filters fl = Filters.cur;
+        b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"total\":").append(Shields.count())
+                .append(",\"rules\":").append(fl.network).append(",\"hide\":").append(fl.cosmetic).append(",\"busy\":").append(Shields.busy)
+                .append(",\"items\":[");
         for (int i = 0; i < Shields.LISTS.length; i++) {
             String[] l = Shields.LISTS[i];
             b.append(i > 0 ? "," : "").append("{\"id\":").append(Store.q(l[0])).append(",\"name\":").append(Store.q(l[1])).append(",\"lic\":").append(Store.q(l[3]))
@@ -1153,8 +1287,9 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface public void setLevel(final int lv) {
             ui(new Runnable() { public void run() {
-                level = Math.max(0, Math.min(2, lv));
+                level = Math.max(0, Math.min(Shields.MAXIMUM, lv));
                 prefs().edit().putInt("level", level).apply();
+                if (level >= Shields.MAXIMUM) getAllLists();
                 if (cur != null && !cur.home) { cur.blocked = 0; cur.web.reload(); }
                 updateBar();
             } });

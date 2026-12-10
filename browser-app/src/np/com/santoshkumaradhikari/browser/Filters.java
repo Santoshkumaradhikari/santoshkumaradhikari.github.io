@@ -1,0 +1,396 @@
+package np.com.santoshkumaradhikari.browser;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+
+/**
+ * Ad-block filter rules for the Maximum level, in the common "Adblock Plus" format used by EasyList,
+ * EasyPrivacy, AdGuard and IndianList. Two kinds of rules are used:
+ *  - network rules: block a request whose web address matches a pattern (with exceptions, third-party and domain= options);
+ *  - element hiding rules: CSS selectors that hide ad boxes on the page (generic, or only on some sites).
+ * Rules that need scripts injected into pages (scriptlets, "+js", "#%#", "#$#", HTML filters, redirects) are not used.
+ * A rule set is built in the background and then swapped in, so browsing never waits for it.
+ */
+final class Filters {
+
+    static final class Rule {
+        final String pat;           // lowercase glob: * = anything, ^ = separator or end
+        final boolean host;         // || anchor: starts at a domain label
+        final boolean start;        // | anchor: starts at the beginning of the address
+        final boolean end;          // | at the end: must end there
+        final int party;            // 0 any, 1 third-party only, 2 same-site only
+        final String[] inc, exc;    // domain= option: only on / not on these sites
+        final boolean important;
+        Rule(String pat, boolean host, boolean start, boolean end, int party, String[] inc, String[] exc, boolean important) {
+            this.pat = pat; this.host = host; this.start = start; this.end = end; this.party = party;
+            this.inc = inc; this.exc = exc; this.important = important;
+        }
+    }
+
+    // ---- network ----
+    final HashMap<String, ArrayList<Rule>> blockHost = new HashMap<String, ArrayList<Rule>>();
+    final HashMap<String, ArrayList<Rule>> blockTok = new HashMap<String, ArrayList<Rule>>();
+    final HashMap<String, ArrayList<Rule>> allowHost = new HashMap<String, ArrayList<Rule>>();
+    final HashMap<String, ArrayList<Rule>> allowTok = new HashMap<String, ArrayList<Rule>>();
+    final HashSet<String> docAllow = new HashSet<String>();     // @@||site^$document: no blocking on that site
+    final HashSet<String> noGeneric = new HashSet<String>();    // @@||site^$generichide / $elemhide
+    // ---- element hiding ----
+    final LinkedHashSet<String> generic = new LinkedHashSet<String>();
+    final HashSet<String> genericEx = new HashSet<String>();
+    final HashMap<String, ArrayList<String>> spec = new HashMap<String, ArrayList<String>>();
+    final HashMap<String, HashSet<String>> specEx = new HashMap<String, HashSet<String>>();
+    int network = 0, cosmetic = 0;
+    private String genericJs;
+
+    static volatile Filters cur = new Filters();
+
+    boolean isEmpty() { return network == 0 && cosmetic == 0; }
+
+    // =====================================================================================
+    // Reading lists
+    // =====================================================================================
+
+    static final String[] SKIP_COSMETIC = {"#?#", "#$#", "#%#", "#@?#", "#@$#", "#@%#", "$$", "$@$"};
+    static final String[] PROCEDURAL = {":-abp-", ":has-text(", ":contains(", ":xpath(", ":upward(", ":remove(", ":style(",
+            ":matches-css", ":matches-path(", ":min-text-length(", ":watch-attr(", ":others(", ":nth-ancestor(", ":if(",
+            ":if-not(", ":matches-attr(", ":matches-prop(", ":matches-media(", ":remove-attr(", ":remove-class("};
+    static final HashSet<String> BAD_TOKENS = new HashSet<String>(java.util.Arrays.asList("http", "https", "www", "com"));
+
+    /** Reads one line of a filter list. */
+    void add(String line) {
+        line = line.trim();
+        if (line.length() < 3) return;
+        char c0 = line.charAt(0);
+        if (c0 == '!' || c0 == '[') return;
+        int hh = line.indexOf('#');
+        if (hh >= 0 && (line.indexOf("##") >= 0 || line.indexOf("#@#") >= 0 || line.indexOf("#?#") >= 0
+                || line.indexOf("#$#") >= 0 || line.indexOf("#%#") >= 0)) { addCosmetic(line); return; }
+        if (line.indexOf("$$") >= 0 || line.indexOf("$@$") >= 0) return;
+        addNetwork(line);
+    }
+
+    private void addCosmetic(String line) {
+        for (String s : SKIP_COSMETIC) if (line.indexOf(s) >= 0) return;
+        int i = line.indexOf("##"), j = line.indexOf("#@#");
+        boolean ex = j >= 0 && (i < 0 || j < i);
+        int at = ex ? j : i;
+        String doms = line.substring(0, at).trim().toLowerCase();
+        String sel = line.substring(at + (ex ? 3 : 2)).trim();
+        if (sel.length() == 0 || sel.startsWith("+js") || sel.startsWith("^") || sel.indexOf('{') >= 0 || sel.indexOf('}') >= 0) return;
+        for (String p : PROCEDURAL) if (sel.indexOf(p) >= 0) return;
+        if (!doms.matches("[a-z0-9.,~_-]*")) return;     // skips entity rules such as google.*
+        ArrayList<String> incs = new ArrayList<String>(), excs = new ArrayList<String>();
+        if (doms.length() > 0) for (String d : doms.split(",")) {
+            d = d.trim();
+            if (d.length() == 0) continue;
+            if (d.startsWith("~")) { if (d.length() > 1) excs.add(d.substring(1)); } else incs.add(d);
+        }
+        if (ex) {
+            if (incs.isEmpty() && excs.isEmpty()) genericEx.add(sel);
+            for (String d : incs) exFor(d).add(sel);
+            return;
+        }
+        if (incs.isEmpty()) generic.add(sel);
+        for (String d : incs) {
+            ArrayList<String> l = spec.get(d);
+            if (l == null) spec.put(d, l = new ArrayList<String>(2));
+            l.add(sel);
+        }
+        for (String d : excs) exFor(d).add(sel);
+        cosmetic++;
+    }
+
+    private HashSet<String> exFor(String d) {
+        HashSet<String> s = specEx.get(d);
+        if (s == null) specEx.put(d, s = new HashSet<String>(2));
+        return s;
+    }
+
+    private void addNetwork(String line) {
+        boolean ex = line.startsWith("@@");
+        if (ex) line = line.substring(2);
+        if (line.length() == 0) return;
+        String pat = line, opts = null;
+        int dollar = line.lastIndexOf('$');
+        if (dollar >= 0) {
+            String o = line.substring(dollar + 1);
+            if (o.matches("[A-Za-z0-9~,=|._*/:-]+")) { opts = o.toLowerCase(); pat = line.substring(0, dollar); }
+        }
+        if (pat.length() > 1 && pat.startsWith("/") && pat.endsWith("/")) return;     // regular-expression rules are not used
+        int party = 0;
+        boolean important = false, doc = false, hide = false;
+        String[] inc = null, exc = null;
+        if (opts != null) {
+            for (String o : opts.split(",")) {
+                if (o.length() == 0) continue;
+                if (o.equals("third-party") || o.equals("3p")) party = 1;
+                else if (o.equals("~third-party") || o.equals("first-party") || o.equals("1p") || o.equals("~3p")) party = 2;
+                else if (o.equals("important")) important = true;
+                else if (o.startsWith("domain=") || o.startsWith("from=")) {
+                    ArrayList<String> a = new ArrayList<String>(), b = new ArrayList<String>();
+                    for (String d : o.substring(o.indexOf('=') + 1).split("\\|")) {
+                        if (d.startsWith("~")) b.add(d.substring(1)); else if (d.length() > 0) a.add(d);
+                    }
+                    inc = a.isEmpty() ? null : a.toArray(new String[0]);
+                    exc = b.isEmpty() ? null : b.toArray(new String[0]);
+                } else if (o.equals("document") || o.equals("doc")) doc = true;
+                else if (o.equals("elemhide") || o.equals("ehide") || o.equals("generichide") || o.equals("ghide")) hide = true;
+                else if (o.equals("script") || o.equals("image") || o.equals("stylesheet") || o.equals("css") || o.equals("xmlhttprequest")
+                        || o.equals("xhr") || o.equals("subdocument") || o.equals("frame") || o.equals("media") || o.equals("font")
+                        || o.equals("object") || o.equals("ping") || o.equals("websocket") || o.equals("other") || o.equals("match-case")
+                        || o.equals("beacon") || o.equals("object-subrequest") || o.startsWith("~")) {
+                    // resource types: applied to every request type (the web view does not say which type a request is)
+                } else return;                                                          // options this browser does not support
+            }
+        }
+        boolean host = pat.startsWith("||");
+        boolean start = !host && pat.startsWith("|");
+        if (host) pat = pat.substring(2); else if (start) pat = pat.substring(1);
+        boolean end = pat.endsWith("|");
+        if (end) pat = pat.substring(0, pat.length() - 1);
+        pat = pat.toLowerCase();
+        if (ex && (doc || hide)) {
+            HashSet<String> to = doc ? docAllow : noGeneric;
+            String h = hostOnly(pat);
+            if (host && h != null) to.add(h);
+            else if (pat.length() == 0 && inc != null) for (String d : inc) to.add(d);
+            return;
+        }
+        if (doc || hide) return;
+        if (pat.length() == 0 || pat.equals("*") || pat.equals("^")) return;
+        if (!ex && host && opts == null && hostOnly(pat) != null) return;              // plain domain rules are in the domain list
+        if (!host && !start && pat.length() < 4) return;                                // too short to be safe
+        String p = (host || start) ? pat : "*" + pat;
+        Rule r = new Rule(p, host, start, end, party, inc, exc, important);
+        String key = host ? hostKey(pat) : null;
+        if (key != null) put(ex ? allowHost : blockHost, key, r);
+        else {
+            String tok = token(pat, host || start, end);
+            if (tok == null) return;
+            put(ex ? allowTok : blockTok, tok, r);
+        }
+        network++;
+    }
+
+    /** "example.com^" or "example.com" -> "example.com"; anything with a path or wildcard -> null. */
+    static String hostOnly(String pat) {
+        String h = pat.endsWith("^") ? pat.substring(0, pat.length() - 1) : pat;
+        return h.matches("[a-z0-9-]+(\\.[a-z0-9-]+)+") ? h : null;
+    }
+
+    /** The full domain at the start of a || rule, when it is complete ("ads.example.com/x" -> "ads.example.com"). */
+    static String hostKey(String pat) {
+        int k = 0;
+        while (k < pat.length()) {
+            char c = pat.charAt(k);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-') k++; else break;
+        }
+        if (k == 0) return null;
+        String h = pat.substring(0, k);
+        if (h.indexOf('.') < 1 || h.endsWith(".")) return null;
+        if (k < pat.length()) {
+            char c = pat.charAt(k);
+            if (c != '/' && c != '^' && c != ':' && c != '?') return null;           // "||ads*" style: not a complete domain
+        }
+        return h;
+    }
+
+    /** Picks a whole word from the pattern that must also appear as a whole word in a matching address. */
+    static String token(String pat, boolean anchoredStart, boolean anchoredEnd) {
+        String best = null;
+        int n = pat.length(), i = 0;
+        while (i < n) {
+            char c = pat.charAt(i);
+            if (!isTok(c)) { i++; continue; }
+            int s = i;
+            while (i < n && isTok(pat.charAt(i))) i++;
+            boolean leftOk = s == 0 ? anchoredStart : pat.charAt(s - 1) != '*';
+            boolean rightOk = i == n ? anchoredEnd : pat.charAt(i) != '*';
+            if (leftOk && rightOk && i - s >= 3) {
+                String t = pat.substring(s, i);
+                if (!BAD_TOKENS.contains(t) && (best == null || t.length() > best.length())) best = t;
+            }
+        }
+        return best;
+    }
+
+    static boolean isTok(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '%'; }
+
+    private static void put(HashMap<String, ArrayList<Rule>> m, String k, Rule r) {
+        ArrayList<Rule> l = m.get(k);
+        if (l == null) m.put(k, l = new ArrayList<Rule>(1));
+        l.add(r);
+    }
+
+    // =====================================================================================
+    // Matching requests
+    // =====================================================================================
+
+    /** 1 = block, -1 = an exception rule allows it, 0 = no rule. url must be lower case. */
+    int check(String url, String host, String page, boolean thirdParty) {
+        Rule b = find(blockHost, blockTok, url, host, page, thirdParty);
+        if (b == null) return 0;
+        if (b.important) return 1;
+        return find(allowHost, allowTok, url, host, page, thirdParty) != null ? -1 : 1;
+    }
+
+    /** True when an exception rule allows this request (used to unblock a domain-list match). */
+    boolean allowed(String url, String host, String page, boolean thirdParty) {
+        return find(allowHost, allowTok, url, host, page, thirdParty) != null;
+    }
+
+    /** True when the site has an "allow everything here" exception. */
+    boolean pageAllowed(String page) { return suffixIn(docAllow, page); }
+
+    private Rule find(HashMap<String, ArrayList<Rule>> byHost, HashMap<String, ArrayList<Rule>> byTok,
+                      String url, String host, String page, boolean tp) {
+        if (url == null || host == null) return null;
+        int hs = url.indexOf("://");
+        hs = hs < 0 ? 0 : hs + 3;
+        int he = hs + host.length();
+        if (!byHost.isEmpty()) {
+            String h = host;
+            while (true) {
+                ArrayList<Rule> l = byHost.get(h);
+                if (l != null) for (Rule r : l) if (ok(r, url, hs, he, page, tp)) return r;
+                int d = h.indexOf('.');
+                if (d < 0) break;
+                h = h.substring(d + 1);
+                if (h.indexOf('.') < 0) break;
+            }
+        }
+        if (!byTok.isEmpty()) {
+            int n = url.length(), i = 0;
+            while (i < n) {
+                if (!isTok(url.charAt(i))) { i++; continue; }
+                int s = i;
+                while (i < n && isTok(url.charAt(i))) i++;
+                if (i - s < 3) continue;
+                ArrayList<Rule> l = byTok.get(url.substring(s, i));
+                if (l != null) for (Rule r : l) if (ok(r, url, hs, he, page, tp)) return r;
+            }
+        }
+        return null;
+    }
+
+    private static boolean ok(Rule r, String url, int hs, int he, String page, boolean tp) {
+        if (r.party == 1 && !tp) return false;
+        if (r.party == 2 && tp) return false;
+        if (r.inc != null && !anyMatch(r.inc, page)) return false;
+        if (r.exc != null && anyMatch(r.exc, page)) return false;
+        if (r.host) {
+            for (int p = hs; p < he; p++) {
+                if (p != hs && url.charAt(p - 1) != '.') continue;
+                if (glob(r.pat, url, p, r.end)) return true;
+            }
+            return false;
+        }
+        return glob(r.pat, url, 0, r.end);
+    }
+
+    static boolean anyMatch(String[] doms, String page) {
+        if (page == null) return false;
+        for (String d : doms) if (page.equals(d) || page.endsWith("." + d)) return true;
+        return false;
+    }
+
+    static boolean suffixIn(HashSet<String> set, String host) {
+        if (host == null || set.isEmpty()) return false;
+        String h = host;
+        while (true) {
+            if (set.contains(h)) return true;
+            int d = h.indexOf('.');
+            if (d < 0) return false;
+            h = h.substring(d + 1);
+            if (h.indexOf('.') < 0) return false;
+        }
+    }
+
+    /** Pattern p matches text s starting at si. '*' = any run of characters, '^' = a separator or the end. */
+    static boolean glob(String p, String s, int si, boolean mustEnd) {
+        int pi = 0, star = -1, mark = 0;
+        int pn = p.length(), sn = s.length();
+        while (true) {
+            if (pi < pn) {
+                char c = p.charAt(pi);
+                if (c == '*') { star = pi++; mark = si; continue; }
+                if (si < sn) {
+                    char d = s.charAt(si);
+                    if (c == '^' ? sep(d) : c == d) { pi++; si++; continue; }
+                } else if (c == '^') { pi++; continue; }
+            } else if (!mustEnd || si == sn) return true;
+            if (star < 0) return false;
+            pi = star + 1;
+            si = ++mark;
+            if (si > sn) return false;
+        }
+    }
+
+    static boolean sep(char c) {
+        return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '%');
+    }
+
+    // =====================================================================================
+    // Element hiding (ad boxes)
+    // =====================================================================================
+
+    /** Script that hides ad boxes on this page. Each group of rules is added on its own, so one rule the
+     *  phone's web view does not understand cannot cancel the others. Returns null when there is nothing to hide. */
+    String hideScript(String page) {
+        if (page == null) return null;
+        ArrayList<String> own = new ArrayList<String>();
+        HashSet<String> exHere = new HashSet<String>();
+        String h = page;
+        while (true) {
+            ArrayList<String> l = spec.get(h);
+            if (l != null) own.addAll(l);
+            HashSet<String> e = specEx.get(h);
+            if (e != null) exHere.addAll(e);
+            int d = h.indexOf('.');
+            if (d < 0) break;
+            h = h.substring(d + 1);
+            if (h.indexOf('.') < 0) break;
+        }
+        if (!exHere.isEmpty()) own.removeAll(exHere);
+        boolean gen = !generic.isEmpty() && !suffixIn(noGeneric, page);
+        String genJs = null;
+        if (gen) {
+            boolean touches = false;
+            for (String x : exHere) if (generic.contains(x)) { touches = true; break; }
+            if (touches) {
+                HashSet<String> skip = new HashSet<String>(genericEx);
+                skip.addAll(exHere);
+                genJs = json(generic, skip);
+            } else genJs = genericJson();
+        }
+        if (own.isEmpty() && genJs == null) return null;
+        StringBuilder b = new StringBuilder(64 + (genJs == null ? 0 : genJs.length()));
+        b.append("(function(){try{if(window.__nbHide)return;window.__nbHide=1;var G=").append(genJs == null ? "[]" : genJs)
+         .append(",O=").append(json(own, null))
+         .append(";var st=document.createElement('style');st.id='nb-hide';(document.head||document.documentElement).appendChild(st);")
+         .append("var sh=st.sheet;function add(L){for(var i=0;i<L.length;i+=60){var c=L.slice(i,i+60);")
+         .append("try{sh.insertRule(c.join(',')+'{display:none!important}',sh.cssRules.length)}catch(e){")
+         .append("for(var j=0;j<c.length;j++){try{sh.insertRule(c[j]+'{display:none!important}',sh.cssRules.length)}catch(e2){}}}}}")
+         .append("add(O);add(G);}catch(e){}})()");
+        return b.toString();
+    }
+
+    private synchronized String genericJson() {
+        if (genericJs == null) genericJs = json(generic, genericEx);
+        return genericJs;
+    }
+
+    static String json(Iterable<String> items, java.util.Set<String> skip) {
+        StringBuilder b = new StringBuilder("[");
+        boolean first = true;
+        for (String s : items) {
+            if (skip != null && skip.contains(s)) continue;
+            if (!first) b.append(',');
+            first = false;
+            Store.quote(b, s);
+        }
+        return b.append(']').toString();
+    }
+}

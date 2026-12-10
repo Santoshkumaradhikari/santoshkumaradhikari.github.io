@@ -62,14 +62,25 @@ public final class Store {
 
     public static String q(String s) {
         if (s == null) return "null";
-        StringBuilder b = new StringBuilder("\"");
+        StringBuilder b = new StringBuilder(s.length() + 8);
+        quote(b, s);
+        return b.toString();
+    }
+
+    /** Adds s to b as a JavaScript/JSON string in double quotes. */
+    public static void quote(StringBuilder b, String s) {
+        b.append('"');
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (c == '"' || c == '\\') b.append('\\').append(c);
-            else if (c < 0x20 || c == 0x2028 || c == 0x2029 || c == '<') b.append(String.format("\\u%04x", (int) c));
-            else b.append(c);
+            else if (c < 0x20 || c == 0x2028 || c == 0x2029 || c == '<') {
+                String h = Integer.toHexString(c);
+                b.append("\\u");
+                for (int k = h.length(); k < 4; k++) b.append('0');
+                b.append(h);
+            } else b.append(c);
         }
-        return b.append('"').toString();
+        b.append('"');
     }
 
     public static String rows(List<String[]> rows) {

@@ -3,7 +3,8 @@ package np.com.santoshkumaradhikari.browser;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -16,25 +17,36 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Shields: blocks requests to ad and tracker domains, in three levels.
- *  0 Off · 1 Standard (other companies' trackers only; the site's own files always load)
- *  2 Aggressive (also the site's own tracker sub-domains, hides ad boxes and cookie pop-ups).
- * Lists: our built-in list (assets/blocklist.txt) plus optional free lists the person can download on the phone:
- *  Steven Black "Unified hosts" (MIT), OISD small (GPL-3.0), anudeepND AdServers (MIT). They are not shipped in the app.
+ * Shields: blocks ads and trackers, in four levels.
+ *  0 Off · 1 Standard (other companies' ad and tracker domains; the site's own files always load)
+ *  2 Aggressive (also the site's own tracker sub-domains, hides ad boxes and cookie pop-ups)
+ *  3 Maximum (also every rule of the downloaded filter lists: ad addresses on any server and ad boxes they name).
+ * Lists: our built-in list (assets/blocklist.txt) plus free lists the person downloads on the phone from their makers.
+ * They are not shipped inside the app. Domains are kept as 64-bit fingerprints in a sorted array, so even
+ * 500,000 domains use only about 4 MB of memory.
  */
 public final class Shields {
-    /** id, name, URL, licence */
+    /** id, name, URL, licence, format ("hosts" = domain list, "abp" = Adblock Plus filter rules) */
     public static final String[][] LISTS = {
-            {"steven", "Steven Black Unified hosts", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "MIT"},
-            {"oisd", "OISD small", "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt", "GPL-3.0"},
-            {"anudeep", "AdServers by anudeepND", "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt", "MIT"},
+            {"easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", "GPL-3.0 / CC BY-SA 3.0", "abp"},
+            {"easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", "GPL-3.0 / CC BY-SA 3.0", "abp"},
+            {"adguard", "AdGuard Base filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt", "GPL-3.0", "abp"},
+            {"adguardmobile", "AdGuard Mobile Ads filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_11_Mobile/filter.txt", "GPL-3.0", "abp"},
+            {"indian", "IndianList (Indian languages and Nepali)", "https://easylist-downloads.adblockplus.org/indianlist.txt", "EasyList project", "abp"},
+            {"hagezi", "HaGeZi Multi PRO", "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/pro-onlydomains.txt", "GPL-3.0", "hosts"},
+            {"steven", "Steven Black Unified hosts", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", "MIT", "hosts"},
+            {"oisd", "OISD small", "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt", "GPL-3.0", "hosts"},
+            {"adaway", "AdAway default hosts", "https://adaway.org/hosts.txt", "CC BY 3.0", "hosts"},
+            {"anudeep", "AdServers by anudeepND", "https://raw.githubusercontent.com/anudeepND/blacklist/master/adservers.txt", "MIT", "hosts"},
     };
+    public static final int MAXIMUM = 3;
 
-    static final Set<String> blocked = new HashSet<String>();
+    static volatile long[] dom = new long[0];                  // sorted fingerprints of blocked domains
     static final Set<String> allow = new HashSet<String>();   // sites where Shields are off
     static final Map<String, Integer> sizes = new HashMap<String, Integer>();
     static volatile boolean loaded = false;
     static int builtIn = 0;
+    static volatile boolean busy = false;                     // a list is downloading
 
     /** CSS that hides common ad boxes (cosmetic filtering). */
     public static final String CSS = "ins.adsbygoogle,[id^='google_ads_'],[id^='div-gpt-ad'],[data-google-query-id],.adsbygoogle,"
@@ -59,24 +71,50 @@ public final class Shields {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("nb", 0); }
 
-    /** 0 Off, 1 Standard, 2 Aggressive. Version 1.0 had an on/off switch called "shields". */
+    /** 0 Off, 1 Standard, 2 Aggressive, 3 Maximum. Version 1.0 had an on/off switch called "shields". */
     public static int level(Context c) {
         SharedPreferences p = prefs(c);
-        return p.getInt("level", p.getBoolean("shields", true) ? 1 : 0);
+        return Math.max(0, Math.min(MAXIMUM, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
+    }
+
+    /** Growable list of domain fingerprints, sorted and de-duplicated at the end. */
+    static final class Fp {
+        long[] a = new long[1 << 16];
+        int n = 0;
+        void add(long v) { if (n == a.length) a = java.util.Arrays.copyOf(a, n * 2); a[n++] = v; }
+        long[] done() {
+            long[] b = java.util.Arrays.copyOf(a, n);
+            java.util.Arrays.sort(b);
+            int k = 0;
+            for (int i = 0; i < b.length; i++) if (i == 0 || b[i] != b[i - 1]) b[k++] = b[i];
+            return java.util.Arrays.copyOf(b, k);
+        }
+    }
+
+    /** 64-bit FNV-1a fingerprint of a domain name. */
+    static long fp(String s) {
+        long h = 0xcbf29ce484222325L;
+        for (int i = 0; i < s.length(); i++) { h ^= s.charAt(i); h *= 0x100000001b3L; }
+        return h;
     }
 
     public static synchronized void load(Context c) {
         if (loaded) return;
-        synchronized (blocked) { blocked.clear(); }
-        sizes.clear();
-        try { builtIn = read(c.getAssets().open("blocklist.txt")); } catch (Exception ignored) { }
+        Fp f = new Fp();
+        Filters fl = new Filters();
+        Map<String, Integer> sz = new HashMap<String, Integer>();
+        try { builtIn = read(c.getAssets().open("blocklist.txt"), f, null); } catch (Exception ignored) { }
         File old = new File(c.getFilesDir(), "hosts.txt");                 // 1.0 kept Steven Black's list here
         if (old.exists()) old.renameTo(file(c, "steven"));
         for (String[] l : LISTS) {
-            File f = file(c, l[0]);
-            if (!f.exists()) continue;
-            try { sizes.put(l[0], read(new FileInputStream(f))); } catch (Exception ignored) { }
+            File fi = file(c, l[0]);
+            if (!fi.exists()) continue;
+            try { sz.put(l[0], read(new FileInputStream(fi), f, "abp".equals(l[4]) ? fl : null)); } catch (Exception ignored) { }
         }
+        dom = f.done();
+        Filters.cur = fl;
+        synchronized (sizes) { sizes.clear(); sizes.putAll(sz); }
+        allow.clear();
         String a = prefs(c).getString("allow", "");
         for (String s : a.split(",")) if (s.length() > 0) allow.add(s);
         loaded = true;
@@ -85,40 +123,78 @@ public final class Shields {
     static File file(Context c, String id) { return new File(c.getFilesDir(), "list_" + id + ".txt"); }
 
     /**
-     * Reads any common list format: plain domains, hosts files ("0.0.0.0 domain"), wildcard ("*.domain")
-     * and adblock-style domain rules ("||domain^"). Returns how many new domains were added.
+     * Reads any common list format line by line: plain domains, hosts files ("0.0.0.0 domain"), wildcard ("*.domain")
+     * and adblock-style domain rules ("||domain^"). With rules != null, every other filter rule goes there too.
+     * Returns how many domains the list has.
      */
-    static int read(InputStream in) throws Exception {
-        String t = text(in);
+    static int read(InputStream in, Fp f, Filters rules) throws Exception {
+        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"), 65536);
         int n = 0;
-        for (String line : t.split("\n")) {
-            line = line.trim();
-            if (line.length() == 0) continue;
-            char c0 = line.charAt(0);
-            if (c0 == '#' || c0 == '!' || c0 == '[') continue;
-            int h = line.indexOf('#');
-            if (h > 0) line = line.substring(0, h).trim();
-            String[] p = line.split("\\s+");
-            String d = p.length >= 2 && (p[0].equals("0.0.0.0") || p[0].equals("127.0.0.1") || p[0].equals("::")) ? p[1] : p[0];
-            if (d.startsWith("||")) d = d.substring(2);
-            if (d.endsWith("^")) d = d.substring(0, d.length() - 1);
-            if (d.startsWith("*.")) d = d.substring(2);
-            if (d.startsWith(".")) d = d.substring(1);
-            d = d.toLowerCase();
-            if (d.indexOf('.') < 1 || !d.matches("[a-z0-9.-]+") || d.equals("0.0.0.0") || d.endsWith(".localdomain")) continue;
-            synchronized (blocked) { if (blocked.add(d)) n++; }
-        }
+        String line;
+        try {
+            while ((line = r.readLine()) != null) {
+                String d = domainOf(line);
+                if (d != null) { f.add(fp(d)); n++; }
+                else if (rules != null) rules.add(line);
+            }
+        } finally { r.close(); }
         return n;
     }
 
+    /** The domain a line blocks completely, or null if the line is something else (comment, rule with options, path...). */
+    static String domainOf(String line) {
+        line = line.trim();
+        if (line.length() < 4) return null;
+        char c0 = line.charAt(0);
+        if (c0 == '#' || c0 == '!' || c0 == '[' || c0 == '@') return null;
+        if (line.indexOf("##") >= 0 || line.indexOf("#@#") >= 0 || line.indexOf('$') >= 0) return null;
+        int h = line.indexOf('#');
+        if (h > 0) {
+            char before = line.charAt(h - 1);
+            if (before != ' ' && before != '\t') return null;      // "site#?#..." style rules, not a "# comment"
+            line = line.substring(0, h).trim();
+        }
+        String d = line;
+        int sp = indexOfSpace(line);
+        if (sp > 0) {
+            String ip = line.substring(0, sp);
+            if (ip.equals("0.0.0.0") || ip.equals("127.0.0.1") || ip.equals("::") || ip.equals("::1")) d = line.substring(sp).trim();
+            sp = indexOfSpace(d);
+            if (sp > 0) d = d.substring(0, sp);
+        }
+        if (d.startsWith("||")) d = d.substring(2);
+        if (d.endsWith("^")) d = d.substring(0, d.length() - 1);
+        if (d.startsWith("*.")) d = d.substring(2);
+        if (d.startsWith(".")) d = d.substring(1);
+        d = d.toLowerCase();
+        if (d.indexOf('.') < 1 || d.equals("0.0.0.0") || d.endsWith(".localdomain") || d.equals("localhost")) return null;
+        char prev = '.';
+        for (int i = 0; i < d.length(); i++) {
+            char c = d.charAt(i);
+            boolean an = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+            if (c == '.') { if (prev == '.' || prev == '-') return null; }       // no empty labels, no "-."
+            else if (c == '-') { if (prev == '.') return null; }                   // no ".-" or leading "-"
+            else if (!an) return null;
+            prev = c;
+        }
+        if (prev == '.' || prev == '-') return null;
+        return d;
+    }
+
+    static int indexOfSpace(String s) {
+        for (int i = 0; i < s.length(); i++) { char c = s.charAt(i); if (c == ' ' || c == '\t') return i; }
+        return -1;
+    }
+
     static String text(InputStream in) throws Exception {
-        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
         byte[] buf = new byte[16384];
         int r;
-        while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
-        in.close();
+        try { while ((r = in.read(buf)) > 0) bo.write(buf, 0, r); } finally { in.close(); }
         return new String(bo.toByteArray(), "UTF-8");
     }
+
+    static boolean has(long[] a, String host) { return java.util.Arrays.binarySearch(a, fp(host)) >= 0; }
 
     /** True when this host or one of its parent domains is on a list (never matches a bare "com" or "np"). */
     public static boolean isBlocked(String host) { return isBlocked(host, null); }
@@ -127,15 +203,14 @@ public final class Shields {
     public static boolean isBlocked(String host, String stopAt) {
         if (host == null) return false;
         host = host.toLowerCase();
-        synchronized (blocked) {
-            while (true) {
-                if (stopAt != null && host.equals(stopAt)) return false;
-                if (blocked.contains(host)) return true;
-                int dot = host.indexOf('.');
-                if (dot < 0 || dot == host.length() - 1) return false;
-                host = host.substring(dot + 1);
-                if (host.indexOf('.') < 0) return false;
-            }
+        long[] a = dom;
+        while (true) {
+            if (stopAt != null && host.equals(stopAt)) return false;
+            if (has(a, host)) return true;
+            int dot = host.indexOf('.');
+            if (dot < 0 || dot == host.length() - 1) return false;
+            host = host.substring(dot + 1);
+            if (host.indexOf('.') < 0) return false;
         }
     }
 
@@ -160,37 +235,77 @@ public final class Shields {
         prefs(c).edit().putString("allow", b.toString()).apply();
     }
 
-    public static int count() { synchronized (blocked) { return blocked.size(); } }
+    public static int count() { return dom.length; }
 
     public static String[] list(String id) {
         for (String[] l : LISTS) if (l[0].equals(id)) return l;
         return null;
     }
 
-    /** Downloads one optional list (background thread). Returns the new total, or -1. */
+    /** Downloads one list from its maker (background thread) and reloads. Returns the new total, or -1. */
     public static int download(Context c, String id) {
+        int ok = fetch(c, id);
+        if (ok < 0) return -1;
+        reload(c);
+        return count();
+    }
+
+    /** Saves one list to the phone without reloading. 1 = saved, -1 = failed. */
+    static int fetch(Context c, String id) {
         String[] l = list(id);
         if (l == null) return -1;
         HttpURLConnection con = null;
+        File tmp = new File(c.getFilesDir(), "list_" + id + ".part");
         try {
             con = (HttpURLConnection) new URL(l[2]).openConnection();
             con.setConnectTimeout(15000);
-            con.setReadTimeout(40000);
+            con.setReadTimeout(60000);
+            con.setRequestProperty("User-Agent", "NepalBrowser/" + BrowserActivity.VERSION);
             if (con.getResponseCode() != 200) return -1;
-            String t = text(con.getInputStream());
-            if (t.length() < 5000) return -1;
-            FileOutputStream o = new FileOutputStream(file(c, id));
-            o.write(t.getBytes("UTF-8"));
-            o.close();
+            InputStream in = con.getInputStream();
+            FileOutputStream o = new FileOutputStream(tmp);
+            byte[] buf = new byte[32768];
+            int r;
+            long total = 0;
+            try { while ((r = in.read(buf)) > 0) { o.write(buf, 0, r); total += r; } }
+            finally { o.close(); in.close(); }
+            if (total < 2000) { tmp.delete(); return -1; }                    // an error page, not a list
+            File dest = file(c, id);
+            if (!tmp.renameTo(dest)) { tmp.delete(); return -1; }
             prefs(c).edit().putLong("at_" + id, System.currentTimeMillis()).apply();
-            reload(c);
-            return count();
+            return 1;
         } catch (Exception e) {
+            tmp.delete();
             return -1;
         } finally {
             if (con != null) con.disconnect();
         }
     }
+
+    /** Maximum level: downloads every list that is missing (or older than a week when update is true), then reloads once.
+     *  progress gets (done, total) after each list. Returns how many lists failed. */
+    public static int downloadAll(Context c, boolean update, Progress progress) {
+        if (busy) return 0;
+        busy = true;
+        int failed = 0, done = 0;
+        try {
+            java.util.List<String> want = new java.util.ArrayList<String>();
+            long week = 7L * 24 * 3600 * 1000;
+            for (String[] l : LISTS) {
+                boolean have = has(c, l[0]);
+                if (!have || (update && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
+            }
+            for (String id : want) {
+                if (fetch(c, id) < 0) failed++;
+                done++;
+                if (progress != null) progress.at(done, want.size());
+            }
+            if (!want.isEmpty()) reload(c);
+        } finally { busy = false; }
+        return failed;
+    }
+
+    public interface Progress { void at(int done, int total); }
 
     public static void remove(Context c, String id) {
         if (list(id) == null) return;
@@ -205,7 +320,7 @@ public final class Shields {
 
     public static boolean has(Context c, String id) { return file(c, id).exists(); }
 
-    public static int size(String id) { Integer n = sizes.get(id); return n == null ? 0 : n; }
+    public static int size(String id) { synchronized (sizes) { Integer n = sizes.get(id); return n == null ? 0 : n; } }
 
     // ---------- removing tracking tags from links ----------
 
