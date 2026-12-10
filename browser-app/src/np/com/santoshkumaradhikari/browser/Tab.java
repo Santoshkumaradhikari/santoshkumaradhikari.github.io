@@ -15,5 +15,7 @@ public final class Tab {
     public boolean canBack, canFwd;
     public String upgradedFrom;           // http address we upgraded to https (to fall back if https fails)
     public boolean mainError;
-    public String lastClean;             // last address we removed tracking tags from (stops loops)
+    public String lastClean;
+    public String pending;               // restored tab, loads when opened
+    public boolean errorPage;            // showing our "can't reach this page" page
 }

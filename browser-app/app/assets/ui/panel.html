@@ -99,6 +99,10 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 .chkrow{display:flex;gap:10px;align-items:center;padding:8px 2px}
 .chkrow input{width:20px;height:20px;accent-color:var(--red)}
 .ok{color:var(--ok);font-weight:700}
+#sugList button{padding:12px 8px}#sugList .tx{min-width:0;flex:1}#sugList b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sugList small{display:block;margin:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.8rem}
+#sugList mark{background:transparent;color:var(--red);font-weight:800}
+#ctxHead img{max-width:100%;max-height:140px;border-radius:12px;display:block;margin:0 auto 8px}
 .lv{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 14px}
 .lv button{border:1.5px solid var(--line);background:transparent;border-radius:14px;padding:10px 6px;text-align:center;font-size:.86rem}
 .lv button b{display:block;font-size:.95rem}.lv button small{display:block;color:var(--muted);font-size:.72rem;line-height:1.3;margin-top:2px}
@@ -199,6 +203,15 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="top"><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><h1 id="listTitle">Bookmarks</h1><button class="pill ghost" id="clearHist" hidden>Clear all</button></div>
   <div class="wrap"><div class="card" id="listBox"></div></div>
 </section>
+
+<!-- ============ Address-bar suggestions ============ -->
+<section class="view solid" id="suggest"><div class="list" id="sugList" style="padding:6px 8px"></div></section>
+
+<!-- ============ Long-press on a link or picture ============ -->
+<section class="view" id="ctx"><div class="dim" data-close></div><div class="sheet"><div class="grab"></div>
+  <div id="ctxHead" style="padding:2px 8px 8px;font-size:.84rem;color:var(--muted);word-break:break-all"></div>
+  <div class="list" id="ctxList"></div>
+</div></section>
 
 <!-- ============ Find in page ============ -->
 <section class="view" id="find"><div class="findbar">
@@ -436,6 +449,8 @@ document.addEventListener("click", e => {
   const lv = e.target.closest("[data-level]"); if (lv) { NB.setLevel(+lv.dataset.level); S.level = +lv.dataset.level; paintLevels(); if (mode === "shields") setTimeout(UI.refresh, 300); return; }
   const dl = e.target.closest("[data-dl]"); if (dl) { dl.disabled = true; dl.textContent = "Downloading…"; NB.downloadList(dl.dataset.dl); return; }
   const rm = e.target.closest("[data-rm]"); if (rm) { rm.disabled = true; NB.removeList(rm.dataset.rm); return; }
+  const sg = e.target.closest("[data-sgo]"); if (sg) { NB.go(sg.dataset.sgo); return; }
+  const cx = e.target.closest("[data-ctx]"); if (cx) { NB.ctx(cx.dataset.ctx, cx.dataset.img === "1"); return; }
   const d = e.target.closest("[data-del]");
   if (d) { if (d.dataset.which === "history") NB.removeHistory(d.dataset.del); else if (d.dataset.which === "offlinepages") NB.offlineRemove(d.dataset.del); else NB.removeBookmark(d.dataset.del); paintList(d.dataset.which); return; }
   const qr = e.target.closest("[data-qrm]"); if (qr) { e.preventDefault(); NB.quickRemove(qr.dataset.qrm); paintHome(); return; }
@@ -456,6 +471,40 @@ $("clearBtn").onclick = () => NB.clearData($("cCookies").checked, $("cCache").ch
 $("resetStats").onclick = () => NB.resetStats();
 $("zoom").addEventListener("input", e => { $("zoomVal").textContent = e.target.value + "%"; });
 $("zoom").addEventListener("change", e => NB.setZoom(+e.target.value));
+const IC = {search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',go:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',hist:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',star:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>',grid:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',tab:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M12 12v5M9.5 14.5h5"/></svg>',priv:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>',copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',img:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>'};
+/* ---------- address-bar suggestions ---------- */
+let SUG = null, sugAt = 0;
+function sugData(){
+  if (SUG && Date.now() - sugAt < 15000) return SUG;
+  const get = f => { try { return JSON.parse(f()); } catch(e) { return []; } };
+  SUG = {q: get(NB.quick), b: get(NB.bookmarks), h: get(NB.history)}; sugAt = Date.now();
+  return SUG;
+}
+const isAddr = v => !/\s/.test(v) && (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) || /^[^\s.]+(\.[^\s.]+)+(\/.*)?$/.test(v) || /^localhost/.test(v));
+function hl(t, q){ const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? esc(t) : esc(t.slice(0, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length)); }
+UI.suggest = function(q){
+  mode = "suggest";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "suggest"));
+  const d = sugData(), ql = q.toLowerCase(), seen = new Set(), rows = [];
+  const add = (r, icon) => { if (seen.has(r.url) || rows.length >= 8) return; const t = (r.title || "") + " " + r.url; if (t.toLowerCase().indexOf(ql) < 0) return; seen.add(r.url); rows.push([r, icon]); };
+  d.q.forEach(r => add(r, "grid")); d.b.forEach(r => add(r, "star")); d.h.forEach(r => add(r, "hist"));
+  let html = `<button data-sgo="${esc(q)}">${IC.search}<span class="tx"><b>${esc(q)}</b><small>Search</small></span></button>`;
+  if (isAddr(q)) html = `<button data-sgo="${esc(q)}">${IC.go}<span class="tx"><b>${esc(q)}</b><small>Go to this address</small></span></button>` + html.replace("<small>Search</small>", "<small>Search for it instead</small>");
+  html += rows.map(([r, icon]) => `<button data-sgo="${esc(r.url)}">${IC[icon]}<span class="tx"><b>${hl(r.title || r.url, q)}</b><small>${hl(r.url.replace(/^https?:\/\/(www\.)?/, ""), q)}</small></span></button>`).join("");
+  $("sugList").innerHTML = html;
+};
+/* ---------- long-press menu ---------- */
+UI.ctx = function(link, image){
+  mode = "ctx";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "ctx"));
+  const row = (what, img, icon, label) => `<button data-ctx="${what}" data-img="${img ? 1 : 0}">${IC[icon]}${label}</button>`;
+  let html = "";
+  if (link) html += row("newtab", 0, "tab", "Open link in new tab") + row("privtab", 0, "priv", "Open link in private tab") + row("copy", 0, "copy", "Copy link") + row("share", 0, "share", "Share link");
+  if (link && image) html += "<hr>";
+  if (image) html += row("newtab", 1, "img", "Open picture in new tab") + row("download", 1, "dl", "Download picture") + row("copy", 1, "copy", "Copy picture address");
+  $("ctxHead").innerHTML = (image && /^https?:/.test(image) ? `<img src="${esc(image)}" alt="">` : "") + esc((link || image || "").slice(0, 160));
+  $("ctxList").innerHTML = html;
+};
 let burnArmed = 0;
 $("burnBtn").onclick = () => {
   if (Date.now() - burnArmed < 5000) { burnArmed = 0; $("burnBtn").textContent = "🔥 Delete all browsing data"; NB.burn(); return; }

@@ -10,6 +10,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.speech.tts.TextToSpeech;
@@ -58,7 +64,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.2.1";
+    public static final String VERSION = "1.3.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -81,6 +87,11 @@ public class BrowserActivity extends Activity {
     volatile int level = 1;              // Shields level, cached for the network thread
     final List<String[]> closed = new ArrayList<String[]>();   // recently closed tabs: url, title
     TextToSpeech tts;
+    final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();   // file writes off the UI thread
+    volatile String todayText = "";
+    volatile int todayIndex = -1;
+    boolean settingText = false;          // true while the app itself changes the address bar text
+    String ctxLink, ctxImage;             // long-pressed link and image
     boolean ttsReady = false;
     String pendingSpeech;
 
@@ -110,7 +121,7 @@ public class BrowserActivity extends Activity {
         level = Shields.level(this);
         placeBar();
 
-        new Thread(new Runnable() { public void run() { Shields.load(BrowserActivity.this); } }).start();
+        new Thread(new Runnable() { public void run() { Shields.load(BrowserActivity.this); today(); } }).start();
 
         findViewById(id("b_shield")).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { showPanel("shields"); }
@@ -130,9 +141,18 @@ public class BrowserActivity extends Activity {
         url.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean has) {
                 if (has) {
-                    url.setText(cur == null || cur.home ? "" : cur.url);
+                    setUrlText(cur == null || cur.home ? "" : cur.url);
                     url.selectAll();
                 } else showUrl();
+            }
+        });
+        // Suggestions from history, bookmarks and quick links while you type
+        url.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            public void afterTextChanged(Editable e) {
+                if (settingText || !url.hasFocus()) return;
+                suggest(e.toString().trim());
             }
         });
 
@@ -164,7 +184,7 @@ public class BrowserActivity extends Activity {
         String saved = prefs().getString("session", "");
         Intent in = getIntent();
         String start = in != null && Intent.ACTION_VIEW.equals(in.getAction()) && in.getData() != null ? in.getData().toString() : null;
-        if (saved.length() > 0) for (String s : saved.split("\n")) if (s.length() > 0) newTab(s, false, false);
+        if (saved.length() > 0) for (String s : saved.split("\n")) if (s.length() > 0) lazyTab(s);   // opens only when you look at it
         if (start != null) newTab(start, false, true);
         else if (tabs.isEmpty()) newTab(null, false, true);
         else select(tabs.get(tabs.size() - 1));
@@ -226,8 +246,19 @@ public class BrowserActivity extends Activity {
         return t;
     }
 
+    /** A tab from last time: shown in the tab list, but loads only when opened (fast start, less data). */
+    void lazyTab(String address) {
+        Tab t = newTab(null, false, false);
+        t.home = false;
+        t.pending = address;
+        t.url = address;
+        Uri u = Uri.parse(address);
+        t.title = u.getHost() == null ? address : Shields.site(u.getHost());
+    }
+
     void select(Tab t) {
         cur = t;
+        if (t.pending != null) { String p = t.pending; t.pending = null; load(t, p); }
         for (Tab x : tabs) {
             x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
             // Battery saver: tabs you are not looking at sleep (animations and timers pause)
@@ -287,6 +318,9 @@ public class BrowserActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, !on("block_3p", true));
         w.setWebViewClient(new Client(t));
         w.setWebChromeClient(new Chrome(t));
+        w.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) { return longPress(t); }
+        });
         w.setDownloadListener(new DownloadListener() {
             public void onDownloadStart(String u, String ua, String cd, String mime, long len) { download(u, ua, cd, mime); }
         });
@@ -409,13 +443,13 @@ public class BrowserActivity extends Activity {
     }
 
     void showUrl() {
-        if (cur == null || cur.home) { url.setText(""); return; }
+        if (cur == null || cur.home) { setUrlText(""); return; }
         String u = cur.url;
         if (u.startsWith("https://")) u = u.substring(8);
         else if (u.startsWith("http://")) u = "⚠ " + u.substring(7);
         if (u.startsWith("www.")) u = u.substring(4);
         if (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-        url.setText(u);
+        setUrlText(u);
     }
 
     void hideKeyboard() {
@@ -537,6 +571,7 @@ public class BrowserActivity extends Activity {
         @Override
         public void onPageFinished(WebView v, String u) {
             if (t.home) return;
+            if (t.errorPage) { t.errorPage = false; if (t == cur) { updateBar(); progress.setVisibility(View.GONE); } return; }
             t.canBack = v.canGoBack();
             t.canFwd = v.canGoForward();
             if (!t.mainError) t.upgradedFrom = null;
@@ -544,7 +579,10 @@ public class BrowserActivity extends Activity {
                 t.url = u;
                 String title = v.getTitle();
                 if (title != null) t.title = title;
-                if (!t.priv && on("save_history", true)) Store.add(BrowserActivity.this, "history.txt", u, t.title, Store.MAX_HISTORY);
+                if (!t.priv && on("save_history", true) && !t.errorPage) {
+                    final String hu = u, ht = t.title;
+                    io.execute(new Runnable() { public void run() { Store.add(BrowserActivity.this, "history.txt", hu, ht, Store.MAX_HISTORY); } });
+                }
                 if (t.host != null && level > 0 && Shields.onFor(BrowserActivity.this, t.host)) {
                     String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 ? Shields.COOKIE_CSS : "");
                     if (css.length() > 0) v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(css)
@@ -578,12 +616,18 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-            if (r.isForMainFrame()) { t.mainError = true; fallBack(); }
+            if (!r.isForMainFrame()) return;
+            t.mainError = true;
+            if (t.upgradedFrom != null) { fallBack(); return; }
+            showError(t, r.getUrl().toString(), e.getErrorCode());
         }
 
         @Override
         public void onReceivedError(WebView v, int code, String desc, String failing) {
-            if (Build.VERSION.SDK_INT < 23 && failing != null && failing.equals(t.url)) { t.mainError = true; fallBack(); }
+            if (Build.VERSION.SDK_INT < 23 && failing != null && failing.equals(t.url)) {
+                t.mainError = true;
+                if (t.upgradedFrom != null) fallBack(); else showError(t, failing, code);
+            }
         }
 
         @Override
@@ -670,6 +714,111 @@ public class BrowserActivity extends Activity {
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
         updateBar();
+    }
+
+    // ================= quick response helpers =================
+
+    void setUrlText(String s) { settingText = true; url.setText(s); settingText = false; }
+
+    /** Address-bar suggestions, shown in the panel above the keyboard. */
+    void suggest(String q) {
+        if (q.length() == 0) {
+            if (cur != null && cur.home) showPanel("home");
+            else if ("suggest".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); }
+            return;
+        }
+        panelMode = "suggest";
+        layoutPanel();
+        panel.setVisibility(View.VISIBLE);
+        if (panelReady) panel.evaluateJavascript("window.UI&&UI.suggest(" + Store.q(q) + ")", null);
+    }
+
+    /** Today's Nepali date for the new-tab page, worked out once a day on a background thread. */
+    String today() {
+        try {
+            Patro p = Patro.get(this);
+            int n = p.today(this);
+            if (n == todayIndex) return todayText;
+            String s = "";
+            if (p.inRange(n)) {
+                s = Patro.WEEK_NE[p.weekday(n)] + ", " + p.bsText(n) + " · " + p.tithi(n);
+                String ev = p.event(n, true);
+                if (ev != null) s += " · " + ev;
+            }
+            todayText = s;
+            todayIndex = n;
+            return s;
+        } catch (Exception e) { return ""; }
+    }
+
+    /** A friendly page instead of the engine's grey error page. */
+    void showError(Tab t, String failed, int code) {
+        boolean noNet = code == -2 || code == -6 || code == -7 || code == -8;   // host lookup, connect, I/O, timeout
+        if (!noNet && code != -11 && code != -12) return;                      // other errors: keep the engine's own message
+        String title = noNet ? "Can't reach this page" : "This page could not be opened safely";
+        String why = noNet ? "Check that Wi-Fi or mobile data is on, then try again. If the site's name is spelled wrong, fix it in the address bar."
+                : "The site's secure connection failed.";
+        String host = Shields.site(Uri.parse(failed).getHost());
+        String html = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><style>"
+                + ":root{color-scheme:light dark}body{margin:0;font:16px/1.55 system-ui,sans-serif;background:#f3f4f8;color:#141824;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}"
+                + "@media(prefers-color-scheme:dark){body{background:#0f1218;color:#f1f3f8}}div{padding:28px;max-width:420px}"
+                + "h1{font-size:1.35rem;margin:10px 0 6px}p{opacity:.8;margin:0 0 6px}a{display:inline-block;margin-top:16px;padding:12px 22px;border-radius:999px;background:#c8102e;color:#fff;text-decoration:none;font-weight:700}"
+                + ".i{font-size:44px}.h{font-size:.85rem;opacity:.6;word-break:break-all}</style></head><body><div><div class=i>" + (noNet ? "📶" : "🔒") + "</div>"
+                + "<h1>" + title + "</h1><p>" + why + "</p><p class=h>" + host.replaceAll("[^a-z0-9.-]", "") + "</p><p class=h lang=ne>इन्टरनेट जाँच गरेर फेरि प्रयास गर्नुहोस्।</p>"
+                + "<a href=\"" + failed.replace("\"", "%22").replace("<", "%3C") + "\">Try again</a></div></body></html>";
+        t.errorPage = true;
+        t.web.loadDataWithBaseURL(failed, html, "text/html", "utf-8", failed);
+    }
+
+    /** Long-press on a link or picture: open in a new tab, copy, share or download. */
+    boolean longPress(final Tab t) {
+        WebView.HitTestResult r = t.web.getHitTestResult();
+        if (r == null) return false;
+        int type = r.getType();
+        final String extra = r.getExtra();
+        if (extra == null || !(extra.startsWith("http") || extra.startsWith("data:image"))) return false;
+        if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE) { showCtx(extra, null); return true; }
+        if (type == WebView.HitTestResult.IMAGE_TYPE) { showCtx(null, extra); return true; }
+        if (type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+            Message m = new Handler(Looper.getMainLooper()) {
+                @Override public void handleMessage(Message msg) {
+                    String href = msg.getData() == null ? null : msg.getData().getString("url");
+                    showCtx(href != null && href.startsWith("http") ? href : null, extra);
+                }
+            }.obtainMessage();
+            t.web.requestFocusNodeHref(m);
+            return true;
+        }
+        return false;
+    }
+
+    void showCtx(String link, String image) {
+        ctxLink = link;
+        ctxImage = image;
+        panelMode = "ctx";
+        layoutPanel();
+        panel.setVisibility(View.VISIBLE);
+        if (panelReady) panel.evaluateJavascript("window.UI&&UI.ctx(" + Store.q(link == null ? "" : link) + "," + Store.q(image == null ? "" : image) + ")", null);
+    }
+
+    void ctxDo(String what, String u) {
+        if (u == null || u.length() == 0) return;
+        hidePanel();
+        if ("newtab".equals(what)) { newTab(u, false, false); toast("Opened in a new tab"); }
+        else if ("privtab".equals(what)) { newTab(u, true, false); toast("Opened in a private tab"); }
+        else if ("open".equals(what)) { go(u); }
+        else if ("copy".equals(what)) {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("link", u));
+            if (Build.VERSION.SDK_INT < 33) toast("Copied");
+        }
+        else if ("share".equals(what)) {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, u);
+            try { startActivity(Intent.createChooser(i, "Share")); } catch (Exception ignored) { }
+        }
+        else if ("download".equals(what)) download(u, null, null, null);
     }
 
     /** Leaving the app while a video is full screen: keep watching in a small floating window. */
@@ -862,16 +1011,8 @@ public class BrowserActivity extends Activity {
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100)).append('}');
         b.append(",\"speaking\":").append(tts != null && tts.isSpeaking());
         b.append(",\"inQuick\":").append(t != null && !t.home && Store.has(this, "quick.txt", t.url));
-        String today = "";
-        try {
-            Patro p = Patro.get(this);
-            int n = p.today(this);
-            if (p.inRange(n)) {
-                today = Patro.WEEK_NE[p.weekday(n)] + ", " + p.bsText(n) + " · " + p.tithi(n);
-                String ev = p.event(n, true);
-                if (ev != null) today += " · " + ev;
-            }
-        } catch (Exception ignored) { }
+        String today = todayIndex >= 0 ? todayText : "";
+        if (today.length() == 0) io.execute(new Runnable() { public void run() { today(); } });
         b.append(",\"today\":").append(Store.q(today));
         return b.append('}').toString();
     }
@@ -968,6 +1109,10 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface public void resetStats() {
             ui(new Runnable() { public void run() { statBlocked = 0; statPopups = 0; statHttps = 0; notifyPanel(); } });
+        }
+
+        @JavascriptInterface public void ctx(final String what, final boolean image) {
+            ui(new Runnable() { public void run() { ctxDo(what, image ? ctxImage : ctxLink); } });
         }
 
         @JavascriptInterface public String quick() { return Store.rows(Store.load(BrowserActivity.this, "quick.txt")); }
