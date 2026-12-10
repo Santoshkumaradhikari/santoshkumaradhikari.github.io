@@ -94,6 +94,8 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 .shield .big svg{width:30px;height:30px}
 .num{font-size:2.2rem;font-weight:800;letter-spacing:-.02em;line-height:1}
 .note{color:var(--muted);font-size:.84rem;line-height:1.5;margin:10px 4px}
+.lkbox{display:block!important}.pinin{display:block;width:100%;box-sizing:border-box;margin:0 0 8px;padding:11px 14px;border-radius:12px;border:1.5px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:1.05rem;letter-spacing:.25em}
+.pinin::placeholder{letter-spacing:0}.lkbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}#lkMsg{display:block;margin-top:8px;font-size:.84rem;min-height:1em}
 .findbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;align-items:center;padding:8px 8px;background:var(--sheet);border-top:1px solid var(--line)}
 .findbar input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:999px;padding:9px 14px;background:var(--bg);color:var(--ink);font:inherit;outline:0}
 .chkrow{display:flex;gap:10px;align-items:center;padding:8px 2px}
@@ -282,6 +284,16 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     </div>
     <div class="row" style="display:block"><b>Delete everything</b><small>Closes all tabs and deletes cookies, sign-ins, site data, cache, saved form data, history, bookmarks and offline pages. Your settings and quick links stay. This cannot be undone.</small>
       <button class="pill" id="burnBtn" style="margin-top:8px;background:#7f1d1d">🔥 Delete all browsing data</button></div>
+    </div>
+    <h2>App lock · एप लक</h2>
+    <div class="card" id="lockCard">
+      <div class="row"><span class="tx"><b>PIN to open the app</b><small id="lkTxt"></small></span></div>
+      <div class="row lkbox">
+        <input id="lkCur" class="pinin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="Current PIN" autocomplete="off" aria-label="Current PIN">
+        <input id="lkNew" class="pinin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="New PIN (4 to 8 digits)" autocomplete="off" aria-label="New PIN">
+        <div class="lkbtns"><button type="button" class="pill" id="lkChange">Change PIN</button><button type="button" class="pill ghost" id="lkToggle">Turn lock off</button></div>
+        <small id="lkMsg" role="status"></small>
+      </div>
     </div>
     <h2>About</h2>
     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. It uses your phone's own Android System WebView engine, which Google keeps updated through the Play Store, so keep that up to date for security fixes.<br><br><b>Privacy:</b> Nepal Browser collects nothing. No account, no analytics, no data sent to us. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
@@ -543,6 +555,33 @@ $("findIn").addEventListener("keydown", e => { if (e.key === "Enter") { e.preven
 $("findUp").onclick = () => NB.findNext(false);
 $("findDn").onclick = () => NB.findNext(true);
 $("findX").onclick = () => { NB.findClear(); $("findIn").value = ""; NB.hide(); };
+/* ---------- App lock (PIN to open the app) ---------- */
+(function(){
+  const B = window.NB; if (!B || !B.lockInfo) { const c = document.getElementById("lockCard"); if (c) { c.hidden = true; if (c.previousElementSibling) c.previousElementSibling.hidden = true; } return; }
+  const $l = id => document.getElementById(id);
+  const MSG = {ok: "", wrong: "Wrong current PIN. · गलत पिन", bad: "The new PIN must be 4 to 8 digits.", wait: "Too many wrong tries. Wait a little and try again."};
+  function paintLock(t, bad){
+    const on = B.lockInfo() === "1";
+    $l("lkTxt").textContent = on ? "On. The app asks for the PIN when it opens, and again after 30 seconds away. The first PIN is 2047; please change it." : "Off. Anyone with your phone can open the app.";
+    $l("lkToggle").textContent = on ? "Turn lock off" : "Turn lock on";
+    $l("lkNew").hidden = !on;
+    $l("lkChange").hidden = !on;
+    const m = $l("lkMsg"); m.textContent = t || ""; m.style.color = bad ? "var(--red)" : "";
+  }
+  function done(r, okText){
+    const w = B.lockWait ? B.lockWait() : 0;
+    $l("lkCur").value = ""; $l("lkNew").value = "";
+    if (r === "ok") paintLock(okText, false);
+    else paintLock(r === "wait" && w ? `Too many wrong tries. Wait ${w} seconds.` : MSG[r] || "Something went wrong.", true);
+  }
+  $l("lkChange").addEventListener("click", () => done(B.lockChange($l("lkCur").value.trim(), $l("lkNew").value.trim()), "PIN changed. Remember the new PIN. · पिन फेरियो"));
+  $l("lkToggle").addEventListener("click", () => {
+    const on = B.lockInfo() === "1";
+    done(B.lockSet($l("lkCur").value.trim(), !on), on ? "App lock is off." : "App lock is on.");
+  });
+  paintLock("", false);
+  window.paintLock = paintLock;
+})();
 </script>
 </body>
 </html>

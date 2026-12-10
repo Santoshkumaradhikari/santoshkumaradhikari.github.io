@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.3.1";
+    public static final String VERSION = "1.4.0";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
             @Override public void onDownloadStart(String url, String ua, String cd, String mime, long len) { openOutside(url); }
         });
         setContentView(web);
+        lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Radio Patro → Storage → Clear data. That also deletes your favourites and settings.");
         String tab = getIntent() == null ? null : getIntent().getStringExtra("tab");
         web.loadUrl(HOME + ("patro".equals(tab) ? "#patro" : "radio".equals(tab) ? "#radio" : ""));
         askNotifications();
@@ -112,9 +113,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    AppLock lock;                        // PIN screen (first PIN 2047)
+
     @Override
     protected void onStart() {
         super.onStart();
+        if (lock != null) lock.onStart();
         live = this;
         OfflineStore.refresh(this);      // save newer copies of the pages when online (at most every 30 minutes)
     }
@@ -122,6 +126,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        if (lock != null) lock.onStop();
         // Background play switched off: stop the radio when the app is hidden or the screen goes off.
         if (!Patro.prefs(this).getBoolean("bg_play", true) && RadioService.inst != null && RadioService.active() && !isChangingConfigurations()) {
             RadioService.stopNow();
@@ -130,6 +135,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (lock != null && lock.onBack()) return;
         if (web != null && web.canGoBack()) web.goBack();
         else moveTaskToBack(true);
     }
@@ -168,6 +174,12 @@ public class MainActivity extends Activity {
 
     /** Called from the web pages as window.NRPApp.* */
     public class Bridge {
+        // ---- app lock (Settings) ----
+        @JavascriptInterface public String lockInfo() { return AppLock.enabled(MainActivity.this) ? "1" : "0"; }
+        @JavascriptInterface public String lockSet(String pin, boolean on) { return AppLock.setOn(MainActivity.this, pin, on); }
+        @JavascriptInterface public String lockChange(String old, String nw) { return AppLock.change(MainActivity.this, old, nw); }
+        @JavascriptInterface public int lockWait() { return (int) ((AppLock.waitLeft(MainActivity.this) + 999) / 1000); }
+
         @JavascriptInterface public int api() { return 1; }
         @JavascriptInterface public String version() { return VERSION; }
 

@@ -3,6 +3,30 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- PIN curtain (asked by the site owner). Not real security: the page is public on GitHub Pages and a 4-digit PIN can be guessed.
+     The PIN itself is not in this file, only a PBKDF2 fingerprint of it. -->
+<style>html.pinlock body>*:not(#pinGate){display:none!important}
+#pinGate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:#7a0a1c;color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#pinGate form{width:100%;max-width:340px;text-align:center}#pinGate h1{font-size:1.4rem;margin:10px 0 4px}#pinGate p{margin:0 0 16px;opacity:.9}
+#pinGate input{display:block;width:100%;box-sizing:border-box;padding:14px;border-radius:16px;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.14);color:#fff;font-size:1.6rem;text-align:center;letter-spacing:.35em}
+#pinGate button{margin-top:12px;width:100%;padding:13px;border:0;border-radius:999px;background:#fff;color:#7a0a1c;font-weight:800;font-size:1rem;cursor:pointer}
+#pinGate .m{min-height:1.5em;margin:10px 0 0;color:#ffd7dc;font-size:.92rem}#pinGate a{color:#fff}</style>
+<script>(function(){var S="75d3206081fdcfecf0aa1ac3af0ba7fa",H="676b07b438204c15948c1bcd5280ecfef48117e52b0b6d27c270b718f5b1e66a",K="sk-pin-ok";
+try{if(sessionStorage.getItem(K)==="1")return}catch(e){}
+if(!(window.crypto&&crypto.subtle&&window.TextEncoder))return;
+var d=document.documentElement;d.classList.add("pinlock");
+function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
+function bytes(h){var a=new Uint8Array(h.length/2);for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
+function check(p){return crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]).then(function(k){return crypto.subtle.deriveBits({name:"PBKDF2",salt:bytes(S),iterations:150000,hash:"SHA-256"},k,256)}).then(function(b){return hex(b)===H})}
+function build(){if(document.getElementById("pinGate"))return;var g=document.createElement("div");g.id="pinGate";
+g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/">Home</a> · <a href="/radio/">Radio</a> · <a href="/patro/">Nepali Patro</a></p></form>';
+document.body.appendChild(g);var f=g.querySelector("form"),i=g.querySelector("input"),m=g.querySelector(".m"),tries=0,until=0;i.focus();
+f.addEventListener("submit",function(e){e.preventDefault();var now=Date.now();if(now<until){m.textContent="Too many tries. Wait "+Math.ceil((until-now)/1000)+" seconds.";return}
+var p=i.value.trim();i.value="";if(!/^[0-9]{4,8}$/.test(p)){m.textContent="The PIN is 4 to 8 digits.";return}m.textContent="Checking…";
+check(p).then(function(ok){if(ok){try{sessionStorage.setItem(K,"1")}catch(e){}d.classList.remove("pinlock");g.remove();return}
+tries++;if(tries>=5){tries=0;until=Date.now()+30000;m.textContent="Too many tries. Wait 30 seconds."}else m.textContent="Wrong PIN. · गलत पिन"})})}
+if(document.body)build();else document.addEventListener("DOMContentLoaded",build)})();</script>
+
 <title>Radio Patro app versions</title>
 <meta name="description" content="Every version of the Nepal Radio & Patro Android app, with what changed and SHA-256 fingerprints.">
 <meta name="theme-color" content="#c8102e">
@@ -30,7 +54,20 @@ ul{margin:0 0 12px;padding-left:20px}
 <p class="lead">The Nepal Radio &amp; Patro Android app. Every version is signed with the same key, so a new one installs over the old one and keeps your favourites. Android 5 and newer.</p>
 
 <article>
-  <div class="vh"><h2>Version 1.3.1</h2><span class="tag">Latest</span></div>
+  <div class="vh"><h2>Version 1.4.0</h2><span class="tag">Latest</span></div>
+  <p class="meta">Build 6 · 10 Dec 2026 · 668 KB</p>
+  <ul>
+    <li>App lock: a PIN screen when Radio Patro opens, and again after 30 seconds away. The first PIN is 2047; change it or turn the lock off in Settings → App lock</li>
+    <li>The PIN is kept only as a salted fingerprint on your phone, never as plain digits. After 5 wrong tries the lock waits before you can try again</li>
+    <li>The radio keeps playing while the app is locked; widgets and the date notification still work</li>
+    <li>Everything from 1.3.1: works offline, downloads open in your phone's browser</li>
+  </ul>
+  <a class="btn" href="/app/versions/nepal-radio-patro-1.4.0.apk" download>Download 1.4.0</a>
+  <p class="sha">SHA-256: a8cfa0935b1993c4eb7bfc80656881de59261169ba7b72771f65bf43864e3316</p>
+</article>
+
+<article>
+  <div class="vh"><h2>Version 1.3.1</h2><span class="tag old">Older version</span></div>
   <p class="meta">Build 5 · 10 Dec 2026 · 660 KB</p>
   <ul>
     <li>Downloads work: tapping an app download (for example Nepal Browser or Nepal Stream) inside the app now opens it in your phone's browser, which saves the file. Before, nothing happened</li>

@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.4.2";
+    public static final String VERSION = "1.5.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -91,7 +91,8 @@ public class BrowserActivity extends Activity {
     int mediaW = 16, mediaH = 9;
     boolean inPip = false, askedNotif = false;
     long leftPipAt = 0;
-    boolean lowRam = false;          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
+    boolean lowRam = false;
+    AppLock lock;                    // PIN screen (first PIN 2047)          // small-memory phone: lighter ad-box hiding              // when the floating window last closed or expanded
     android.content.BroadcastReceiver pipRx;
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.PIP_BUTTON";
     WebChromeClient.CustomViewCallback customCb;
@@ -137,6 +138,8 @@ public class BrowserActivity extends Activity {
         level = Shields.level(this);
         placeBar();
         registerPipButtons();
+        lock = new AppLock(this, "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
+        lock.onChange = new Runnable() { public void run() { updatePip(); } };
         offerCrashReport();
 
         new Thread(new Runnable() { public void run() {
@@ -206,6 +209,12 @@ public class BrowserActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (lock != null) lock.onStart();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         leftPipAt = 0;                      // expanded back to full screen: keep playing
@@ -214,6 +223,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        if (lock != null) lock.onStop();
         // The floating window was closed (swiped away or X): stop the video, as Android asks.
         // Not when the screen just turned off: then it keeps playing.
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -244,6 +254,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (lock != null && lock.onBack()) return;
         if (customView != null) { exitFullscreen(); return; }
         if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
         if (cur == null) { moveTaskToBack(true); return; }
@@ -630,6 +641,7 @@ public class BrowserActivity extends Activity {
     /** A video is playing (or full screen) and the person allows the floating window. */
     boolean pipWanted() {
         if (Build.VERSION.SDK_INT < 24 || !on("pip", true)) return false;
+        if (lock != null && lock.locked) return false;          // never show the floating window over the PIN screen
         return customView != null || (mediaTab != null && mediaTab == cur && mediaPlaying && mediaVideo);
     }
 
@@ -1473,6 +1485,12 @@ public class BrowserActivity extends Activity {
     }
 
     public class Bridge {
+        // ---- app lock (Settings) ----
+        @JavascriptInterface public String lockInfo() { return AppLock.enabled(BrowserActivity.this) ? "1" : "0"; }
+        @JavascriptInterface public String lockSet(String pin, boolean on) { return AppLock.setOn(BrowserActivity.this, pin, on); }
+        @JavascriptInterface public String lockChange(String old, String nw) { return AppLock.change(BrowserActivity.this, old, nw); }
+        @JavascriptInterface public int lockWait() { return (int) ((AppLock.waitLeft(BrowserActivity.this) + 999) / 1000); }
+
         @JavascriptInterface public String state() {
             final String[] out = new String[1];
             final Object lock = new Object();
