@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.5.0";
+    public static final String VERSION = "1.5.1";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
         try { askNotifications(); } catch (Throwable e) { problem("notification permission", e); }
         try { DateNotify.refresh(this); } catch (Throwable e) { problem("date notification", e); }
         try { MorningNotify.schedule(this); } catch (Throwable e) { problem("morning notification", e); }
+        new Thread(new Runnable() { public void run() { try { DailyData.refresh(MainActivity.this); } catch (Throwable ignored) { } } }).start();
         try { Widgets.updateAll(this); } catch (Throwable e) { problem("widgets", e); }
     }
 
@@ -287,6 +288,7 @@ public class MainActivity extends Activity {
             MorningNotify.schedule(MainActivity.this);
         }
         @JavascriptInterface public void testMorning() {
+            try { DailyData.refresh(MainActivity.this); } catch (Throwable ignored) { }      // this runs on the page's thread, not the screen's
             runOnUiThread(new Runnable() { public void run() {
                 if (!notifAllowed()) { askNotifications(); return; }
                 boolean was = MorningNotify.on(MainActivity.this);

@@ -153,6 +153,16 @@ html.widget main.wrap{padding:0;margin:0;max-width:none}html.widget .todaybox{ma
 .subs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .embed{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface2);color:var(--ink)}
 .shr{margin-top:10px}
+.fxt{width:100%;border-collapse:collapse;margin-top:10px;font-size:.88rem}
+.fxt th,.fxt td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+.fxt th:first-child,.fxt td:first-child{text-align:left}.fxt th{font-size:.74rem;color:var(--dim);text-transform:uppercase;letter-spacing:.3px}
+.fxt td small{display:block;color:var(--muted);font-size:.74rem}
+.up{color:var(--green)}.dn{color:var(--red)}
+.fxc{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}.fxc input{flex:1 1 110px;min-width:0}.fxc select{flex:1 1 140px}
+.fxsrc{margin:8px 0 0;font-size:.8rem;color:var(--muted)}
+.saitm{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.saitm li{padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}
+.saitm b{display:block}.saitm span{font-size:.86rem}
 .conv .row{display:flex;gap:8px;flex-wrap:wrap}
 .conv .row select{flex:1 1 90px}
 .conv input[type=date]{width:100%}
@@ -540,6 +550,10 @@ html.widget main.wrap{padding:0;margin:0;max-width:none}html.widget .todaybox{ma
         <select id="fSel" style="width:100%;margin-top:8px"></select>
         <div id="fOut"></div>
       </section>
+      <section class="card pad" data-tab="fest" style="margin-top:20px" id="saitSec" hidden>
+        <h2 style="--sc:#db2777" data-i="hSait">Saait: wedding and bratabandha dates</h2>
+        <div id="saitBox"></div>
+      </section>
       <section class="card pad" data-tab="tools" style="margin-top:20px">
         <h2 style="--sc:#7c3aed" data-i="hEcl">Eclipses seen from Nepal</h2>
         <ul class="hl" id="eclList"></ul>
@@ -558,6 +572,14 @@ html.widget main.wrap{padding:0;margin:0;max-width:none}html.widget .todaybox{ma
             <div class="res np" id="aOut"></div>
           </div>
         </div>
+      </section>
+      <section class="card pad" data-tab="tools" style="margin-top:20px" id="fxSec" hidden>
+        <h2 style="--sc:var(--green)" data-i="hFx">Exchange rates (Nepal Rastra Bank)</h2>
+        <div class="fxsrc" id="fxDate"></div>
+        <div class="fxc"><input type="number" id="fxAmt" value="100" min="0" step="any" inputmode="decimal" aria-label="Amount"><select id="fxCur" aria-label="Currency"></select></div>
+        <div class="res" id="fxOut"></div>
+        <table class="fxt" id="fxTab"></table>
+        <p class="fxsrc" id="fxNote"></p>
       </section>
       <section class="card pad" data-tab="tools" style="margin-top:20px">
         <h2 style="--sc:var(--green)" data-i="hAge">Age and days between two dates</h2>
@@ -614,8 +636,9 @@ html.widget main.wrap{padding:0;margin:0;max-width:none}html.widget .todaybox{ma
       <li><b>Dates set by people, not rules:</b> Eid depends on seeing the new moon (calculated here for the first evening the crescent can be seen from Nepal). Rato Machhindranath and Bhoto Jatra are fixed by priests each year, so those dates are estimates.</li>
       <li><b>Other places:</b> choose your city (or your location) under the clock to see sunrise, sunset, moonrise, Rahu Kaal, choghadiya, hora and the other times for that place. Tithi and festival dates stay those of Kathmandu, as in every Nepali patro.</li>
       <li><b>Also calculated:</b> sun sign, season (ritu), ayana, the samvatsara (year name) in the North-Indian count used with Vikram Samvat, for example Raudra for Vikram 2083 (with the South-Indian Shaka name beside it), Panchak, Brahma Muhurta, Dur Muhurta and hora. The lunar year starts on Chaitra Shukla Pratipada; when that tithi starts after sunrise and ends before the next one, the year starts on the day it begins.</li>
+      <li><b>Exchange rates:</b> from Nepal Rastra Bank's public rates, fetched every morning. <b>Saait</b> (wedding and bratabandha dates): only from the official list of the Nepal Panchang Nirnayak Bikas Samiti (npns.gov.np), checked by hand; the site watches npns.gov.np every week for a new list.</li>
       <li><b>Reminders:</b> in the Radio Patro app, a notification comes every morning at 7:00 Nepal time with the day's festivals and your saved days. Calendar files from this page remind you at 7:00 on the day.</li>
-      <li><b>Not included:</b> wedding and other auspicious dates (sait), rashifal, kundali, Amrit Kalam and Varjyam. Sait, rashifal and kundali come from astrologers' judgement, not from a fixed rule; Amrit Kalam and Varjyam need tables that differ between traditions.</li>
+      <li><b>Not included:</b> rashifal, kundali, Amrit Kalam and Varjyam. Rashifal and kundali come from astrologers' judgement, not from a fixed rule; Amrit Kalam and Varjyam need tables that differ between traditions.</li>
       <li>All festival descriptions on this page were written for this site. The dates were calculated here, not copied from any other patro app.</li>
     </ul>
   </section>
@@ -655,7 +678,7 @@ const OFFD = {}; for (const h of OFFICIAL) (OFFD[bsToN(h[0], h[1], h[2])] ||= []
 /* ---------- Language ---------- */
 let LANG = "en"; try { if (localStorage.getItem("patro-lang") === "ne") LANG = "ne"; } catch(e){}
 const I18N = {
-  en: {sunIn:"Sun in", ritu:"Season (ritu)", ayana:"Ayana", samvT:"Samvatsara (year name)", samvN:"Vikram Samvat {v} name (North-Indian count, used with Vikram Samvat)", samvS:"Shaka {s}: {n} (South-Indian count)", panchak:"Panchak", panchakYes:"Yes, Panchak today", panchakNote:"Moon in Kumbha or Meena", brahma:"Brahma Muhurta", durm:"Dur Muhurta (avoid)", hora:"Hora", horaNote:"Hora: day and night are each split into 12 parts, ruled in turn by the Sun, Venus, Mercury, Moon, Saturn, Jupiter and Mars, starting with the lord of the weekday.", place:"Place for sunrise and times", myLoc:"My location", tithiKtm:"tithi and festivals for Kathmandu, as in Nepali patros", share:"Share", shared:"Copied. Paste it in a message.", myAddHere:"Save as my day", myDay:"My day", myYearly:"Every year on this Nepali date", hAge:"Age and days between two dates", ageFrom:"From (for example a birth date)", ageTo:"To (today unless you change it)", hMy:"My days: birthdays and anniversaries", myTxt:"Save a birthday or other day by its Nepali date. It shows with a ★ on the calendar every year, on its Nepali date. Saved only in this browser.", myAdd:"Save this day", myIcs:"Add my days to my phone's calendar (.ics)", myNone:"No days saved yet.", myDel:"Delete", myName:"Please write a name for the day.", hEmbed:"Put this Nepali date on your website", embedTxt:"Copy this code into your website. It shows today's Nepali date, tithi and Nepal time, and updates by itself.", copy:"Copy code", copied:"Copied", preview:"Preview", subT:"Always up to date in your calendar:", subG:"＋ Google Calendar", subA:"＋ iPhone / Apple Calendar", subO:"Other calendars (.ics link)", ageY:"{y} years, {m} months, {d} days", ageAll:"{n} days in all · {w} weeks", ageNext:"Next on this Nepali date: {d} · in {n} days", ageBad:"The 'to' date is before the 'from' date.", nHome:"Home", nRadio:"Radio", nPatro:"Nepali Patro", nFest:"All festivals", nCanon:"Investor's Canon", nStream:"Nepal Stream", nBrowser:"Nepal Browser", npt:"Nepal time (NPT, UTC+5:45)",
+  en: {hFx:"Exchange rates (Nepal Rastra Bank)", fxBuy:"Buying", fxSell:"Selling", fxCur:"Currency", fxFor:"Rates for {d}", fxNote:"Rates fixed by Nepal Rastra Bank for the day. Banks and money changers may use slightly different rates. Updated every morning.", fxSrc:"Source", fxIs:"{a} = Rs {b} (buying rate) · Rs {c} (selling rate)", fxOld:"Rates of {d}: today's are not published yet.", hSait:"Saait: wedding and bratabandha dates", saitW:"💍 Wedding saait", saitB:"🧵 Bratabandha saait", saitWait:"The Nepal Panchang Nirnayak Bikas Samiti (the Government's calendar committee) has not published the {y} list in a form we can read yet. We check its website every week and add the dates after checking them.", saitSrc:"Official list: Nepal Panchang Nirnayak Bikas Samiti", saitNone:"No wedding or bratabandha saait this month.", saitDay:"Saait (official list)", sunIn:"Sun in", ritu:"Season (ritu)", ayana:"Ayana", samvT:"Samvatsara (year name)", samvN:"Vikram Samvat {v} name (North-Indian count, used with Vikram Samvat)", samvS:"Shaka {s}: {n} (South-Indian count)", panchak:"Panchak", panchakYes:"Yes, Panchak today", panchakNote:"Moon in Kumbha or Meena", brahma:"Brahma Muhurta", durm:"Dur Muhurta (avoid)", hora:"Hora", horaNote:"Hora: day and night are each split into 12 parts, ruled in turn by the Sun, Venus, Mercury, Moon, Saturn, Jupiter and Mars, starting with the lord of the weekday.", place:"Place for sunrise and times", myLoc:"My location", tithiKtm:"tithi and festivals for Kathmandu, as in Nepali patros", share:"Share", shared:"Copied. Paste it in a message.", myAddHere:"Save as my day", myDay:"My day", myYearly:"Every year on this Nepali date", hAge:"Age and days between two dates", ageFrom:"From (for example a birth date)", ageTo:"To (today unless you change it)", hMy:"My days: birthdays and anniversaries", myTxt:"Save a birthday or other day by its Nepali date. It shows with a ★ on the calendar every year, on its Nepali date. Saved only in this browser.", myAdd:"Save this day", myIcs:"Add my days to my phone's calendar (.ics)", myNone:"No days saved yet.", myDel:"Delete", myName:"Please write a name for the day.", hEmbed:"Put this Nepali date on your website", embedTxt:"Copy this code into your website. It shows today's Nepali date, tithi and Nepal time, and updates by itself.", copy:"Copy code", copied:"Copied", preview:"Preview", subT:"Always up to date in your calendar:", subG:"＋ Google Calendar", subA:"＋ iPhone / Apple Calendar", subO:"Other calendars (.ics link)", ageY:"{y} years, {m} months, {d} days", ageAll:"{n} days in all · {w} weeks", ageNext:"Next on this Nepali date: {d} · in {n} days", ageBad:"The 'to' date is before the 'from' date.", nHome:"Home", nRadio:"Radio", nPatro:"Nepali Patro", nFest:"All festivals", nCanon:"Investor's Canon", nStream:"Nepal Stream", nBrowser:"Nepal Browser", npt:"Nepal time (NPT, UTC+5:45)",
        lgHol:"Saturday & public holiday", lgPart:"Holiday for some groups or places", lgObs:"Festival or special day", lgEcl:"Eclipse", lgToday:"Today",
        hMonth:"Everything this month: festivals, vrats and days", hNext:"Coming up", hWhen:"When is it?", hEcl:"Eclipses seen from Nepal", hConv:"Date converter",
        hHow:"How this Patro is made", appTxt:"This Patro and 415 live FM stations in one Android app, with home-screen widgets for the Nepali date. The Patro works without internet. Free · Android 5 and newer.", dlApk:"Download APK",
@@ -668,7 +691,7 @@ const I18N = {
        left:"{n} days left in {m}", lastDay:"Last day of {m}", nextHol:"Next public holiday in {n} days", calc:"Month lengths calculated (can be 1 day off)",
        noList:"The Government's {y} holiday list is not published yet; red days show the usual holidays.", eclSolar:"Solar eclipse", eclLunar:"Lunar eclipse",
        eclT:"total", eclP:"partial", eclA:"annular", eclN:"penumbral", visible:"seen from Kathmandu", mag:"magnitude", tzNp:"Nepal time", tzLoc:"My time", yourTime:"Your time", nepalTime:"Nepal time", timesIn:"Times in", mtCal:"Calendar", mtFest:"Festivals", mtTools:"Converter", swipe:"Swipe the calendar left or right to change month", close:"Close", sinceTxt:""},
-  ne: {sunIn:"सूर्य राशि", ritu:"ऋतु", ayana:"अयन", samvT:"संवत्सर", samvN:"विक्रम सम्वत् {v} को नाम (उत्तर भारतीय गणना, विक्रम सम्वत्‌सँग प्रयोग हुने)", samvS:"शक {s}: {n} (दक्षिण भारतीय गणना)", panchak:"पञ्चक", panchakYes:"आज पञ्चक छ", panchakNote:"चन्द्रमा कुम्भ वा मीन राशिमा", brahma:"ब्रह्म मुहूर्त", durm:"दुर्मुहूर्त (नराम्रो)", hora:"होरा", horaNote:"होरा: दिन र रातलाई १२–१२ भागमा बाँडिन्छ, बारको स्वामी ग्रहबाट सुरु गरी सूर्य, शुक्र, बुध, चन्द्र, शनि, बृहस्पति र मंगल क्रमैसँग।", place:"समयका लागि ठाउँ", myLoc:"मेरो ठाउँ", tithiKtm:"तिथि र चाडपर्व काठमाडौंका लागि, नेपाली पात्रोमा जस्तै", share:"सेयर", shared:"कपी भयो। सन्देशमा टाँस्नुहोस्।", myAddHere:"मेरो दिन बनाउनुहोस्", myDay:"मेरो दिन", myYearly:"हरेक वर्ष यही नेपाली मितिमा", hAge:"उमेर र दुई मितिबीचको दिन", ageFrom:"देखि (जस्तै जन्म मिति)", ageTo:"सम्म (नफेरे आज)", hMy:"मेरा दिन: जन्मदिन र वार्षिकोत्सव", myTxt:"जन्मदिन वा अरू दिन नेपाली मितिमा राख्नुहोस्। हरेक वर्ष त्यही नेपाली मितिमा पात्रोमा ★ देखिन्छ। यो ब्राउजरमा मात्र राखिन्छ।", myAdd:"यो दिन राख्नुहोस्", myIcs:"मेरा दिन फोनको क्यालेन्डरमा थप्नुहोस् (.ics)", myNone:"अहिलेसम्म कुनै दिन राखिएको छैन।", myDel:"हटाउनुहोस्", myName:"दिनको नाम लेख्नुहोस्।", hEmbed:"यो नेपाली मिति आफ्नो वेबसाइटमा राख्नुहोस्", embedTxt:"यो कोड आफ्नो वेबसाइटमा राख्नुहोस्। आजको नेपाली मिति, तिथि र नेपाल समय देखाउँछ र आफैं अपडेट हुन्छ।", copy:"कोड कपी गर्नुहोस्", copied:"कपी भयो", preview:"हेर्नुहोस्", subT:"सधैं अपडेट हुने गरी आफ्नो क्यालेन्डरमा:", subG:"＋ गुगल क्यालेन्डर", subA:"＋ आइफोन / एप्पल क्यालेन्डर", subO:"अरू क्यालेन्डर (.ics लिङ्क)", ageY:"{y} वर्ष, {m} महिना, {d} दिन", ageAll:"जम्मा {n} दिन · {w} हप्ता", ageNext:"अर्को पटक यही नेपाली मिति: {d} · {n} दिनपछि", ageBad:"'सम्म' को मिति 'देखि' भन्दा अघि छ।", nHome:"गृहपृष्ठ", nRadio:"रेडियो", nPatro:"नेपाली पात्रो", nFest:"सबै चाडपर्व", nCanon:"इन्भेस्टर्स क्यानन", nStream:"नेपाल स्ट्रिम", nBrowser:"नेपाल ब्राउजर", npt:"नेपाल समय (UTC+५:४५)",
+  ne: {hFx:"विदेशी मुद्रा विनिमय दर (नेपाल राष्ट्र बैंक)", fxBuy:"खरिद", fxSell:"बिक्री", fxCur:"मुद्रा", fxFor:"{d} को दर", fxNote:"नेपाल राष्ट्र बैंकले तोकेको आजको दर। बैंक र मनिचेन्जरको दर अलिकति फरक हुन सक्छ। हरेक बिहान अपडेट हुन्छ।", fxSrc:"स्रोत", fxIs:"{a} = रु {b} (खरिद दर) · रु {c} (बिक्री दर)", fxOld:"{d} को दर: आजको दर अझै प्रकाशित भएको छैन।", hSait:"साइत: विवाह र व्रतबन्ध", saitW:"💍 विवाहको साइत", saitB:"🧵 व्रतबन्धको साइत", saitWait:"नेपाल पञ्चाङ्ग निर्णायक विकास समितिले {y} सालको साइत सूची हामीले पढ्न सक्ने गरी अझै प्रकाशित गरेको छैन। हामी हरेक हप्ता उसको वेबसाइट हेर्छौं र जाँचेर मिति थप्छौं।", saitSrc:"आधिकारिक सूची: नेपाल पञ्चाङ्ग निर्णायक विकास समिति", saitNone:"यो महिना विवाह वा व्रतबन्धको साइत छैन।", saitDay:"साइत (आधिकारिक सूची)", sunIn:"सूर्य राशि", ritu:"ऋतु", ayana:"अयन", samvT:"संवत्सर", samvN:"विक्रम सम्वत् {v} को नाम (उत्तर भारतीय गणना, विक्रम सम्वत्‌सँग प्रयोग हुने)", samvS:"शक {s}: {n} (दक्षिण भारतीय गणना)", panchak:"पञ्चक", panchakYes:"आज पञ्चक छ", panchakNote:"चन्द्रमा कुम्भ वा मीन राशिमा", brahma:"ब्रह्म मुहूर्त", durm:"दुर्मुहूर्त (नराम्रो)", hora:"होरा", horaNote:"होरा: दिन र रातलाई १२–१२ भागमा बाँडिन्छ, बारको स्वामी ग्रहबाट सुरु गरी सूर्य, शुक्र, बुध, चन्द्र, शनि, बृहस्पति र मंगल क्रमैसँग।", place:"समयका लागि ठाउँ", myLoc:"मेरो ठाउँ", tithiKtm:"तिथि र चाडपर्व काठमाडौंका लागि, नेपाली पात्रोमा जस्तै", share:"सेयर", shared:"कपी भयो। सन्देशमा टाँस्नुहोस्।", myAddHere:"मेरो दिन बनाउनुहोस्", myDay:"मेरो दिन", myYearly:"हरेक वर्ष यही नेपाली मितिमा", hAge:"उमेर र दुई मितिबीचको दिन", ageFrom:"देखि (जस्तै जन्म मिति)", ageTo:"सम्म (नफेरे आज)", hMy:"मेरा दिन: जन्मदिन र वार्षिकोत्सव", myTxt:"जन्मदिन वा अरू दिन नेपाली मितिमा राख्नुहोस्। हरेक वर्ष त्यही नेपाली मितिमा पात्रोमा ★ देखिन्छ। यो ब्राउजरमा मात्र राखिन्छ।", myAdd:"यो दिन राख्नुहोस्", myIcs:"मेरा दिन फोनको क्यालेन्डरमा थप्नुहोस् (.ics)", myNone:"अहिलेसम्म कुनै दिन राखिएको छैन।", myDel:"हटाउनुहोस्", myName:"दिनको नाम लेख्नुहोस्।", hEmbed:"यो नेपाली मिति आफ्नो वेबसाइटमा राख्नुहोस्", embedTxt:"यो कोड आफ्नो वेबसाइटमा राख्नुहोस्। आजको नेपाली मिति, तिथि र नेपाल समय देखाउँछ र आफैं अपडेट हुन्छ।", copy:"कोड कपी गर्नुहोस्", copied:"कपी भयो", preview:"हेर्नुहोस्", subT:"सधैं अपडेट हुने गरी आफ्नो क्यालेन्डरमा:", subG:"＋ गुगल क्यालेन्डर", subA:"＋ आइफोन / एप्पल क्यालेन्डर", subO:"अरू क्यालेन्डर (.ics लिङ्क)", ageY:"{y} वर्ष, {m} महिना, {d} दिन", ageAll:"जम्मा {n} दिन · {w} हप्ता", ageNext:"अर्को पटक यही नेपाली मिति: {d} · {n} दिनपछि", ageBad:"'सम्म' को मिति 'देखि' भन्दा अघि छ।", nHome:"गृहपृष्ठ", nRadio:"रेडियो", nPatro:"नेपाली पात्रो", nFest:"सबै चाडपर्व", nCanon:"इन्भेस्टर्स क्यानन", nStream:"नेपाल स्ट्रिम", nBrowser:"नेपाल ब्राउजर", npt:"नेपाल समय (UTC+५:४५)",
        lgHol:"शनिबार र सार्वजनिक बिदा", lgPart:"केही समूह वा ठाउँका लागि बिदा", lgObs:"चाडपर्व वा विशेष दिन", lgEcl:"ग्रहण", lgToday:"आज",
        hMonth:"यो महिनाका सबै चाडपर्व, व्रत र दिवस", hNext:"आउँदा दिनहरू", hWhen:"कहिले पर्छ?", hEcl:"नेपालबाट देखिने ग्रहण", hConv:"मिति रूपान्तरण",
        hHow:"यो पात्रो कसरी बनाइएको हो", appTxt:"यो पात्रो र ४१५ एफएम स्टेशन एउटै एन्ड्रोइड एपमा, होम स्क्रिनमा नेपाली मितिको विजेटसहित। इन्टरनेट बिना पनि पात्रो चल्छ। निःशुल्क · एन्ड्रोइड ५ वा नयाँ।", dlApk:"एप डाउनलोड",
@@ -953,6 +976,8 @@ function paintToday(){
   const left = len(b.y, b.m) - b.d, mname = LANG === "ne" ? MN[b.m-1] : ME[b.m-1];
   chips.push(left ? T("left", {n: LANG==="ne"?ND(left):left, m: mname}) : T("lastDay", {m: mname}));
   const nx = nextHoliday(n); if (nx !== null) chips.push(T("nextHol", {n: LANG==="ne"?ND(nx-n):nx-n}));
+  const sa = saitOf(n); if (sa.length) chips.push(sa.map(k => T(k === "bibaha" ? "saitW" : "saitB")).join(" · "));
+  const fc = fxChip(); if (fc) chips.push(fc);
   $("tChips").innerHTML = chips.map(c => `<span class="chip">${esc(c)}</span>`).join("") + `<span class="chip cgchip" id="tCg"></span>`; paintCg();
 }
 function paintCg(){ const el = $("tCg"); if (!el) return; const x = cgNow(); if (!x) { el.hidden = true; return; } el.hidden = false; el.className = "chip cgchip " + x.c[0][2];
@@ -994,6 +1019,7 @@ function render(){
   paintMonthList(first, lastN);
   showDetail(sel !== undefined && sel >= first && sel <= lastN ? sel : (tn >= first && tn <= lastN ? tn : first));
   paintYear();
+  paintSait();
 }
 /* ---------- Everything this month: summary, filters, one row per day ---------- */
 let mFilter = "all";
@@ -1080,6 +1106,7 @@ function showDetail(n){
       ${[["cgDay", X.hora.day], ["cgNight", X.hora.night]].map(([k, list]) => `<b class="cgh">${k==="cgDay"?"☀":"☾"} ${T(k)}</b><div class="hr2">${list.map(h => `<div class="${hNow && hNow.base === n && Math.abs(hNow.h[1] - h[1]) < 0.01 ? "now" : ""}"><span>${tmS(n, h[1])}–${tmS(n, h[2])}</span><i>${L2(h[0])}</i></div>`).join("")}</div>`).join("")}
       <p class="cgnote">${T("horaNote")}</p></div>
     <p class="tznote">🕒 ${T("timesIn")}: ${esc(tzLabel())} · ${esc(placeName())}${PLACE !== "ktm" ? " · " + T("tithiKtm") : ""}</p>
+    ${saitOf(n).length ? `<div class="fx"><div class="fe obs"><b>${saitOf(n).map(k => T(k === "bibaha" ? "saitW" : "saitB")).join(" · ")}</b><p>${T("saitDay")} · <a href="${esc(SAIT.source_url || "https://npns.gov.np/")}" target="_blank" rel="noopener">npns.gov.np</a></p></div></div>` : ""}
     ${myOf(n).length ? `<div class="fx">${myOf(n).map(e => `<div class="fe obs"><b>★ ${esc(e.t)}</b><p>${T("myDay")}${e.yearly ? " · " + T("myYearly") : ""}</p></div>`).join("")}</div>` : ""}
     <div class="fa shr"><button class="gc" data-share="${n}">↗ ${T("share")}</button><button class="gc" data-addmy="${n}">★ ${T("myAddHere")}</button></div>
     ${fest ? `<div class="fx">${fest}</div>` : (w===6 ? `<div class="fx"><div class="fe hol"><b>${T("sat")}</b></div></div>` : "")}`;
@@ -1183,6 +1210,57 @@ function paintAge(){
     + (nx !== null ? `<small>${T("ageNext", {d: `${ND(nb2.y)} ${MN[nb2.m-1]} ${ND(nb2.d)} (${ad.getUTCDate()} ${AM[ad.getUTCMonth()]} ${ad.getUTCFullYear()})`, n: num(nx - tn)}).replace(/ · (in 0 days|० दिनपछि)$/, " · " + T("today"))}</small>` : "");
 }
 function dayOpts(ySel, mSel, dSel){ const y = +$(ySel).value, m = +$(mSel).value, keep = +$(dSel).value || 1, L = len(y, m); $(dSel).innerHTML = Array.from({length:L}, (_,i) => `<option value="${i+1}">${i+1}</option>`).join(""); $(dSel).value = Math.min(keep, L); }
+
+/* ---------- Exchange rates (Nepal Rastra Bank), updated every morning by the site ---------- */
+let FX = null;
+const FX_ORDER = ["USD","EUR","GBP","AUD","CAD","CHF","JPY","CNY","SGD","HKD","KRW","MYR","THB","SAR","QAR","AED","KWD","BHD","OMR","INR","SEK","DKK"];
+const fmtN = (x, d) => (x == null ? "—" : Number(x).toLocaleString("en-IN", {minimumFractionDigits: d ?? 2, maximumFractionDigits: d ?? 2}));
+function adLabel(iso){ const [y, m, d] = iso.split("-").map(Number), n = adToN(y, m, d); if (n < 0 || n > MAXN) return iso; const b = nToBs(n); return `${LANG==="ne" ? `${ND(b.y)} ${MN[b.m-1]} ${ND(b.d)}` : `${ME[b.m-1]} ${b.d}, ${b.y} BS`} · ${d} ${AM[m-1]} ${y}`; }
+function paintFx(){
+  if (!FX || !FX.rates || !FX.rates.length) { $("fxSec").hidden = true; return; }
+  $("fxSec").hidden = false;
+  const rs = FX.rates.slice().sort((a, b) => ((FX_ORDER.indexOf(a.iso3) + 1) || 99) - ((FX_ORDER.indexOf(b.iso3) + 1) || 99));
+  const tdy = nToAd(todayN()).toISOString().slice(0, 10);
+  $("fxDate").textContent = (FX.date < tdy ? T("fxOld", {d: adLabel(FX.date)}) : T("fxFor", {d: adLabel(FX.date)}));
+  const arrow = (v, p) => p == null || v === p ? "" : v > p ? ` <span class="up" title="up">▲</span>` : ` <span class="dn" title="down">▼</span>`;
+  $("fxTab").innerHTML = `<tr><th>${T("fxCur")}</th><th>${T("fxBuy")}</th><th>${T("fxSell")}</th></tr>` + rs.map(r => `<tr><td><b>${esc(r.iso3)}</b>${r.unit !== 1 ? ` × ${r.unit}` : ""}<small>${esc(r.name)}</small></td><td>${fmtN(r.buy)}${arrow(r.buy, r.prevBuy)}</td><td>${fmtN(r.sell)}</td></tr>`).join("");
+  const keep = $("fxCur").value || "USD";
+  $("fxCur").innerHTML = rs.map(r => `<option value="${esc(r.iso3)}">${esc(r.iso3)} · ${esc(r.name)}</option>`).join("");
+  $("fxCur").value = rs.some(r => r.iso3 === keep) ? keep : "USD";
+  $("fxNote").innerHTML = `${T("fxNote")} ${T("fxSrc")}: <a href="${esc(FX.source_url || "https://www.nrb.org.np/forex/")}" target="_blank" rel="noopener">Nepal Rastra Bank</a>.`;
+  convFx();
+}
+function convFx(){
+  if (!FX) return;
+  const r = FX.rates.find(x => x.iso3 === $("fxCur").value), a = parseFloat($("fxAmt").value);
+  if (!r || !(a >= 0)) { $("fxOut").textContent = ""; return; }
+  $("fxOut").innerHTML = T("fxIs", {a: `${fmtN(a, a % 1 ? 2 : 0)} ${r.iso3}`, b: fmtN(a * r.buy / r.unit), c: fmtN(a * r.sell / r.unit)});
+}
+function fxChip(){ if (!FX) return ""; const u = FX.rates.find(x => x.iso3 === "USD"); return u ? `💵 USD ${fmtN(u.buy)} · ${fmtN(u.sell)}` : ""; }
+
+/* ---------- Saait (official NPNS list, checked by hand) ---------- */
+let SAIT = {years: {}};
+function saitOf(n){ const b = nToBs(n), y = SAIT.years && SAIT.years[b.y]; if (!y) return []; const out = [];
+  for (const k of ["bibaha", "bratabandha"]) if ((y[k] || []).some(x => x[0] === b.m && x[1] === b.d)) out.push(k); return out; }
+function paintSait(){
+  const y = SAIT.years && SAIT.years[vy];
+  $("saitSec").hidden = !SAIT.years;
+  const src = `<p class="fxsrc">${T("saitSrc")}: <a href="${esc(SAIT.source_url || "https://npns.gov.np/")}" target="_blank" rel="noopener">npns.gov.np</a></p>`;
+  if (!y || (!(y.bibaha || []).length && !(y.bratabandha || []).length)) { $("saitBox").innerHTML = `<p style="margin:8px 0 0">${T("saitWait", {y: LANG==="ne"?ND(vy):vy})}</p>` + src; return; }
+  const rows = [];
+  for (let m = 1; m <= 12; m++) {
+    const days = k => (y[k] || []).filter(x => x[0] === m).map(x => x[1]).sort((a, b) => a - b);
+    const w = days("bibaha"), b = days("bratabandha");
+    if (!w.length && !b.length) continue;
+    const list = ds => ds.map(d => `<a href="#${vy}-${m}-${d}" style="color:inherit">${LANG==="ne"?ND(d):d}</a>`).join(", ");
+    rows.push(`<li><b class="np">${MN[m-1]}${LANG==="ne"?"":" · " + ME[m-1]}</b>${w.length ? `<span>${T("saitW")}: ${list(w)}</span><br>` : ""}${b.length ? `<span>${T("saitB")}: ${list(b)}</span>` : ""}</li>`);
+  }
+  $("saitBox").innerHTML = `<ul class="saitm">${rows.join("") || `<li>${T("saitNone")}</li>`}</ul>` + src;
+}
+function loadDaily(){
+  fetch("/patro/forex.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : null).then(j => { if (j && j.rates) { FX = j; paintFx(); paintToday(); } }).catch(() => {});
+  fetch("/patro/sait.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : null).then(j => { if (j && j.years) { SAIT = j; paintSait(); paintToday(); if (sel !== undefined) showDetail(sel); } }).catch(() => {});
+}
 
 /* ---------- Share a day ---------- */
 function shareDay(n){
@@ -1303,8 +1381,9 @@ document.addEventListener("click", e => {
 $("embedCode").value = '<iframe src="https://santoshkumaradhikari.com.np/patro/?widget=1" title="Nepali date" width="100%" height="190" style="border:0;max-width:640px" loading="lazy"></iframe>';
 $("embedCopy").onclick = () => { $("embedCode").select(); (navigator.clipboard ? navigator.clipboard.writeText($("embedCode").value) : Promise.reject()).then(() => { $("embedCopy").textContent = T("copied"); }).catch(() => { try { document.execCommand("copy"); $("embedCopy").textContent = T("copied"); } catch(e){} }); };
 $("placeSel").onchange = () => setPlace($("placeSel").value);
+$("fxAmt").addEventListener("input", convFx); $("fxCur").onchange = convFx;
 $("tzNp").onclick = () => setTz("np"); $("tzLoc").onclick = () => setTz("loc");
-$("langBtn").onclick = () => { LANG = LANG === "ne" ? "en" : "ne"; try { localStorage.setItem("patro-lang", LANG); } catch(e){} applyLang(); fillFinder(); paintPlaces(); paintMy(); paintAge(); $("clockLab").textContent = tzLabel(); $("tzNp").setAttribute("aria-pressed", TZM === "np"); $("tzLoc").setAttribute("aria-pressed", TZM === "loc"); $("clockLab").textContent = tzLabel(); render(); paintToday(); paintNext(); paintFinder(); };
+$("langBtn").onclick = () => { LANG = LANG === "ne" ? "en" : "ne"; try { localStorage.setItem("patro-lang", LANG); } catch(e){} applyLang(); fillFinder(); paintPlaces(); paintMy(); paintAge(); paintFx(); paintSait(); $("clockLab").textContent = tzLabel(); $("tzNp").setAttribute("aria-pressed", TZM === "np"); $("tzLoc").setAttribute("aria-pressed", TZM === "loc"); $("clockLab").textContent = tzLabel(); render(); paintToday(); paintNext(); paintFinder(); };
 
 const TT = nToBs(todayN()), ta = nToAd(todayN());
 $("cY").value = TT.y; $("cM").value = TT.m; fillDays(); $("cD").value = TT.d; convBs();
@@ -1317,7 +1396,7 @@ const hmatch = location.hash.match(/^#(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/);
 if (hmatch && +hmatch[1] >= Y0 && +hmatch[1] <= Y1 && +hmatch[2] >= 1 && +hmatch[2] <= 12) { if (hmatch[3]) sel = bsToN(+hmatch[1], +hmatch[2], Math.min(+hmatch[3], len(+hmatch[1], +hmatch[2]))); go(+hmatch[1], +hmatch[2]); } else go(TT.y, TT.m);
 addEventListener("hashchange", () => { const h = location.hash.match(/^#(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/); if (h && +h[1] >= Y0 && +h[1] <= Y1 && +h[2] >= 1 && +h[2] <= 12) { if (h[3]) sel = bsToN(+h[1], +h[2], Math.min(+h[3], len(+h[1], +h[2]))); go(+h[1], +h[2]); } });
 $("tzNp").setAttribute("aria-pressed", TZM === "np"); $("tzLoc").setAttribute("aria-pressed", TZM === "loc");
-paintToday(); paintNext(); paintFinder(); paintTheme(); tick();
+paintToday(); paintNext(); paintFinder(); paintTheme(); tick(); loadDaily();
 if (document.documentElement.classList.contains("widget")) { const bs = document.createElement("base"); bs.target = "_blank"; document.head.appendChild(bs); }
 paintToday.n = todayN();
 setInterval(() => { tick(); if (Date.now() % 30000 < 1000) paintCg(); const n = todayN(); if (n !== paintToday.n) { paintToday.n = n; paintToday(); paintNext(); } }, 1000);

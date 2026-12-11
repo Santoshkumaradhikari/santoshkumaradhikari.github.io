@@ -9,8 +9,14 @@ public class DateReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         if (i != null && MorningNotify.A_MORNING.equals(i.getAction())) {
-            MorningNotify.show(c);
-            MorningNotify.schedule(c);              // the next morning
+            // Fetch today's exchange rates and saait list first (a few seconds), then show the notification
+            final Context ac = c.getApplicationContext();
+            final PendingResult pr = goAsync();
+            new Thread(new Runnable() { public void run() {
+                try { DailyData.refresh(ac); } catch (Throwable ignored) { }
+                try { MorningNotify.show(ac); MorningNotify.schedule(ac); } catch (Throwable ignored) { }
+                try { pr.finish(); } catch (Throwable ignored) { }
+            } }).start();
             return;
         }
         DateNotify.refresh(c);
