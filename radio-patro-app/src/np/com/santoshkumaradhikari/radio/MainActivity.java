@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.4.4";
+    public static final String VERSION = "1.5.0";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -108,6 +108,7 @@ public class MainActivity extends Activity {
         if (safeStart) return;                    // safe start: the rest waits until the next normal start
         try { askNotifications(); } catch (Throwable e) { problem("notification permission", e); }
         try { DateNotify.refresh(this); } catch (Throwable e) { problem("date notification", e); }
+        try { MorningNotify.schedule(this); } catch (Throwable e) { problem("morning notification", e); }
         try { Widgets.updateAll(this); } catch (Throwable e) { problem("widgets", e); }
     }
 
@@ -271,7 +272,28 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void setBool(String key, boolean v) {
             Patro.prefs(MainActivity.this).edit().putBoolean(key, v).apply();
-            runOnUiThread(new Runnable() { public void run() { DateNotify.refresh(MainActivity.this); Widgets.updateAll(MainActivity.this); } });
+            runOnUiThread(new Runnable() { public void run() { DateNotify.refresh(MainActivity.this); Widgets.updateAll(MainActivity.this); MorningNotify.schedule(MainActivity.this); } });
+        }
+
+        // ---- morning notification and "My days" from the Patro page ----
+        @JavascriptInterface public void setMyDays(String json) {
+            if (json == null || json.length() > 20000) return;
+            Patro.prefs(MainActivity.this).edit().putString("my_days", json).apply();
+        }
+        @JavascriptInterface public String getMyDays() { return Patro.prefs(MainActivity.this).getString("my_days", "[]"); }
+        @JavascriptInterface public int morningHour() { return MorningNotify.hour(MainActivity.this); }
+        @JavascriptInterface public void setMorningHour(int h) {
+            Patro.prefs(MainActivity.this).edit().putInt("morning_hour", Math.max(4, Math.min(10, h))).apply();
+            MorningNotify.schedule(MainActivity.this);
+        }
+        @JavascriptInterface public void testMorning() {
+            runOnUiThread(new Runnable() { public void run() {
+                if (!notifAllowed()) { askNotifications(); return; }
+                boolean was = MorningNotify.on(MainActivity.this);
+                if (!was) Patro.prefs(MainActivity.this).edit().putBoolean("morning_notif", true).commit();
+                MorningNotify.show(MainActivity.this);
+                if (!was) Patro.prefs(MainActivity.this).edit().putBoolean("morning_notif", false).commit();
+            } });
         }
 
         @JavascriptInterface public boolean notificationsAllowed() { return notifAllowed(); }

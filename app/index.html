@@ -117,6 +117,14 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
     <div class="card">
       <label class="row"><span class="tx"><b>Today's Nepali date</b><small>Shows today's date, tithi and the next festival in the notification bar. The status bar shows today's day number.</small><span class="ne">आजको नेपाली मिति सूचना पट्टीमा</span></span>
         <span class="sw"><input type="checkbox" id="sDate"><i></i></span></label>
+      <div id="mornBox" hidden>
+      <label class="row"><span class="tx"><b>Good-morning notification</b><small>Every morning: today's Nepali date and tithi, today's and tomorrow's festivals and holidays, and your own saved days (★ My days on the Patro page).</small><span class="ne">हरेक बिहान आजको मिति, चाडपर्व र मेरा दिनको सूचना</span></span>
+        <span class="sw"><input type="checkbox" id="sMorn"><i></i></span></label>
+      <div class="row"><span class="tx"><b>Time</b><small id="mornTxt">7:00 in the morning, Nepal time.</small><span class="ne">सूचनाको समय</span>
+        <span class="chips" id="mornChips"></span>
+        <label class="tgl" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="sMornNp"> <span>Nepal time (off: my phone's time)</span></label></span></div>
+      <div class="row"><span class="tx"><b>Try it</b><small>Shows this morning's notification now.</small></span><button class="btn" id="mornTest" type="button">Show now</button></div>
+      </div>
       <label class="row"><span class="tx"><b>Use Nepal time for the date</b><small>Off: the date changes at midnight where you are. On: it changes at midnight in Nepal (UTC+5:45).</small><span class="ne">नेपालको समयअनुसार मिति</span></span>
         <span class="sw"><input type="checkbox" id="sNpt"><i></i></span></label>
     </div>
@@ -148,7 +156,7 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
       <button class="btn ghost" id="credBtn" type="button" style="margin-top:10px">All credits and licences</button></span></div></div>
   </div></section>
 </div>
-<div class="upd" id="upd" hidden><span style="flex:1"><b>New app: version 1.4.4</b>Battery saver On/Off switch, an old crash message no longer shows again. PIN lock (first PIN 2047), works offline.</span><a href="https://santoshkumaradhikari.github.io/app/nepal-radio-patro.apk">Download</a><button type="button" id="updX" aria-label="Close">×</button></div>
+<div class="upd" id="upd" hidden><span style="flex:1"><b>New app: version 1.5.0</b>Good-morning notification at 7:00 Nepal time with festivals and your saved days. Battery saver switch, PIN lock, works offline.</span><a href="https://santoshkumaradhikari.github.io/app/nepal-radio-patro.apk">Download</a><button type="button" id="updX" aria-label="Close">×</button></div>
 <nav role="tablist" aria-label="Radio and Patro">
   <button role="tab" id="tRadio" aria-controls="fRadio" class="rd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/></svg><span>Radio <span class="live" aria-hidden="true"></span></span><span class="np">रेडियो</span></button>
   <button role="tab" id="tPatro" aria-controls="fPatro" class="pt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Nepali Patro</span><span class="np">पात्रो</span></button>
@@ -198,6 +206,7 @@ function paintSettings(){
   sBg.checked = APP.getBool("bg_play", true);
   sDate.checked = APP.getBool("date_notif", true);
   sNpt.checked = APP.getBool("nepal_time", false);
+  paintMorning();
   let allowed = true; try { allowed = APP.notificationsAllowed(); } catch(e){}
   notifWarn.hidden = allowed;
   paintBat();
@@ -214,6 +223,16 @@ function paintBat(){
   batTxt.innerHTML = (free ? "<strong>Off.</strong> The radio keeps playing with the screen off. It uses a little more battery." : "<strong>On.</strong> Saves battery, but Android may stop the radio when the screen is off. Turn off so the radio keeps playing.") + (batNote ? "<br>" + batNote : "");
 }
 window.paintBat = paintBat;
+function byId(i){ return document.getElementById(i); }
+function paintMorning(){
+  if (!APP || !APP.testMorning) return;
+  byId("mornBox").hidden = false;
+  byId("sMorn").checked = APP.getBool("morning_notif", true);
+  byId("sMornNp").checked = APP.getBool("morning_np", true);
+  const h = APP.morningHour();
+  byId("mornChips").innerHTML = [5, 6, 7, 8, 9].map(x => `<button class="btn" type="button" data-mh="${x}" aria-pressed="${x === h}">${x}:00</button>`).join("");
+  byId("mornTxt").textContent = `${h}:00 in the morning, ${byId("sMornNp").checked ? "Nepal time" : "your phone's time"}.`;
+}
 function paintSleep(){
   let st = ["0","","0","0"]; try { st = APP.state().split("|"); } catch(e){}
   const on = +st[0] >= 1 && +st[0] <= 3, left = +st[3] || 0;
@@ -224,6 +243,12 @@ if (APP) {
   sBg.onchange = () => APP.setBool("bg_play", sBg.checked);
   sDate.onchange = () => APP.setBool("date_notif", sDate.checked);
   sNpt.onchange = () => APP.setBool("nepal_time", sNpt.checked);
+  if (APP.testMorning) {
+    byId("sMorn").onchange = () => APP.setBool("morning_notif", byId("sMorn").checked);
+    byId("sMornNp").onchange = () => { APP.setBool("morning_np", byId("sMornNp").checked); paintMorning(); };
+    byId("mornChips").onclick = e => { const b = e.target.closest("[data-mh]"); if (!b) return; APP.setMorningHour(+b.dataset.mh); paintMorning(); };
+    byId("mornTest").onclick = () => APP.testMorning();
+  }
   notifBtn.onclick = () => APP.openNotificationSettings();
   sBat.onchange = () => {
     const wantOn = sBat.checked;
@@ -247,10 +272,10 @@ if (APP) {
 }
 /* Older app (1.1.0 to 1.3.1): offer the new version. The github.io link opens in the phone's browser. */
 let appVer = ""; try { appVer = APP ? String(APP.version()) : ""; } catch(e){}
-if ((!APP && /; wv\)/.test(navigator.userAgent)) || /^1\.([0-3]\.|4\.[0-3]$)/.test(appVer)) {
-  let seen = false; try { seen = localStorage.getItem("upd-144") === "1"; } catch(e){}
+if ((!APP && /; wv\)/.test(navigator.userAgent)) || /^1\.[0-4]\./.test(appVer)) {
+  let seen = false; try { seen = localStorage.getItem("upd-150") === "1"; } catch(e){}
   if (!seen) upd.hidden = false;
-  updX.onclick = () => { upd.hidden = true; try { localStorage.setItem("upd-144", "1"); } catch(e){} };
+  updX.onclick = () => { upd.hidden = true; try { localStorage.setItem("upd-150", "1"); } catch(e){} };
 }
 /* The app tells us what the player is doing; pass it on to the radio page */
 window.NRP_event = (t, a) => {
