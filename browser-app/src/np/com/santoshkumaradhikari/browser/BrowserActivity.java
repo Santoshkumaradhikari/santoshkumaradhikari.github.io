@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.6.1";
+    public static final String VERSION = "1.6.2";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -238,6 +238,7 @@ public class BrowserActivity extends Activity {
         // On screen for 2 seconds: this start worked (see CrashLog.starting)
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() { public void run() { CrashLog.started(BrowserActivity.this); } }, 2000);
         leftPipAt = 0;                      // expanded back to full screen: keep playing
+        try { if (panel != null) panel.evaluateJavascript("window.paintBat&&paintBat()", null); } catch (Throwable ignored) { }   // back from Android's battery page
     }
 
     @Override
@@ -376,8 +377,9 @@ public class BrowserActivity extends Activity {
 
     /** Offers to copy the report of the last crash (kept on the phone only). */
     void offerCrashReport() {
-        final String r = CrashLog.report(this);
+        final String r = CrashLog.fresh(this, VERSION);
         if (r == null) return;
+        CrashLog.shown(this, r);                  // Later: not asked again for this crash
         try {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Nepal Browser closed unexpectedly")
@@ -1625,6 +1627,18 @@ public class BrowserActivity extends Activity {
                     startActivity(i);
                 } catch (Exception e) {
                     try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser → Battery → Unrestricted"); }
+                }
+            } });
+        }
+
+        /** Battery saver back on: Android lets only you do this, in the app's own settings page (Battery → Optimised). */
+        @JavascriptInterface public void openAppBattery() {
+            ui(new Runnable() { public void run() {
+                try {
+                    startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName())));
+                    toast("Tap Battery, then choose Optimised · Battery थिचेर Optimised छान्नुहोस्");
+                } catch (Exception e) {
+                    try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser → Battery → Optimised"); }
                 }
             } });
         }

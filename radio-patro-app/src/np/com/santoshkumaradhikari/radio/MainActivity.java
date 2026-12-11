@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.4.3";
+    public static final String VERSION = "1.4.4";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // On screen for 2 seconds: this start worked (see CrashLog.starting)
         if (web != null) web.postDelayed(new Runnable() { public void run() { CrashLog.started(MainActivity.this); } }, 2000);
+        if (web != null) try { web.evaluateJavascript("window.paintBat&&paintBat()", null); } catch (Throwable ignored) { }   // back from Android's battery page
     }
 
     void problem(String where, Throwable e) {
@@ -128,8 +129,9 @@ public class MainActivity extends Activity {
 
     /** Offers to copy the report of the last crash (kept on the phone only). */
     void offerCrashReport() {
-        final String r = CrashLog.report(this);
+        final String r = CrashLog.fresh(this, VERSION);
         if (r == null) return;
+        CrashLog.shown(this, r);                  // Later: not asked again for this crash
         try {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("Radio Patro closed unexpectedly")
@@ -296,6 +298,18 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT < 23) return;
             try {
                 startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { }
+            }
+        }
+
+        /** Battery saver back on: Android lets only you do this, in the app's own settings page (Battery → Optimised). */
+        @JavascriptInterface public void openAppBattery() {
+            try {
+                startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName())));
+                runOnUiThread(new Runnable() { public void run() {
+                    android.widget.Toast.makeText(MainActivity.this, "Tap Battery, then choose Optimised · Battery थिचेर Optimised छान्नुहोस्", android.widget.Toast.LENGTH_LONG).show();
+                } });
             } catch (Exception e) {
                 try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { }
             }

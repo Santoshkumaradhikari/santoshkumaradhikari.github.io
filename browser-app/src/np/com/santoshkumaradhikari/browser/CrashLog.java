@@ -61,6 +61,35 @@ final class CrashLog {
 
     static void clear(Context c) { file(c).delete(); }
 
+    /**
+     * The report to offer when the app opens, or null. It is offered only once (Later = do not ask again for
+     * this crash; a new crash asks again). A crash from an older version is put aside, because updating the app
+     * was the fix; it stays in crash-old.txt on the phone.
+     */
+    static String fresh(Context c, String version) {
+        String r = report(c);
+        if (r == null) return null;
+        try {
+            int i = r.lastIndexOf("CRASH in thread");
+            int h = i < 0 ? -1 : r.lastIndexOf("---- ", i);
+            int e = h < 0 ? -1 : r.indexOf('\n', h);
+            String head = h < 0 ? "" : r.substring(h, e < 0 ? i : e);
+            if (head.length() > 0 && !head.contains(" " + version + " · Android")) {
+                File old = new File(c.getFilesDir(), "crash-old.txt");
+                old.delete();
+                if (!file(c).renameTo(old)) clear(c);
+                return null;
+            }
+            if (boot(c).getInt("shown_len", -1) == r.length()) return null;
+        } catch (Throwable ignored) { }
+        return r;
+    }
+
+    /** The report was shown: do not show the same one again by itself. */
+    static void shown(Context c, String r) {
+        try { boot(c).edit().putInt("shown_len", r == null ? -1 : r.length()).apply(); } catch (Throwable ignored) { }
+    }
+
     /** The important lines of the last crash: what went wrong and where in our code (for a screenshot). */
     static String summary(String report) {
         if (report == null) return "";

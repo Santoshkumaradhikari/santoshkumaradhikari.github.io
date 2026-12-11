@@ -117,6 +117,7 @@ details.more{border-top:1px solid var(--line)}details.more summary{padding:13px 
 details.more summary::after{content:"▾";float:right;color:var(--muted)}details.more[open] summary::after{content:"▴"}
 .tip{padding:12px 14px;font-size:.88rem;line-height:1.5}.tip code{background:var(--bg);padding:1px 6px;border-radius:6px}
 .cred{font-size:.82rem;color:var(--muted);line-height:1.55;padding:12px 14px}.cred b{color:var(--ink)}
+#batTxt strong{display:inline;font-weight:700;color:inherit}
 </style>
 </head>
 <body>
@@ -260,7 +261,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
       <label class="row"><span class="tx"><b>Picture-in-picture video</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
       <label class="row"><span class="tx"><b>Keep playing in the background</b><small>Videos and music keep playing when you switch to another tab, open another app or turn the screen off, with buttons in the notification and on the lock screen.</small></span><span class="sw"><input type="checkbox" data-set="bg_play"><i></i></span></label>
-      <div class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery. Allow Nepal Browser so videos and music keep playing with the screen off.</small></span><button class="pill" id="batBtn" type="button">Allow</button></div>
+      <label class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery.</small></span><span class="sw"><input type="checkbox" id="sBat" aria-label="Battery saver"><i></i></span></label>
     </div>
     <h2>Security</h2>
     <div class="card">
@@ -599,10 +600,16 @@ $("findX").onclick = () => { NB.findClear(); $("findIn").value = ""; NB.hide(); 
 /* ---------- battery saver row ---------- */
 (function(){
   const row = document.getElementById("batRow"); if (!row) return;
+  const sw = document.getElementById("sBat"); let note = "";
   function paintBat(){ let free = true; try { free = !window.NB || !NB.batteryFree || NB.batteryFree(); } catch(e){}
-    document.getElementById("batBtn").hidden = free;
-    document.getElementById("batTxt").textContent = free ? "Allowed: Android will not stop Nepal Browser in the background." : "Some phones (for example Samsung) stop apps in the background to save battery. Allow Nepal Browser so videos and music keep playing with the screen off."; }
-  document.getElementById("batBtn").addEventListener("click", () => { try { NB.openBattery(); } catch(e){} setTimeout(paintBat, 4000); });
+    sw.checked = !free;                          // switch on = Android's battery saver may stop the browser
+    document.getElementById("batTxt").innerHTML = (free ? "<strong>Off.</strong> Videos and music keep playing with the screen off. Uses a little more battery."
+      : "<strong>On.</strong> Saves battery, but Android may stop videos and music when the screen is off. Turn off so they keep playing.") + (note ? "<br>" + note : ""); }
+  sw.addEventListener("change", () => {
+    const wantOn = sw.checked; sw.checked = !wantOn;
+    try { if (!wantOn) { note = ""; NB.openBattery(); } else { note = "In the page that opens: tap <strong>Battery</strong>, then choose <strong>Optimised</strong>."; NB.openAppBattery(); } } catch(e){}
+    paintBat(); let n = 0; const t = setInterval(() => { paintBat(); if (++n > 60) clearInterval(t); }, 1500); });
+  window.addEventListener("focus", paintBat);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) paintBat(); });
   paintBat(); window.paintBat = paintBat;
 })();
