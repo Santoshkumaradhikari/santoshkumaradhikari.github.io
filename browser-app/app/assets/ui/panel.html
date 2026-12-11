@@ -180,6 +180,8 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
     <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
     <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
+    <button data-act="speed" id="mSpeed" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13l4-4"/><path d="M3.5 17a9 9 0 1 1 17 0"/></svg>Video speed · <span id="speedTxt">1×</span></button>
+    <button data-act="dlvideo" id="mDlVid" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5M8 21h8"/></svg><span id="dlVidTxt">Download video</span></button>
     <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
     <button data-act="exit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Exit</button>
   </div>
@@ -260,11 +262,15 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <h2>Battery and data</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Always allow zoom</b><small>Pinch to zoom on every page, even sites that turn zoom off (helps with small text).</small></span><span class="sw"><input type="checkbox" data-set="zoom_all"><i></i></span></label>
       <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
       <label class="row"><span class="tx"><b>Picture-in-picture video</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
       <label class="row"><span class="tx"><b>Keep the screen on while a video plays</b><small>The screen does not dim or lock while you watch, like video apps. It turns off as normal when the video is paused.</small></span><span class="sw"><input type="checkbox" data-set="keep_screen"><i></i></span></label>
       <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
         <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
+      <label class="row"><span class="tx"><b>Download button on videos</b><small>A round ⬇ button appears over a page whose video is a plain file that can be saved (as in Aloha and Opera). Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on streamed videos. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Turn wide videos sideways in full screen</b><small>A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright.</small></span><span class="sw"><input type="checkbox" data-set="auto_rotate"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Swipe for brightness and volume</b><small>In a full-screen video, swipe up or down on the left side for brightness, on the right side for volume. Tap the video for the speed, save and size buttons.</small></span><span class="sw"><input type="checkbox" data-set="gestures"><i></i></span></label>
       <label class="row"><span class="tx"><b>Keep playing in the background</b><small>Videos and music keep playing when you switch to another tab, open another app or turn the screen off, with buttons in the notification and on the lock screen.</small></span><span class="sw"><input type="checkbox" data-set="bg_play"><i></i></span></label>
       <label class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery.</small></span><span class="sw"><input type="checkbox" id="sBat" aria-label="Battery saver"><i></i></span></label>
     </div>
@@ -422,6 +428,9 @@ function paintMenu(){
   $("mStar").classList.toggle("on", !!S.bookmarked);
   $("deskChk").textContent = S.desktop ? "✓" : "";
   paintFit((S.set || {}).fit);
+  $("mSpeed").hidden = !S.video; $("speedTxt").textContent = (S.set || {}).speed || "1×";
+  $("mDlVid").hidden = !S.video;
+  $("dlVidTxt").textContent = S.canSave ? "Download video" : S.noSaveSite ? "Download video · not allowed on this site" : "Download video · only plain video files";
   ["mReader","mListen","mTrans","mOff","mPrint","mQuick","mHome"].forEach(id => $(id).disabled = !page);
   $("listenTxt").textContent = S.speaking ? "Stop" : "Listen";
   $("quickChk").textContent = S.inQuick ? "✓" : "";

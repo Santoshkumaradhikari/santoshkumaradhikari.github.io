@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.7.0";
+    public static final String VERSION = "1.8.0";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -103,7 +103,18 @@ public class BrowserActivity extends Activity {
     Tab fullTab;                     // tab whose video is full screen
     String videoFit = "fit";         // video size: fit, crop, stretch, zoom (125%), zoom2 (150%)
     android.widget.TextView fitBtn;  // "Fit / Crop / ..." button over a full-screen video
+    android.widget.TextView speedBtn, dlFullBtn, gestureTip;
+    android.widget.LinearLayout fullBar; // the buttons over a full-screen video
     android.widget.FrameLayout fitFrame;
+    android.widget.TextView dlFab;   // round download button over a page with a video you can save
+    boolean mediaDownloadable = false;
+    static final float[] SPEEDS = {1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f};
+    float speed = 1f;
+    /** Sites whose terms do not allow saving their videos, or that stream in protected pieces: no download button there. */
+    static final String[] NO_DOWNLOAD = {"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "netflix.com", "primevideo.com",
+            "amazon.com", "hotstar.com", "disneyplus.com", "jiocinema.com", "jiohotstar.com", "sonyliv.com", "zee5.com", "spotify.com",
+            "tv.apple.com", "hulu.com", "max.com", "hbomax.com", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "twitter.com",
+            "x.com", "twitch.tv", "kick.com", "dailymotion.com", "vimeo.com", "soundcloud.com"};
     boolean askedBattery = false;
     static final String[] FIT = {"fit", "crop", "stretch", "zoom", "zoom2"};
     static final String[] FIT_NAME = {"Fit", "Crop", "Stretch", "Zoom 125%", "Zoom 150%"};
@@ -466,6 +477,7 @@ public class BrowserActivity extends Activity {
         updateBar();
         updatePip();
         updateScreenOn();
+        updateDlFab();
     }
 
     void closeTab(Tab t) {
@@ -770,6 +782,7 @@ public class BrowserActivity extends Activity {
         if (p.length < 5) return;
         boolean has = "1".equals(p[0]), playing = "1".equals(p[1]), video = "1".equals(p[2]);
         boolean ended = p.length > 5 && "1".equals(p[5]);
+        boolean canSave = p.length > 6 && "1".equals(p[6]);
         boolean wasPlaying = t == mediaTab && mediaPlaying;
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
@@ -782,6 +795,7 @@ public class BrowserActivity extends Activity {
         mediaTab = t;
         mediaPlaying = playing;
         mediaVideo = video;
+        mediaDownloadable = canSave && video;
         if (w > 0 && h > 0) { mediaW = w; mediaH = h; }
         boolean bg = on("bg_play", true);
         keep(t, playing && bg);
@@ -796,6 +810,7 @@ public class BrowserActivity extends Activity {
         }
         updatePip();
         updateScreenOn();
+        updateDlFab();
     }
 
     /** The page with the video was closed or left. */
@@ -803,7 +818,7 @@ public class BrowserActivity extends Activity {
         if (t != mediaTab) return;
         keep(t, false);
         mediaTab = null;
-        mediaPlaying = mediaVideo = false;
+        mediaPlaying = mediaVideo = mediaDownloadable = false;
         // Away from the screen (for example the next episode loads with the screen off): keep the media service,
         // paused, so the next video can play on. It closes by itself after 10 minutes of pause.
         if (awayFromPage() && on("bg_play", true) && !isFinishing() && MediaService.inst != null)
@@ -811,6 +826,7 @@ public class BrowserActivity extends Activity {
         else MediaService.stop(this);
         updatePip();
         updateScreenOn();
+        updateDlFab();
     }
 
     /** A button in the notification, lock screen, headphones or floating window. */
@@ -1084,6 +1100,7 @@ public class BrowserActivity extends Activity {
         panelMode = mode;
         layoutPanel();
         panel.setVisibility(View.VISIBLE);
+        updateDlFab();
         if (!panelReady) { pendingMode = mode; return; }
         panel.evaluateJavascript("window.UI&&UI.show(" + Store.q(mode) + ")", null);
     }
@@ -1100,6 +1117,7 @@ public class BrowserActivity extends Activity {
         if (cur != null && cur.home) { if (!"home".equals(panelMode)) showPanel("home"); return; }
         panelMode = "";
         panel.setVisibility(View.GONE);
+        updateDlFab();
     }
 
     void notifyPanel() {
@@ -1208,13 +1226,13 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onPageCommitVisible(WebView v, String u) {
-            if (!t.home && u.startsWith("http")) { hideAds(v, t); injectMedia(v); }
+            if (!t.home && u.startsWith("http")) { hideAds(v, t); injectMedia(v); if (on("zoom_all", false)) v.evaluateJavascript(Extras.ZOOM_JS, null); }
         }
 
         @Override
         public void onPageFinished(WebView v, String u) {
             if (t.home) return;
-            if (u.startsWith("http")) injectMedia(v);
+            if (u.startsWith("http")) { injectMedia(v); if (on("zoom_all", false)) v.evaluateJavascript(Extras.ZOOM_JS, null); }
             if (t.errorPage) { t.errorPage = false; if (t == cur) { updateBar(); progress.setVisibility(View.GONE); } return; }
             t.canBack = v.canGoBack();
             t.canFwd = v.canGoForward();
@@ -1342,6 +1360,7 @@ public class BrowserActivity extends Activity {
             try {
                 fitFrame = new TouchFrame(BrowserActivity.this);
                 fitFrame.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                fitFrame.addView(makeGestureTip());
                 fitFrame.addView(makeFitButton());
                 full.addView(fitFrame, new FrameLayout.LayoutParams(-1, -1));
                 showFitButton();
@@ -1351,6 +1370,11 @@ public class BrowserActivity extends Activity {
                 full.addView(view);
             }
             applyFitSoon(t);
+            // A wide video turns to landscape by itself (as Chrome and Samsung Internet do); a tall one (Shorts, Reels) stays upright
+            if (on("auto_rotate", true) && t == mediaTab && mediaW > mediaH && mediaH > 0) {
+                try { setRequestedOrientation(6); } catch (Throwable ignored) { }       // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            updateDlFab();
             full.setVisibility(View.VISIBLE);
             main.setVisibility(View.GONE);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -1364,8 +1388,10 @@ public class BrowserActivity extends Activity {
 
     void exitFullscreen() {
         if (customView == null) return;
-        if (fitFrame != null) { fitFrame.removeView(customView); full.removeView(fitFrame); fitFrame = null; fitBtn = null; }
+        if (fitFrame != null) { fitFrame.removeView(customView); full.removeView(fitFrame); fitFrame = null; fitBtn = null; fullBar = null; speedBtn = null; dlFullBtn = null; gestureTip = null; }
         else full.removeView(customView);
+        try { setRequestedOrientation(-1); } catch (Throwable ignored) { }                // back to the phone's own rotation
+        resetBrightness();
         if (fullTab != null) applyFitSoon(fullTab);
         fullTab = null;
         full.setVisibility(View.GONE);
@@ -1377,48 +1403,275 @@ public class BrowserActivity extends Activity {
         updateBar();
         updatePip();
         updateScreenOn();
+        updateDlFab();
+    }
+
+    // ================= saving a video (direct video files only) =================
+
+    static boolean noDownloadSite(String host) {
+        if (host == null) return true;
+        String h = host.toLowerCase();
+        for (String d : NO_DOWNLOAD) if (h.equals(d) || h.endsWith("." + d)) return true;
+        return false;
+    }
+
+    /** True when the video on this tab's page is a plain video file that can be saved (not a stream, not a site that forbids it). */
+    boolean canSaveVideo(Tab t) {
+        return t != null && t == mediaTab && mediaDownloadable && !t.priv && !noDownloadSite(t.host) && on("dl_button", true);
+    }
+
+    /** Round download button over the page (bottom right), like Aloha and Opera show over a video. */
+    void updateDlFab() {
+        try {
+            boolean show = cur != null && !cur.home && canSaveVideo(cur) && customView == null && !inPip;
+            if (show && dlFab == null) {
+                float d = getResources().getDisplayMetrics().density;
+                dlFab = new android.widget.TextView(this);
+                dlFab.setText("⬇");
+                dlFab.setTextSize(22);
+                dlFab.setTextColor(0xFFFFFFFF);
+                dlFab.setGravity(Gravity.CENTER);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(0xFFC8102E);
+                bg.setCornerRadius(28 * d);
+                dlFab.setBackground(bg);
+                dlFab.setContentDescription("Download video");
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.RIGHT);
+                lp.rightMargin = (int) (18 * d);
+                lp.bottomMargin = (int) (22 * d);
+                dlFab.setLayoutParams(lp);
+                dlFab.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { saveVideo(cur); } });
+                content.addView(dlFab);
+            }
+            if (dlFab != null) {
+                dlFab.setVisibility(show && panel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+                if (show) dlFab.bringToFront();
+            }
+        } catch (Throwable e) { problem("download button", e); }
+    }
+
+    /** Asks the page for the video file's address, then saves it with Android's download manager (after you confirm). */
+    void saveVideo(final Tab t) {
+        if (t == null) return;
+        if (t.priv) { toast("Videos are not saved from private tabs"); return; }
+        if (noDownloadSite(t.host)) { toast("This site does not allow saving its videos. Use the site's own app if it offers downloads."); return; }
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.src?__nbMedia.src():''", new ValueCallback<String>() {
+            public void onReceiveValue(String v) {
+                final String u = Extras.unjson(v);
+                if (u == null || !u.startsWith("http")) {
+                    toast("This video plays as a stream in small pieces, so it cannot be saved as a file");
+                    return;
+                }
+                String name = URLUtil.guessFileName(u, null, "video/mp4");
+                try {
+                    new android.app.AlertDialog.Builder(BrowserActivity.this)
+                            .setTitle("Download video? · भिडियो डाउनलोड")
+                            .setMessage(name + "\n\nSaved in Downloads. Please save only videos you have the right to keep (for example your own, "
+                                    + "free or Creative Commons videos). · आफूलाई अधिकार भएका भिडियो मात्र राख्नुहोस्।")
+                            .setPositiveButton("Download", new android.content.DialogInterface.OnClickListener() {
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    download(u, t.web.getSettings().getUserAgentString(), null, null, t.url);
+                                }
+                            })
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                } catch (Exception e) { problem("download video", e); }
+            }
+        });
+    }
+
+    /** 1x → 1.25x → 1.5x → 2x → 0.5x → 0.75x → 1x */
+    void cycleSpeed() {
+        int i = 0;
+        for (int k = 0; k < SPEEDS.length; k++) if (Math.abs(SPEEDS[k] - speed) < 0.01f) i = k;
+        speed = SPEEDS[(i + 1) % SPEEDS.length];
+        Tab t = fullTab != null ? fullTab : mediaTab != null ? mediaTab : cur;
+        if (t != null) t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.rate&&__nbMedia.rate(" + speed + ")", null);
+        String label = speedName();
+        if (speedBtn != null) speedBtn.setText(label);
+        toast("Speed " + label);
+        showFitButton();
+    }
+
+    String speedName() {
+        String s = speed == (int) speed ? String.valueOf((int) speed) : String.valueOf(speed);
+        return s + "×";
     }
 
     // ================= video size: fit, crop, stretch, zoom =================
 
     /** Full-screen frame that shows the video-size button when you touch the video (the touch still reaches the video). */
+    /**
+     * Full-screen frame. A touch shows the buttons (the touch still reaches the video). A slow up/down swipe on the
+     * left side sets the brightness, on the right side the volume (as Samsung Internet, Aloha and video players do).
+     */
     static class TouchFrame extends FrameLayout {
+        float x0, y0, start;
+        int mode = 0;                   // 0 not yet decided, 1 brightness, 2 volume, -1 left to the page
         TouchFrame(android.content.Context c) { super(c); }
         @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
             try { BrowserActivity b = inst; if (b != null) b.showFitButton(); } catch (Throwable ignored) { }
             return super.dispatchTouchEvent(e);
         }
+        @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+            try {
+                BrowserActivity b = inst;
+                if (b == null || !b.on("gestures", true)) return false;
+                int a = e.getActionMasked();
+                if (a == 0) {                                       // finger down
+                    x0 = e.getX(); y0 = e.getY(); mode = 0;
+                    int w = getWidth(), h = getHeight();
+                    boolean side = x0 < w * 0.3f || x0 > w * 0.7f;
+                    boolean middle = y0 > h * 0.12f && y0 < h * 0.88f;   // not the screen edges (Android's own swipes)
+                    if (!side || !middle) mode = -1;
+                    return false;
+                }
+                if (a == 2 && mode == 0) {                          // finger moving: a clear up/down swipe?
+                    float dx = Math.abs(e.getX() - x0), dy = Math.abs(e.getY() - y0);
+                    float slop = 28 * getResources().getDisplayMetrics().density;
+                    if (dx > slop && dx > dy) { mode = -1; return false; }
+                    if (dy > slop && dy > dx * 2) {
+                        mode = x0 < getWidth() / 2f ? 1 : 2;
+                        y0 = e.getY();
+                        start = mode == 1 ? b.brightness() : b.volume();
+                        return true;                                // from now on the swipe is ours; the page gets "cancel"
+                    }
+                }
+            } catch (Throwable ignored) { }
+            return false;
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            try {
+                BrowserActivity b = inst;
+                if (b == null || mode <= 0) return false;
+                int a = e.getActionMasked();
+                if (a == 2) {
+                    float change = (y0 - e.getY()) / (getHeight() * 0.7f);   // a swipe over 70% of the screen = 0 to 100%
+                    float v = Math.max(0f, Math.min(1f, start + change));
+                    if (mode == 1) b.setBrightness(v); else b.setVolume(v);
+                } else if (a == 1 || a == 3) { mode = 0; b.hideGestureTip(); }
+                return true;
+            } catch (Throwable ignored) { return false; }
+        }
     }
 
-    View makeFitButton() {
+    float brightness() {
+        try {
+            float v = getWindow().getAttributes().screenBrightness;
+            if (v >= 0) return v;
+            return android.provider.Settings.System.getInt(getContentResolver(), "screen_brightness", 128) / 255f;
+        } catch (Throwable e) { return 0.5f; }
+    }
+
+    void setBrightness(float v) {
+        try {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = Math.max(0.02f, v);
+            getWindow().setAttributes(lp);
+            gestureTip("☀ Brightness " + Math.round(v * 100) + "%");
+        } catch (Throwable e) { problem("brightness", e); }
+    }
+
+    /** Back to the phone's own brightness after full screen. */
+    void resetBrightness() {
+        try {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            if (lp.screenBrightness < 0) return;
+            lp.screenBrightness = -1f;
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) { }
+    }
+
+    float volume() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            int max = am.getStreamMaxVolume(3);
+            return max <= 0 ? 0 : am.getStreamVolume(3) / (float) max;
+        } catch (Throwable e) { return 0.5f; }
+    }
+
+    void setVolume(float v) {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            int max = am.getStreamMaxVolume(3);
+            int n = Math.round(v * max);
+            if (n != am.getStreamVolume(3)) am.setStreamVolume(3, n, 0);       // 3 = music and video
+            gestureTip("🔊 Volume " + n + " / " + max);
+        } catch (Throwable e) { problem("volume", e); }
+    }
+
+    void gestureTip(String text) {
+        if (gestureTip == null) return;
+        gestureTip.setText(text);
+        gestureTip.setVisibility(View.VISIBLE);
+    }
+
+    void hideGestureTip() { if (gestureTip != null) gestureTip.postDelayed(new Runnable() { public void run() { if (gestureTip != null) gestureTip.setVisibility(View.GONE); } }, 600); }
+
+    android.widget.TextView pill(String text, String desc, View.OnClickListener click) {
         float d = getResources().getDisplayMetrics().density;
-        fitBtn = new android.widget.TextView(this);
-        fitBtn.setTextColor(0xFFFFFFFF);
-        fitBtn.setTextSize(14);
-        fitBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        fitBtn.setPadding((int) (16 * d), (int) (9 * d), (int) (16 * d), (int) (9 * d));
+        android.widget.TextView b = new android.widget.TextView(this);
+        b.setTextColor(0xFFFFFFFF);
+        b.setTextSize(14);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setPadding((int) (15 * d), (int) (9 * d), (int) (15 * d), (int) (9 * d));
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setColor(0x99000000);
         bg.setCornerRadius(22 * d);
         bg.setStroke((int) (1 * d), 0x66FFFFFF);
-        fitBtn.setBackground(bg);
-        fitBtn.setContentDescription("Video size");
-        fitBtn.setText("⤢ " + fitName());
+        b.setBackground(bg);
+        b.setContentDescription(desc);
+        b.setText(text);
+        b.setOnClickListener(click);
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = (int) (8 * d);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** The buttons over a full-screen video: speed, download (when the video can be saved) and size. */
+    View makeFitButton() {
+        float d = getResources().getDisplayMetrics().density;
+        fullBar = new android.widget.LinearLayout(this);
+        fullBar.setOrientation(0);
+        speedBtn = pill(speedName(), "Playback speed", new View.OnClickListener() { public void onClick(View v) { cycleSpeed(); } });
+        fullBar.addView(speedBtn);
+        if (canSaveVideo(fullTab)) {
+            dlFullBtn = pill("⬇ Save", "Download video", new View.OnClickListener() { public void onClick(View v) { saveVideo(fullTab); } });
+            fullBar.addView(dlFullBtn);
+        } else dlFullBtn = null;
+        fitBtn = pill("⤢ " + fitName(), "Video size", new View.OnClickListener() { public void onClick(View v) { cycleFit(); } });
+        fullBar.addView(fitBtn);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
         lp.topMargin = (int) (16 * d);
         lp.rightMargin = (int) (16 * d);
-        fitBtn.setLayoutParams(lp);
-        fitBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { cycleFit(); } });
-        return fitBtn;
+        fullBar.setLayoutParams(lp);
+        return fullBar;
     }
 
-    final Runnable hideFit = new Runnable() { public void run() { if (fitBtn != null) fitBtn.setVisibility(View.GONE); } };
+    View makeGestureTip() {
+        float d = getResources().getDisplayMetrics().density;
+        gestureTip = new android.widget.TextView(this);
+        gestureTip.setTextColor(0xFFFFFFFF);
+        gestureTip.setTextSize(18);
+        gestureTip.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        gestureTip.setPadding((int) (20 * d), (int) (12 * d), (int) (20 * d), (int) (12 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xAA000000);
+        bg.setCornerRadius(16 * d);
+        gestureTip.setBackground(bg);
+        gestureTip.setVisibility(View.GONE);
+        gestureTip.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        return gestureTip;
+    }
+
+    final Runnable hideFit = new Runnable() { public void run() { if (fullBar != null) fullBar.setVisibility(View.GONE); } };
 
     void showFitButton() {
-        if (fitBtn == null) return;
-        fitBtn.setVisibility(View.VISIBLE);
-        fitBtn.removeCallbacks(hideFit);
-        fitBtn.postDelayed(hideFit, 3500);
+        if (fullBar == null) return;
+        fullBar.setVisibility(View.VISIBLE);
+        fullBar.removeCallbacks(hideFit);
+        fullBar.postDelayed(hideFit, 3500);
     }
 
     int fitIndex() { for (int i = 0; i < FIT.length; i++) if (FIT[i].equals(videoFit)) return i; return 0; }
@@ -1444,6 +1697,7 @@ public class BrowserActivity extends Activity {
         Tab t = fullTab != null ? fullTab : mediaTab != null ? mediaTab : cur;
         applyFit(t);
         if (fitBtn != null) { fitBtn.setText("⤢ " + fitName()); showFitButton(); }
+        updateDlFab();
     }
 
     /** Fit → Crop → Stretch → Zoom 125% → Zoom 150% → Fit */
@@ -1580,6 +1834,7 @@ public class BrowserActivity extends Activity {
         if (pip) {
             leftPipAt = 0;
             hidePanel();
+            if (dlFab != null) dlFab.setVisibility(View.GONE);
             bar.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
             // A video that is not full screen: make it fill the small window (the page is put back afterwards)
@@ -1589,6 +1844,7 @@ public class BrowserActivity extends Activity {
             leftPipAt = System.currentTimeMillis();
             bar.setVisibility(View.VISIBLE);
             if (lockPending && lock != null) { lockPending = false; lock.onStart(); }
+            updateDlFab();
             if (mediaTab != null) mediaTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(false)", null);
             if (!"fit".equals(videoFit)) applyFitSoon(fullTab != null ? fullTab : mediaTab);
             updateBar();
@@ -1706,7 +1962,9 @@ public class BrowserActivity extends Activity {
 
     // ================= downloads =================
 
-    void download(String u, String ua, String cd, String mime) {
+    void download(String u, String ua, String cd, String mime) { download(u, ua, cd, mime, null); }
+
+    void download(String u, String ua, String cd, String mime, String referer) {
         if (!u.startsWith("http")) { toast("This kind of download cannot be saved"); return; }
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != 0) {
             requestPermissions(new String[]{"android.permission.WRITE_EXTERNAL_STORAGE"}, 3);
@@ -1720,6 +1978,7 @@ public class BrowserActivity extends Activity {
             String ck = CookieManager.getInstance().getCookie(u);
             if (ck != null) r.addRequestHeader("Cookie", ck);
             if (ua != null) r.addRequestHeader("User-Agent", ua);
+            if (referer != null && referer.startsWith("http")) r.addRequestHeader("Referer", referer);
             r.setTitle(name);
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
@@ -1774,11 +2033,15 @@ public class BrowserActivity extends Activity {
         b.append("]}");
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
-                "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen"};
-        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true};
+                "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
+                "dl_button", "auto_rotate", "gestures", "zoom_all"};
+        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
+                true, true, true, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
-                .append(",\"fit\":").append(Store.q(videoFit)).append('}');
+                .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
+        b.append(",\"video\":").append(t != null && t == mediaTab && mediaVideo).append(",\"canSave\":").append(canSaveVideo(t))
+                .append(",\"noSaveSite\":").append(t != null && t == mediaTab && mediaVideo && noDownloadSite(t.host));
         b.append(",\"speaking\":").append(tts != null && tts.isSpeaking());
         b.append(",\"inQuick\":").append(t != null && !t.home && Store.has(this, "quick.txt", t.url));
         String today = todayIndex >= 0 ? todayText : "";
@@ -1905,6 +2168,8 @@ public class BrowserActivity extends Activity {
                 if ("sleep_tabs".equals(key) && cur != null) select(cur);
                 if ("pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
+                if ("dl_button".equals(key)) updateDlFab();
+                if ("zoom_all".equals(key) && v && cur != null && !cur.home) cur.web.evaluateJavascript(Extras.ZOOM_JS, null);
                 if ("bg_play".equals(key) && !v) {
                     if (mediaTab != null) keep(mediaTab, false);
                     MediaService.stop(BrowserActivity.this);
@@ -2077,6 +2342,13 @@ public class BrowserActivity extends Activity {
             return;
         }
         if ("videofit".equals(a)) { hidePanel(); cycleFit(); return; }
+        if ("speed".equals(a)) { hidePanel(); cycleSpeed(); return; }
+        if ("dlvideo".equals(a)) {
+            hidePanel();
+            if (cur != null && cur == mediaTab && mediaVideo) saveVideo(cur);
+            else toast("Play a video first, then tap Download video");
+            return;
+        }
         Tab t = cur;
         if (a.startsWith("panel:")) { panelMode = a.substring(6); layoutPanel(); return; }
         if ("reader".equals(a)) {
