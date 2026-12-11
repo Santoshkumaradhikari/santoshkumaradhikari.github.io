@@ -19,4 +19,5 @@ public final class Tab {
     public String pending;               // restored tab, loads when opened
     public boolean errorPage;            // showing our "can't reach this page" page
     public long goneAt;                  // when this page's engine was last closed by Android
+    public boolean fileAccess;           // showing a page saved for offline reading
 }

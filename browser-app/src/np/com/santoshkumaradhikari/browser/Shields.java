@@ -20,7 +20,9 @@ import java.util.Set;
  * Shields: blocks ads and trackers, in four levels.
  *  0 Off · 1 Standard (other companies' ad and tracker domains; the site's own files always load)
  *  2 Aggressive (also the site's own tracker sub-domains, hides ad boxes and cookie pop-ups)
- *  3 Maximum (also every rule of the downloaded filter lists: ad addresses on any server and ad boxes they name).
+ *  3 Maximum (also every rule of the downloaded filter lists: ad addresses on any server and ad boxes they name),
+ *  4 Extreme (8 more AdGuard lists, other companies' servers named like ads), 5 Extreme+ (also the lists uBlock Origin
+ *  and Brave use, and the site's own sub-domains named like ads).
  * Lists: our built-in list (assets/blocklist.txt) plus free lists the person downloads on the phone from their makers.
  * They are not shipped inside the app. Domains are kept as 64-bit fingerprints in a sorted array, so even
  * 500,000 domains use only about 4 MB of memory.
@@ -47,10 +49,28 @@ public final class Shields {
             {"agappbanners", "AdGuard Mobile App Banners", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_20_Annoyances_MobileApp/filter.txt", "GPL-3.0", "abp", "x"},
             {"agother", "AdGuard Other Annoyances", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_21_Annoyances_Other/filter.txt", "GPL-3.0", "abp", "x"},
             {"agwidgets", "AdGuard Widgets", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_22_Annoyances_Widgets/filter.txt", "GPL-3.0", "abp", "x"},
+            // Extreme+ level only: the lists uBlock Origin (Firefox, Chrome) turns on by itself, and Brave's own lists
+            {"ubo", "uBlock filters – Ads", "https://ublockorigin.github.io/uAssets/filters/filters.txt", "GPL-3.0", "abp", "xp"},
+            {"uboprivacy", "uBlock filters – Privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.txt", "GPL-3.0", "abp", "xp"},
+            {"ubobadware", "uBlock filters – Badware risks", "https://ublockorigin.github.io/uAssets/filters/badware.txt", "GPL-3.0", "abp", "xp"},
+            {"uboquick", "uBlock filters – Quick fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", "GPL-3.0", "abp", "xp"},
+            {"ubounbreak", "uBlock filters – Unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "GPL-3.0", "abp", "xp"},
+            {"uboannoy", "uBlock filters – Annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances.txt", "GPL-3.0", "abp", "xp"},
+            {"plowe", "Peter Lowe's ad and tracking server list", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", "Free list by Peter Lowe (pgl.yoyo.org)", "hosts", "xp"},
+            {"urlhaus", "Online Malicious URL Blocklist (URLhaus)", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-ag-online.txt", "malware-filter project, data from abuse.ch URLhaus", "abp", "xp"},
+            {"bravefp", "Brave – first-party ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt", "MPL-2.0", "abp", "xp"},
+            {"braveunbreak", "Brave – Unbreak", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", "MPL-2.0", "abp", "xp"},
     };
-    public static final int MAXIMUM = 3, EXTREME = 4;
+    public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5;
 
-    static boolean extremeOnly(String[] l) { return l.length > 5 && "x".equals(l[5]); }
+    /** The lowest Shields level that uses this list: 3 Maximum, 4 Extreme ("x"), 5 Extreme+ ("xp"). */
+    static int tier(String[] l) {
+        if (l.length > 5 && "xp".equals(l[5])) return EXTREME_PLUS;
+        if (l.length > 5 && "x".equals(l[5])) return EXTREME;
+        return MAXIMUM;
+    }
+
+    static boolean extremeOnly(String[] l) { return tier(l) >= EXTREME; }
 
     /** Extreme level: also blocks other companies' servers whose name starts with a clear ad or tracking word
      *  (ads.example.com, pagead2..., tracker...). A few sites may break; turn Shields off for them. */
@@ -97,7 +117,7 @@ public final class Shields {
     /** 0 Off, 1 Standard, 2 Aggressive, 3 Maximum. Version 1.0 had an on/off switch called "shields". */
     public static int level(Context c) {
         SharedPreferences p = prefs(c);
-        return Math.max(0, Math.min(EXTREME, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
+        return Math.max(0, Math.min(EXTREME_PLUS, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
     }
 
     /** Growable list of domain fingerprints, sorted and de-duplicated at the end. */
@@ -130,9 +150,11 @@ public final class Shields {
         File old = new File(c.getFilesDir(), "hosts.txt");                 // 1.0 kept Steven Black's list here
         if (old.exists()) old.renameTo(file(c, "steven"));
         boolean rulesOk = true;
+        int lv = level(c);
         for (String[] l : LISTS) {
             File fi = file(c, l[0]);
             if (!fi.exists()) continue;
+            if (tier(l) >= EXTREME && tier(l) > lv) continue;            // Extreme and Extreme+ lists only at their own level
             try { sz.put(l[0], read(new FileInputStream(fi), f, "abp".equals(l[4]) && rulesOk ? fl : null)); }
             catch (OutOfMemoryError oom) {
                 // Phone with little memory: keep the domain lists, drop the extra Maximum rules
@@ -327,11 +349,11 @@ public final class Shields {
     /** Maximum level: downloads every list that is missing (or older than a week when update is true), then reloads once.
      *  progress gets (done, total) after each list. Returns how many lists failed. */
     public static int downloadAll(Context c, boolean update, Progress progress) {
-        return downloadAll(c, update, progress, level(c) >= EXTREME);
+        return downloadAll(c, update, progress, level(c));
     }
 
-    /** extreme = also the Extreme-level lists. */
-    public static int downloadAll(Context c, boolean update, Progress progress, boolean extreme) {
+    /** upTo = the Shields level: lists for higher levels are left out. */
+    public static int downloadAll(Context c, boolean update, Progress progress, int upTo) {
         if (busy) return 0;
         busy = true;
         int failed = 0, done = 0;
@@ -339,7 +361,7 @@ public final class Shields {
             java.util.List<String> want = new java.util.ArrayList<String>();
             long week = 7L * 24 * 3600 * 1000;
             for (String[] l : LISTS) {
-                if (extremeOnly(l) && !extreme) continue;
+                if (tier(l) > upTo) continue;
                 boolean have = has(c, l[0]);
                 if (!have || (update && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
             }

@@ -128,6 +128,9 @@ final class Filters {
                 if (o.equals("third-party") || o.equals("3p")) party = 1;
                 else if (o.equals("~third-party") || o.equals("first-party") || o.equals("1p") || o.equals("~3p")) party = 2;
                 else if (o.equals("important")) important = true;
+                else if (o.equals("strict3p")) party = 1;                                // uBlock Origin spellings
+                else if (o.equals("strict1p")) party = 2;
+                else if (o.equals("all") || o.equals("_")) { }                           // every request type (as below)
                 else if (o.startsWith("domain=") || o.startsWith("from=")) {
                     ArrayList<String> a = new ArrayList<String>(), b = new ArrayList<String>();
                     for (String d : o.substring(o.indexOf('=') + 1).split("\\|")) {

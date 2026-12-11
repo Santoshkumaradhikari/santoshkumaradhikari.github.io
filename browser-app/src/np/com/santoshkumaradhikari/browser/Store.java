@@ -12,7 +12,7 @@ import java.util.List;
 public final class Store {
     public static final int MAX_HISTORY = 500;
 
-    public static List<String[]> load(Context c, String name) {
+    public static synchronized List<String[]> load(Context c, String name) {
         List<String[]> out = new ArrayList<String[]>();
         try {
             String t = Shields.text(new FileInputStream(new File(c.getFilesDir(), name)));
@@ -24,20 +24,22 @@ public final class Store {
         return out;
     }
 
-    public static void save(Context c, String name, List<String[]> rows) {
+    public static synchronized void save(Context c, String name, List<String[]> rows) {
         StringBuilder b = new StringBuilder();
         for (String[] r : rows) b.append(clean(r[0])).append('\t').append(clean(r[1])).append('\t').append(r[2]).append('\n');
+        // Written to a new file first, then swapped in: a list is never left half-written
+        File dest = new File(c.getFilesDir(), name), tmp = new File(c.getFilesDir(), name + ".tmp");
         try {
-            FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), name));
-            o.write(b.toString().getBytes("UTF-8"));
-            o.close();
-        } catch (Exception ignored) { }
+            FileOutputStream o = new FileOutputStream(tmp);
+            try { o.write(b.toString().getBytes("UTF-8")); } finally { o.close(); }
+            if (!tmp.renameTo(dest)) { dest.delete(); tmp.renameTo(dest); }
+        } catch (Exception ignored) { tmp.delete(); }
     }
 
     static String clean(String s) { return s == null ? "" : s.replace('\t', ' ').replace('\n', ' '); }
 
     /** Newest first; the same address is kept only once. */
-    public static void add(Context c, String name, String url, String title, int max) {
+    public static synchronized void add(Context c, String name, String url, String title, int max) {
         List<String[]> rows = load(c, name);
         for (int i = rows.size() - 1; i >= 0; i--) if (rows.get(i)[0].equals(url)) rows.remove(i);
         rows.add(0, new String[]{url, title == null || title.length() == 0 ? url : title, String.valueOf(System.currentTimeMillis())});
@@ -45,18 +47,18 @@ public final class Store {
         save(c, name, rows);
     }
 
-    public static void remove(Context c, String name, String url) {
+    public static synchronized void remove(Context c, String name, String url) {
         List<String[]> rows = load(c, name);
         for (int i = rows.size() - 1; i >= 0; i--) if (rows.get(i)[0].equals(url)) rows.remove(i);
         save(c, name, rows);
     }
 
-    public static boolean has(Context c, String name, String url) {
+    public static synchronized boolean has(Context c, String name, String url) {
         for (String[] r : load(c, name)) if (r[0].equals(url)) return true;
         return false;
     }
 
-    public static void clear(Context c, String name) { new File(c.getFilesDir(), name).delete(); }
+    public static synchronized void clear(Context c, String name) { new File(c.getFilesDir(), name).delete(); }
 
     // ---------- tiny JSON writer for the panel ----------
 

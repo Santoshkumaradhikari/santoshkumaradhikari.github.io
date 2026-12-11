@@ -109,7 +109,8 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 #sugList small{display:block;margin:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.8rem}
 #sugList mark{background:transparent;color:var(--red);font-weight:800}
 #ctxHead img{max-width:100%;max-height:140px;border-radius:12px;display:block;margin:0 auto 8px}
-.lv{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:12px 14px}.lv .xl{grid-column:1/-1}
+.lv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 14px}.lv .xl{grid-column:1/-1}
+.fitchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.fitchips button{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:.88rem;font-weight:600}.fitchips button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
 .lv button{border:1.5px solid var(--line);background:transparent;border-radius:14px;padding:10px 6px;text-align:center;font-size:.86rem}
 .lv button b{display:block;font-size:.95rem}.lv button small{display:block;color:var(--muted);font-size:.72rem;line-height:1.3;margin-top:2px}
 .lv button[aria-pressed="true"]{border-color:var(--red);background:rgba(200,16,46,.08)}
@@ -178,6 +179,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="homescreen" id="mHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 8v6M9 11h6"/></svg>Add to home screen</button>
     <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
     <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
+    <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
     <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
     <button data-act="exit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Exit</button>
   </div>
@@ -191,7 +193,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <label class="row"><span class="tx"><b>Shields for this site</b><small>Blocks ads, trackers and pop-ups here. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
     <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>ads and trackers blocked on this page</small></span></div>
   </div>
-  <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4" class="xl"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button></div></details></div>
+  <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button></div></details></div>
   <p class="note" id="shMax" hidden></p>
   <p class="note" id="shAllOff" hidden>Shields are off for all sites. Choose Standard to turn them on.</p>
   <div class="list"><button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>All Shields settings</button></div>
@@ -237,8 +239,8 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="wrap">
     <h2>Shields</h2>
     <div class="card">
-      <div class="row" style="padding-bottom:0"><span class="tx"><b>Shields level</b><small>Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks.</small></span></div><div class="row" id="maxNote" style="padding-top:0"><span class="tx"><small><b>Maximum</b> downloads 10 free block lists from their makers (about 25 MB once, then updated each week on Wi-Fi) and hides the ad boxes they name. <b>Extreme</b> adds 8 more AdGuard lists (about 15 MB more: trackers, social widgets, cookie notices, pop-ups, app banners), blocks other companies' servers named like ads (ads., pagead., tracker.) and always hides ad boxes. Ads that come inside a video itself (for example YouTube video ads) can still play: Nepal Browser does not change how YouTube's player works.</small></span></div>
-      <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4" class="xl"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button></div>
+      <div class="row" style="padding-bottom:0"><span class="tx"><b>Shields level</b><small>Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks.</small></span></div><div class="row" id="maxNote" style="padding-top:0"><span class="tx"><small><b>Maximum</b> downloads 10 free block lists from their makers (about 25 MB once, then updated each week on Wi-Fi) and hides the ad boxes they name. <b>Extreme</b> adds 8 more AdGuard lists (about 15 MB more: trackers, social widgets, cookie notices, pop-ups, app banners), blocks other companies' servers named like ads (ads., pagead., tracker.) and always hides ad boxes. <b>Extreme+</b> adds the 10 lists that uBlock Origin (the ad blocker most people use in Firefox) and Brave use: uBlock filters (ads, privacy, badware, quick fixes, unbreak, annoyances), Peter Lowe's list, the URLhaus malware list and Brave's own lists (about 10 MB more), and also blocks the site's own servers named like ads. Rules that need scripts inside pages are not used. Ads that come inside a video itself (for example YouTube video ads) can still play: Nepal Browser does not change how YouTube's player works.</small></span></div>
+      <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button></div>
       <label class="row"><span class="tx"><b>Hide empty ad boxes</b><small>Removes leftover ad spaces from pages. Off by default in Standard (it changes how pages look); always on in Aggressive.</small></span><span class="sw"><input type="checkbox" data-set="cosmetic"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block pop-ups</b><small>New windows open only when you tap something.</small></span><span class="sw"><input type="checkbox" data-set="block_popups"><i></i></span></label>
       <div class="row"><span class="tx"><b>Block lists</b><small id="listInfo"></small></span></div>
@@ -260,6 +262,9 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
       <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
       <label class="row"><span class="tx"><b>Picture-in-picture video</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Keep the screen on while a video plays</b><small>The screen does not dim or lock while you watch, like video apps. It turns off as normal when the video is paused.</small></span><span class="sw"><input type="checkbox" data-set="keep_screen"><i></i></span></label>
+      <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
+        <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
       <label class="row"><span class="tx"><b>Keep playing in the background</b><small>Videos and music keep playing when you switch to another tab, open another app or turn the screen off, with buttons in the notification and on the lock screen.</small></span><span class="sw"><input type="checkbox" data-set="bg_play"><i></i></span></label>
       <label class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery.</small></span><span class="sw"><input type="checkbox" id="sBat" aria-label="Battery saver"><i></i></span></label>
     </div>
@@ -312,6 +317,10 @@ Nepal Browser (code, design, icon, texts) © 2026 Santosh Adhikari. Free to use;
 · The EasyList authors (easylist.to), <i>EasyList</i> and <i>EasyPrivacy</i> – GPL-3.0 or CC BY-SA 3.0<br>
 · AdGuard, <i>AdGuard Base</i> and <i>Mobile Ads</i> filters – GPL-3.0<br>
 · AdGuard, <i>DNS filter</i>, <i>Tracking Protection</i>, <i>Social media</i>, <i>Cookie Notices</i>, <i>Popups</i>, <i>Mobile App Banners</i>, <i>Other Annoyances</i>, <i>Widgets</i> (Extreme) – GPL-3.0<br>
+· Raymond Hill and the uBlock Origin contributors, <i>uBlock filters</i> (Ads, Privacy, Badware risks, Quick fixes, Unbreak, Annoyances) (Extreme+) – GPL-3.0<br>
+· Peter Lowe, <i>Ad and tracking server list</i> (pgl.yoyo.org) (Extreme+)<br>
+· malware-filter project, <i>Online Malicious URL Blocklist</i>, from abuse.ch URLhaus data (Extreme+)<br>
+· Brave Software, <i>first-party</i> and <i>unbreak</i> lists (github.com/brave/adblock-lists) (Extreme+) – MPL-2.0<br>
 · EasyList project, <i>IndianList</i> (Indian languages and Nepali)<br>
 · HaGeZi, <i>Multi PRO</i> DNS blocklist – GPL-3.0<br>
 · Steven Black and contributors, <i>Unified hosts</i> – MIT licence<br>
@@ -412,12 +421,16 @@ function paintMenu(){
   $("mReload").disabled = !page; $("mShare").disabled = !page; $("mStar").disabled = !page; $("mFind").disabled = !page;
   $("mStar").classList.toggle("on", !!S.bookmarked);
   $("deskChk").textContent = S.desktop ? "✓" : "";
+  paintFit((S.set || {}).fit);
   ["mReader","mListen","mTrans","mOff","mPrint","mQuick","mHome"].forEach(id => $(id).disabled = !page);
   $("listenTxt").textContent = S.speaking ? "Stop" : "Listen";
   $("quickChk").textContent = S.inQuick ? "✓" : "";
 }
 
-const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme"];
+const FITNAME = {fit: "Fit", crop: "Crop", stretch: "Stretch", zoom: "Zoom 125%", zoom2: "Zoom 150%"};
+function paintFit(f){ f = FITNAME[f] ? f : "fit"; document.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fit === f ? "true" : "false")); const t = document.getElementById("fitTxt"); if (t) t.textContent = FITNAME[f]; }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-fit]"); if (!b) return; try { NB.videoFit(b.dataset.fit); } catch(err){} if (window.S && S.set) S.set.fit = b.dataset.fit; paintFit(b.dataset.fit); });
+const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+"];
 function paintLevels(){ document.querySelectorAll("[data-level]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.level === S.level ? "true" : "false")); }
 function paintShields(){
   const allOn = S.level > 0;
@@ -461,6 +474,7 @@ const ENGINES = [["ddg","DuckDuckGo","Private search, no tracking"],["brave","Br
 function paintSettings(){
   const s = S.set || {};
   document.querySelectorAll("[data-set]").forEach(i => i.checked = !!s[i.dataset.set]);
+  paintFit(s.fit);
   $("engines").innerHTML = ENGINES.map(e => `<label class="radio"><input type="radio" name="eng" value="${e[0]}" ${s.engine === e[0] ? "checked" : ""}><span class="tx"><b>${e[1]}</b>${e[2] ? `<small>${e[2]}</small>` : ""}</span></label>`).join("");
   paintLevels();
   const L = S.lists || {items: []};
@@ -476,7 +490,11 @@ function paintSettings(){
     anudeep: "About 42,000 ad server domains. About 1 MB.",
     agdns: "Extreme: AdGuard's DNS-level list of ad and tracker servers.", agtrack: "Extreme: web counters and analytics.", agsocial: "Extreme: like and share buttons and social trackers.",
     agcookies: "Extreme: hides cookie notices (the same as not accepting).", agpopups: "Extreme: newsletter and other pop-ups.", agappbanners: "Extreme: 'Open in app' banners.",
-    agother: "Extreme: other annoyances.", agwidgets: "Extreme: chat and other widgets."};
+    agother: "Extreme: other annoyances.", agwidgets: "Extreme: chat and other widgets.",
+    ubo: "Extreme+: uBlock Origin's own ad rules.", uboprivacy: "Extreme+: uBlock Origin's tracker rules.", ubobadware: "Extreme+: scam, fake-download and malware sites.",
+    uboquick: "Extreme+: fresh fixes for sites that changed this week.", ubounbreak: "Extreme+: exceptions that keep sites working.", uboannoy: "Extreme+: pop-ups, overlays and other annoyances.",
+    plowe: "Extreme+: a small, careful list of ad and tracking servers.", urlhaus: "Extreme+: web addresses that spread malware, updated often.",
+    bravefp: "Extreme+: Brave's list of ads served from a site's own servers.", braveunbreak: "Extreme+: Brave's exceptions that keep sites working."};
   $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">On · ${fmt(l.size)} new domains, ${new Date(l.at).toLocaleDateString()}</span>` : ""}</small></span>
     <span style="display:flex;flex-direction:column;gap:6px"><button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
   $("ver").textContent = S.version || "";
