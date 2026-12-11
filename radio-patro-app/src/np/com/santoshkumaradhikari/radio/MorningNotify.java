@@ -119,12 +119,14 @@ public final class MorningNotify {
             if (ev != null) big.append("\nआज: ").append(ev);
             else if (p.weekday(n) == 6) big.append("\nआज: शनिबार, साप्ताहिक बिदा");
             for (String m : myDays(c, p, n)) big.append("\n★ आज: ").append(m);
-            for (String s : DailyData.sait(c, p, n)) big.append("\n💍 आज ").append(s).append(" (नेपाल पञ्चाङ्ग निर्णायक विकास समिति)");
+            List<String> st = DailyData.sait(c, p, n);
+            for (String s : st) big.append("\n🪔 आज: ").append(s);
+            if (!st.isEmpty()) big.append(" (नेपाल पञ्चाङ्ग निर्णायक विकास समिति)");
             if (p.inRange(n + 1)) {
                 String tm = p.event(n + 1, true);
                 if (tm != null) big.append("\nभोलि: ").append(tm);
                 for (String m : myDays(c, p, n + 1)) big.append("\n★ भोलि: ").append(m);
-                for (String s : DailyData.sait(c, p, n + 1)) big.append("\n💍 भोलि ").append(s);
+                for (String s : DailyData.sait(c, p, n + 1)) big.append("\n🪔 भोलि: ").append(s);
             }
             List<Integer> up = p.upcoming(n + 2, 1);
             for (int k : up) if (k - n <= 10) big.append("\n").append(Patro.when(k - n)).append(": ").append(p.event(k, true));

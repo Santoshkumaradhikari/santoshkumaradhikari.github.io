@@ -66,7 +66,11 @@ public final class DailyData {
     /** "विनिमय दर (नेपाल राष्ट्र बैंक, 2026-12-10, खरिद): USD 147.76 · EUR 160.59 …" or null. */
     public static String forexText(Context c) {
         String js = prefs(c).getString("fx_json", null);
-        if (js == null) return null;
+        return js == null ? null : forexFrom(js);
+    }
+
+    /** Pure part of forexText(), testable off the phone. */
+    public static String forexFrom(String js) {
         try {
             org.json.JSONObject o = new org.json.JSONObject(js);
             org.json.JSONArray rs = o.optJSONArray("rates");
@@ -89,17 +93,23 @@ public final class DailyData {
         } catch (Throwable e) { return null; }
     }
 
-    /** Saait on day n from the official list: "विवाह", "व्रतबन्ध". */
+    /** Saait on day n from the official NPNS list, e.g. "विवाहको साइत", plus Dashain saait times. */
     public static List<String> sait(Context c, Patro p, int n) {
-        List<String> out = new ArrayList<String>();
         String js = prefs(c).getString("sait_json", null);
-        if (js == null || !p.inRange(n)) return out;
+        if (js == null || !p.inRange(n)) return new ArrayList<String>();
+        return saitFrom(js, p.bs(n));
+    }
+
+    /** Pure part of sait(): bs = {year, month, day}. Kept separate so it can be tested off the phone. */
+    public static List<String> saitFrom(String js, int[] bs) {
+        List<String> out = new ArrayList<String>();
         try {
-            int[] bs = p.bs(n);
             org.json.JSONObject years = new org.json.JSONObject(js).optJSONObject("years");
             org.json.JSONObject y = years == null ? null : years.optJSONObject(String.valueOf(bs[0]));
             if (y == null) return out;
-            String[][] kinds = {{"bibaha", "विवाहको साइत"}, {"bratabandha", "व्रतबन्धको साइत"}};
+            String[][] kinds = {{"bibaha", "विवाहको साइत"}, {"bratabandha", "व्रतबन्धको साइत"},
+                {"pasni", "पास्नीको साइत"}, {"nwagi", "न्वागीको साइत"}, {"grihapravesh", "गृह प्रवेशको साइत"},
+                {"jag", "जग राख्ने साइत"}, {"muthi", "मुठी लिने साइत"}, {"dokan", "दोकान खोल्ने साइत"}};
             for (String[] k : kinds) {
                 org.json.JSONArray a = y.optJSONArray(k[0]);
                 if (a == null) continue;
@@ -107,6 +117,13 @@ public final class DailyData {
                     org.json.JSONArray d = a.optJSONArray(i);
                     if (d != null && d.optInt(0, 0) == bs[1] && d.optInt(1, 0) == bs[2]) { out.add(k[1]); break; }
                 }
+            }
+            org.json.JSONArray dash = y.optJSONArray("dashain");
+            if (dash != null) for (int i = 0; i < dash.length(); i++) {
+                org.json.JSONObject o = dash.optJSONObject(i);
+                if (o == null || o.optInt("m", 0) != bs[1] || o.optInt("d", 0) != bs[2]) continue;
+                String t = o.optString("time_ne", "");
+                out.add(o.optString("ne", "") + (t.length() > 0 ? " · " + t : ""));
             }
         } catch (Throwable ignored) { }
         return out;
