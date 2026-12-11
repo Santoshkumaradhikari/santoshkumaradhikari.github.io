@@ -66,7 +66,7 @@ import java.util.Set;
  * private tabs keep no history or cache. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.6.0";
+    public static final String VERSION = "1.6.1";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -91,6 +91,10 @@ public class BrowserActivity extends Activity {
     int mediaW = 16, mediaH = 9;
     boolean inPip = false, askedNotif = false;
     long leftPipAt = 0;
+    long userPauseAt = 0;            // the last time you paused (notification, lock screen, floating window, headphones)
+    long resumeWindow = 0;           // auto-resume: at most 3 tries a minute
+    int resumes = 0, resumeNotes = 0;
+    boolean lockPending = false;     // the screen came back on while the floating window was open: ask for the PIN when it is opened full size
     boolean lowRam = false;
     AppLock lock;                    // PIN screen (first PIN 2047)
     boolean safeStart = false;
@@ -223,7 +227,9 @@ public class BrowserActivity extends Activity {
     protected void onStart() {
         super.onStart();
         visibleNow = true;
-        if (lock != null) lock.onStart();
+        boolean pipNow = inPip;
+        try { if (Build.VERSION.SDK_INT >= 24) pipNow = isInPictureInPictureMode(); } catch (Throwable ignored) { }
+        if (lock != null) { if (pipNow) lockPending = true; else lock.onStart(); }
     }
 
     @Override
@@ -242,9 +248,12 @@ public class BrowserActivity extends Activity {
         if (lock != null) lock.onStop();
         // The floating window was closed (swiped away or X): stop the video, as Android asks.
         // Not when the screen just turned off: then it keeps playing.
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        boolean screenOn = pm == null || pm.isInteractive();
-        if (leftPipAt > 0 && System.currentTimeMillis() - leftPipAt < 2000 && screenOn) mediaCmd("pause");
+        // Phones tell apps about the closed window and the screen in different orders, so wait a moment and look again.
+        if (leftPipAt > 0 && System.currentTimeMillis() - leftPipAt < 2000) {
+            content.postDelayed(new Runnable() { public void run() {
+                try { if (!visibleNow && !inPip && screenOn() && !lockedScreen()) mediaCmd("pause"); } catch (Throwable e) { problem("close floating window", e); }
+            } }, 800);
+        }
         leftPipAt = 0;
         // Not playing in the background: let the page know it is hidden, as normal
         if (mediaTab != null && mediaTab != audioTab && !(mediaPlaying && on("bg_play", true))) keep(mediaTab, false);
@@ -591,6 +600,47 @@ public class BrowserActivity extends Activity {
         } catch (Throwable e) { return false; }
     }
 
+    boolean screenOn() {
+        try { PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE); return pm == null || pm.isInteractive(); } catch (Throwable e) { return true; }
+    }
+
+    boolean lockedScreen() {
+        try { android.app.KeyguardManager k = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE); return k != null && k.isKeyguardLocked(); } catch (Throwable e) { return false; }
+    }
+
+    /** You are not looking at the full browser: floating window, another app, or the screen is off. */
+    boolean awayFromPage() { return inPip || !visibleNow || !screenOn(); }
+
+    /** A phone call is going on: never restart sound then. */
+    boolean inCall() {
+        try { android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE); return am != null && am.getMode() != android.media.AudioManager.MODE_NORMAL; } catch (Throwable e) { return false; }
+    }
+
+    /**
+     * The video stopped by itself while you were away (floating window, screen off, another app), and you did not press pause:
+     * some sites and some phones pause it then. Start it again, at most 3 times a minute.
+     */
+    void maybeResume(final Tab t) {
+        try {
+            if (!on("bg_play", true) || isFinishing()) return;
+            long now = System.currentTimeMillis();
+            if (now - userPauseAt < 3000 || !awayFromPage()) return;
+            if (now - resumeWindow > 60000) { resumeWindow = now; resumes = 0; }
+            if (resumes >= 3) return;
+            resumes++;
+            if (resumeNotes < 3) { resumeNotes++; CrashLog.note(this, "auto-resume: pip=" + inPip + " visible=" + visibleNow + " screen=" + screenOn() + " locked=" + lockedScreen()); }
+            content.postDelayed(new Runnable() { public void run() {
+                try {
+                    if (t != mediaTab || mediaPlaying || !tabs.contains(t)) return;
+                    if (System.currentTimeMillis() - userPauseAt < 3000 || !awayFromPage() || inCall()) return;
+                    keep(t, true);
+                    t.web.onResume();
+                    t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.play()", null);
+                } catch (Throwable e) { problem("auto-resume", e); }
+            } }, 450);
+        } catch (Throwable e) { problem("auto-resume", e); }
+    }
+
     /** Leaving the app (Home, another app, screen off) while something plays: keep it playing. */
     void bgOnLeave() {
         try {
@@ -648,6 +698,8 @@ public class BrowserActivity extends Activity {
         String[] p = s == null ? new String[0] : s.split(",");
         if (p.length < 5) return;
         boolean has = "1".equals(p[0]), playing = "1".equals(p[1]), video = "1".equals(p[2]);
+        boolean ended = p.length > 5 && "1".equals(p[5]);
+        boolean wasPlaying = t == mediaTab && mediaPlaying;
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
         if (!has) { if (t == mediaTab) mediaGone(t); return; }
@@ -667,6 +719,10 @@ public class BrowserActivity extends Activity {
             String site = t.host == null ? "" : Shields.site(t.host);
             MediaService.update(this, title == null || title.length() == 0 ? site : title, site, playing, visibleNow && !isFinishing());
         }
+        if (wasPlaying && !playing && !ended && bg) {
+            keep(t, true);                                         // stay "visible" while we look at why it stopped
+            maybeResume(t);
+        }
         updatePip();
     }
 
@@ -683,6 +739,7 @@ public class BrowserActivity extends Activity {
     /** A button in the notification, lock screen, headphones or floating window. */
     void mediaCmd(final String cmd) {
         ui(new Runnable() { public void run() {
+            if ("pause".equals(cmd) || "stop".equals(cmd) || ("toggle".equals(cmd) && mediaPlaying)) userPauseAt = System.currentTimeMillis();
             Tab t = mediaTab != null ? mediaTab : audioTab;
             if (t == null) { if ("stop".equals(cmd)) MediaService.stop(BrowserActivity.this); return; }
             String js = "play".equals(cmd) ? "play()" : "pause".equals(cmd) || "stop".equals(cmd) ? "pause()"
@@ -1357,6 +1414,7 @@ public class BrowserActivity extends Activity {
         } else {
             leftPipAt = System.currentTimeMillis();
             bar.setVisibility(View.VISIBLE);
+            if (lockPending && lock != null) { lockPending = false; lock.onStart(); }
             if (mediaTab != null) mediaTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(false)", null);
             updateBar();
         }
