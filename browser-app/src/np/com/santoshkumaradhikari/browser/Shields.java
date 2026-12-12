@@ -699,25 +699,67 @@ public final class Shields {
             "twclid", "ttclid", "li_fat_id", "_hsenc", "_hsmi", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv",
             "s_kwcid", "ef_id", "_openstat", "srsltid", "rdt_cid", "epik", "sc_click_id", "irclickid", "gad_source", "gad_campaignid", "mibextid", "gbraid_source", "mc_tc", "wickedid", "zanpid", "tt_campaignid", "vero_conv_id", "fb_action_ids", "fb_action_types", "fb_source", "li_click_id", "oly_enc_id", "s_cid", "gad_adgroupid"));
 
+    // Derived from Brave Software query-filter.json at 7642edefeeb43558d1044815a43551e11b96d5f7.
+    // MPL 2.0. Original data and license are included in the assets.
+    private static final Set<String> BRAVE_PARAMS = new HashSet<String>(java.util.Arrays.asList(
+            "__hsfp", "__hssc", "__hstc", "__s", "_bhlid", "_branch_match_id",
+            "_branch_referrer", "_gl", "_hsenc", "_openstat", "at_recipient_id", "at_recipient_list",
+            "bbeml", "bsft_clkid", "bsft_uid", "dclid", "et_rid", "fb_action_ids",
+            "fb_comment_id", "fbclid", "gclid", "guce_referrer", "guce_referrer_sig", "hsctatracking",
+            "irclickid", "mc_eid", "ml_subscriber", "ml_subscriber_hash", "msclkid", "mtm_cid",
+            "oft_c", "oft_ck", "oft_d", "oft_id", "oft_ids", "oft_k",
+            "oft_lk", "oft_sk", "oly_anon_id", "oly_enc_id", "pk_cid", "rb_clickid",
+            "s_cid", "sc_customer", "sc_eh", "sc_uid", "sfmc_activityid", "sfmc_id",
+            "sms_click", "sms_source", "sms_uph", "srsltid", "ss_email_id", "syclid",
+            "ttclid", "twclid", "unicorn_click_id", "vero_conv", "vero_id", "vgo_ee",
+            "wbraid", "wickedid", "yclid", "ymclid", "ysclid"));
+
+    private static boolean onHost(String host, String domain) {
+        return host.equals(domain) || host.endsWith("." + domain);
+    }
+
+    private static boolean siteTag(String host, String key) {
+        if (key.equals("si")) return onHost(host,"youtube.com") || host.equals("youtu.be");
+        if (key.equals("stkn")) return onHost(host,"instagram.com");
+        return (key.equals("ref_src") || key.equals("ref_url") ||
+                key.equals("a") || key.equals("s") || key.equals("t"))
+                && (onHost(host,"x.com") || onHost(host,"twitter.com"));
+    }
+
     /** Removes click-tracking tags (utm_*, fbclid, gclid ...) from a web address. Returns the same text if nothing changes. */
     public static String clean(String url) {
         if (url == null) return null;
         int q = url.indexOf('?');
         if (q < 0 || (url.indexOf('#') >= 0 && url.indexOf('#') < q)) return url;
+        String host;
+        try {
+            java.net.URI uri = new java.net.URI(url);
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getRawUserInfo() != null) return url;
+            host = uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        } catch (java.net.URISyntaxException invalid) { return url; }
         int hash = url.indexOf('#', q);
         String base = url.substring(0, q);
         String query = hash < 0 ? url.substring(q + 1) : url.substring(q + 1, hash);
         String frag = hash < 0 ? "" : url.substring(hash);
         StringBuilder keep = new StringBuilder();
         boolean changed = false;
-        for (String part : query.split("&")) {
-            if (part.length() == 0) continue;
+        boolean retained = false;
+        for (String part : query.split("&",-1)) {
             int eq = part.indexOf('=');
-            String key = (eq < 0 ? part : part.substring(0, eq)).toLowerCase();
+            String key;
+            try {
+                key = java.net.URLDecoder.decode(eq < 0 ? part : part.substring(0,eq), "UTF-8");
+            } catch (Exception malformed) { return url; }
+            String exact = key;
+            key = key.toLowerCase(java.util.Locale.ROOT);
             if (key.equals("x-amz-signature") || key.equals("signature") || key.equals("x-goog-signature")
-                    || key.equals("sig") || key.equals("oauth_signature")) return url;
-            if (key.startsWith("utm_") || TRACK.contains(key)) { changed = true; continue; }
-            if (keep.length() > 0) keep.append('&');
+                    || key.equals("sig") || key.equals("oauth_signature") || key.equals("x-amz-credential")
+                    || key.equals("x-goog-credential") || key.equals("access_token")
+                    || key.equals("id_token") || key.equals("code") || key.equals("state")) return url;
+            if (key.startsWith("utm_") || TRACK.contains(key) || BRAVE_PARAMS.contains(key) || siteTag(host,exact)) { changed = true; continue; }
+            if (retained) keep.append('&');
+            retained = true;
             keep.append(part);
         }
         if (!changed) return url;
