@@ -11,7 +11,7 @@ public final class Tab {
     public boolean home = true;          // showing the new-tab page
     public boolean desktop = false;
     public volatile String host;          // host of the page, used by Shields on the network thread
-    public volatile int blocked = 0;      // ads and trackers blocked on this page
+    final java.util.concurrent.atomic.AtomicInteger blocked = new java.util.concurrent.atomic.AtomicInteger();      // ads and trackers blocked on this page
     public String url = "";
     public String title = "";
     public boolean canBack, canFwd;

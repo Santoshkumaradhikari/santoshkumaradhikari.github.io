@@ -18,6 +18,21 @@ class Checks {
         } catch (IOException e) {check(!valid);}
     }
     public static void main(String[] args) throws Exception {
+        check(NavigationPolicy.webDownload("https://example.org:443/a%20b?x=1"));
+        check(NavigationPolicy.webDownload("http://localhost:8080/file"));
+        for (String bad : new String[]{null,"","https:","httpfile://example.org","https://example.org:65536","https://me@example.org/file","file:///a","blob:https://example.org/1"})
+            check(!NavigationPolicy.webDownload(bad));
+        check(NavigationPolicy.filename("a/b\\c").equals("a_b_c"));
+        check(NavigationPolicy.filename("..").equals("download"));
+        check(NavigationPolicy.filename("report\u202E.pdf").equals("report_.pdf"));
+        check(NavigationPolicy.filename("गीत.mp3").equals("गीत.mp3"));
+        check(NavigationPolicy.userNavigation(true,true,true));
+        check(!NavigationPolicy.userNavigation(true,false,true));
+        check(!NavigationPolicy.userNavigation(false,true,true));
+        check(!NavigationPolicy.userNavigation(true,true,false));
+        check(NavigationPolicy.external("MAILTO"));
+        check(!NavigationPolicy.external(null));
+        check(!NavigationPolicy.external("content"));
         for(int i=0;i<16;i++)check(MediaPolicy.autoPip((i&1)!=0,(i&2)!=0,(i&4)!=0,(i&8)!=0)==(i==15));
         for (String name : new String[]{"localhost","[::1]","10.0.0.1","192.168.0.2","172.16.0.1","172.31.255.255","PRINTER.local"})
             check(NavigationPolicy.localHost(name));

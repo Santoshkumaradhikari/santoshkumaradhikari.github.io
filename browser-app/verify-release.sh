@@ -4,19 +4,21 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bt="$ANDROID_HOME/build-tools/36.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-apk=browser/versions/nepal-browser-1.9.0-beta.8.apk
+apk=browser/versions/nepal-browser-1.9.0-beta.9.apk
 export PATH="$JAVA_HOME/bin:$PATH"
 mkdir "$out/classes" "$out/dex" "$out/tests"
 "$JAVA_HOME/bin/javac" --release 8 -cp "$platform" -d "$out/classes" $(find browser-app/src -name '*.java')
 "$JAVA_HOME/bin/jar" cf "$out/app.jar" -C "$out/classes" .
 "$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar"
 "$bt/aapt2" compile --dir browser-app/app/res -o "$out/res.zip"
-"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 26 --version-name 1.9.0-beta.8 -o "$out/app.apk" "$out/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 27 --version-name 1.9.0-beta.9 -o "$out/app.apk" "$out/res.zip"
 zip -qj "$out/app.apk" "$out/dex/classes.dex"
 cp="$out/classes:$JSON_JAR:$platform"
 javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
 java -cp "$out/tests:$cp" np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip
 node browser-app/tests/test-media.cjs
+node -e "new Function(require('fs').readFileSync('browser-app/app/assets/ui/panel.html','utf8').split('<script>')[1].split('</script>')[0])"
+cmp "$apk" browser/nepal-browser.apk
 "$bt/zipalign" -c 4 "$apk"
 "$bt/apksigner" verify --print-certs "$apk" > "$out/signer"
 grep -F 'certificate SHA-256 digest: 1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5' "$out/signer"

@@ -361,6 +361,7 @@ public final class Shields {
         if (!beginUpdate()) return -2;
         try {
             if (fetch(c,id) < 0) return -1;
+            prefs(c).edit().remove("removed_" + id).apply();
             reload(c);
             return count();
         } finally { busy = false; }
@@ -456,7 +457,7 @@ public final class Shields {
             java.util.List<String> want = new java.util.ArrayList<String>();
             long week = 7L * 24 * 3600 * 1000;
             for (String[] l : LISTS) {
-                if (tier(l) > upTo) continue;
+                if (tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
                 if (!have || (update && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
             }
@@ -473,10 +474,15 @@ public final class Shields {
 
     public interface Progress { void at(int done, int total); }
 
-    public static void remove(Context c, String id) {
-        if (list(id) == null) return;
-        file(c, id).delete();
-        reload(c);
+    public static boolean remove(Context c, String id) {
+        if (list(id) == null || !beginUpdate()) return false;
+        try {
+            File current = file(c, id);
+            if (current.exists() && !current.delete()) return false;
+            prefs(c).edit().putBoolean("removed_" + id, true).remove("at_" + id).apply();
+            reload(c);
+            return true;
+        } finally { busy = false; }
     }
 
     static synchronized void reload(Context c) {

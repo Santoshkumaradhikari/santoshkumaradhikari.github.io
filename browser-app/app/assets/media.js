@@ -293,8 +293,8 @@
           if (!i) m.currentTime = a;
           else {
             var prev = ranges.end(i-1);
-            if (t <= prev) m.currentTime = prev;
-            else if (t >= a) m.currentTime = a;
+            if (t < prev) m.currentTime = prev;
+            else if (t > a) m.currentTime = a;
             else m.currentTime = delta > 0 ? a : prev;
           }
           return;

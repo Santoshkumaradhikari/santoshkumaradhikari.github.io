@@ -34,6 +34,33 @@ final class NavigationPolicy {
                 || (first == 172 && second >= 16 && second <= 31);
     }
 
+    static boolean webDownload(String url) {
+        if (url == null) return false;
+        try {
+            java.net.URI uri = new java.net.URI(url);
+            return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getRawUserInfo() == null
+                    && uri.getPort() != 0 && uri.getPort() <= 65535;
+        } catch (java.net.URISyntaxException invalid) { return false; }
+    }
+
+    static String filename(String name) {
+        if (name == null) return "download";
+        String clean = name.replaceAll("[\\\\/\\p{Cc}\\p{Cf}]", "_").trim();
+        return clean.isEmpty() || clean.equals(".") || clean.equals("..") ? "download" : clean;
+    }
+
+    static boolean userNavigation(boolean main, boolean gesture, boolean selected) {
+        return main && gesture && selected;
+    }
+
+    static boolean external(String scheme) {
+        if (scheme == null) return false;
+        return scheme.equalsIgnoreCase("tel") || scheme.equalsIgnoreCase("mailto")
+                || scheme.equalsIgnoreCase("sms") || scheme.equalsIgnoreCase("geo")
+                || scheme.equalsIgnoreCase("market");
+    }
+
     static File archive(File directory, String url) {
         if (url == null || !url.startsWith("file:///")) return null;
         try {

@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.8";
+    public static final String VERSION = "1.9.0-beta.9";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -187,7 +187,8 @@ public class BrowserActivity extends Activity {
                 ? uri.normalizeScheme().toString() : null;
     }
 
-    long statBlocked, statPopups, statHttps, statParams;
+    final java.util.concurrent.atomic.AtomicLong statBlocked = new java.util.concurrent.atomic.AtomicLong();
+    long statPopups, statHttps, statParams;
     volatile int level = 1;              // Shields level, cached for the network thread
     final List<String[]> closed = new ArrayList<String[]>();   // recently closed tabs: url, title
     TextToSpeech tts;
@@ -226,11 +227,16 @@ public class BrowserActivity extends Activity {
         content = (FrameLayout) findViewById(id("content"));
         full = (FrameLayout) findViewById(id("full"));
         View.OnLayoutChangeListener resizePip = (view, l, top, r, b, oldL, oldTop, oldR, oldB) -> {
-            if (inPip && (r-l != oldR-oldL || b-top != oldB-oldTop)) refreshPipLayout();
+            if (inPip && (r-l != oldR-oldL || b-top != oldB-oldTop)) {
+                // A resize can arrive without a configuration callback.
+                pipPlayback.transition(android.os.SystemClock.elapsedRealtime());
+                refreshPipLayout();
+                if (!mediaPlaying && missingPlayer == null) recoverPipPlayback(pipTab);
+            }
         };
         content.addOnLayoutChangeListener(resizePip);
         full.addOnLayoutChangeListener(resizePip);
-        statBlocked = prefs().getLong("stat_blocked", 0);
+        statBlocked.set(prefs().getLong("stat_blocked", 0));
         statPopups = prefs().getLong("stat_popups", 0);
         statHttps = prefs().getLong("stat_https", 0);
         statParams = prefs().getLong("stat_params", 0);
@@ -325,7 +331,7 @@ public class BrowserActivity extends Activity {
         super.onPause();
         bgOnLeave();                         // still on screen: Android allows starting the media service now
         saveSession();
-        prefs().edit().putLong("stat_blocked", statBlocked).putLong("stat_popups", statPopups).putLong("stat_https", statHttps).putLong("stat_params", statParams).apply();
+        prefs().edit().putLong("stat_blocked", statBlocked.get()).putLong("stat_popups", statPopups).putLong("stat_https", statHttps).putLong("stat_params", statParams).apply();
         CookieManager.getInstance().flush();
     }
 
@@ -640,7 +646,8 @@ public class BrowserActivity extends Activity {
         t.web.stopLoading();
         t.url = "";
         t.title = "";
-        t.blocked = 0;
+        t.blocked.set(0);
+        t.trackerHits.set(0);
         t.web.loadUrl("about:blank");
         select(t);
     }
@@ -739,14 +746,14 @@ public class BrowserActivity extends Activity {
         t.upgradedFrom = null;
         if (on("strip_tracking", true) && address.startsWith("http")) {
             String c = Shields.clean(address);
-            if (!c.equals(address)) { statParams++; address = c; }
+            if (!c.equals(address)) { if (!t.priv) statParams++; address = c; }
         }
         if (address.startsWith("http://") && on("https_first", true)) {
             Uri u = Uri.parse(address);
             if (u.getHost() != null && !isLocal(u.getHost())) {
                 t.upgradedFrom = address;
                 address = "https://" + address.substring(7);
-                statHttps++;
+                if (!t.priv) statHttps++;
             }
         }
         address = NavigationPolicy.watchAddress(address,t.desktop);
@@ -1174,7 +1181,7 @@ public class BrowserActivity extends Activity {
             ui(new Runnable() { public void run() {
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxDone(" + failed + ")", null);
                 notifyPanel();
-                if (cur != null && !cur.home && !(mediaPlaying && cur == mediaTab)) cur.web.reload();
+                // Never reload whatever page happens to be active when a batch finishes.
             } });
         } }).start();
     }
@@ -1262,19 +1269,18 @@ public class BrowserActivity extends Activity {
 
     void openOutside(String u) {
         try {
-            Intent i;
             if (u.startsWith("intent:")) {
-                i = Intent.parseUri(u, Intent.URI_INTENT_SCHEME);
-                i.addCategory(Intent.CATEGORY_BROWSABLE);
-                i.setComponent(null);
-                i.setSelector(null);
-                try { startActivity(i); return; } catch (Exception e) {
-                    String fb = i.getStringExtra("browser_fallback_url");
-                    if (fb != null && fb.startsWith("http")) { go(fb); return; }
-                    throw e;
-                }
+                String fallback = Intent.parseUri(u, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url");
+                if (NavigationPolicy.webDownload(fallback)) { go(fallback); return; }
+                toast("No web link available");
+                return;
             }
-            i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            Uri link = Uri.parse(u);
+            if (!NavigationPolicy.external(link.getScheme())) {
+                toast("Unsupported app link");
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW, link);
             i.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(i);
         } catch (Exception e) {
@@ -1297,8 +1303,9 @@ public class BrowserActivity extends Activity {
         url.setHint(cur.priv ? "Private tab · search or address" : "Search or type an address");
         url.setTextColor(color(cur.priv ? "ink_private" : "ink"));
         url.setHintTextColor(color(cur.priv ? "muted_private" : "muted"));
-        count.setText(cur.blocked > 0 ? (cur.blocked > 99 ? "99+" : String.valueOf(cur.blocked)) : "");
-        count.setVisibility(cur.blocked > 0 ? View.VISIBLE : View.GONE);
+        int blocked = cur.blocked.get();
+        count.setText(blocked > 0 ? (blocked > 99 ? "99+" : String.valueOf(blocked)) : "");
+        count.setVisibility(blocked > 0 ? View.VISIBLE : View.GONE);
         if (!url.hasFocus()) showUrl();
     }
 
@@ -1357,7 +1364,11 @@ public class BrowserActivity extends Activity {
 
     class Client extends WebViewClient {
         final Tab t;
-        final Runnable countUi = new Runnable() { public void run() { if (t == cur) updateBar(); } };
+        final java.util.concurrent.atomic.AtomicBoolean countPending = new java.util.concurrent.atomic.AtomicBoolean();
+        final Runnable countUi = new Runnable() { public void run() {
+            countPending.set(false);
+            if (t == cur && !isDestroyed()) updateBar();
+        } };
         Client(Tab t) { this.t = t; }
 
         @Override
@@ -1382,7 +1393,7 @@ public class BrowserActivity extends Activity {
                 // Maximum: every rule of the downloaded filter lists, with their exceptions (so sites keep working)
                 Filters f = Filters.cur;
                 if (f.pageAllowed(page)) return null;
-                String url = r.getUrl().toString().toLowerCase();
+                String url = r.getUrl().toString().toLowerCase(java.util.Locale.ROOT);
                 if (block) block = !f.allowed(url, h, page, third);
                 else block = f.check(url, h, page, third) > 0;
                 if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
@@ -1395,23 +1406,23 @@ public class BrowserActivity extends Activity {
                 block = true;
             }
             if (!block) return null;
-            t.blocked++;
-            statBlocked++;
-            runOnUiThread(countUi);
+            t.blocked.incrementAndGet();
+            if (!t.priv) statBlocked.incrementAndGet();
+            if (countPending.compareAndSet(false,true)) runOnUiThread(countUi);
             return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
         }
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-            return handle(v, r.getUrl().toString(), r.isForMainFrame());
+            return handle(v, r.getUrl().toString(), r.isForMainFrame(), r.hasGesture());
         }
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, String u) {
-            return handle(v, u, true);
+            return handle(v, u, true, false);
         }
 
-        boolean handle(WebView v, String u, boolean main) {
+        boolean handle(WebView v, String u, boolean main, boolean gesture) {
             String low = u.toLowerCase();
             if (main && googleSignIn(u)) { signInHelp(t, u); return true; }
             if (main && (low.startsWith("http://") || low.startsWith("https://"))) {
@@ -1430,7 +1441,7 @@ public class BrowserActivity extends Activity {
             }
             if (low.startsWith("http:") || low.startsWith("https:") || low.startsWith("about:") || low.startsWith("data:")
                     || low.startsWith("blob:") || low.startsWith("javascript:")) return false;
-            openOutside(u);
+            if (NavigationPolicy.userNavigation(main, gesture, t == cur && v == t.web && !t.home)) openOutside(u);
             return true;
         }
 
@@ -1441,7 +1452,7 @@ public class BrowserActivity extends Activity {
             if (t.fileAccess && offlineArchive(u) == null) { t.fileAccess = false; v.getSettings().setAllowFileAccess(false); }   // saved page left: no file access
             detachPlayer(t);
             String h = Uri.parse(u).getHost();
-            if (h != null && !h.equals(t.host)) { t.blocked = 0; t.trackerHits.set(0); }
+            if (h != null && !h.equals(t.host)) { t.blocked.set(0); t.trackerHits.set(0); }
             t.host = h;
             t.url = u;
             t.mainError = false;
@@ -1551,7 +1562,7 @@ public class BrowserActivity extends Activity {
         @Override
         public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
             if (on("block_popups", true) && !gesture) {
-                statPopups++;
+                if (!t.priv) statPopups++;
                 toast("Pop-up blocked");
                 return false;
             }
@@ -2318,6 +2329,7 @@ public class BrowserActivity extends Activity {
     /** Saves the page on the phone to read later without internet (saves mobile data). */
     void saveOffline() {
         if (cur == null || cur.home) return;
+        if (cur.priv) { toast("Open a regular tab to save offline pages"); return; }
         final File dir = new File(getFilesDir(), "offline");
         dir.mkdirs();
         final String title = cur.title == null || cur.title.length() == 0 ? cur.url : cur.title;
@@ -2388,18 +2400,17 @@ public class BrowserActivity extends Activity {
     }
 
     void download(String u, String ua, String cd, String mime, String referer) {
-        if (!u.startsWith("http")) { toast("This kind of download cannot be saved"); return; }
+        if (!NavigationPolicy.webDownload(u)) { toast("This kind of download cannot be saved"); return; }
         if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29 && checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != 0) {
             requestPermissions(new String[]{"android.permission.WRITE_EXTERNAL_STORAGE"}, 3);
             toast("Allow storage, then tap the download again");
             return;
         }
         try {
-            String name = URLUtil.guessFileName(u, cd, mime);
+            String name = NavigationPolicy.filename(URLUtil.guessFileName(u, cd, mime));
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
             if (mime != null) r.setMimeType(mime);
-            String ck = CookieManager.getInstance().getCookie(u);
-            if (ck != null) r.addRequestHeader("Cookie", ck);
+            // DownloadManager handles redirects independently of the WebView cookie store.
             if (ua != null) r.addRequestHeader("User-Agent", ua);
             String origin = MediaPolicy.referrer(referer, u);
             if (origin != null) r.addRequestHeader("Referer", origin);
@@ -2458,13 +2469,13 @@ public class BrowserActivity extends Activity {
             b.append(",\"priv\":").append(t.priv).append(",\"home\":").append(t.home);
             b.append(",\"url\":").append(Store.q(t.home ? "" : t.url)).append(",\"title\":").append(Store.q(t.title));
             b.append(",\"host\":").append(Store.q(t.home ? "" : Shields.site(t.host)));
-            b.append(",\"blocked\":").append(t.blocked);
+            b.append(",\"blocked\":").append(t.blocked.get());
             b.append(",\"siteOn\":").append(t.host == null || Shields.onFor(this, t.host));
             b.append(",\"desktop\":").append(t.desktop).append(",\"canBack\":").append(t.canBack).append(",\"canFwd\":").append(t.canFwd);
             b.append(",\"bookmarked\":").append(!t.home && Store.has(this, "bookmarks.txt", t.url));
             b.append(",\"secure\":").append(t.url.startsWith("https://"));
         }
-        b.append(",\"stats\":{\"blocked\":").append(statBlocked).append(",\"popups\":").append(statPopups).append(",\"https\":").append(statHttps)
+        b.append(",\"stats\":{\"blocked\":").append(statBlocked.get()).append(",\"popups\":").append(statPopups).append(",\"https\":").append(statHttps)
                 .append(",\"params\":").append(statParams).append('}');
         b.append(",\"level\":").append(level);
         Filters fl = Filters.cur;
@@ -2653,7 +2664,7 @@ public class BrowserActivity extends Activity {
             ui(new Runnable() { public void run() {
                 if (cur == null || cur.host == null) return;
                 Shields.setSite(BrowserActivity.this, cur.host, onNow);
-                cur.blocked = 0; cur.trackerHits.set(0);
+                cur.blocked.set(0); cur.trackerHits.set(0);
                 cur.web.reload();
                 updateBar();
             } });
@@ -2667,7 +2678,7 @@ public class BrowserActivity extends Activity {
         }
 
         @JavascriptInterface public void resetStats() {
-            ui(new Runnable() { public void run() { statBlocked = 0; statPopups = 0; statHttps = 0; statParams = 0; notifyPanel(); } });
+            ui(new Runnable() { public void run() { statBlocked.set(0); statPopups = 0; statHttps = 0; statParams = 0; notifyPanel(); } });
         }
 
         @JavascriptInterface public void ctx(final String what, final boolean image) {
@@ -2724,7 +2735,7 @@ public class BrowserActivity extends Activity {
                 else if (old >= Shields.EXTREME && old != level) new Thread(new Runnable() { public void run() {
                     try { Shields.reload(BrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
                 } }).start();
-                if (cur != null && !cur.home) { cur.blocked = 0; cur.trackerHits.set(0); if (cur != mediaTab || !mediaPlaying) cur.web.reload(); }
+                if (cur != null && !cur.home) { cur.blocked.set(0); cur.trackerHits.set(0); if (cur != mediaTab && cur != fullTab) cur.web.reload(); }
                 updateBar();
             } });
         }
@@ -2740,8 +2751,11 @@ public class BrowserActivity extends Activity {
 
         @JavascriptInterface public void removeList(final String id) {
             new Thread(new Runnable() { public void run() {
-                Shields.remove(BrowserActivity.this, id);
-                ui(new Runnable() { public void run() { notifyPanel(); } });
+                final boolean removed = Shields.remove(BrowserActivity.this, id);
+                ui(new Runnable() { public void run() {
+                    if (!removed) toast("Could not remove list. Wait for updates and retry.");
+                    notifyPanel();
+                } });
             } }).start();
         }
 
