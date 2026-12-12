@@ -161,12 +161,16 @@ public final class Shields {
         int slash=url.indexOf('/',start+3);
         if(slash<0) return false;
         int q=url.indexOf('?',start+3);
-        if(q>=0 && q<slash) return false;
-        String path=url.substring(slash,q<0?url.length():q);
+        int fragment=url.indexOf('#',start+3);
+        int end=q<0 ? url.length() : q;
+        if(fragment>=0) end=Math.min(end,fragment);
+        if(end<=slash) return false;
+        if(url.charAt(end-1)=='/') end--;
+        String path=url.substring(slash,end);
         return path.endsWith("/ads/banner.js") || path.endsWith("/ads/loader.js")
             || path.endsWith("/ads/vast.xml") || path.endsWith("/ads/vmap.xml")
             || path.endsWith("/video-ads/vast") || path.endsWith("/gampad/ads")
-            || path.endsWith("/pagead/ads") || path.endsWith("/pagead/interaction/")
+            || path.endsWith("/pagead/ads") || path.endsWith("/pagead/interaction")
             || path.endsWith("/api/stats/ads") || path.endsWith("/adsbygoogle.js");
     }
     static boolean trackerMatch(long[] ids, String host, String base, boolean third) {
@@ -756,6 +760,8 @@ public final class Shields {
             if (key.equals("x-amz-signature") || key.equals("signature") || key.equals("x-goog-signature")
                     || key.equals("sig") || key.equals("oauth_signature") || key.equals("x-amz-credential")
                     || key.equals("x-goog-credential") || key.equals("access_token")
+                    || key.equals("oauth_token") || key.equals("refresh_token") || key.equals("response_type")
+                    || key.equals("redirect_uri") || key.equals("code_challenge")
                     || key.equals("id_token") || key.equals("code") || key.equals("state")) return url;
             if (key.startsWith("utm_") || TRACK.contains(key) || BRAVE_PARAMS.contains(key) || siteTag(host,exact)) { changed = true; continue; }
             if (retained) keep.append('&');

@@ -77,6 +77,9 @@ final class Filters {
     }
 
     // ---- network ----
+    // Separate indexes prevent earlier ordinary rules from hiding priority blocks.
+    final HashMap<String, ArrayList<Rule>> priorityHost = new HashMap<>();
+    final HashMap<String, ArrayList<Rule>> priorityTok = new HashMap<>();
     final HashMap<String, ArrayList<Rule>> blockHost = new HashMap<String, ArrayList<Rule>>();
     final HashMap<String, ArrayList<Rule>> blockTok = new HashMap<String, ArrayList<Rule>>();
     final HashMap<String, ArrayList<Rule>> allowHost = new HashMap<String, ArrayList<Rule>>();
@@ -132,7 +135,7 @@ final class Filters {
         int i = line.indexOf("##"), j = line.indexOf("#@#");
         boolean ex = j >= 0 && (i < 0 || j < i);
         int at = ex ? j : i;
-        String doms = line.substring(0, at).trim().toLowerCase();
+        String doms = line.substring(0, at).trim().toLowerCase(java.util.Locale.ROOT);
         String sel = line.substring(at + (ex ? 3 : 2)).trim();
         if (sel.length() == 0 || sel.startsWith("+js") || sel.startsWith("^") || sel.indexOf('{') >= 0 || sel.indexOf('}') >= 0) return;
         for (String p : PROCEDURAL) if (sel.indexOf(p) >= 0) return;
@@ -172,7 +175,7 @@ final class Filters {
         int dollar = line.lastIndexOf('$');
         if (dollar >= 0 && !(line.startsWith("/") && line.endsWith("/"))) {
             String o = line.substring(dollar + 1);
-            if (o.matches("[A-Za-z0-9~,=|._*/:-]+")) { opts = o.toLowerCase(); pat = line.substring(0, dollar); }
+            if (o.matches("[A-Za-z0-9~,=|._*/:-]+")) { opts = o.toLowerCase(java.util.Locale.ROOT); pat = line.substring(0, dollar); }
         }
         if (pat.length()>1 && pat.startsWith("/") && pat.endsWith("/")) {
             pat=simplePattern(pat);
@@ -213,7 +216,7 @@ final class Filters {
         if (host) pat = pat.substring(2); else if (start) pat = pat.substring(1);
         boolean end = pat.endsWith("|");
         if (end) pat = pat.substring(0, pat.length() - 1);
-        pat = pat.toLowerCase();
+        pat = pat.toLowerCase(java.util.Locale.ROOT);
         if ((doc || hide) && (types!=0 || exclude!=0 || party!=0)) return;
         if (ex && (doc || hide)) {
             HashSet<String> to = doc ? docAllow : noGeneric;
@@ -230,11 +233,11 @@ final class Filters {
         Rule r = new Rule(p, host, start, end, party, inc, exc, important);
         r.types=types; r.exclude=exclude;
         String key = host ? hostKey(pat) : null;
-        if (key != null) put(ex ? allowHost : blockHost, key, r);
+        if (key != null) put(ex ? allowHost : important ? priorityHost : blockHost, key, r);
         else {
             String tok = token(pat, host || start, end);
             if (tok == null) return;
-            put(ex ? allowTok : blockTok, tok, r);
+            put(ex ? allowTok : important ? priorityTok : blockTok, tok, r);
         }
         network++;
     }
@@ -296,16 +299,22 @@ final class Filters {
     /** 1 = block, -1 = an exception rule allows it, 0 = no rule. url must be lower case. */
     int check(String url, String host, String page, boolean thirdParty) {return check(url,host,page,thirdParty,0);}
     int check(String url, String host, String page, boolean thirdParty, int kind) {
+        if (priority(url,host,page,thirdParty,kind)) return 1;
         Rule b = find(blockHost, blockTok, url, host, page, thirdParty,kind);
         if (b == null && !(kind==IMAGE && Shields.has(pixels,host))) return 0;
-        if (b!=null && b.important) return 1;
         return find(allowHost, allowTok, url, host, page, thirdParty,kind) != null ? -1 : 1;
     }
 
     /** True when an exception rule allows this request (used to unblock a domain-list match). */
     boolean allowed(String url, String host, String page, boolean thirdParty) {return allowed(url,host,page,thirdParty,0);}
     boolean allowed(String url, String host, String page, boolean thirdParty, int kind) {
-        return find(allowHost, allowTok, url, host, page, thirdParty,kind) != null;
+        return find(allowHost, allowTok, url, host, page, thirdParty,kind) != null
+                && !priority(url,host,page,thirdParty,kind);
+    }
+
+    private boolean priority(String url,String host,String page,boolean thirdParty,int kind) {
+        return (!priorityHost.isEmpty() || !priorityTok.isEmpty())
+                && find(priorityHost,priorityTok,url,host,page,thirdParty,kind)!=null;
     }
 
     /** True when the site has an "allow everything here" exception. */

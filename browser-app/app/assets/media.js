@@ -32,7 +32,7 @@
     document[method]('freeze',suppress,true);
     if (!enabled) saved = null;
   }
-  var events = ['play','playing','loadeddata','canplay','pause','ended','loadedmetadata','emptied','resize','ratechange'];
+  var events = ['play','playing','loadeddata','canplay','pause','ended','error','loadedmetadata','emptied','resize','ratechange'];
   function active(m) { return !m.paused && !m.ended; }
   function video(m) { return m && m.tagName === 'VIDEO' && m.videoWidth > 0; }
   function youtube() {
@@ -192,11 +192,11 @@
     '#movie_player.ad-interrupting,.html5-video-player.ad-interrupting,'+
     '#player-container-id.ad-showing,#player-container-id.ad-interrupting,ytm-player.ad-showing,ytm-player.ad-interrupting,'+
     '#movie_player[is-ad="true"],ytm-player[is-ad="true"],#player-container-id[is-ad="true"],'+
-    '#shorts-player.ad-showing,#shorts-player.ad-interrupting,ytm-reel-item-renderer[is-active][is-ad],ytd-reel-video-renderer[is-active][is-ad]';
+    '#shorts-player.ad-showing,#shorts-player.ad-interrupting,ytm-reel-item-renderer[is-active][is-ad]:not([is-ad="false"]),ytd-reel-video-renderer[is-active][is-ad]:not([is-ad="false"])';
   // Keep controls and the real timeline intact. The CSS stops matching immediately
   // when the player drops its ad marker, even if timeupdate has stopped.
   function adStyle(on) {
-    var css=on ? 'html body video.__nbAdVideo.__nbAdVideo{filter:brightness(0)!important;transition:none!important}' : '';
+    var css=on && netflix() ? 'html body video.__nbAdVideo.__nbAdVideo{filter:brightness(0)!important;transition:none!important}' : '';
     if (on) adSelector.split(',').forEach(function(selector) {
       css+='html body '+selector+' video.__nbAdVideo{filter:brightness(0)!important;transition:none!important}'+
         'html body '+selector+' > .__nbBreak{display:block!important;visibility:visible!important;'+
@@ -269,7 +269,7 @@
   }
   function syncAd(m) {
     if (!muteAds || !(youtube() || netflix())) {expiredMedia=null;watchPlayer(null);releaseAd();return;}
-    var valid=m && m.tagName==='VIDEO' && !m.ended && !m.error && m.closest && document.contains(m);
+    var valid=m && m.tagName==='VIDEO' && m.readyState!==0 && !m.ended && !m.error && m.closest && document.contains(m);
     var showing=valid && (netflix() ? netflixBreak(m) : m.closest(adSelector));
     if(showing && showing.getAttribute && showing.getAttribute('is-ad')==='false') showing=null;
     if (!showing || expiredMedia!==m) expiredMedia=null;
@@ -536,7 +536,11 @@
     if (pipRequested) send();
   }
   function resumePip() {
-    if (deliberate || !pipRequested || best() !== pinned || candidates().some(active)) return;
+    if (deliberate || !pipRequested || !pinned || best() !== pinned) return;
+    // Use the same muted-preview policy as successor(). Audible competitors win.
+    if (candidates().some(function(m) {
+      return m!==pinned && active(m) && !(video(m) && m.muted && !pinned.muted);
+    })) return;
     if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || pinned.seeking || !pinned.paused) return;
     // Let YouTube update its own playback state on single-video watch players.
     // Fall back to HTML media on subsequent attempts or unsupported players.
@@ -575,6 +579,9 @@
   });
   events.forEach(function (event) {
     document.addEventListener(event,function (e) {
+      if (event==='error' && (!e || !e.target || e.target.tagName!=='VIDEO')) return;
+      if ((event==='emptied' || event==='error' || event==='ended') && e && e.target===adMedia)
+        releaseAd();
       if (event==='playing' || event==='loadeddata' || event==='canplay') onReady(event,e);
       if (event === 'pause' && e && e.target === (pinned || best()) && Date.now()-lastInput < 750)
         deliberate = true;
