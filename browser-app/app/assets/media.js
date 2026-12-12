@@ -153,32 +153,79 @@
   }
   document.addEventListener('timeupdate',function(e){
     if (muteAds && e.target && e.target.tagName==='VIDEO' &&
-        (e.target===adMedia || !adMedia || !document.contains(adMedia))) syncAd(e.target);
+        (e.target===adMedia || !adMedia || !document.contains(adMedia)) &&
+        (adMedia || !adObserver || (e.target.closest && e.target.closest(adSelector)))) syncAd(e.target);
     if (skipAvailable) skipAvailableAd(e);
     if (markers.length) skipSponsor(e);
   },true);
   var muteAds=false, adMedia=null, mutedByBrowser=false;
+  var observedPlayer=null, adObserver=null, adLabel=null;
+  var adSelector='#movie_player.ad-showing,.html5-video-player.ad-showing,'+
+    '#movie_player.ad-interrupting,.html5-video-player.ad-interrupting';
+  // Keep controls and the real timeline intact. The CSS stops matching immediately
+  // when the player drops its ad marker, even if timeupdate has stopped.
+  function adStyle(on) {
+    var css='';
+    if (on) adSelector.split(',').forEach(function(selector) {
+      css+='html body '+selector+' video{filter:brightness(0)!important;transition:none!important}'+
+        'html body '+selector+' > .__nbBreak{display:block!important;visibility:visible!important;'+
+        'position:absolute!important;top:22%!important;left:50%!important;transform:translateX(-50%)!important;'+
+        'background:#1c2332!important;color:#f1f5ff!important;font:500 13px/1.4 sans-serif!important;'+
+        'padding:6px 12px!important;border-radius:16px!important;white-space:nowrap!important;'+
+        'pointer-events:none!important;z-index:2147483647!important}';
+    });
+    style('__nbBreakCSS',css);
+  }
   function releaseAd() {
-    if (adMedia && mutedByBrowser && adMedia.muted) adMedia.muted=false;
+    var old=adMedia, restore=mutedByBrowser;
     adMedia=null;
     mutedByBrowser=false;
+    if (adLabel && adLabel.parentNode) adLabel.parentNode.removeChild(adLabel);
+    adLabel=null;
+    if (old && restore && old.muted) old.muted=false;
+  }
+  function watchPlayer(player) {
+    if (observedPlayer===player) return;
+    if (adObserver) adObserver.disconnect();
+    observedPlayer=player;
+    adObserver=null;
+    if (!player || !player.classList || !window.MutationObserver) return;
+    adObserver=new window.MutationObserver(function(){
+      if (muteAds && observedPlayer===player) syncAd(best());
+    });
+    adObserver.observe(player,{attributes:true,attributeFilter:['class']});
   }
   function syncAd(m) {
-    if (!muteAds || !youtube()) {releaseAd();return;}
-    var showing=m && m.tagName==='VIDEO' && !m.ended && !m.error && m.closest &&
-      m.closest('#movie_player.ad-showing,.html5-video-player.ad-showing,#movie_player.ad-interrupting');
-    if (adMedia && (adMedia!==m || !showing)) releaseAd();
+    if (!muteAds || !youtube()) {watchPlayer(null);releaseAd();return;}
+    var valid=m && m.tagName==='VIDEO' && !m.ended && !m.error && m.closest && document.contains(m);
+    var showing=valid && m.closest(adSelector);
+    var player=showing || (valid && m.closest('#movie_player,.html5-video-player')) || null;
+    if (adMedia && (adMedia!==m || !showing || observedPlayer!==player)) releaseAd();
+    watchPlayer(player);
     if (!showing || adMedia===m) return;
     adMedia=m;
     mutedByBrowser=!m.muted;
     if(mutedByBrowser) m.muted=true;
+    if (showing.appendChild) {
+      adLabel=document.createElement('span');
+      adLabel.className='__nbBreak';
+      adLabel.textContent='Ad break · waiting for video';
+      adLabel.style.display='none';
+      showing.appendChild(adLabel);
+    }
   }
   document.addEventListener('volumechange',function(e) {
     if(e.target===adMedia && !adMedia.muted) mutedByBrowser=false;
   },true);
-  document.addEventListener('pagehide',releaseAd,true);
+  document.addEventListener('pagehide',function(){watchPlayer(null); releaseAd();},true);
+  document.addEventListener('pageshow',function(){if(muteAds) syncAd(best());},true);
+  document.addEventListener('playing',function(e){
+    if(muteAds && e.target && e.target.tagName==='VIDEO' && e.target.closest && e.target.closest(adSelector))
+      syncAd(e.target);
+  },true);
   function cards(enabled, useSkip, useMute) {
     muteAds=!!useMute && youtube();
+    adStyle(muteAds);
     syncAd(muteAds ? best() : null);
     skipAvailable = !!useSkip && youtube();
     if (!youtube()) return;
@@ -186,7 +233,10 @@
       'ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,'+
       'ytm-promoted-sparkles-web-renderer,ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,'+
       'ytd-display-ad-renderer,ytm-display-ad-renderer,ytd-companion-slot-renderer,'+
-      'ytm-companion-ad-renderer,ytd-banner-promo-renderer,#masthead-ad{display:none!important}' : '');
+      'ytm-companion-ad-renderer,ytd-banner-promo-renderer,#masthead-ad,'+
+      'ytd-promoted-video-renderer,ytm-promoted-video-renderer,ytd-promoted-sparkles-text-search-renderer,'+
+      'ytm-promoted-sparkles-text-search-renderer,ytd-search-pyv-renderer,ytd-video-masthead-ad-v3-renderer,'+
+      '.ytp-ad-image-overlay,.ytp-ad-text-overlay{display:none!important}' : '');
   }
 
   // Adapted from SmartTube's SponsorBlockController (MIT, assets/SmartTube-LICENSE.txt).

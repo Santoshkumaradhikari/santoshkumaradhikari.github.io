@@ -4,7 +4,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bt="$ANDROID_HOME/build-tools/36.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-apk=browser/versions/nepal-browser-1.9.0-beta.12.apk
+apk=browser/versions/nepal-browser-1.9.0-beta.13.apk
 export PATH="$JAVA_HOME/bin:$PATH"
 bash browser-app/webkit.sh "$out"
 ANDROID_HOME="${platform%/platforms/*}" bash browser-app/native-engine.sh "$out"
@@ -13,7 +13,7 @@ mkdir "$out/classes" "$out/dex" "$out/tests"
 "$JAVA_HOME/bin/jar" cf "$out/app.jar" -C "$out/classes" .
 "$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar" "$out/webkit.jar" "$out/engine.jar"
 "$bt/aapt2" compile --dir browser-app/app/res -o "$out/res.zip"
-"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 30 --version-name 1.9.0-beta.12 -o "$out/app.apk" "$out/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 31 --version-name 1.9.0-beta.13 -o "$out/app.apk" "$out/res.zip"
 zip -qj "$out/app.apk" "$out/dex/classes.dex"
 cp="$out/classes:$out/engine.jar:$JSON_JAR:$platform"
 javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
@@ -27,6 +27,12 @@ grep -F 'certificate SHA-256 digest: 1d0655e2b2e940ce23a5794670561392816230f751d
 python3 - "$apk" "$out/app.apk" <<'PY'
 import sys, zipfile, hashlib, pathlib
 signed, built = map(zipfile.ZipFile,sys.argv[1:])
+import re
+activity = next(pathlib.Path('browser-app/src').rglob('BrowserActivity.java')).read_text()
+keys = re.findall(r'"(\w+)"',activity.split('String[] keys = {"strip_tracking"')[1].split('};')[0])
+defaults = re.findall(r'true|false',activity.split('boolean[] defs = {')[1].split('};')[0])
+if len(keys)+1 != len(defaults) or keys[-1]!='yt_mute' or defaults[-1]!='true' or 'on("yt_mute",true)' not in activity:
+    sys.exit("YouTube mute setting defaults do not match")
 extras = {"META-INF/NEPALFM.SF","META-INF/NEPALFM.RSA","META-INF/MANIFEST.MF"}
 if signed.testzip() or len(signed.namelist()) != len(set(signed.namelist())):
     sys.exit("Invalid signed archive")

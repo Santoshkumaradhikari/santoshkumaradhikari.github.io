@@ -162,6 +162,7 @@ api.pip(true);v.seeking=true;v.paused=true;api.resumePip();check(v.paused);
 v.paused=false;v.seeking=false;api.pip(false);
 ctx.window.location.protocol='https:';ctx.window.location.search='?v=abcdefghijk';
 api.cards(true);check(styles.__nbAdCards.textContent.includes('ytm-ad-slot-renderer'));
+check(styles.__nbAdCards.textContent.includes('ytp-ad-image-overlay') && !styles.__nbAdCards.textContent.includes('skip-button'));
 api.cards(false);check(!styles.__nbAdCards.textContent);
 v.duration=60;v.currentTime=5;v.seekable={length:1,start:()=>0,end:()=>60};
 const tick=()=>events.timeupdate({target:v});
@@ -189,6 +190,39 @@ showingAd=false;tick();showingAd=true;tick();check(v.muted);
 api.cards(false,false,false);check(!v.muted);
 api.cards(false,false,true);check(v.muted);events.pagehide();check(!v.muted);
 api.cards(false,false,false);v.closest=realClosest;
+// Model a player class transition while playback time is frozen.
+const beforeCreate=doc.createElement;
+let playerClassChanged=null, statusLabel=null, disconnects=0;
+ctx.window.MutationObserver=class{
+  constructor(cb){playerClassChanged=cb;}
+  observe(target,opts){check(target===playerBox && opts.attributes && opts.attributeFilter[0]==='class');}
+  disconnect(){disconnects++;}
+};
+const playerBox={...node('DIV',body),appendChild(n){n.parentNode=this;statusLabel=n;},
+  removeChild(n){check(n===statusLabel);statusLabel=null;n.parentNode=null;}};
+doc.createElement=tag=>({...node(tag),style:{}});
+v.closest=s=>s.includes('ad-showing')?(showingAd?playerBox:null):s.includes('#movie_player')?playerBox:null;
+showingAd=false;v.muted=false;v.paused=true;
+const startTime=v.currentTime;
+api.cards(true,false,true);
+check(!v.muted && !statusLabel && !!playerClassChanged);
+check(styles.__nbBreakCSS.textContent.includes('#movie_player.ad-showing video{filter:brightness(0)'));
+check(styles.__nbBreakCSS.textContent.includes('pointer-events:none'));
+showingAd=true;playerClassChanged();
+check(v.muted && statusLabel.textContent.includes('Ad break') && v.paused);
+const firstLabel=statusLabel;
+playerClassChanged();check(statusLabel===firstLabel);
+showingAd=false;playerClassChanged();
+check(!statusLabel && !v.muted && v.paused && v.currentTime===startTime);
+showingAd=true;playerClassChanged();api.cards(false,false,false);
+check(!statusLabel && !v.muted && !styles.__nbBreakCSS.textContent && disconnects===1);
+v.muted=true;api.cards(true,false,true);events.pagehide();
+check(v.muted && !statusLabel);
+events.pageshow();check(v.muted && statusLabel);
+api.cards(false,false,false);check(v.muted && !statusLabel);
+delete ctx.window.MutationObserver;doc.createElement=beforeCreate;
+v.muted=false;v.paused=false;v.closest=realClosest;
+
 api.sponsors('abcdefghijk',[[5,10,60],[9,12,60],[21,25,60]]);
 v.seeking=true;tick();check(v.currentTime===5);v.seeking=false;
 v.paused=true;tick();check(v.currentTime===5);v.paused=false;

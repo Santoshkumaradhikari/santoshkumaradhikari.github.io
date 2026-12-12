@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.12";
+    public static final String VERSION = "1.9.0-beta.13";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -982,7 +982,7 @@ public class BrowserActivity extends Activity {
         boolean shields = protectedPage(t);
         boolean cards = shields && on("yt_cards",true);
         boolean skip = shields && t == cur && hasWindowFocus() && !inPip && on("yt_skip",false);
-        boolean mute = shields && on("yt_mute",false);
+        boolean mute = shields && on("yt_mute",true);
         t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cards("+cards+","+skip+","+mute+")",null);
         String id = eligibleVideo(t);
         if (id != null && id.equals(t.sponsorId)) return;
@@ -2685,7 +2685,7 @@ public class BrowserActivity extends Activity {
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "yt_mute"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, false};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
