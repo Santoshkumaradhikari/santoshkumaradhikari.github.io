@@ -114,26 +114,32 @@
       headerObserver.observe(document,{childList:true,subtree:true});
     }
   }
-  function setFit(mode) {
+  var nativeFull = false, sized = null, zoom = 1, sizeRequested = false;
+  function setFit(mode, factor, full) {
+    sizeRequested = true;
     fit = mode;
+    if (typeof full === 'boolean') nativeFull = full;
+    zoom = mode === 'custom' && isFinite(factor) ? Math.max(0.5,Math.min(4,factor)) :
+      mode === 'zoom' ? 1.25 : mode === 'zoom2' ? 1.5 : 1;
     var m = best();
-    Array.prototype.forEach.call(document.querySelectorAll('video.__nbfit'), function (v) {
-      v.classList.remove('__nbfit');
-    });
-    var scale = mode === 'zoom' ? 1.25 : mode === 'zoom2' ? 1.5 : 1;
+    var expanded = nativeFull || document.fullscreenElement || document.webkitFullscreenElement;
+    if (sized && (m !== sized || pinned || !video(m))) sized.classList.remove('__nbfit');
+    sized = !pinned && video(m) ? m : null;
     var type = mode === 'crop' ? 'cover' : mode === 'stretch' ? 'fill' : 'contain';
     if (pinned) {
       style('__nbfitcss','');
       layout();
-    } else if (video(m) && mode !== 'fit') {
-      m.classList.add('__nbfit');
-      style('__nbfitcss', 'html body video.__nbfit.__nbfit{object-fit:'+type+'!important;'+
-        (pinned || document.fullscreenElement || document.webkitFullscreenElement ?
-          'width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;' : '')+
-        'transform:scale('+scale+')!important;transform-origin:center!important}');
+    } else if (sized) {
+      sized.classList.add('__nbfit');
+      style('__nbfitcss','html body video.__nbfit.__nbfit{object-fit:'+type+'!important;object-position:center!important;'+
+        (expanded ? 'width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;left:0!important;top:0!important;margin:0!important;' : '')+
+        'transform:scale('+zoom+')!important;transform-origin:center!important;transition:none!important}');
     } else style('__nbfitcss','');
     return mode;
   }
+  function refreshSize() { if (sizeRequested) setFit(fit,zoom); }
+  document.addEventListener('fullscreenchange',refreshSize,true);
+  document.addEventListener('webkitfullscreenchange',refreshSize,true);
   // Android can move or resize PiP while the page retains its desktop layout viewport.
   // Keep the original media element attached, and size it to the visible rectangle.
   var parents = [], watching = false;
@@ -148,7 +154,7 @@
       'left:'+x+'px!important;top:'+y+'px!important;width:'+width+'px!important;height:'+height+'px!important;' :
       'left:0!important;top:0!important;width:100vw!important;height:100vh!important;';
     var type = fit === 'crop' ? 'cover' : fit === 'stretch' ? 'fill' : 'contain';
-    var scale = fit === 'zoom' ? 1.25 : fit === 'zoom2' ? 1.5 : 1;
+    var scale = zoom;
     style('__nbpipcss','html.__nbpip,html.__nbpip body{overflow:hidden!important;background:#000!important}'+
       'html.__nbpip body *:not(.__nbparent):not(.__nbpipv){visibility:hidden!important}'+
       'html.__nbpip .__nbparent{visibility:visible!important;transform:none!important;filter:none!important;contain:none!important;'+
@@ -201,7 +207,7 @@
       document.documentElement.classList.add('__nbpip');
     }
     watch(!!pinned);
-    setFit(fit);
+    setFit(fit,zoom);
     return !on || !!pinned;
   }
   function resumePip() {
@@ -213,6 +219,7 @@
     pending = false;
     if (pipRequested && (!pinned || best() !== pinned || !intact())) pip(true);
     var m = best();
+    if (!pinned && sizeRequested && video(m) && (m !== sized || !m.classList.contains('__nbfit'))) refreshSize();
     if (m && active(m)) deliberate = false;
     background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,

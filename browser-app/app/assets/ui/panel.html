@@ -197,7 +197,8 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <label class="row"><span class="tx"><b>Shields for this site</b><small>Blocks ads, trackers and pop-ups here. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
     <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>ads and trackers blocked on this page</small></span></div>
   </div>
-  <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button></div></details></div>
+  <div class="card" id="trackerReport" hidden></div>
+  <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button><button data-level="6"><b>Pro Max</b><small>Extreme+ and selected Ghostery TrackerDB advertising and analytics filters for third-party requests. Downloads lists from providers. Some sites may break.</small></button></div></details></div>
   <p class="note" id="shMax" hidden></p>
   <p class="note" id="shAllOff" hidden>Shields are off for all sites. Choose Standard to turn them on.</p>
   <div class="list"><button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>All Shields settings</button></div>
@@ -244,7 +245,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <h2>Shields</h2>
     <div class="card">
       <div class="row" style="padding-bottom:0"><span class="tx"><b>Shields level</b><small>Maximum and higher can refresh missing or week-old lists on unmetered startup. Unsupported request types and regex rules are skipped. Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks.</small></span></div><div class="row" id="maxNote" style="padding-top:0"><span class="tx"><small><b>Maximum</b> downloads 10 free block lists from their makers (about 25 MB once, then updated each week on Wi-Fi) and hides the ad boxes they name. <b>Extreme</b> adds 8 more AdGuard lists (about 15 MB more: trackers, social widgets, cookie notices, pop-ups, app banners), blocks other companies' servers named like ads (ads., pagead., tracker.) and always hides ad boxes. <b>Extreme+</b> adds the 10 lists that uBlock Origin (the ad blocker most people use in Firefox) and Brave use: uBlock filters (ads, privacy, badware, quick fixes, unbreak, annoyances), Peter Lowe's list, the URLhaus malware list and Brave's own lists (about 10 MB more), and also blocks the site's own servers named like ads. Rules that need scripts inside pages are not used. Ads that come inside a video itself (for example YouTube video ads) can still play: Nepal Browser does not change how YouTube's player works.</small></span></div>
-      <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button></div>
+      <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button><button data-level="6"><b>Pro Max</b><small>Extreme+ and selected Ghostery TrackerDB advertising and analytics filters for third-party requests. Downloads lists from providers. Some sites may break.</small></button></div>
       <label class="row"><span class="tx"><b>Hide empty ad boxes</b><small>Removes leftover ad spaces from pages. Off by default in Standard (it changes how pages look); always on in Aggressive.</small></span><span class="sw"><input type="checkbox" data-set="cosmetic"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block pop-ups</b><small>New windows open only when you tap something.</small></span><span class="sw"><input type="checkbox" data-set="block_popups"><i></i></span></label>
       <div class="row"><span class="tx"><b>Block lists</b><small id="listInfo"></small></span></div>
@@ -276,6 +277,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
         <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
       <label class="row"><span class="tx"><b>Download button on videos</b><small>A round ⬇ button appears over a page whose video is a plain file that can be saved (as in Aloha and Opera). Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on streamed videos. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
       <label class="row"><span class="tx"><b>Turn wide videos sideways in full screen</b><small>A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright.</small></span><span class="sw"><input type="checkbox" data-set="auto_rotate"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Pinch to zoom video</b><small>In full screen, spread two fingers to enlarge or pinch to shrink (50–400%). Tap the percentage to reset to Fit. Hold any size button to reset. Custom zoom ends when you leave full screen.</small></span><span class="sw"><input type="checkbox" data-set="pinch_video"><i></i></span></label>
       <label class="row"><span class="tx"><b>Swipe for brightness and volume</b><small>In a full-screen video, swipe up or down on the left side for brightness, on the right side for volume. Tap the video for the speed, save and size buttons.</small></span><span class="sw"><input type="checkbox" data-set="gestures"><i></i></span></label>
       <label class="row"><span class="tx"><b>Keep playing in the background</b><small>Videos and music keep playing when you switch to another tab, open another app or turn the screen off, with buttons in the notification and on the lock screen.</small></span><span class="sw"><input type="checkbox" data-set="bg_play"><i></i></span></label>
       <label class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery.</small></span><span class="sw"><input type="checkbox" id="sBat" aria-label="Battery saver"><i></i></span></label>
@@ -332,6 +334,7 @@ Nepal Browser (code, design, icon, texts) © 2026 Santosh Adhikari. Free to use;
 · Raymond Hill and the uBlock Origin contributors, <i>uBlock filters</i> (Ads, Privacy, Badware risks, Quick fixes, Unbreak, Annoyances) (Extreme+) – GPL-3.0<br>
 · Peter Lowe, <i>Ad and tracking server list</i> (pgl.yoyo.org) (Extreme+)<br>
 · malware-filter project, <i>Online Malicious URL Blocklist</i>, from abuse.ch URLhaus data (Extreme+)<br>
+· Ghostery TrackerDB (github.com/ghostery/trackerdb), CC BY-NC-SA 4.0, downloaded separately. Local category and domain selection. No affiliation.<br>
 · Brave Software, <i>first-party</i> and <i>unbreak</i> lists (github.com/brave/adblock-lists) (Extreme+) – MPL-2.0<br>
 · EasyList project, <i>IndianList</i> (Indian languages and Nepali)<br>
 · HaGeZi, <i>Multi PRO</i> DNS blocklist – GPL-3.0<br>
@@ -389,15 +392,15 @@ const UI = {
     else if (n < 0) alertNote("Could not download that list. Check your internet and try again.");
   },
   maxProgress(done, total){
-    const t = `Maximum: downloading block lists ${done} of ${total}…`;
+    const t = `Shields: downloading block lists ${done} of ${total}…`;
     const a = $("listInfo"); if (a) a.textContent = t;
     const b = $("shMax"); if (b) { b.hidden = false; b.textContent = t; }
   },
   maxDone(failed){
     UI.refresh();
-    const t = failed === -2 ? "An update is already running." : failed === -3 ? "No lists needed updating." : failed ? `Maximum is on. ${failed} list(s) could not be downloaded; tap Download next to them to try again.` : "Maximum is on. All block lists are ready.";
+    const t = failed === -2 ? "An update is already running." : failed === -3 ? "No lists needed updating." : failed ? `Shields update. ${failed} list(s) could not be downloaded; tap Download next to them to try again.` : "Shields update. All block lists are ready.";
     const b = $("shMax"); if (b) { b.hidden = false; b.textContent = t; }
-    if (failed) alertNote(t);
+    if (failed && failed !== -3) alertNote(t);
   }
 };
 window.UI = UI;
@@ -449,7 +452,7 @@ function paintMenu(){
 const FITNAME = {fit: "Fit", crop: "Crop", stretch: "Stretch", zoom: "Zoom 125%", zoom2: "Zoom 150%"};
 function paintFit(f){ f = FITNAME[f] ? f : "fit"; document.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fit === f ? "true" : "false")); const t = document.getElementById("fitTxt"); if (t) t.textContent = FITNAME[f]; }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-fit]"); if (!b) return; try { NB.videoFit(b.dataset.fit); } catch(err){} if (window.S && S.set) S.set.fit = b.dataset.fit; paintFit(b.dataset.fit); });
-const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+"];
+const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+", "Pro Max"];
 function paintLevels(){ document.querySelectorAll("[data-level]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.level === S.level ? "true" : "false")); }
 function paintShields(){
   const allOn = S.level > 0;
@@ -458,6 +461,8 @@ function paintShields(){
   $("shSecure").innerHTML = !S.url ? "" : S.secure ? '<span class="ok">🔒 Secure connection (https)</span>' : "⚠ Not secure (http)";
   $("shSite").checked = !!S.siteOn && allOn; $("shSite").disabled = !S.host || !allOn;
   $("shNum").textContent = S.blocked || 0;
+  $("trackerReport").hidden = S.level !== 6;
+  $("trackerReport").textContent = S.trackerCount ? fmt(S.trackerCount)+" TrackerDB domains loaded · "+(S.trackerHits||0)+" matching blocked requests on this site, included in total." : "TrackerDB is not loaded. Check downloads in Settings.";
   $("shBig").classList.toggle("off", !(S.siteOn && allOn));
   $("shAllOff").hidden = !!allOn;
 }
@@ -499,6 +504,7 @@ function paintSettings(){
   const L = S.lists || {items: []};
   $("listInfo").textContent = `Built-in list: ${L.builtin || 0} domains. Total now ${fmt(L.total || 0)} domains` + (L.rules ? `, ${fmt(L.rules)} ad address rules and ${fmt(L.hide)} ad-box rules (used at Maximum).` : ".") + (L.busy ? " Downloading…" : "");
   const DESC = {easylist: "The main ad-blocking list, used by most ad blockers worldwide. About 2 MB.",
+    trackerdb: "Pro Max only. Ghostery TrackerDB via GitHub. Selected third-party ad and analytics rules. Non-commercial use, CC BY-NC-SA 4.0.",
     easyprivacy: "Blocks tracking and spying scripts. About 2 MB.",
     adguard: "AdGuard's main ad list, for sites in many countries. About 3 MB.",
     adguardmobile: "Ads made for phones and mobile sites. Small.",
@@ -508,13 +514,13 @@ function paintSettings(){
     adaway: "Ad servers, from the AdAway app. Small.",
     anudeep: "About 42,000 ad server domains. About 1 MB.",
     agdns: "Extreme: AdGuard's DNS-level list of ad and tracker servers.", agtrack: "Extreme: web counters and analytics.", agsocial: "Extreme: like and share buttons and social trackers.",
-    agcookies: "Extreme: hides cookie notices (the same as not accepting).", agpopups: "Extreme: newsletter and other pop-ups.", agappbanners: "Extreme: 'Open in app' banners.",
+    agcookies: "Extreme: hides cookie notices without registering a consent choice.", agpopups: "Extreme: newsletter and other pop-ups.", agappbanners: "Extreme: 'Open in app' banners.",
     agother: "Extreme: other annoyances.", agwidgets: "Extreme: chat and other widgets.",
     ubo: "Extreme+: uBlock Origin's own ad rules.", uboprivacy: "Extreme+: uBlock Origin's tracker rules.", ubobadware: "Extreme+: scam, fake-download and malware sites.",
     uboquick: "Extreme+: fresh fixes for sites that changed this week.", ubounbreak: "Extreme+: exceptions that keep sites working.", uboannoy: "Extreme+: pop-ups, overlays and other annoyances.",
     plowe: "Extreme+: a small, careful list of ad and tracking servers.", urlhaus: "Extreme+: web addresses that spread malware, updated often.",
     bravefp: "Extreme+: Brave's list of ads served from a site's own servers.", braveunbreak: "Extreme+: Brave's exceptions that keep sites working."};
-  $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">On · ${fmt(l.size)} new domains, ${new Date(l.at).toLocaleDateString()}</span>` : ""}</small></span>
+  $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} loaded domains, ${new Date(l.at).toLocaleDateString()}</span>` : ""}</small></span>
     <span style="display:flex;flex-direction:column;gap:6px"><button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
   $("ver").textContent = S.version || "";
   $("zoom").value = s.zoom || 100; $("zoomVal").textContent = (s.zoom || 100) + "%";

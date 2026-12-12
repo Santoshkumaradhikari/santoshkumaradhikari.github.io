@@ -3,7 +3,7 @@ const source=fs.readFileSync('browser-app/app/assets/media.js','utf8');
 let nodes=[],observer,timer,events={},states=[],styles={};
 function node(tag,parentElement){
  const classList=new Set();
- classList.remove=classList.delete;
+ classList.remove=classList.delete;classList.contains=classList.has;
  return {tagName:tag,parentElement,nodeType:1,classList,querySelector:()=>null};
 }
 const root=node('HTML'),body=node('BODY',root),parent=node('DIV',body);
@@ -32,7 +32,16 @@ nodes.push(next);check(api.best()===v);
 nodes=[next];observer([{removedNodes:[v],addedNodes:[next]}]);timer();
 check(next.classList.has('__nbpipv')&&!v.classList.has('__nbpipv'));
 api.pip(false);check(!parent.classList.has('__nbparent')&&!root.classList.has('__nbpip'));
-api.fit('fit');check(!styles.__nbfitcss || styles.__nbfitcss.textContent==='');
+const fitCSS=()=>styles.__nbfitcss.textContent;
+api.fit('fit',1,true);check(fitCSS().includes('object-fit:contain') && fitCSS().includes('scale(1)') && fitCSS().includes('width:100%'));
+api.fit('crop');check(fitCSS().includes('object-fit:cover'));
+api.fit('stretch');check(fitCSS().includes('object-fit:fill'));
+api.fit('custom',2.3);check(fitCSS().includes('scale(2.3)'));
+api.pip(true);check(styles.__nbpipcss.textContent.includes('scale(2.3)'));
+api.pip(false);check(fitCSS().includes('scale(2.3)'));
+api.fit('custom',20);check(fitCSS().includes('scale(4)'));
+api.fit('custom',0);check(fitCSS().includes('scale(0.5)'));
+api.fit('fit',1,false);check(!fitCSS().includes('width:100%') && !fitCSS().includes('scale(2.3)'));
 for (const url of ['blob:abc','https://x/a.m3u8','https://x/stream?b=.mp4','https://x/x.mpd','https://x/stream']){next.currentSrc=url;check(api.src()==='')}
 nodes=[{...next,tagName:'AUDIO',currentSrc:'https://x/a.mp4'}];check(!api.pip(true));check(api.src()==='');
 nodes=[];events.emptied();timer();check(states.at(-1)==='0,0,0,0,0,0,0,1');

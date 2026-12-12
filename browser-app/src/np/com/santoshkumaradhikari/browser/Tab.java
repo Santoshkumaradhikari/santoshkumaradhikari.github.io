@@ -5,6 +5,7 @@ import android.webkit.WebView;
 /** One browser tab. Fields are read by the page panel, so they are kept up to date on the UI thread. */
 public final class Tab {
     String mediaId = java.util.UUID.randomUUID().toString();
+    final java.util.concurrent.atomic.AtomicInteger trackerHits = new java.util.concurrent.atomic.AtomicInteger();
     public WebView web;
     public boolean priv;
     public boolean home = true;          // showing the new-tab page

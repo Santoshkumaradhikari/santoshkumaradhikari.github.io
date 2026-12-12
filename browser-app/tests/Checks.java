@@ -30,6 +30,29 @@ class Checks {
             CrashLog.install(null);
             check(handler != previous && handler == Thread.getDefaultUncaughtExceptionHandler());
         } finally { Thread.setDefaultUncaughtExceptionHandler(previous); }
+        check(VideoSize.limit(.3f)==.5f && VideoSize.limit(7f)==4f);
+        check(VideoSize.limit(Float.NaN)==1f && VideoSize.limit(1.55f)==1.55f);
+        check(VideoSize.factor("zoom")==1.25f && VideoSize.factor("zoom2")==1.5f);
+        check(Shields.tier(Shields.list("trackerdb"))==6);
+        String prefix = "! trackerdb_id:test trackerdb_category:";
+        String sample = prefix+"advertising trackerdb_filter\n||ads.example.org^$3p\n"
+                +prefix+"site_analytics trackerdb_filter\n||stats.example.org^\n"
+                +prefix+"advertising trackerdb_domain\n||example.org^\n"
+                +prefix+"audio_video_player trackerdb_filter\n||video.example.org^\n"
+                +prefix+"advertising trackerdb_filter\n||cdn.example.org/a.js\n";
+        long[] ids = Shields.parseTrackers(new ByteArrayInputStream(sample.getBytes("UTF-8")));
+        check(ids.length==2);
+        check(Shields.trackerMatch(ids,"sub.ads.example.org","example.org",true));
+        check(!Shields.trackerMatch(ids,"ads.example.org","example.org",false));
+        check(!Shields.trackerMatch(ids,"video.example.org","example.org",true));
+        check(Shields.clean("https://a.org/?v=5&rdt_cid=x#ok").equals("https://a.org/?v=5#ok"));
+        for (String untouched : new String[]{"https://a.org/?utm_a=x&sig=1","https://a.org/#route?utm_a=x"})
+            check(Shields.clean(untouched).equals(untouched));
+        if (args.length>1) {
+            int n = Shields.parseTrackers(new FileInputStream(args[1])).length;
+            check(n>=100);
+            System.out.println(n+" eligible TrackerDB domains");
+        }
         SiteDomains.load(new FileInputStream("browser-app/app/assets/public_suffix_list.dat"));
         for (String h : new String[]{"example.com.np","example.co.uk","example.github.io","www.ck","a.b.ck"})
             check(h.equals(SiteDomains.base("x."+h+".")));

@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.5";
+    public static final String VERSION = "1.9.0-beta.6";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -233,6 +233,7 @@ public class BrowserActivity extends Activity {
         statParams = prefs().getLong("stat_params", 0);
         level = Shields.level(this);
         videoFit = prefs().getString("video_fit", "fit");
+        videoZoom = VideoSize.factor(videoFit);
         placeBar();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
         try {
@@ -1179,7 +1180,7 @@ public class BrowserActivity extends Activity {
             ui(new Runnable() { public void run() {
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxDone(" + failed + ")", null);
                 notifyPanel();
-                if (cur != null && !cur.home) cur.web.reload();
+                if (cur != null && !cur.home && !(mediaPlaying && cur == mediaTab)) cur.web.reload();
             } });
         } }).start();
     }
@@ -1379,7 +1380,8 @@ public class BrowserActivity extends Activity {
             h = h.toLowerCase();
             page = page.toLowerCase();
             String site = base(page);
-            boolean third = !base(h).equals(site);
+            String requestSite = base(h);
+            boolean third = !requestSite.equals(site);
             // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
             boolean block = third ? Shields.isBlocked(h) : level >= 2 && Shields.isBlocked(h, site);
             if (level >= Shields.MAXIMUM) {
@@ -1392,6 +1394,11 @@ public class BrowserActivity extends Activity {
                 if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
                 // Extreme+: also the site's own servers named like ads or trackers (ads.example.com on example.com), as Brave's aggressive mode
                 if (!block && level >= Shields.EXTREME_PLUS && !third && !h.equals(page) && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
+            }
+            if (level >= Shields.PRO && Shields.trackerMatch(Shields.trackers,h,requestSite,third)
+                    && !Filters.cur.allowed(r.getUrl().toString().toLowerCase(java.util.Locale.ROOT),h,page,true)) {
+                t.trackerHits.incrementAndGet();
+                block = true;
             }
             if (!block) return null;
             t.blocked++;
@@ -1440,7 +1447,7 @@ public class BrowserActivity extends Activity {
             if (t.fileAccess && offlineArchive(u) == null) { t.fileAccess = false; v.getSettings().setAllowFileAccess(false); }   // saved page left: no file access
             detachPlayer(t);
             String h = Uri.parse(u).getHost();
-            if (h != null && !h.equals(t.host)) t.blocked = 0;
+            if (h != null && !h.equals(t.host)) { t.blocked = 0; t.trackerHits.set(0); }
             t.host = h;
             t.url = u;
             t.mainError = false;
@@ -1599,6 +1606,7 @@ public class BrowserActivity extends Activity {
                 fitFrame = null;
                 full.addView(view);
             }
+            applyFit(t);
             applyFitSoon(t);
             // A wide video turns to landscape by itself (as Chrome and Samsung Internet do); a tall one (Shorts, Reels) stays upright
             if (!inPip && on("auto_rotate", true) && t == mediaTab && mediaW > mediaH && mediaH > 0) {
@@ -1619,10 +1627,17 @@ public class BrowserActivity extends Activity {
     void exitFullscreen() {
         if (customView == null) return;
         if (fullBar != null) fullBar.removeCallbacks(hideFit);
+        customView.setScaleX(1f);
+        customView.setScaleY(1f);
         if (fitFrame != null) { fitFrame.removeView(customView); full.removeView(fitFrame); fitFrame = null; fitBtn = null; fullBar = null; speedBtn = null; dlFullBtn = null; gestureTip = null; }
         else full.removeView(customView);
         if (!inPip) try { setRequestedOrientation(-1); } catch (Throwable ignored) { }
         resetBrightness();
+        content.removeCallbacks(drawZoom);
+        if ("custom".equals(videoFit)) {
+            videoFit = prefs().getString("video_fit","fit");
+            videoZoom = VideoSize.factor(videoFit);
+        }
         if (fullTab != null) applyFitSoon(fullTab);
         fullTab = null;
         full.setVisibility(View.GONE);
@@ -1750,9 +1765,41 @@ public class BrowserActivity extends Activity {
     static class TouchFrame extends FrameLayout {
         float x0, y0, start;
         int mode = 0;                   // 0 not yet decided, 1 brightness, 2 volume, -1 left to the page
-        TouchFrame(android.content.Context c) { super(c); }
+        boolean pinching;
+        final android.view.ScaleGestureDetector detector;
+        TouchFrame(android.content.Context c) {
+            super(c);
+            detector = new android.view.ScaleGestureDetector(c, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScale(android.view.ScaleGestureDetector detector) {
+                    BrowserActivity b = (BrowserActivity)getContext();
+                    if (pinching && !b.inPip && b.fitFrame == TouchFrame.this)
+                        b.pinchVideo(detector.getScaleFactor());
+                    return true;
+                }
+            });
+            detector.setQuickScaleEnabled(false);
+        }
         @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
             try { BrowserActivity b = inst; if (b != null) b.showFitButton(); } catch (Throwable ignored) { }
+            BrowserActivity owner = (BrowserActivity)getContext();
+            int action = e.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) pinching = false;
+            if (!pinching && e.getPointerCount() >= 2 && !owner.inPip && owner.on("pinch_video",true)) {
+                android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
+                cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                mode = -1;
+                pinching = true;
+            }
+            if (pinching || action == android.view.MotionEvent.ACTION_DOWN) detector.onTouchEvent(e);
+            if (pinching) {
+                if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    pinching = false;
+                    owner.hideGestureTip();
+                }
+                return true;
+            }
             return super.dispatchTouchEvent(e);
         }
         @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
@@ -1887,6 +1934,7 @@ public class BrowserActivity extends Activity {
         dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
         fullBar.addView(dlFullBtn);
         fitBtn = pill("⤢ " + fitName(), "Video size", new View.OnClickListener() { public void onClick(View v) { cycleFit(); } });
+        fitBtn.setOnLongClickListener(v -> { setFit("fit"); toast("Fit restored"); return true; });
         fullBar.addView(fitBtn);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
         lp.topMargin = (int) (16 * d);
@@ -1923,12 +1971,37 @@ public class BrowserActivity extends Activity {
     }
 
     int fitIndex() { for (int i = 0; i < FIT.length; i++) if (FIT[i].equals(videoFit)) return i; return 0; }
-    String fitName() { return FIT_NAME[fitIndex()]; }
+    float videoZoom = 1f;
+    String fitName() { return "custom".equals(videoFit) ? Math.round(videoZoom*100)+"%" : FIT_NAME[fitIndex()]; }
+
+    final Runnable drawZoom = () -> {
+        if (fullTab != null && !inPip) applyFit(fullTab);
+    };
+    void pinchVideo(float factor) {
+        videoZoom = VideoSize.limit(videoZoom * factor);
+        videoFit = "custom";
+        gestureTip(fitName());
+        if (fitBtn != null) fitBtn.setText("⤢ " + fitName());
+        content.removeCallbacks(drawZoom);
+        content.postOnAnimation(drawZoom);
+    }
 
     /** The size the video is shown at, on the page that has it. */
     void applyFit(Tab t) {
         if (t == null || t.web == null || !tabs.contains(t) || t.home) return;
-        try { t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.fit&&__nbMedia.fit(" + Store.q(videoFit) + ")", null); } catch (Throwable ignored) { }
+        final View surface = t == fullTab ? customView : null;
+        final float factor = videoZoom;
+        try {
+            t.web.evaluateJavascript("(function(){var m=window.__nbMedia;if(!m)return false;m.fit("
+                    + Store.q(videoFit) + "," + factor + "," + (surface != null)
+                    + ");var v=m.best();return !!(v&&v.videoWidth)})()", result -> {
+                if (surface == null || surface != customView || t != fullTab || inPip || factor != videoZoom) return;
+                // Embedded players may expose only an Android custom view. Never scale both layers.
+                float nativeScale = "true".equals(result) ? 1f : factor;
+                surface.setScaleX(nativeScale);
+                surface.setScaleY(nativeScale);
+            });
+        } catch (RuntimeException ignored) { }
     }
 
     /** Pages change the video's place when it goes full screen, so wait a moment (and once more) before sizing it. */
@@ -1941,6 +2014,7 @@ public class BrowserActivity extends Activity {
         boolean ok = false;
         for (String f : FIT) if (f.equals(mode)) ok = true;
         videoFit = ok ? mode : "fit";
+        videoZoom = VideoSize.factor(videoFit);
         prefs().edit().putString("video_fit", videoFit).apply();
         Tab t = fullTab != null ? fullTab : cur;
         applyFit(t);
@@ -1950,13 +2024,14 @@ public class BrowserActivity extends Activity {
 
     /** Fit → Crop → Stretch → Zoom 125% → Zoom 150% → Fit */
     void cycleFit() {
-        setFit(FIT[(fitIndex() + 1) % FIT.length]);
+        setFit("custom".equals(videoFit) ? "fit" : FIT[(fitIndex() + 1) % FIT.length]);
         toast(FIT_TIP[fitIndex()]);
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
+        if (fullTab != null) applyFitSoon(fullTab);
         if (inPip) {
             pipPlayback.transition(android.os.SystemClock.elapsedRealtime());
             refreshPipLayout();
@@ -2107,6 +2182,7 @@ public class BrowserActivity extends Activity {
             closeGeneration++;
             pipTab = customView != null ? fullTab : cur;
             leftPipAt = 0;
+            if (customView != null) { customView.setScaleX(1f); customView.setScaleY(1f); }
             if (fullBar != null) fullBar.setVisibility(View.GONE);
             if (gestureTip != null) gestureTip.setVisibility(View.GONE);
             hidePanel();
@@ -2363,6 +2439,8 @@ public class BrowserActivity extends Activity {
                 .append(",\"params\":").append(statParams).append('}');
         b.append(",\"level\":").append(level);
         Filters fl = Filters.cur;
+        b.append(",\"trackerHits\":").append(t == null || t.home ? 0 : t.trackerHits.get());
+        b.append(",\"trackerCount\":").append(Shields.trackers.length);
         b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"total\":").append(Shields.count())
                 .append(",\"rules\":").append(fl.network).append(",\"hide\":").append(fl.cosmetic).append(",\"busy\":").append(Shields.busy)
                 .append(",\"items\":[");
@@ -2375,9 +2453,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2554,7 +2632,7 @@ public class BrowserActivity extends Activity {
             ui(new Runnable() { public void run() {
                 if (cur == null || cur.host == null) return;
                 Shields.setSite(BrowserActivity.this, cur.host, onNow);
-                cur.blocked = 0;
+                cur.blocked = 0; cur.trackerHits.set(0);
                 cur.web.reload();
                 updateBar();
             } });
@@ -2619,13 +2697,13 @@ public class BrowserActivity extends Activity {
         @JavascriptInterface public void setLevel(final int lv) {
             ui(new Runnable() { public void run() {
                 int old = level;
-                level = Math.max(0, Math.min(Shields.EXTREME_PLUS, lv));
+                level = Math.max(0, Math.min(Shields.PRO, lv));
                 prefs().edit().putInt("level", level).apply();
                 if (level >= Shields.MAXIMUM) getAllLists(old != level && Math.max(old, level) >= Shields.EXTREME);
                 else if (old >= Shields.EXTREME && old != level) new Thread(new Runnable() { public void run() {
                     try { Shields.reload(BrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
                 } }).start();
-                if (cur != null && !cur.home) { cur.blocked = 0; cur.web.reload(); }
+                if (cur != null && !cur.home) { cur.blocked = 0; cur.trackerHits.set(0); if (cur != mediaTab || !mediaPlaying) cur.web.reload(); }
                 updateBar();
             } });
         }

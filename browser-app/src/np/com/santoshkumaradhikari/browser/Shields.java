@@ -61,11 +61,51 @@ public final class Shields {
             {"urlhaus", "Online Malicious URL Blocklist (URLhaus)", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-ag-online.txt", "malware-filter project, data from abuse.ch URLhaus", "abp", "xp"},
             {"bravefp", "Brave – first-party ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt", "MPL-2.0", "abp", "xp"},
             {"braveunbreak", "Brave – Unbreak", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", "MPL-2.0", "abp", "xp"},
+            {"trackerdb", "Ghostery TrackerDB", "https://github.com/ghostery/trackerdb/releases/latest/download/trackerdb.txt", "CC BY-NC-SA 4.0", "trackerdb", "pro"},
     };
-    public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5;
+    public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5, PRO = 6;
+    static volatile long[] trackers = new long[0];
+
+    // Ownership records alone do not establish tracking. Require an explicit filter.
+    static long[] parseTrackers(InputStream stream) throws IOException {
+        Fp ids = new Fp();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(stream,"UTF-8"))) {
+            String line;
+            boolean eligible = false;
+            while ((line = in.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("!")) {
+                    eligible = line.endsWith(" trackerdb_filter") &&
+                        (line.contains(" trackerdb_category:advertising ") ||
+                         line.contains(" trackerdb_category:site_analytics ") ||
+                         line.contains(" trackerdb_category:pornvertising "));
+                    continue;
+                }
+                if (!eligible) continue;
+                eligible = false;
+                if (line.endsWith("$3p")) line = line.substring(0,line.length()-3);
+                if (!line.startsWith("||") || !line.endsWith("^") || line.length()>258) continue;
+                String host = domainOf(line);
+                if (host!=null && line.equals("||"+host+"^")) ids.add(fp(host));
+            }
+        }
+        return ids.done();
+    }
+
+    static boolean trackerMatch(long[] ids, String host, String base, boolean third) {
+        if (!third || ids.length==0 || base.isEmpty()) return false;
+        while (true) {
+            if (has(ids,host)) return true;
+            if (host.equals(base)) return false;
+            int dot = host.indexOf('.');
+            if (dot<0) return false;
+            host=host.substring(dot+1);
+        }
+    }
 
     /** The lowest Shields level that uses this list: 3 Maximum, 4 Extreme ("x"), 5 Extreme+ ("xp"). */
     static int tier(String[] l) {
+        if (l.length > 5 && "pro".equals(l[5])) return PRO;
         if (l.length > 5 && "xp".equals(l[5])) return EXTREME_PLUS;
         if (l.length > 5 && "x".equals(l[5])) return EXTREME;
         return MAXIMUM;
@@ -99,7 +139,7 @@ public final class Shields {
             + "[id^='taboola-'],[id*='-taboola'],.taboola,[data-ad-slot],[data-ad-unit],amp-ad,amp-embed[type='taboola']"
             + "{display:none!important}";
 
-    /** CSS that hides common cookie-consent pop-ups (Aggressive level). Hiding one is the same as not accepting. */
+    /** CSS that hides common cookie-consent pop-ups (Aggressive level). Hiding a prompt expresses no consent decision. */
     public static final String COOKIE_CSS = "#onetrust-banner-sdk,#onetrust-consent-sdk,.onetrust-pc-dark-filter,#CybotCookiebotDialog,"
             + "#CybotCookiebotDialogBodyUnderlay,.qc-cmp2-container,#qc-cmp2-container,.cc-window,.cc-banner,#cookie-law-info-bar,"
             + "#cookie-notice,.cmplz-cookiebanner,#usercentrics-root,.fc-consent-root,[id^='sp_message_container'],"
@@ -118,7 +158,7 @@ public final class Shields {
     /** 0 Off, 1 Standard, 2 Aggressive, 3 Maximum. Version 1.0 had an on/off switch called "shields". */
     public static int level(Context c) {
         SharedPreferences p = prefs(c);
-        return Math.max(0, Math.min(EXTREME_PLUS, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
+        return Math.max(0, Math.min(PRO, p.getInt("level", p.getBoolean("shields", true) ? 1 : 0)));
     }
 
     /** Growable list of domain fingerprints, sorted and de-duplicated at the end. */
@@ -152,10 +192,18 @@ public final class Shields {
         if (old.exists()) old.renameTo(file(c, "steven"));
         boolean rulesOk = true;
         int lv = level(c);
+        long[] extra = new long[0];
         for (String[] l : LISTS) {
             File fi = file(c, l[0]);
             if (!fi.exists()) continue;
             if (tier(l) >= EXTREME && tier(l) > lv) continue;            // Extreme and Extreme+ lists only at their own level
+            if ("trackerdb".equals(l[0])) {
+                try {
+                    extra = parseTrackers(new FileInputStream(fi));
+                    sz.put(l[0],extra.length);
+                } catch (IOException ignored) { }
+                continue;
+            }
             try { sz.put(l[0], read(new FileInputStream(fi), f, "abp".equals(l[4]) && rulesOk ? fl : null)); }
             catch (OutOfMemoryError oom) {
                 // Phone with little memory: keep the domain lists, drop the extra Maximum rules
@@ -167,6 +215,7 @@ public final class Shields {
         }
         long[] d;
         try { d = f.done(); } catch (OutOfMemoryError oom) { d = dom; CrashLog.note(c, "not enough memory to update the block lists"); }
+        trackers = extra;
         dom = d;
         Filters.cur = rulesOk ? fl : new Filters();
         synchronized (sizes) { sizes.clear(); sizes.putAll(sz); }
@@ -376,7 +425,10 @@ public final class Shields {
                 }
                 o.getFD().sync();
             }
-            if (total < 2000 || !validList(new FileInputStream(tmp),"abp".equals(l[4]))) return -1;
+            if (total < 2000) return -1;
+            if ("trackerdb".equals(id)) {
+                if (parseTrackers(new FileInputStream(tmp)).length < 100) return -1;
+            } else if (!validList(new FileInputStream(tmp),"abp".equals(l[4]))) return -1;
             File dest = file(c, id);
             if (!tmp.renameTo(dest)) { tmp.delete(); return -1; }
             prefs(c).edit().putLong("at_" + id, System.currentTimeMillis()).apply();
@@ -441,13 +493,13 @@ public final class Shields {
     static final Set<String> TRACK = new HashSet<String>(java.util.Arrays.asList(
             "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_eid", "mc_cid", "yclid", "igshid", "igsh",
             "twclid", "ttclid", "li_fat_id", "_hsenc", "_hsmi", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv",
-            "s_kwcid", "ef_id", "_openstat", "srsltid"));
+            "s_kwcid", "ef_id", "_openstat", "srsltid", "rdt_cid", "epik", "sc_click_id", "irclickid", "gad_source", "gad_campaignid", "mibextid"));
 
     /** Removes click-tracking tags (utm_*, fbclid, gclid ...) from a web address. Returns the same text if nothing changes. */
     public static String clean(String url) {
         if (url == null) return null;
         int q = url.indexOf('?');
-        if (q < 0) return url;
+        if (q < 0 || (url.indexOf('#') >= 0 && url.indexOf('#') < q)) return url;
         int hash = url.indexOf('#', q);
         String base = url.substring(0, q);
         String query = hash < 0 ? url.substring(q + 1) : url.substring(q + 1, hash);
@@ -458,6 +510,8 @@ public final class Shields {
             if (part.length() == 0) continue;
             int eq = part.indexOf('=');
             String key = (eq < 0 ? part : part.substring(0, eq)).toLowerCase();
+            if (key.equals("x-amz-signature") || key.equals("signature") || key.equals("x-goog-signature")
+                    || key.equals("sig") || key.equals("oauth_signature")) return url;
             if (key.startsWith("utm_") || TRACK.contains(key)) { changed = true; continue; }
             if (keep.length() > 0) keep.append('&');
             keep.append(part);

@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.9.0-beta.5, build 23)
+# Nepal Browser — source (version 1.9.0-beta.6, build 24)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -15,10 +15,10 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build 23 is a device-test beta. The stable website download is build 18.
+Build 24 is a device-test beta. The stable website download is build 18.
 The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
 AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
-min API 21, target 34, version code 23 and version name 1.9.0-beta.5. Add classes.dex
+min API 21, target 34, version code 24 and version name 1.9.0-beta.6. Add classes.dex
 at the APK root, zipalign, sign with the existing release key and verify with apksigner.
 
 StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
@@ -30,7 +30,7 @@ The media helper works on top-level HTML media. Cross-origin players can limit c
 
 Not made by or connected to Brave Software.
 
-## Beta 5 regression checks
+## Beta 6 regression checks
 
 From the repository root, run `node browser-app/tests/test-media.cjs` for the simulated media checks.
 Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
@@ -38,7 +38,7 @@ those compiled classes, org.json 20240303 and android.jar on the classpath, in t
 Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
 These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.
 
-## Verify build 23
+## Verify build 24
 
 Run from the repository root with JDK 17, Android SDK platform 35, build tools 36.0.0,
 Python 3, Node 18+, zip and org.json 20240303 installed. Set JAVA_HOME, ANDROID_HOME
@@ -55,3 +55,14 @@ Before promotion test a fresh PIN, legacy and custom PIN upgrades, tab retention
 cookie clearing with active pages, private downloads, filter interruption and midnight changes.
 On Android, test Home and full-screen PiP with background play on and off. Drag, resize,
 pause for ten seconds, resume, change tracks, expand and close. Verify audio stops on close.
+
+## Full-screen and Pro Max checks
+
+Verify two-finger pinch, a lift followed by a new pinch, rotation, the long-press Fit reset,
+brightness and volume swipes, PiP and returning to inline video on a device.
+For a separate data check pass trackerdb.txt as the second Checks argument.
+Source https://github.com/ghostery/trackerdb/releases/latest/download/trackerdb.txt
+Ghostery TrackerDB is downloaded separately under CC BY-NC-SA 4.0.
+Only advertising, pornvertising and site analytics filter records in supported whole-host
+syntax are matched against third-party subresources. Ownership entries are excluded.
+The count may overlap other lists. Verify site exceptions and playback before promotion.
