@@ -1,0 +1,57 @@
+package np.com.santoshkumaradhikari.browser;
+import java.io.*;
+import java.util.zip.*;
+class Checks {
+    static int count;
+    static void check(boolean condition) {if (!condition) throw new AssertionError("case "+(count+1)); count++;}
+    static void style(String pattern, String css, String extra, boolean valid) throws Exception {
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try(ZipOutputStream zip=new ZipOutputStream(bytes)){
+            zip.putNextEntry(new ZipEntry("manifest.json"));
+            zip.write(("{\"name\":\"Style\",\"version\":\"1\",\"manifest_version\":3,\"content_scripts\":[{\"css\":[\"site.css\"],\"matches\":[\""+pattern+"\"]"+extra+"}]}").getBytes("UTF-8"));
+            zip.putNextEntry(new ZipEntry("site.css"));
+            zip.write(css.getBytes("UTF-8"));
+        }
+        try {
+            StyleExtensions.Style result=StyleExtensions.parse(new ByteArrayInputStream(bytes.toByteArray()));
+            check(valid && result.host.equals("example.org") && result.css.equals(css));
+        } catch (IOException e) {check(!valid);}
+    }
+    public static void main(String[] args) throws Exception {
+        for(int i=0;i<16;i++)check(MediaPolicy.autoPip((i&1)!=0,(i&2)!=0,(i&4)!=0,(i&8)!=0)==(i==15));
+        for (String name : new String[]{"localhost","[::1]","10.0.0.1","192.168.0.2","172.16.0.1","172.31.255.255","PRINTER.local"})
+            check(NavigationPolicy.localHost(name));
+        for (String name : new String[]{"10.example.org","127.example.com","172.32.1.1","172.15.1.1","192.168.4.999"})
+            check(!NavigationPolicy.localHost(name));
+        String link = "http://example.org/news";
+        String upgraded = "https://example.org/news";
+        check(NavigationPolicy.allowFallback(link, upgraded, -6));
+        for (int error : new int[]{-11,-8,-7,-2,-1})
+            check(!NavigationPolicy.allowFallback(link, upgraded, error));
+        check(!NavigationPolicy.allowFallback(link,"https://example.org/other",-6));
+        check(!NavigationPolicy.allowFallback(null,upgraded,-6));
+        File offline = new File("work/offline").getAbsoluteFile();
+        String path = "file://" + offline.getAbsolutePath();
+        check(NavigationPolicy.archive(offline,path+"/123.mht") != null);
+        for(String url : new String[]{path+"/../123.mht",path+"/other",path+"/bad.mht",path+"-old/123.mht",null})
+            check(NavigationPolicy.archive(offline,url) == null);
+        String page="https://user:pwd@example.org/private?q=1#frag";
+        check("https://example.org/".equals(MediaPolicy.referrer(page,"https://example.org/x")));
+        for(String target:new String[]{"http://example.org/","https://other.com/","https://example.org:8080/","file:///x","bad url"})
+            check(MediaPolicy.referrer(page,target)==null);
+        check(MediaPolicy.videoUrl("https://example.org/x.MP4?t=1"));
+        for(String value:new String[]{"https://x/a.m3u8?a=.mp4","https://x/a.mpd","blob:https://x/a.mp4","file:///x.mp4","http://user@x/a.mp4",null})check(!MediaPolicy.videoUrl(value));
+        check(MediaPolicy.speed("NaN")==1 && MediaPolicy.speed("1.25")==1.25);
+        check(!MediaPolicy.confirmed("null",1) && !MediaPolicy.confirmed("0",1) && MediaPolicy.confirmed("1.5",1.5f));
+        String host="https://example.org/*",css="body{color:navy}";
+        style(host,css,"",true);
+        style(host,css,",\"js\":[\"a.js\"]",false);
+        style("https://*.example.org/*",css,"",false);
+        style("http://example.org/*",css,"",false);
+        style(host,"@import 'external';","",false);
+        style(host,"div{background:url(x)}","",false);
+        style(host,"x".repeat(66000),"",false);
+        if(args.length>0)check(StyleExtensions.parse(new FileInputStream(args[0])).host.equals("santoshkumaradhikari.com.np"));
+        System.out.println(count+" Java policy and ZIP checks passed");
+    }
+}

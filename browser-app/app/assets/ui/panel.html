@@ -147,7 +147,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <div class="brand"><div class="logo" style="background:linear-gradient(135deg,#5b3fa8,#2a1d4a)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg></div>
       <div><h1>Private tab</h1><p style="color:#bfb3e6">निजी ट्याब</p></div></div>
     <form class="sb" id="sbForm2" style="background:var(--priv2);border-color:#4b3a7a"><input id="sbIn2" type="search" placeholder="Search privately" autocomplete="off" enterkeyhint="go" style="color:#fff"><button aria-label="Search" style="background:#7c5cd6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
-    <div class="card"><b>What a private tab does</b><br>Pages you open here are not saved in History, and nothing is kept in the cache. Close the tab when you are done.<br><br><b>What it does not do</b><br>Android's web engine shares sign-ins (cookies) between normal and private tabs, and your internet provider can still see which sites you visit.</div>
+    <div class="card"><b>What a private tab does</b><br>Private tabs skip browser history and session restore. They request fresh pages from the network. Close the tab when you are done.<br><br><b>What it does not do</b><br>Android's web engine shares cookies and site storage between normal and private tabs, and your internet provider can still see which sites you visit.</div>
   </div>
 </div></section>
 
@@ -253,7 +253,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <h2>Privacy and security</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Remove tracking tags from links</b><small>Takes utm_, fbclid, gclid and similar tags out of web addresses before opening them.</small></span><span class="sw"><input type="checkbox" data-set="strip_tracking"><i></i></span></label>
-      <label class="row"><span class="tx"><b>HTTPS first</b><small>Opens the secure version of sites. If a site has none, the normal version opens.</small></span><span class="sw"><input type="checkbox" data-set="https_first"><i></i></span></label>
+      <label class="row"><span class="tx"><b>HTTPS first</b><small>Tries HTTPS first for public HTTP links. Only a connection failure on the upgraded address permits HTTP fallback. Certificate failures stop loading.</small></span><span class="sw"><input type="checkbox" data-set="https_first"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block cross-site cookies</b><small>Stops other companies' cookies following you from site to site.</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
       <label class="row"><span class="tx"><b>Ask sites not to sell or share my data</b><small>Sends the Global Privacy Control and Do Not Track signals.</small></span><span class="sw"><input type="checkbox" data-set="gpc"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block videos from playing by themselves</b><small>Saves mobile data.</small></span><span class="sw"><input type="checkbox" data-set="no_autoplay"><i></i></span></label>
@@ -432,7 +432,10 @@ function paintMenu(){
   $("deskChk").textContent = S.desktop ? "✓" : "";
   paintFit((S.set || {}).fit);
   $("mSpeed").hidden = !S.video; $("speedTxt").textContent = (S.set || {}).speed || "1×";
-  $("mDlVid").hidden = !S.video;
+  $("mPip").disabled = !S.video;
+  $("mFit").disabled = !S.video;
+  $("mDlVid").hidden = !S.video || !(S.set || {}).dl_button || S.priv;
+  $("mDlVid").disabled = !S.canSave;
   $("dlVidTxt").textContent = S.canSave ? "Download video" : S.noSaveSite ? "Download video · not allowed on this site" : "Download video · only plain video files";
   ["mReader","mListen","mTrans","mOff","mPrint","mQuick","mHome"].forEach(id => $(id).disabled = !page);
   $("listenTxt").textContent = S.speaking ? "Stop" : "Listen";

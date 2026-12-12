@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.9.0-beta.1, build 19)
+# Nepal Browser — source (version 1.9.0-beta.2, build 20)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -15,10 +15,10 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build 19 is a device-test beta. The stable website download is build 18.
+Build 20 is a device-test beta. The stable website download is build 18.
 The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
 AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
-min API 21, target 34, version code 19 and version name 1.9.0-beta.1. Add classes.dex
+min API 21, target 34, version code 20 and version name 1.9.0-beta.2. Add classes.dex
 at the APK root, zipalign, sign with the existing release key and verify with apksigner.
 
 StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
@@ -29,3 +29,11 @@ at-rules, functions, CSS escapes, comments or subdirectories. Limit 64 KiB unpac
 The media helper works on top-level HTML media. Cross-origin players can limit controls.
 
 Not made by or connected to Brave Software.
+
+## Beta 2 regression checks
+
+From the repository root, run `node browser-app/tests/test-media.cjs` for the simulated media checks.
+Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
+those compiled classes, org.json 20240303 and android.jar on the classpath, in that order.
+Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
+These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.

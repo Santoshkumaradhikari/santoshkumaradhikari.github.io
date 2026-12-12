@@ -11,6 +11,13 @@ import java.util.List;
 /** Bookmarks and history, kept on the phone only, as lines: url TAB title TAB time. */
 public final class Store {
     public static final int MAX_HISTORY = 500;
+    private static long historyGeneration;
+
+    static synchronized long historyGeneration() { return historyGeneration; }
+
+    static synchronized void addHistory(Context context, long generation, String url, String title) {
+        if (generation == historyGeneration) add(context, "history.txt", url, title, MAX_HISTORY);
+    }
 
     public static synchronized List<String[]> load(Context c, String name) {
         List<String[]> out = new ArrayList<String[]>();
@@ -32,7 +39,7 @@ public final class Store {
         try {
             FileOutputStream o = new FileOutputStream(tmp);
             try { o.write(b.toString().getBytes("UTF-8")); } finally { o.close(); }
-            if (!tmp.renameTo(dest)) { dest.delete(); tmp.renameTo(dest); }
+            if (!tmp.renameTo(dest)) tmp.delete();
         } catch (Exception ignored) { tmp.delete(); }
     }
 
@@ -58,7 +65,10 @@ public final class Store {
         return false;
     }
 
-    public static synchronized void clear(Context c, String name) { new File(c.getFilesDir(), name).delete(); }
+    public static synchronized void clear(Context c, String name) {
+        if ("history.txt".equals(name)) historyGeneration++;
+        new File(c.getFilesDir(), name).delete();
+    }
 
     // ---------- tiny JSON writer for the panel ----------
 

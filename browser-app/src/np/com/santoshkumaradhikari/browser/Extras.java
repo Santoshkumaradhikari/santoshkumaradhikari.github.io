@@ -158,6 +158,4 @@ public final class Extras {
     /** "Always allow zoom": lets you pinch-zoom pages that turn zoom off (as Chrome and Firefox allow for accessibility). */
     public static final String ZOOM_JS = "(function(){try{var m=document.querySelectorAll('meta[name=viewport]');for(var i=0;i<m.length;i++){var c=m[i].getAttribute('content')||'';"
             + "var n=c.replace(/user-scalable\\s*=\\s*(no|0)/ig,'user-scalable=yes').replace(/maximum-scale\\s*=\\s*[0-9.]+/ig,'maximum-scale=10');if(n!==c)m[i].setAttribute('content',n)}}catch(e){}})()";
-
-    public static final String BG_JS = "(function(){if(window.__nbv)return;window.__nbv=1;try{var d=document,g=function(v){return{get:function(){return v},configurable:true}};Object.defineProperty(d,'hidden',g(false));Object.defineProperty(d,'visibilityState',g('visible'));Object.defineProperty(d,'webkitHidden',g(false));Object.defineProperty(d,'webkitVisibilityState',g('visible'));var s=function(e){e.stopImmediatePropagation()};window.addEventListener('visibilitychange',s,true);window.addEventListener('webkitvisibilitychange',s,true);try{d.hasFocus=function(){return true}}catch(e){}window.addEventListener('blur',function(e){if(e.target===window)e.stopImmediatePropagation()},true);d.addEventListener('freeze',s,true);}catch(e){}})()";
 }
