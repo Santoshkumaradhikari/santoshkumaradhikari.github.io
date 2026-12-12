@@ -117,4 +117,21 @@ v.currentTime=19;api.seek(-5);check(v.currentTime===10);
 events.pointerdown({isTrusted:true});events.pause({target:v});timer();
 api.resumePip();check(v.paused && states.at(-1).split(',')[8]==='1');
 api.pip(false);
+ctx.window.location={hostname:'m.youtube.com',pathname:'/watch'};
+const preview={...v,paused:false,videoWidth:3840,closest:()=>null};
+v.closest=s=>s.includes('#movie_player')?parent:null;
+nodes=[preview,v];v.paused=true;
+check(api.best()===v);check(api.pip(true));api.pip(false);
+v.paused=false;check(api.best()===v);
+ctx.window.location.hostname='fakeyoutube.com';check(api.best()===preview);
+ctx.window.location.hostname='m.youtube.com';
+const labels=['Open App','Open in YouTube app','Search','Open application','Subscribe'];
+const hidden=new Set(), query=doc.querySelectorAll;
+doc.querySelectorAll=s=>s.includes('header button')?labels.map(label=>({
+ getAttribute:()=>label,classList:{toggle:(k,on)=>on?hidden.add(label):hidden.delete(label)}
+})):query(s);
+ctx.MutationObserver=class{observe(){} disconnect(){}};
+api.youtubeHeader(true);check(hidden.size===2 && hidden.has('Open App'));
+api.youtubeHeader(false);check(!hidden.size && styles.__nbYTHeader.textContent==='');
+ctx.window.location.hostname='youtube.com.example.org';api.youtubeHeader(true);check(!hidden.size);
 console.log(n+' media helper checks passed');

@@ -10,6 +10,17 @@ final class NavigationPolicy {
         return ("https://" + original.substring(7)).equals(failed);
     }
 
+    // Only direct HTTPS watch links. Keep raw playlist, timestamp and fragment encoding.
+    static String watchAddress(String address, boolean desktop) {
+        if (address == null || !address.startsWith("https://")) return address;
+        int path = address.indexOf('/',8);
+        if (path < 0 || !address.startsWith("/watch?",path)) return address;
+        String host = address.substring(8,path);
+        if (!host.equalsIgnoreCase("www.youtube.com") && !host.equalsIgnoreCase("youtube.com")
+                && !host.equalsIgnoreCase("m.youtube.com")) return address;
+        return (desktop ? "https://www.youtube.com" : "https://m.youtube.com") + address.substring(path);
+    }
+
     static boolean localHost(String host) {
         String name = host.toLowerCase(java.util.Locale.ROOT);
         if (name.equals("localhost") || name.endsWith(".local") || name.equals("::1") || name.equals("[::1]"))

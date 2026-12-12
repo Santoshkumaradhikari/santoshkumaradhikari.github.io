@@ -35,8 +35,23 @@
   var events = ['play','playing','pause','ended','loadedmetadata','emptied','resize','ratechange'];
   function active(m) { return !m.paused && !m.ended; }
   function video(m) { return m && m.tagName === 'VIDEO' && m.videoWidth > 0; }
+  function youtube() {
+    return !!window.location && /^(m\.|www\.)?youtube\.com$/i.test(window.location.hostname);
+  }
+  function mainPlayer(m) {
+    return video(m) && m.closest && m.closest('#movie_player, #player-container-id, ytm-player') &&
+      !m.closest('ytm-video-preview, ytm-inline-preview, #video-preview');
+  }
+  function candidates() {
+    var items = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+    if (youtube() && window.location.pathname === '/watch') {
+      var primary = items.filter(mainPlayer);
+      if (primary.length) return primary;
+    }
+    return items;
+  }
   function successor() {
-    var videos = document.querySelectorAll('video,audio');
+    var videos = candidates();
     var found = null;
     for (var i = 0; i < videos.length; i++) {
       var v = videos[i];
@@ -47,10 +62,10 @@
     return found;
   }
   function best() {
-    if (pinned && document.contains(pinned)) {
+    var items = candidates();
+    if (pinned && items.indexOf(pinned) !== -1) {
       return active(pinned) || deliberate ? pinned : successor() || pinned;
     }
-    var items = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
     function rank(m) { return active(m) ? 3 : m.ended ? 0 : m.currentTime > 0 ? 2 : 1; }
     items.sort(function (a,b) {
       return rank(b)-rank(a) || (b.videoWidth*b.videoHeight || 0)-(a.videoWidth*a.videoHeight || 0);
@@ -70,6 +85,34 @@
       (document.head || document.documentElement).appendChild(el);
     }
     if (el.textContent !== css) el.textContent = css;
+  }
+  var cleanHeader = false, headerObserver;
+  function markPrompts() {
+    var buttons = document.querySelectorAll('ytm-mobile-topbar-renderer button, ytm-mobile-topbar-renderer a, header button, header a');
+    Array.prototype.forEach.call(buttons,function (el) {
+      var label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+      el.classList.toggle('__nbAppPrompt',cleanHeader && /^open (in )?(youtube )?app$/i.test(label));
+    });
+  }
+  function youtubeHeader(enable) {
+    if (!youtube() || cleanHeader === enable) return;
+    cleanHeader = enable;
+    if (headerObserver) headerObserver.disconnect();
+    style('__nbYTHeader',enable ?
+      'ytm-mobile-topbar-renderer ytm-open-app-button-renderer,ytm-mobile-topbar-renderer .mobile-topbar-header-open-in-app-button,.__nbAppPrompt{display:none!important}' : '');
+    markPrompts();
+    if (enable) {
+      headerObserver = new MutationObserver(function (changes) {
+        for (var i=0; i<changes.length; i++) {
+          var t = changes[i].target;
+          if ((t.closest && t.closest('header,ytm-mobile-topbar-renderer')) ||
+            Array.prototype.some.call(changes[i].addedNodes,function (n) {
+              return n.matches && (n.matches('header,ytm-mobile-topbar-renderer') || n.querySelector('header,ytm-mobile-topbar-renderer'));
+            })) { markPrompts(); break; }
+        }
+      });
+      headerObserver.observe(document,{childList:true,subtree:true});
+    }
   }
   function setFit(mode) {
     fit = mode;
@@ -162,7 +205,7 @@
     return !on || !!pinned;
   }
   function resumePip() {
-    if (deliberate || Array.prototype.some.call(document.querySelectorAll('video,audio'),active)) return;
+    if (deliberate || best() !== pinned || candidates().some(active)) return;
     if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || !pinned.paused) return;
     play();
   }
@@ -238,7 +281,7 @@
     }
   }
   window.__nbMedia = {
-    background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, seek:seek,
+    youtubeHeader:youtubeHeader, background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

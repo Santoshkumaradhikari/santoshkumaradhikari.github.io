@@ -60,6 +60,20 @@ class Checks {
         check(!probe.tryResume(player,500));
         PipPlayback<Object> pip = new PipPlayback<>();
         Object tab = new Object(), other = new Object();
+        String tail = "/watch?v=movie&t=45&list=A%2BB#chapter";
+        String mobile = "https://m.youtube.com"+tail, desktop = "https://www.youtube.com"+tail;
+        check(NavigationPolicy.watchAddress(desktop,false).equals(mobile));
+        check(NavigationPolicy.watchAddress(mobile,true).equals(desktop));
+        check(NavigationPolicy.watchAddress(mobile,false).equals(mobile));
+        for (String untouched : new String[]{"https://youtube.com.example.org"+tail,"https://youtube.com@other.org"+tail,
+                "https://youtu.be/movie","https://www.youtube.com/shorts/movie","https://accounts.google.com/login"})
+            check(NavigationPolicy.watchAddress(untouched,false).equals(untouched));
+        pip.prepare(tab, 10);
+        pip.cancelEntry();
+        check(!pip.entering(tab, 11));
+        pip.enter(tab,false,12);
+        check(!pip.wants(tab));
+        pip.clear();
         pip.prepare(tab, 100);
         check(pip.entering(tab, 101));
         check(!pip.entering(other, 101));

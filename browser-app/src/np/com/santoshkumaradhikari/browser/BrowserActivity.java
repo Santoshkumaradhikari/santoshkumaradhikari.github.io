@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.4";
+    public static final String VERSION = "1.9.0-beta.5";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -216,6 +216,7 @@ public class BrowserActivity extends Activity {
         main = findViewById(id("main"));
         bar = findViewById(id("bar"));
         url = (EditText) findViewById(id("url"));
+        findViewById(id("b_pip")).setOnClickListener(v -> doAction("pip"));
         tabsBtn = (TextView) findViewById(id("b_tabs"));
         count = (TextView) findViewById(id("t_count"));
         progress = (ProgressBar) findViewById(id("progress"));
@@ -268,6 +269,7 @@ public class BrowserActivity extends Activity {
         });
         url.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean has) {
+                updatePipShortcut();
                 if (has) {
                     setUrlText(cur == null || cur.home ? "" : cur.url);
                     url.selectAll();
@@ -751,6 +753,7 @@ public class BrowserActivity extends Activity {
                 statHttps++;
             }
         }
+        address = NavigationPolicy.watchAddress(address,t.desktop);
         t.url = address;
         t.web.loadUrl(address, headers());
     }
@@ -878,6 +881,10 @@ public class BrowserActivity extends Activity {
         view.evaluateJavascript("window.__nbMedia&&__nbMedia.background(" + enabled + ")", null);
     }
 
+    void applyYouTubeHeader(WebView view) {
+        view.evaluateJavascript("window.__nbMedia&&__nbMedia.youtubeHeader(" + on("yt_header",true) + ")",null);
+    }
+
     void injectMedia(Tab owner, WebView v) {
         if (owner.web != v || owner.home || !tabs.contains(owner)) return;
         try {
@@ -893,6 +900,7 @@ public class BrowserActivity extends Activity {
             v.evaluateJavascript("(function(nbReport){" + mediaScript +
                     "})(function(s,title){window.NBMedia.state('" + owner.mediaId + "',s,title)})", null);
             setBackgroundPlayback(v, on("bg_play", true));
+            applyYouTubeHeader(v);
         } catch (Exception ignored) { }
     }
 
@@ -1072,10 +1080,14 @@ public class BrowserActivity extends Activity {
         if (Build.VERSION.SDK_INT < 24) return false;
         try {
             preparePip();
-            if (Build.VERSION.SDK_INT >= 26) return enterPictureInPictureMode(pipParams());
+            if (Build.VERSION.SDK_INT >= 26) {
+                boolean entered = enterPictureInPictureMode(pipParams());
+                if (!entered) pipPlayback.cancelEntry();
+                return entered;
+            }
             enterPictureInPictureMode();
             return true;
-        } catch (Exception e) { return false; }
+        } catch (Exception e) { pipPlayback.cancelEntry(); return false; }
     }
 
     /** Shape of the floating window (the video's own shape, within Android's limits) and its buttons. */
@@ -1107,7 +1119,17 @@ public class BrowserActivity extends Activity {
         return new android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, Res.id(this, "drawable", icon)), label, label, pi);
     }
 
+    void updatePipShortcut() {
+        View shortcut = findViewById(id("b_pip"));
+        if (shortcut == null || url == null) return;
+        boolean visible = cur != null && !cur.home && cur == mediaTab && mediaVideo
+                && !url.hasFocus() && customView == null && !inPip && (lock == null || !lock.locked)
+                && Build.VERSION.SDK_INT >= 24 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
+        shortcut.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
     void updatePip() {
+        updatePipShortcut();
         if (Build.VERSION.SDK_INT < 26) return;
         try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
     }
@@ -1195,7 +1217,7 @@ public class BrowserActivity extends Activity {
         try { back = Uri.parse(u).getQueryParameter("continue"); } catch (Exception ignored) { }
         if (back == null && t.url != null && t.url.startsWith("http") && !googleSignIn(t.url)) back = t.url;
         boolean yt = false;
-        try { String bh = back == null ? null : Uri.parse(back).getHost(); yt = bh != null && (bh.endsWith("youtube.com") || bh.equals("youtu.be")); } catch (Exception ignored) { }
+        try { String bh = back == null ? null : Uri.parse(back).getHost(); yt = bh != null && (bh.equals("youtube.com") || bh.endsWith(".youtube.com") || bh.equals("youtu.be")); } catch (Exception ignored) { }
         final String target = back;
         final boolean isYt = yt;
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
@@ -1268,6 +1290,7 @@ public class BrowserActivity extends Activity {
     // ================= bar =================
 
     void updateBar() {
+        updatePipShortcut();
         if (cur == null) return;
         tabsBtn.setText(String.valueOf(tabs.size()));
         int bg = color(cur.priv ? "bar_private" : "bar");
@@ -2352,9 +2375,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true)};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2496,6 +2519,7 @@ public class BrowserActivity extends Activity {
                         }
                     }
                 }
+                if ("yt_header".equals(key)) for (Tab t : tabs) if (!t.home) applyYouTubeHeader(t.web);
                 if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
                 if ("no_images".equals(key)) for (Tab t : tabs) t.web.getSettings().setBlockNetworkImage(v);
                 if ("safe_browsing".equals(key) && Build.VERSION.SDK_INT >= 26) for (Tab t : tabs) t.web.getSettings().setSafeBrowsingEnabled(v);
@@ -2752,7 +2776,11 @@ public class BrowserActivity extends Activity {
             t.desktop = !t.desktop;
             t.web.getSettings().setUserAgentString(t.desktop ? DESKTOP_UA : null);
             hidePanel();
-            if (!t.home) t.web.reload();
+            if (!t.home) {
+                String target = NavigationPolicy.watchAddress(t.url,t.desktop);
+                if (target != null && !target.equals(t.url)) load(t,target);
+                else t.web.reload();
+            }
         }
         else if ("downloads".equals(a)) {
             try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception e) { toast("No downloads app found"); }

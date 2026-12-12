@@ -20,6 +20,11 @@ final class PipPlayback<T> {
         expires = now + 3000;
     }
 
+    void cancelEntry() {
+        candidate = null;
+        expires = 0;
+    }
+
     boolean entering(T tab, long now) {
         return tab != null && tab == candidate && now < expires;
     }
