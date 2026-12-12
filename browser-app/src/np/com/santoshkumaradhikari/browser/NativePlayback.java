@@ -126,7 +126,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 public long open(DataSpec spec) throws java.io.IOException {
                     String host=SiteDomains.canonical(spec.uri.getHost());
                     if(Shields.onFor(NativePlayback.this,site) &&
-                            Shields.decision(Shields.level(NativePlayback.this),site,host,spec.uri.toString())!=0)
+                            Shields.decide(Shields.level(NativePlayback.this),site,host,spec.uri.toString(),Filters.MEDIA)!=0)
                         throw new java.io.IOException("Blocked by Shields");
                     return inner.open(spec);
                 }

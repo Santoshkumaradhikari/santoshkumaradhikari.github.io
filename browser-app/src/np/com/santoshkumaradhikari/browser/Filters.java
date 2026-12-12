@@ -15,7 +15,54 @@ import java.util.LinkedHashSet;
  */
 final class Filters {
 
+    static final int IMAGE=1, SCRIPT=2, MEDIA=4, STYLE=8, FONT=16, FRAME=32, OBJECT=64;
+    static int type(String s) {
+        if (s==null) return 0;
+        switch(s) {
+            case "image":return IMAGE;
+            case "script":return SCRIPT;
+            case "media":return MEDIA;
+            case "stylesheet":return STYLE;
+            case "font":return FONT;
+            case "subdocument":case "frame":return FRAME;
+            case "object":return OBJECT;
+            default:return 0;
+        }
+    }
+    static int destination(java.util.Map<String,String> headers) {
+        if(headers==null) return 0;
+        for(java.util.Map.Entry<String,String> e:headers.entrySet()) {
+            if(!"Sec-Fetch-Dest".equalsIgnoreCase(e.getKey()) || e.getValue()==null) continue;
+            String d=e.getValue().toLowerCase(java.util.Locale.ROOT);
+            switch(d) {
+                case "video":case "audio":return MEDIA;
+                case "style":return STYLE;
+                case "iframe":return FRAME;
+                default:return type(d);
+            }
+        }
+        return 0;
+    }
+
+    // Only literal expressions with optional anchors and .* wildcards.
+    // Never compile downloaded expressions with a backtracking regex engine.
+    static String simplePattern(String raw) {
+        if(raw.length()>256 || raw.length()<5) return null;
+        StringBuilder out=new StringBuilder();
+        for(int i=1;i<raw.length()-1;i++){
+            char c=raw.charAt(i);
+            if(c=='^' && i==1 || c=='$' && i==raw.length()-2) out.append('|');
+            else if(c=='\\' && i+1<raw.length()-1 && "./?-".indexOf(raw.charAt(i+1))>=0)
+                out.append(raw.charAt(++i));
+            else if(c=='.' && raw.charAt(i+1)=='*') {out.append('*');i++;}
+            else if(Character.isLetterOrDigit(c) || "/_:-%=".indexOf(c)>=0) out.append(c);
+            else return null;
+        }
+        return out.toString();
+    }
+
     static final class Rule {
+        int types, exclude;
         final String pat;           // lowercase glob: * = anything, ^ = separator or end
         final boolean host;         // || anchor: starts at a domain label
         final boolean start;        // | anchor: starts at the beginning of the address
@@ -41,6 +88,15 @@ final class Filters {
     final HashSet<String> genericEx = new HashSet<String>();
     final HashMap<String, ArrayList<String>> spec = new HashMap<String, ArrayList<String>>();
     final HashMap<String, HashSet<String>> specEx = new HashMap<String, HashSet<String>>();
+    private Shields.Fp pixelBuilder;
+    private long[] pixels=new long[0];
+    void addPixel(String host) {
+        if(pixelBuilder==null) pixelBuilder=new Shields.Fp();
+        pixelBuilder.add(Shields.fp(host));
+    }
+    void finishPixels() {
+        if(pixelBuilder!=null) { pixels=pixelBuilder.done(); pixelBuilder=null; network+=pixels.length; }
+    }
     int network = 0, cosmetic = 0;
     private String genericJs;
 
@@ -114,11 +170,15 @@ final class Filters {
         if (line.length() == 0) return;
         String pat = line, opts = null;
         int dollar = line.lastIndexOf('$');
-        if (dollar >= 0) {
+        if (dollar >= 0 && !(line.startsWith("/") && line.endsWith("/"))) {
             String o = line.substring(dollar + 1);
             if (o.matches("[A-Za-z0-9~,=|._*/:-]+")) { opts = o.toLowerCase(); pat = line.substring(0, dollar); }
         }
-        if (pat.length() > 1 && pat.startsWith("/") && pat.endsWith("/")) return;     // regular-expression rules are not used
+        if (pat.length()>1 && pat.startsWith("/") && pat.endsWith("/")) {
+            pat=simplePattern(pat);
+            if(pat==null) return;
+        }
+        int types=0, exclude=0;
         int party = 0;
         boolean important = false, doc = false, hide = false;
         String[] inc = null, exc = null;
@@ -140,8 +200,12 @@ final class Filters {
                     exc = b.isEmpty() ? null : b.toArray(new String[0]);
                 } else if (o.equals("document") || o.equals("doc")) doc = true;
                 else if (o.equals("elemhide") || o.equals("ehide") || o.equals("generichide") || o.equals("ghide")) hide = true;
-                // WebView does not reliably identify the request type. Never widen scoped rules.
-                else return;
+                else {
+                    boolean neg=o.startsWith("~");
+                    int kind=type(neg?o.substring(1):o);
+                    if(kind==0) return;
+                    if(neg) exclude|=kind; else types|=kind;
+                }
             }
         }
         boolean host = pat.startsWith("||");
@@ -150,6 +214,7 @@ final class Filters {
         boolean end = pat.endsWith("|");
         if (end) pat = pat.substring(0, pat.length() - 1);
         pat = pat.toLowerCase();
+        if ((doc || hide) && (types!=0 || exclude!=0 || party!=0)) return;
         if (ex && (doc || hide)) {
             HashSet<String> to = doc ? docAllow : noGeneric;
             String h = hostOnly(pat);
@@ -163,6 +228,7 @@ final class Filters {
         if (!host && !start && pat.length() < 4) return;                                // too short to be safe
         String p = (host || start) ? pat : "*" + pat;
         Rule r = new Rule(p, host, start, end, party, inc, exc, important);
+        r.types=types; r.exclude=exclude;
         String key = host ? hostKey(pat) : null;
         if (key != null) put(ex ? allowHost : blockHost, key, r);
         else {
@@ -228,32 +294,34 @@ final class Filters {
     // =====================================================================================
 
     /** 1 = block, -1 = an exception rule allows it, 0 = no rule. url must be lower case. */
-    int check(String url, String host, String page, boolean thirdParty) {
-        Rule b = find(blockHost, blockTok, url, host, page, thirdParty);
-        if (b == null) return 0;
-        if (b.important) return 1;
-        return find(allowHost, allowTok, url, host, page, thirdParty) != null ? -1 : 1;
+    int check(String url, String host, String page, boolean thirdParty) {return check(url,host,page,thirdParty,0);}
+    int check(String url, String host, String page, boolean thirdParty, int kind) {
+        Rule b = find(blockHost, blockTok, url, host, page, thirdParty,kind);
+        if (b == null && !(kind==IMAGE && Shields.has(pixels,host))) return 0;
+        if (b!=null && b.important) return 1;
+        return find(allowHost, allowTok, url, host, page, thirdParty,kind) != null ? -1 : 1;
     }
 
     /** True when an exception rule allows this request (used to unblock a domain-list match). */
-    boolean allowed(String url, String host, String page, boolean thirdParty) {
-        return find(allowHost, allowTok, url, host, page, thirdParty) != null;
+    boolean allowed(String url, String host, String page, boolean thirdParty) {return allowed(url,host,page,thirdParty,0);}
+    boolean allowed(String url, String host, String page, boolean thirdParty, int kind) {
+        return find(allowHost, allowTok, url, host, page, thirdParty,kind) != null;
     }
 
     /** True when the site has an "allow everything here" exception. */
     boolean pageAllowed(String page) { return suffixIn(docAllow, page); }
 
     private Rule find(HashMap<String, ArrayList<Rule>> byHost, HashMap<String, ArrayList<Rule>> byTok,
-                      String url, String host, String page, boolean tp) {
-        if (url == null || host == null) return null;
+                      String url, String host, String page, boolean tp,int kind) {
+        if (url == null || host == null || url.length()>32768) return null;
         int hs = url.indexOf("://");
         hs = hs < 0 ? 0 : hs + 3;
-        int he = hs + host.length();
+        int he = Math.min(url.length(),hs + host.length());
         if (!byHost.isEmpty()) {
             String h = host;
             while (true) {
                 ArrayList<Rule> l = byHost.get(h);
-                if (l != null) for (Rule r : l) if (ok(r, url, hs, he, page, tp)) return r;
+                if (l != null) for (Rule r : l) if (ok(r, url, hs, he, page, tp,kind)) return r;
                 int d = h.indexOf('.');
                 if (d < 0) break;
                 h = h.substring(d + 1);
@@ -268,13 +336,14 @@ final class Filters {
                 while (i < n && isTok(url.charAt(i))) i++;
                 if (i - s < 3) continue;
                 ArrayList<Rule> l = byTok.get(url.substring(s, i));
-                if (l != null) for (Rule r : l) if (ok(r, url, hs, he, page, tp)) return r;
+                if (l != null) for (Rule r : l) if (ok(r, url, hs, he, page, tp,kind)) return r;
             }
         }
         return null;
     }
 
-    private static boolean ok(Rule r, String url, int hs, int he, String page, boolean tp) {
+    private static boolean ok(Rule r, String url, int hs, int he, String page, boolean tp,int kind) {
+        if ((r.types|r.exclude)!=0 && (kind==0 || (r.types!=0 && (r.types&kind)==0) || (r.exclude&kind)!=0)) return false;
         if (r.party == 1 && !tp) return false;
         if (r.party == 2 && tp) return false;
         if (r.inc != null && !anyMatch(r.inc, page)) return false;
@@ -341,7 +410,7 @@ final class Filters {
 
     /** withGeneric = false: only the rules written for this site (lighter, for phones with little memory). */
     String hideScript(String page, boolean withGeneric) {
-        if (page == null) return null;
+        if (page == null || pageAllowed(page)) return null;
         ArrayList<String> own = new ArrayList<String>();
         HashSet<String> exHere = new HashSet<String>();
         String h = page;
@@ -356,6 +425,7 @@ final class Filters {
             if (h.indexOf('.') < 0) break;
         }
         if (!exHere.isEmpty()) own.removeAll(exHere);
+        own=new ArrayList<String>(new LinkedHashSet<String>(own));
         boolean gen = withGeneric && !generic.isEmpty() && !suffixIn(noGeneric, page);
         String genJs = null;
         if (gen) {

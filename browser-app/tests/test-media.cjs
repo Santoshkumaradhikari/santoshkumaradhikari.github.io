@@ -225,6 +225,9 @@ check(styles.__nbBreakCSS.textContent.includes('#movie_player.ad-showing video._
 check(styles.__nbBreakCSS.textContent.includes('pointer-events:none'));
 showingAd=true;playerClassChanged();
 check(v.muted && statusLabel.textContent.includes('Ad break') && v.paused);
+check(api.restoreVideo() && !v.muted && !statusLabel);
+playerClassChanged();check(!v.muted && !api.restoreVideo());
+showingAd=false;playerClassChanged();showingAd=true;playerClassChanged();check(v.muted);
 const firstLabel=statusLabel;
 playerClassChanged();check(statusLabel===firstLabel);
 showingAd=false;playerClassChanged();
@@ -267,7 +270,7 @@ v.duration=Infinity;tick();check(v.currentTime===5);v.duration=60;
 v.closest=s=>s.includes('ad-showing')||s.includes('#movie_player')?parent:null;
 tick();check(v.currentTime===5);
 v.closest=s=>s.includes('#movie_player')?parent:null;
-tick();check(v.currentTime===12);v.currentTime=5;tick();check(v.currentTime===5);
+tick();check(v.currentTime===12);check(api.undoSponsor() && v.currentTime===5 && !api.undoSponsor());v.currentTime=5;tick();check(v.currentTime===5);
 v.currentTime=21;ctx.window.location.search='?v=other123456';tick();check(v.currentTime===21);
 ctx.window.location.search='?v=abcdefghijk';v.duration=80;tick();check(v.currentTime===21);
 v.duration=60;api.sponsors('',[]);tick();check(v.currentTime===21);
@@ -289,4 +292,30 @@ ctx.MutationObserver=class{observe(){} disconnect(){}};
 api.youtubeHeader(true);check(hidden.size===2 && hidden.has('Open App'));
 api.youtubeHeader(false);check(!hidden.size && styles.__nbYTHeader.textContent==='');
 ctx.window.location.hostname='youtube.com.example.org';api.youtubeHeader(true);check(!hidden.size);
+{
+ const oldNodes=nodes,oldPath=ctx.window.location.pathname;
+ ctx.window.location.hostname='m.youtube.com';
+ ctx.window.location.pathname='/shorts/abcdefghijk';
+ const short={...v,paused:false,closest:s=>s.includes('reel')?parent:null};
+ nodes=[preview,short];check(api.best()===short);api.cards(true,false,true);
+ check(short.muted);
+ api.enterPip();check(states.at(-1).split(',')[9]==='1');
+ check(api.restoreVideo() && !short.muted);timer();check(states.at(-1).split(',')[9]!=='1');
+ api.pip(false);api.cards(false,false,false);
+ nodes=oldNodes;ctx.window.location.pathname=oldPath;
+ let overlay=null,display='flex',priority='';
+ doc.body={appendChild(e){overlay=e;e.parentNode=this},removeChild(){overlay=null}};
+ doc.createElement=()=>({style:{},addEventListener(k,fn){this[k]=fn}});
+ const candidate={closest:()=>null,querySelector:()=>null,style:{
+  getPropertyValue:()=>display,getPropertyPriority:()=>priority,setProperty:(k,d,p)=>{display=d;priority=p}
+ }};
+ doc.elementFromPoint=()=>candidate;nodes=[candidate];
+ ctx.window.setTimeout=()=>1;ctx.window.clearTimeout=()=>{};
+ check(api.pickBox() && !!overlay);
+ overlay.click({preventDefault(){},stopImmediatePropagation(){}});
+ check(!overlay && display==='none' && priority==='important');
+ check(api.undoBox() && display==='flex' && priority==='');
+ check(!api.undoBox());
+ nodes=oldNodes;
+}
 console.log(n+' media helper checks passed');

@@ -99,9 +99,43 @@ class Checks {
         Filters rules = new Filters();
         rules.add("||sample.org^$image");
         rules.add("||sample.org^$~script");
-        check(rules.isEmpty());
+        check(rules.network==2);
+        String scriptUrl="https://sample.org/a.js";
+        check(rules.check(scriptUrl,"sample.org","site.example",true)==0);
+        check(rules.check(scriptUrl,"sample.org","site.example",true,Filters.SCRIPT)==0);
+        check(rules.check(scriptUrl,"sample.org","site.example",true,Filters.IMAGE)==1);
+        check(rules.check(scriptUrl,"sample.org","site.example",true,Filters.MEDIA)==1);
         rules.add("||sample.org^$third-party");
-        check(rules.network==1);
+        check(rules.network==3);
+        check(Filters.destination(java.util.Collections.singletonMap("sec-fetch-dest","iframe"))==Filters.FRAME);
+        check(Filters.destination(java.util.Collections.singletonMap("Sec-Fetch-Dest","video"))==Filters.MEDIA);
+        check(Filters.destination(java.util.Collections.singletonMap("Accept","image/png"))==0);
+        Filters typed=new Filters();
+        typed.add("||media.example^$media,script,third-party");
+        typed.add("@@||media.example^$script");
+        String vurl="https://media.example/ads/clip.mp4";
+        check(typed.check(vurl,"media.example","site.example",true,Filters.MEDIA)==1);
+        check(typed.check(vurl,"media.example","site.example",true,Filters.SCRIPT)==-1);
+        check(typed.check(vurl,"media.example","site.example",true,Filters.IMAGE)==0);
+        check(typed.check(vurl,"media.example","site.example",false,Filters.MEDIA)==0);
+        check(typed.check(vurl,"media.example","site.example",true)==0);
+        check(Filters.simplePattern("/(a+)+/")==null);
+        check(Filters.simplePattern("/foo.bar/")==null);
+        typed.add("/ads/.*clip\\.mp4$/");
+        check(typed.check(vurl,"media.example","site.example",false)==1);
+        check(typed.check(vurl+".bak","media.example","site.example",false)==0);
+        typed.addPixel("pixel.sample.org");typed.finishPixels();
+        check(typed.check("https://pixel.sample.org/i","pixel.sample.org","media.example",true,Filters.IMAGE)==1);
+        check(typed.check("https://pixel.sample.org/i","pixel.sample.org","media.example",true,Filters.MEDIA)==0);
+        Shields.manual=Shields.parseManual("FAIL.EXAMPLE,fail.example");
+        check(Shields.manual.size()==1);
+        check(Shields.decide(1,"news.example","fail.example","https://fail.example/p",0)==7);
+        check(Shields.decide(0,"news.example","fail.example","https://fail.example/p",0)==0);
+        for(String bad:new String[]{"https://example.org","*.foo.example","example.org?q=x","example.org/x","localhost"}) {
+            try { Shields.parseManual(bad);check(false); } catch(IllegalArgumentException expected){ check(true); }
+        }
+        Shields.manual=Shields.parseManual("");
+        check(Shields.clean("https://a.example/page?fb_action_ids=x&keep=1").equals("https://a.example/page?keep=1"));
         StringBuilder list = new StringBuilder();
         for (int i=0;i<50;i++) list.append("ads"+i+".example.org\n");
         check(Shields.validList(new ByteArrayInputStream(list.toString().getBytes("UTF-8")),false));
@@ -253,6 +287,16 @@ class Checks {
         }
         try {new Shields.Intake(3,null).copy(new ByteArrayInputStream(new byte[5]),cleaned,0);check(false);}
         catch(IOException rejected){check(true);}
+        File original=File.createTempFile("nb-list","txt");
+        File backup=new File(original.getPath()+".previous");
+        try {
+            java.nio.file.Files.write(original.toPath(),new byte[]{1,2,3});
+            check(Shields.snapshot(original,backup));
+            java.nio.file.Files.write(original.toPath(),new byte[]{7});
+            check(java.nio.file.Files.readAllBytes(backup.toPath())[2]==3);
+            check(Shields.snapshot(original,backup) && backup.length()==1);
+            check(original.delete() && !Shields.snapshot(original,backup) && backup.length()==1);
+        } finally {original.delete();backup.delete();}
         System.out.println(count+" Java policy and ZIP checks passed");
     }
 }

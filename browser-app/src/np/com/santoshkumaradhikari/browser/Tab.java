@@ -4,6 +4,28 @@ import android.webkit.WebView;
 
 /** One browser tab. Fields are read by the page panel, so they are kept up to date on the UI thread. */
 public final class Tab {
+    boolean scriptsOff, extraCookieBlock;
+    volatile String pausedHost;
+    volatile long pauseUntil;
+    boolean paused() {
+        return host!=null && host.equals(pausedHost) && android.os.SystemClock.elapsedRealtime()<pauseUntil;
+    }
+    // Never retain full addresses, query strings, or private activity.
+    private final java.util.ArrayDeque<String> recent=new java.util.ArrayDeque<>();
+    synchronized void record(String name,int reason) {
+        if(priv || reason<=0 || reason>=Shields.reasons.length || name.length()>253) return;
+        String item=Shields.reasons[reason]+" · "+name;
+        recent.remove(item);
+        recent.addFirst(item);
+        if(recent.size()>20) recent.removeLast();
+    }
+    synchronized void resetReport() {
+        recent.clear(); blocked.set(0); trackerHits.set(0);
+    }
+    synchronized String report() {
+        if(priv) return "Host logging is off in private tabs.";
+        return android.text.TextUtils.join("\n",recent);
+    }
     String sponsorId;
     volatile int sponsorGeneration;
     String mediaId = java.util.UUID.randomUUID().toString();

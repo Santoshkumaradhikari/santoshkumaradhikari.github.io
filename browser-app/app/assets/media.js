@@ -61,7 +61,13 @@
       var inside = items.filter(function(m) { return video(m) && root.contains(m); });
       if (inside.length) items = inside;
     }
-    if (youtube() && window.location.pathname === '/watch') {
+    if (youtube() && /^\/shorts\//.test(window.location.pathname)) {
+      var shorts=items.filter(function(m) {
+        return video(m) && m.closest && m.closest('ytd-reel-video-renderer[is-active],ytm-reel-item-renderer[is-active],[is-active] #shorts-player');
+      });
+      if(shorts.length) return shorts;
+    }
+    if (youtube() && (window.location.pathname === '/watch' || /^\/live\//.test(window.location.pathname))) {
       var primary = items.filter(mainPlayer);
       if (primary.length) {
         var visible = primary.filter(function(m) {
@@ -147,7 +153,7 @@
   function skipAvailableAd(event) {
     if (!skipAvailable || !youtube() || document.hidden || !video(event.target) || !active(event.target)) return;
     var player = event.target.closest && event.target.closest(adSelector);
-    if (!player || !player.querySelector) { lastButton = null; return; }
+    if (!player || !player.querySelector || (player.getAttribute && player.getAttribute('is-ad')==='false')) { lastButton = null; return; }
     var button = player.querySelector('button.ytp-ad-skip-button,button.ytp-skip-ad-button,button.ytp-ad-skip-button-modern,button.ytp-ad-skip-button-slot,button.ytp-skip-ad-button-modern');
     if (!button || button.form || button.disabled || button.hidden || button.getAttribute('aria-disabled')==='true' ||
         button.closest('a,[hidden],[aria-hidden="true"]')) return;
@@ -175,7 +181,8 @@
   var adTimer=null, expiredMedia=null;
   var observedPlayer=null, adObserver=null, adLabel=null;
   var adSelector='#movie_player.ad-showing,.html5-video-player.ad-showing,'+
-    '#movie_player.ad-interrupting,.html5-video-player.ad-interrupting';
+    '#movie_player.ad-interrupting,.html5-video-player.ad-interrupting,'+
+    '#shorts-player.ad-showing,#shorts-player.ad-interrupting,ytm-reel-item-renderer[is-active][is-ad],ytd-reel-video-renderer[is-active][is-ad]';
   // Keep controls and the real timeline intact. The CSS stops matching immediately
   // when the player drops its ad marker, even if timeupdate has stopped.
   function adStyle(on) {
@@ -199,6 +206,13 @@
     if (adLabel && adLabel.parentNode) adLabel.parentNode.removeChild(adLabel);
     adLabel=null;
     if (old && restore && old.muted) old.muted=false;
+    if(old && pipRequested) schedule();
+  }
+  function restoreVideo() {
+    if(!adMedia) return false;
+    expiredMedia=adMedia;
+    releaseAd();
+    return true;
   }
   function watchPlayer(player) {
     if (observedPlayer===player) return;
@@ -215,6 +229,7 @@
     if (!muteAds || !(youtube() || netflix())) {expiredMedia=null;watchPlayer(null);releaseAd();return;}
     var valid=m && m.tagName==='VIDEO' && !m.ended && !m.error && m.closest && document.contains(m);
     var showing=valid && (netflix() ? netflixBreak(m) : m.closest(adSelector));
+    if(showing && showing.getAttribute && showing.getAttribute('is-ad')==='false') showing=null;
     if (!showing || expiredMedia!==m) expiredMedia=null;
     if (expiredMedia && expiredMedia===m) return;
     var player=showing || (valid && m.closest('#movie_player,.html5-video-player')) || null;
@@ -222,6 +237,7 @@
     watchPlayer(netflix() ? null : player);
     if (!showing || adMedia===m) return;
     adMedia=m;
+    if(pipRequested) schedule();
     if(m.classList) m.classList.add('__nbAdVideo');
     if (window.setTimeout && window.clearTimeout) adTimer=window.setTimeout(function(){
       if(adMedia!==m) return;
@@ -253,6 +269,8 @@
     syncAd(muteAds ? best() : null);
     skipAvailable = !!useSkip && youtube();
     if (!youtube()) return;
+    style('__nbAdGroups',enabled ?
+      '@supports selector(:has(*)){ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),ytm-rich-item-renderer:has(> ytm-ad-slot-renderer),ytm-item-section-renderer:has(> ytm-ad-slot-renderer:only-child){display:none!important}}':'');
     style('__nbAdCards',enabled ?
       'ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,'+
       'ytm-promoted-sparkles-web-renderer,ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,'+
@@ -267,7 +285,11 @@
 
   // Adapted from SmartTube's SponsorBlockController (MIT, assets/SmartTube-LICENSE.txt).
   // Use media events instead of a timer. One skip per range allows replay by rewinding.
-  var sponsorId = '', markers = [];
+  var sponsorId = '', markers = [], replay=null;
+  function undoSponsor() {
+    if(!replay || replay.id!==watchId() || replay.m!==best() || replay.m.ended) return false;
+    try {replay.m.currentTime=replay.start; replay=null; return true;} catch(e){return false;}
+  }
   function watchId() {
     if (!youtube() || window.location.protocol !== 'https:' || window.location.pathname !== '/watch') return '';
     var matches = (window.location.search || '').match(/[?&]v=[^&]*/g);
@@ -275,6 +297,7 @@
   }
   function sponsors(id, ranges) {
     markers = [];
+    replay=null;
     sponsorId = '';
     if (!id || id !== watchId()) return;
     sponsorId = id;
@@ -306,6 +329,7 @@
       if (!ok) return;
       try {
         m.currentTime=end;
+        replay={id:sponsorId,m:m,start:r.start};
         for (var n=i;n<j;n++) markers[n].done=true;
       } catch (unavailable) { /* Playback continues without a skip. */ }
       return;
@@ -480,7 +504,7 @@
     if (m && active(m)) deliberate = false;
     background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
-      m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',') + (deliberate ? ',1' : '');
+      m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',') + (m && adMedia===m ? (deliberate ? ',1,1' : ',0,1') : deliberate ? ',1' : '');
     if (state !== last) {
       last = state;
       report(state,(document.title || '').slice(0,256));
@@ -544,7 +568,44 @@
       m.currentTime = Math.max(0,Math.min(m.duration,t+delta));
     }
   }
+  // Session-only visual picker. An overlay receives the tap so the underlying link never opens.
+  var picks=[],cancelPick=null;
+  function pickBox() {
+    if(cancelPick) cancelPick();
+    if(!document.body || !document.elementFromPoint || !window.setTimeout) return false;
+    var shield=document.createElement('div');
+    shield.style.cssText='position:fixed!important;inset:0!important;z-index:2147483647!important;background:rgba(18,92,152,.12)!important;touch-action:none!important;cursor:crosshair!important';
+    document.body.appendChild(shield);
+    var wait=window.setTimeout(cancel,15000);
+    function cancel(){
+      window.clearTimeout(wait);
+      if(shield.parentNode) shield.parentNode.removeChild(shield);
+      cancelPick=null;
+    }
+    cancelPick=cancel;
+    shield.addEventListener('click',function(e) {
+      e.preventDefault();e.stopImmediatePropagation();cancel();
+      var el=document.elementFromPoint(e.clientX,e.clientY);
+      if(!el || !el.style || el===document.body || el===document.documentElement ||
+          el.closest('form,input,textarea,select,video,audio,[contenteditable]') ||
+          el.querySelector('video,audio,input,textarea,select')) return;
+      picks.push([el,el.style.getPropertyValue('display'),el.style.getPropertyPriority('display')]);
+      if(picks.length>20) picks.shift();
+      el.style.setProperty('display','none','important');
+    },true);
+    return true;
+  }
+  function undoBox(){
+    if(cancelPick){cancelPick();return true;}
+    while(picks.length) {
+      var item=picks.pop();
+      if(!document.contains(item[0])) continue;
+      item[0].style.setProperty('display',item[1],item[2]);return true;
+    }
+    return false;
+  }
   window.__nbMedia = {
+    restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
     direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, enterPip:enterPip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {

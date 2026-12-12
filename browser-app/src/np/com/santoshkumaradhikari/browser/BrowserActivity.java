@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.15";
+    public static final String VERSION = "1.9.0-beta.16";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -88,7 +88,7 @@ public class BrowserActivity extends Activity {
     Tab pipTab;
     final PipPlayback<Tab> pipPlayback = new PipPlayback<>();
     Tab mediaTab;                    // tab whose page reported a video or song
-    boolean mediaPlaying, mediaVideo;
+    boolean mediaPlaying, mediaVideo, adMasked;
     int mediaW = 16, mediaH = 9;
     boolean inPip = false, askedNotif = false;
     long leftPipAt = 0;
@@ -731,6 +731,7 @@ public class BrowserActivity extends Activity {
             t.fileAccess = false;
         }
         detachPlayer(t);
+        t.resetReport(); t.pausedHost=null;
         t.host = null;
         t.upgradedFrom = null;
         t.canBack = t.canFwd = false;
@@ -981,7 +982,7 @@ public class BrowserActivity extends Activity {
     final java.util.concurrent.ExecutorService segmentWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     boolean protectedPage(Tab t) {
-        return level > 0 && t.host != null && Shields.onFor(this,t.host);
+        return level > 0 && t.host != null && !t.paused() && Shields.onFor(this,t.host);
     }
 
     String eligibleVideo(Tab t) {
@@ -989,12 +990,16 @@ public class BrowserActivity extends Activity {
         return SponsorSegments.video(t.web.getUrl());
     }
 
+    static boolean videoToolsHost(String h) {
+        String host=Shields.site(h);
+        return host.equals("youtube.com") || host.equals("m.youtube.com") ||
+            host.equals("music.youtube.com") || host.equals("youtube-nocookie.com") || host.equals("netflix.com");
+    }
     void youtubeTools(Tab t) {
         if (t.home || t.pending != null || exiting || isDestroyed() || !tabs.contains(t)) return;
         if (t.host==null) return;
         String host=Shields.site(t.host);
-        if (t.sponsorId==null && !host.equals("youtube.com") && !host.equals("m.youtube.com") &&
-                !host.equals("music.youtube.com") && !host.equals("youtube-nocookie.com") && !host.equals("netflix.com")) return;
+        if(t.sponsorId==null && !videoToolsHost(host)) return;
         boolean shields = protectedPage(t);
         boolean cards = shields && on("yt_cards",true);
         boolean skip = shields && t == cur && (hasWindowFocus() || (inPip && pipTab==t)) && on("yt_skip",true);
@@ -1021,7 +1026,7 @@ public class BrowserActivity extends Activity {
     }
 
     void injectMedia(Tab owner, WebView v) {
-        if (owner.web != v || owner.home || !tabs.contains(owner)) return;
+        if (owner.web != v || owner.home || owner.scriptsOff || !tabs.contains(owner)) return;
         try {
             if (mediaScript == null) {
                 try (java.io.InputStream in = getAssets().open("media.js")) {
@@ -1106,6 +1111,7 @@ public class BrowserActivity extends Activity {
         mediaTab = t;
         mediaPlaying = playing;
         mediaVideo = video;
+        adMasked=video && p.length>9 && "1".equals(p[9]) && t.host!=null && videoToolsHost(t.host);
         if (playing && video && t == cur && !t.priv && on("yt_sponsors",false)) youtubeTools(t);
         mediaDownloadable = canSave && video;
         mediaW = w > 0 && h > 0 ? w : 16;
@@ -1247,7 +1253,8 @@ public class BrowserActivity extends Activity {
         if (mediaTab != null && mediaTab == cur && mediaVideo) {
             acts.add(pipButton("ic_back10", "Back 10 seconds", "back", 51));
             acts.add(pipButton(mediaPlaying ? "ic_pause" : "ic_play", mediaPlaying ? "Pause" : "Play", mediaPlaying ? "pause" : "play", 52));
-            acts.add(pipButton("ic_fwd10", "Forward 10 seconds", "fwd", 53));
+            if(adMasked) acts.add(pipButton("ic_restore", "Restore picture and sound", "restore", 54));
+            else acts.add(pipButton("ic_fwd10", "Forward 10 seconds", "fwd", 53));
         }
         b.setActions(acts);
         if (Build.VERSION.SDK_INT >= 31) {
@@ -1284,7 +1291,11 @@ public class BrowserActivity extends Activity {
         pipRx = new android.content.BroadcastReceiver() {
             @Override public void onReceive(android.content.Context c, Intent i) {
                 String cmd = i == null ? null : i.getStringExtra("cmd");
-                if (cmd != null && inPip && pipTab != null && pipTab == mediaTab) mediaCmd(cmd);
+                if (cmd != null && inPip && pipTab != null && pipTab == mediaTab) {
+                    if("restore".equals(cmd)) {
+                        if(adMasked) pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.restoreVideo()",null);
+                    } else if("play".equals(cmd)||"pause".equals(cmd)||"back".equals(cmd)||"fwd".equals(cmd)) mediaCmd(cmd);
+                }
             }
         };
         android.content.IntentFilter f = new android.content.IntentFilter(PIP_ACTION);
@@ -1300,7 +1311,7 @@ public class BrowserActivity extends Activity {
     }
 
     void hideAds0(WebView v, Tab t) {
-        if (level < Shields.MAXIMUM || t.host == null || !Shields.onFor(this, t.host)) return;
+        if (level < Shields.MAXIMUM || !protectedPage(t)) return;
         Filters f = Filters.cur;
         if (f.isEmpty() || f.pageAllowed(t.host.toLowerCase())) return;
         String js = f.hideScript(t.host.toLowerCase(), !lowRam || level >= Shields.EXTREME);
@@ -1517,9 +1528,15 @@ public class BrowserActivity extends Activity {
     class Client extends WebViewClient {
         final Tab t;
         final java.util.concurrent.atomic.AtomicBoolean countPending = new java.util.concurrent.atomic.AtomicBoolean();
+        final Runnable logRefresh=()->{
+            if(!isDestroyed() && "shields".equals(panelMode)) notifyPanel();
+        };
         final Runnable countUi = new Runnable() { public void run() {
             countPending.set(false);
-            if (t == cur && !isDestroyed()) updateBar();
+            if (t == cur && !isDestroyed()) {
+                updateBar();
+                if("shields".equals(panelMode)) { content.removeCallbacks(logRefresh); content.postDelayed(logRefresh,350); }
+            }
         } };
         Client(Tab t) { this.t = t; }
 
@@ -1533,11 +1550,13 @@ public class BrowserActivity extends Activity {
             String h = r.getUrl().getHost();
             String page = t.host;
             if (h == null || page == null || !Shields.loaded) return null;
-            if (level == 0 || !Shields.onFor(BrowserActivity.this, page)) return null;
+            if (level == 0 || t.paused() || !Shields.onFor(BrowserActivity.this, page)) return null;
             h = SiteDomains.canonical(h);
             page = SiteDomains.canonical(page);
             if (h.isEmpty() || page.isEmpty()) return null;
-            int decision=Shields.decision(level,page,h,r.getUrl().toString());
+            int kind=level>=Shields.MAXIMUM?Filters.destination(r.getRequestHeaders()):0;
+            int decision=Shields.decide(level,page,h,r.getUrl().toString(),kind);
+            if(decision!=0 && page.equalsIgnoreCase(t.host)) t.record(h,decision);
             if (decision==2) t.trackerHits.incrementAndGet();
             boolean block=decision!=0;
             if (!block) return null;
@@ -1587,7 +1606,8 @@ public class BrowserActivity extends Activity {
             if (t.fileAccess && offlineArchive(u) == null) { t.fileAccess = false; v.getSettings().setAllowFileAccess(false); }   // saved page left: no file access
             detachPlayer(t);
             String h = Uri.parse(u).getHost();
-            if (h != null && !h.equals(t.host)) { t.blocked.set(0); t.trackerHits.set(0); }
+            t.resetReport();
+            if(h==null || !h.equals(t.pausedHost)) t.pausedHost=null;
             t.host = h;
             t.url = u;
             t.mainError = false;
@@ -1618,7 +1638,7 @@ public class BrowserActivity extends Activity {
                     final long generation = Store.historyGeneration();
                     io.execute(() -> Store.addHistory(BrowserActivity.this, generation, hu, ht));
                 }
-                if (t.host != null && level > 0 && Shields.onFor(BrowserActivity.this, t.host)) {
+                if (protectedPage(t)) {
                     String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 ? Shields.COOKIE_CSS : "");
                     if (css.length() > 0) v.evaluateJavascript("(function(){try{var s=document.createElement('style');s.textContent=" + Store.q(css)
                             + ";(document.head||document.documentElement).appendChild(s);}catch(e){}})()", null);
@@ -1720,7 +1740,7 @@ public class BrowserActivity extends Activity {
 
         @Override
         public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
-            if (on("block_popups", true) && !gesture) {
+            if ((on("block_popups", true) && !gesture) || (protectedPage(t) && on("strict_windows",false))) {
                 if (!t.priv) statPopups++;
                 toast("Pop-up blocked");
                 return false;
@@ -2124,6 +2144,8 @@ public class BrowserActivity extends Activity {
         dlFullBtn = pill("⬇ Save", "Download video", new View.OnClickListener() { public void onClick(View v) { saveVideo(fullTab); } });
         dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
         fullBar.addView(dlFullBtn);
+        if(cur!=null && cur.host!=null && videoToolsHost(cur.host))
+            fullBar.addView(pill("Restore","Restore video and previous sound",v->doAction("restorevideo")));
         fitBtn = pill("⤢ " + fitName(), "Video size", new View.OnClickListener() { public void onClick(View v) { cycleFit(); } });
         fitBtn.setOnLongClickListener(v -> { setFit("fit"); return true; });
         fullBar.addView(fitBtn);
@@ -2621,7 +2643,7 @@ public class BrowserActivity extends Activity {
             content.removeCallbacks(checkpoint);
             closed.clear();
             ok = Store.clear(this, "history.txt");
-            for (Tab t : tabs) t.web.clearHistory();
+            for (Tab t : tabs) { t.resetReport(); t.web.clearHistory(); }
             ok &= prefs().edit().remove("session").commit();
         }
         finishClear(cookies,ok);
@@ -2662,6 +2684,8 @@ public class BrowserActivity extends Activity {
             b.append(",\"priv\":").append(t.priv).append(",\"home\":").append(t.home);
             b.append(",\"url\":").append(Store.q(t.home ? "" : t.url)).append(",\"title\":").append(Store.q(t.title));
             b.append(",\"host\":").append(Store.q(t.home ? "" : Shields.site(t.host)));
+            b.append(",\"scriptsOff\":").append(t.scriptsOff).append(",\"extraCookieBlock\":").append(t.extraCookieBlock);
+            b.append(",\"pausedHere\":").append(t.paused()).append(",\"why\":").append(Store.q(t.report()));
             b.append(",\"blocked\":").append(t.blocked.get());
             b.append(",\"siteOn\":").append(t.host == null || Shields.onFor(this, t.host));
             b.append(",\"desktop\":").append(t.desktop).append(",\"canBack\":").append(t.canBack).append(",\"canFwd\":").append(t.canFwd);
@@ -2680,15 +2704,15 @@ public class BrowserActivity extends Activity {
         for (int i = 0; i < Shields.LISTS.length; i++) {
             String[] l = Shields.LISTS[i];
             b.append(i > 0 ? "," : "").append("{\"id\":").append(Store.q(l[0])).append(",\"name\":").append(Store.q(l[1])).append(",\"lic\":").append(Store.q(l[3]))
-                    .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"size\":").append(Shields.size(l[0])).append(",\"err\":").append(Store.q(prefs().getString("err_"+l[0],""))).append(",\"longLines\":").append(prefs().getInt("long_"+l[0],0)).append(",\"at\":").append(prefs().getLong("at_" + l[0], 0)).append('}');
+                    .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"previous\":").append(Shields.previous(this,l[0]).exists()).append(",\"held\":").append(prefs().getBoolean("hold_"+l[0],false)).append(",\"size\":").append(Shields.size(l[0])).append(",\"err\":").append(Store.q(prefs().getString("err_"+l[0],""))).append(",\"longLines\":").append(prefs().getInt("long_"+l[0],0)).append(",\"at\":").append(prefs().getLong("at_" + l[0], 0)).append('}');
         }
         b.append("]}");
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, true, true, false, true};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, true, true, false, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2810,13 +2834,13 @@ public class BrowserActivity extends Activity {
                 }
                 if (!remember("recent_tabs")) closed.clear();
                 if (!remember("restore_tabs")) prefs().edit().remove("session").apply();
-                if ("block_3p".equals(key)) for (Tab t : tabs) CookieManager.getInstance().setAcceptThirdPartyCookies(t.web, !v);
+                if ("block_3p".equals(key)) for (Tab t : tabs) CookieManager.getInstance().setAcceptThirdPartyCookies(t.web, !v && !t.extraCookieBlock);
                 if ("dark_pages".equals(key)) for (Tab t : tabs) dark(t.web.getSettings());
                 if ("js".equals(key)) {
                     if (!v && mediaTab != null) mediaGone(mediaTab);
                     for (Tab tab : tabs) {
-                        tab.web.getSettings().setJavaScriptEnabled(v);
-                        if (v && !tab.home && tab.pending == null && tab.url.startsWith("http")) {
+                        tab.web.getSettings().setJavaScriptEnabled(v && !tab.scriptsOff);
+                        if (v && !tab.scriptsOff && !tab.home && tab.pending == null && tab.url.startsWith("http")) {
                             injectMedia(tab,tab.web);
                             extensions.apply(tab, tab.url);
                         }
@@ -2858,9 +2882,10 @@ public class BrowserActivity extends Activity {
         @JavascriptInterface public void siteShields(final boolean onNow) {
             ui(new Runnable() { public void run() {
                 if (cur == null || cur.host == null) return;
+                cur.pausedHost=null;
                 Shields.setSite(BrowserActivity.this, cur.host, onNow);
                 for (Tab tab : tabs) youtubeTools(tab);
-                cur.blocked.set(0); cur.trackerHits.set(0);
+                cur.resetReport();
                 cur.web.reload();
                 updateBar();
             } });
@@ -2932,7 +2957,7 @@ public class BrowserActivity extends Activity {
                 else if (old >= Shields.EXTREME && old != level) new Thread(new Runnable() { public void run() {
                     try { Shields.reload(BrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
                 } }).start();
-                if (cur != null && !cur.home) { cur.blocked.set(0); cur.trackerHits.set(0); if (cur != mediaTab && cur != fullTab) cur.web.reload(); }
+                if (cur != null && !cur.home) { cur.resetReport(); if (cur != mediaTab && cur != fullTab) cur.web.reload(); }
                 updateBar();
             } });
         }
@@ -2944,6 +2969,17 @@ public class BrowserActivity extends Activity {
                     panel.evaluateJavascript("window.UI&&UI.listDone(" + Store.q(id) + "," + n + ")", null);
                 } });
             } }).start();
+        }
+
+        @JavascriptInterface public void rollback(final String id) {
+            if(Shields.list(id)==null) return;
+            ui(()->new android.app.AlertDialog.Builder(BrowserActivity.this)
+                .setTitle("Restore previous filter list?")
+                .setMessage("This replaces the current list with the previous download and pauses automatic updates for this list. Tap Update to resume.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->new Thread(()->{
+                    boolean ok=Shields.undo(BrowserActivity.this,id);
+                    ui(()->{if(!isDestroyed()){toast(ok?"Previous list restored":"No backup available or update in progress");notifyPanel();}});
+                }).start()).show());
         }
 
         @JavascriptInterface public void removeList(final String id) {
@@ -3065,7 +3101,71 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    void editHosts() {
+        EditText box=new EditText(this);
+        box.setSaveEnabled(false);
+        box.setMinLines(3);box.setMaxLines(8);
+        box.setHint("ads.example.org");
+        box.setText(prefs().getString("manual_hosts",""));
+        android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this)
+            .setTitle("Block exact hosts")
+            .setMessage("One hostname per line, up to 100. Applies to subresources and native streams with Shields on. Clear the list to undo. Reload open pages after saving.")
+            .setView(box).setNegativeButton("Cancel",null).setPositiveButton("Save",null).show();
+        dlg.getButton(-1).setOnClickListener(v->{
+            try {
+                java.util.Set<String> hosts=Shields.parseManual(box.getText().toString());
+                prefs().edit().putString("manual_hosts",android.text.TextUtils.join("\n",hosts)).apply();
+                Shields.manual=hosts;
+                dlg.dismiss();
+                toast("Blocked hosts saved");
+            } catch(IllegalArgumentException invalid){box.setError("Use hostnames only, without URLs or wildcards");}
+        });
+    }
+
     void doAction(String a) {
+        if ("tabscripts".equals(a) || "tabcookies".equals(a)) {
+            if(cur==null || cur.home) return;
+            if("tabscripts".equals(a)) {
+                if(!on("js",true)) {toast("JavaScript is off globally"); return;}
+                cur.scriptsOff=!cur.scriptsOff;
+                if(cur.scriptsOff && mediaTab==cur) mediaGone(cur);
+                cur.web.getSettings().setJavaScriptEnabled(!cur.scriptsOff);
+            } else {
+                if(on("block_3p",true)) {toast("Cross-site cookies are already blocked globally"); return;}
+                cur.extraCookieBlock=!cur.extraCookieBlock;
+                CookieManager.getInstance().setAcceptThirdPartyCookies(cur.web,!cur.extraCookieBlock);
+            }
+            hidePanel(); cur.web.reload(); return;
+        }
+        if ("edithosts".equals(a)) { if(cur!=null && !cur.priv) editHosts(); return; }
+        if ("pausesite".equals(a)) {
+            final Tab owner=cur;
+            if(owner==null || owner.home || owner.host==null) return;
+            if(owner.paused()) owner.pausedHost=null;
+            else {
+                if(!protectedPage(owner)) return;
+                owner.pauseUntil=android.os.SystemClock.elapsedRealtime()+600000L;
+                owner.pausedHost=owner.host;
+                final long deadline=owner.pauseUntil;
+                content.postDelayed(()->{
+                    if(isDestroyed() || !tabs.contains(owner) || deadline!=owner.pauseUntil || owner.pausedHost==null) return;
+                    owner.pausedHost=null;
+                    youtubeTools(owner);
+                    if(protectedPage(owner)) hideAds(owner.web,owner);
+                    if(cur==owner){updateBar();notifyPanel();}
+                },600000L);
+            }
+            hidePanel();owner.web.reload();return;
+        }
+        if ("restorevideo".equals(a) || "pickbox".equals(a) || "undobox".equals(a) || "undosponsor".equals(a)) {
+            if(cur==null || cur.home) return;
+            hidePanel();
+            String method="restorevideo".equals(a)?"restoreVideo":"pickbox".equals(a)?"pickBox":"undobox".equals(a)?"undoBox":"undoSponsor";
+            cur.web.evaluateJavascript("!!(window.__nbMedia&&__nbMedia."+method+"&&__nbMedia."+method+"())",
+                result->{ if(!"true".equals(result)) toast("No matching action on this page");
+                    else if("pickbox".equals(a)) toast("Tap an element to hide it. Cancel by waiting 15 seconds."); });
+            return;
+        }
         if ("nativevideo".equals(a)) {
             Tab owner=cur;
             if (owner==null || owner.priv || inPip) return;

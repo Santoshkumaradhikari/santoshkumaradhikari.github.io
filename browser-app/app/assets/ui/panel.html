@@ -179,6 +179,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
     <button data-act="extensions">Site styles · MV3 CSS</button>
     <button data-act="cast" id="mCast" hidden>Chromecast · Start or stop mirroring</button>
+    <button data-act="restorevideo" id="mRestore" hidden>Restore picture and sound</button>
     <button data-act="nativevideo" id="mNative">Native video player</button>
     <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
     <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
@@ -194,8 +195,26 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="shield"><div class="big" id="shBig"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
     <div style="flex:1;min-width:0"><b style="display:block;font-size:1.05rem" id="shHost">This page</b><span style="color:var(--muted);font-size:.85rem" id="shSecure"></span></div></div>
   <div class="card">
-    <label class="row"><span class="tx"><b>Shields for this site</b><small>Blocks ads, trackers and pop-ups here. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
-    <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>ads and trackers blocked on this page</small></span></div>
+    <label class="row"><span class="tx"><b>Shields for this site</b><small>Controls ad and tracker filtering here. Automatic pop-up protection also has a global setting. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
+    <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>requests blocked on this page</small></span></div>
+  </div>
+  <div class="card" id="shTools" hidden>
+    <div class="row"><span class="tx"><b>Page controls</b><small>Pausing reloads this tab. Network filtering resumes after ten minutes. Reload for all visual filters.</small></span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px">
+      <button class="pill" data-act="pausesite" id="pauseHere">Pause 10 min</button>
+      <button class="pill" data-act="tabscripts" id="tabScripts">Disable scripts in tab</button>
+      <button class="pill" data-act="tabcookies" id="tabCookies">Block cross-site cookies in tab</button>
+      <button class="pill" data-act="pickbox">Hide an element</button>
+      <button class="pill" data-act="undobox">Undo hide</button>
+      <button class="pill" data-act="restorevideo">Restore video</button>
+      <button class="pill" data-act="undosponsor">Replay sponsor</button>
+      <button class="pill ghost" id="editHosts" data-act="edithosts">Block exact hosts</button>
+    </div>
+    <details class="more" style="padding:12px"><summary>Blocked hosts and reasons</summary>
+      <p class="note">Latest 20 distinct matches in this tab. Cleared on navigation.</p>
+      <button class="pill" onclick="UI.refresh()">Refresh</button>
+      <div id="shReasons" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;margin-top:10px"></div>
+    </details>
   </div>
   <div class="card" id="trackerReport" hidden></div>
   <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button><button data-level="6"><b>Pro Max</b><small>Extreme+ and selected Ghostery TrackerDB advertising and analytics filters for third-party requests. Downloads lists from providers. Some sites may break.</small></button></div></details></div>
@@ -278,6 +297,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Skip creator sponsorships</b><small>Optional SponsorBlock for regular YouTube watch pages with Shields on. Sends a short video hash prefix and your IP to sponsor.ajay.app. Markers can be wrong. Rewind to replay a skipped part.</small></span><span class="sw"><input type="checkbox" data-set="yt_sponsors"><i></i></span></label>
       <label class="row"><span class="tx"><b>Hide YouTube Open App</b><small>Hide recognized app prompts in the mobile YouTube header. Turn off to show them again.</small></span><span class="sw"><input type="checkbox" data-set="yt_header"><i></i></span></label>
     </div>
+    <div class="card"><label class="row"><span class="tx"><b>Strict pop-up blocking</b><small>Also stop new windows opened by taps with Shields on. This can interrupt sign-in and payments.</small></span><span class="sw"><input type="checkbox" data-set="strict_windows"><i></i></span></label></div>
     <h2>Video playback</h2>
     <div class="card"><label class="row"><span class="tx"><b>Hide and mute detected Netflix ads</b><small>Experimental. Requires a recognised visible ad countdown in the web player. Ad time remains. Turn off and reload if the picture stays dark.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute"><i></i></span></label></div>
     <div class="card">
@@ -447,6 +467,7 @@ function paintMenu(){
   $("mSpeed").hidden = !S.video; $("speedTxt").textContent = (S.set || {}).speed || "1×";
   $("mCast").hidden = !!S.priv || !(S.set || {}).cast_controls;
   $("mNative").hidden = !!S.priv;
+  $("mRestore").hidden=!S.video;
   $("mPip").disabled = !S.video;
   $("mFit").disabled = !S.video;
   $("mDlVid").hidden = !S.video || !(S.set || {}).dl_button || S.priv;
@@ -469,6 +490,16 @@ function paintShields(){
   $("shHost").textContent = S.host || "New tab";
   $("shSecure").innerHTML = !S.url ? "" : S.secure ? '<span class="ok">🔒 Secure connection (https)</span>' : "⚠ Not secure (http)";
   $("shSite").checked = !!S.siteOn && allOn; $("shSite").disabled = !S.host || !allOn;
+  $("shTools").hidden=!S.host;
+  if(!S.set) S.set={};
+  $("tabScripts").disabled=!S.set.js;
+  $("tabScripts").textContent=!S.set.js?"Scripts off globally":S.scriptsOff?"Enable scripts in tab":"Disable scripts in tab";
+  $("tabCookies").disabled=!!S.set.block_3p;
+  $("tabCookies").textContent=S.set.block_3p?"Cross-site cookies blocked globally":S.extraCookieBlock?"Use global cookie setting":"Block cross-site cookies in tab";
+  $("editHosts").hidden=!!S.priv;
+  $("shReasons").textContent=S.why || "No blocked requests recorded.";
+  $("pauseHere").disabled=!S.host || (!S.pausedHere && !(allOn && S.siteOn));
+  $("pauseHere").textContent=S.pausedHere?"Resume now":"Pause 10 min";
   $("shNum").textContent = S.blocked || 0;
   $("trackerReport").hidden = S.level !== 6;
   $("trackerReport").textContent = S.trackerCount ? fmt(S.trackerCount)+" TrackerDB domains loaded · "+(S.trackerHits||0)+" matching blocked requests on this site, included in total." : "TrackerDB is not loaded. Check downloads in Settings.";
@@ -530,7 +561,7 @@ function paintSettings(){
     plowe: "Extreme+: a small, careful list of ad and tracking servers.", urlhaus: "Extreme+: web addresses that spread malware, updated often.",
     bravefp: "Extreme+: Brave's list of ads served from a site's own servers.", braveunbreak: "Extreme+: Brave's exceptions that keep sites working."};
   $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} host or URL entries, ${new Date(l.at).toLocaleDateString()}</span>` : ""}${l.err ? " · Last update failed — "+esc(l.err) : ""}${l.longLines ? " · "+l.longLines+" long rules omitted" : ""}</small></span>
-    <span style="display:flex;flex-direction:column;gap:6px"><button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
+    <span style="display:flex;flex-direction:column;gap:6px">${l.previous ? '<button class="pill ghost" data-rollback="'+esc(l.id)+'">Roll back</button>' : ""}${l.held ? "<small>Updates paused</small>" : ""}<button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
   $("ver").textContent = S.version || "";
   $("zoom").value = s.zoom || 100; $("zoomVal").textContent = (s.zoom || 100) + "%";
 }
@@ -550,6 +581,7 @@ document.addEventListener("click", e => {
   const tb = e.target.closest("[data-tab]"); if (tb) { if (tb.dataset.swiped) return; NB.switchTab(+tb.dataset.tab); return; }
   const lv = e.target.closest("[data-level]"); if (lv) { NB.setLevel(+lv.dataset.level); S.level = +lv.dataset.level; paintLevels(); if (mode === "shields") setTimeout(UI.refresh, 300); return; }
   const dl = e.target.closest("[data-dl]"); if (dl) { dl.disabled = true; dl.textContent = "Downloading…"; NB.downloadList(dl.dataset.dl); return; }
+  const rb=e.target.closest("[data-rollback]"); if(rb){NB.rollback(rb.dataset.rollback);return;}
   const rm = e.target.closest("[data-rm]"); if (rm) { rm.disabled = true; NB.removeList(rm.dataset.rm); return; }
   const sg = e.target.closest("[data-sgo]"); if (sg) { NB.go(sg.dataset.sgo); return; }
   const cx = e.target.closest("[data-ctx]"); if (cx) { NB.ctx(cx.dataset.ctx, cx.dataset.img === "1"); return; }

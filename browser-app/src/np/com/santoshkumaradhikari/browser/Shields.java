@@ -121,31 +121,39 @@ public final class Shields {
         return has(unsafePaths,key) || (q>0 && has(unsafePaths,key.substring(0,q)));
     }
     static int decision(int level,String page,String h,String address) {
-            if(level==0 || page.isEmpty() || h.isEmpty()) return 0;
-            String site = SiteDomains.base(page);
-            String requestSite = SiteDomains.base(h);
-            boolean third = !requestSite.equals(site);
-            // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
-            boolean block = third ? Shields.isBlocked(h) : level >= 2 && Shields.isBlocked(h, site);
-            Filters f = Filters.cur;
-            String normalized = null;
-            if (level >= Shields.MAXIMUM) {
-                // Maximum: supported rules of the downloaded filter lists, with their exceptions (so sites keep working)
-                if (f.pageAllowed(page)) return 0;
-                String url = normalized = address.toLowerCase(java.util.Locale.ROOT);
-                if (adPath(url) || (level>=EXTREME_PLUS && unsafePath(h,address))) block=true;
-                if (block) block = !f.allowed(url, h, page, third);
-                else block = f.check(url, h, page, third) > 0;
-                if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
-                // Extreme+: also the site's own servers named like ads or trackers (ads.example.com on example.com), as Brave's aggressive mode
-                if (!block && level >= Shields.EXTREME_PLUS && !third && !h.equals(page) && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
-            }
-            if (normalized != null && level >= Shields.PRO && Shields.trackerMatch(Shields.trackers,h,requestSite,third)
-                    && !f.allowed(normalized,h,page,true)) {
-                return 2;
-            }
-            if ((level==2 || (level==1 && third)) && adPath(address.toLowerCase(java.util.Locale.ROOT))) block=true;
-            return block ? 1 : 0;
+        return decide(level,page,h,address,0)==0 ? 0 : 1;
+    }
+
+    static final String[] reasons={"Allowed","Domain list","TrackerDB","Ad URL","URL list","Filter rule","Ad hostname","Custom host"};
+    static volatile Set<String> manual=java.util.Collections.emptySet();
+    static Set<String> parseManual(String text) {
+        Set<String> result=new java.util.TreeSet<>();
+        if(text.length()>8192) throw new IllegalArgumentException();
+        for(String raw:text.split("[,\\s]+")) {
+            if(raw.isEmpty()) continue;
+            String h=SiteDomains.canonical(raw);
+            if(h.length()>253 || !h.equals(domainOf(h)) || h.startsWith(".") || h.contains("_") || result.size()>=100)
+                throw new IllegalArgumentException();
+            result.add(h);
+        }
+        return java.util.Collections.unmodifiableSet(result);
+    }
+    static int decide(int level,String page,String h,String address,int kind) {
+        if(level==0 || page.isEmpty() || h.isEmpty()) return 0;
+        if(manual.contains(h)) return 7;
+        String site=SiteDomains.base(page), requestSite=SiteDomains.base(h);
+        boolean third=!requestSite.equals(site);
+        int reason=(third ? isBlocked(h) : level>=2 && isBlocked(h,site)) ? 1 : 0;
+        String url=address.toLowerCase(java.util.Locale.ROOT);
+        if(level<MAXIMUM) return (level==2 || third) && adPath(url) ? 3 : reason;
+        Filters f=Filters.cur;
+        if(f.pageAllowed(page)) return 0;
+        if(level>=EXTREME_PLUS && unsafePath(h,address)) reason=4;
+        if(reason==0 && adPath(url)) reason=3;
+        if(reason==0 && ((level>=EXTREME && third) || (level>=EXTREME_PLUS && !h.equals(page))) && adWordHost(h)) reason=6;
+        if(level>=PRO && trackerMatch(trackers,h,requestSite,third)) reason=2;
+        if(reason!=0) return f.allowed(url,h,page,third,kind)?0:reason;
+        return f.check(url,h,page,third,kind)>0 ? 5 : 0;
     }
     static boolean adPath(String url) {
         int start=url.indexOf("://");
@@ -260,6 +268,7 @@ public final class Shields {
         if (loaded) return;
         Fp initial=new Fp();
         try {
+            manual=parseManual(prefs(c).getString("manual_hosts",""));
             builtIn=read(c.getAssets().open("blocklist.txt"),initial,null);
             dom=initial.done();
             readAllow(c);
@@ -310,6 +319,7 @@ public final class Shields {
         catch(OutOfMemoryError oom) { CrashLog.note(c,"Could not refresh URL index"); }
         trackers = extra;
         dom = d;
+        if(rulesOk) fl.finishPixels();
         Filters.cur = rulesOk ? fl : new Filters();
         synchronized (sizes) { sizes.clear(); sizes.putAll(sz); }
         readAllow(c);
@@ -338,7 +348,11 @@ public final class Shields {
         String line;
         try {
             while ((line = r.readLine()) != null) {
-                if (line.endsWith("$image")) continue; // Unsupported typed rules must not broaden into host bans.
+                // Compact the large unanchored tracking pixel host list separately.
+                if (rules!=null && line.endsWith("$image") && line.indexOf('$')==line.length()-6) {
+                    String h=line.substring(0,line.length()-6);
+                    if(h.equals(domainOf(h))) { rules.addPixel(h); continue; }
+                }
                 String d = domainOf(line);
                 if (d != null) { f.add(fp(d)); n++; }
                 else if (rules != null) rules.add(line);
@@ -556,6 +570,38 @@ public final class Shields {
         return seen.size() >= 25;
     }
 
+    static File previous(Context c,String id) {
+        return new File(c.getFilesDir(),"list_"+id+".previous");
+    }
+
+    // Keep one previous generation. Never move the active file out of the way.
+    static boolean snapshot(File current,File backup) {
+        if(!current.isFile() || current.length()>32L*1024*1024) return false;
+        File part=new File(backup.getPath()+".part");
+        try {
+            try (FileInputStream in=new FileInputStream(current); FileOutputStream out=new FileOutputStream(part)) {
+                byte[] buf=new byte[32768];int n;
+                while((n=in.read(buf))!=-1) out.write(buf,0,n);
+                out.getFD().sync();
+            }
+            return part.length()==current.length() && part.renameTo(backup);
+        } catch(IOException e){return false;}
+        finally {part.delete();}
+    }
+
+    static boolean undo(Context c,String id) {
+        if(list(id)==null || !beginUpdate()) return false;
+        try {
+            File old=previous(c,id);
+            if(!old.isFile() || !old.renameTo(file(c,id))) return false;
+            prefs(c).edit().putLong("at_"+id,prefs(c).getLong("prev_at_"+id,0))
+                .putInt("long_"+id,prefs(c).getInt("prev_long_"+id,0)).remove("err_"+id)
+                .putBoolean("hold_"+id,true).apply();
+            reload(c);
+            return true;
+        } finally {busy=false;}
+    }
+
     /** Saves one list to the phone without reloading. 1 = saved, -1 = failed. */
     static int fetch(Context c, String id) {
         String[] l = list(id);
@@ -576,9 +622,15 @@ public final class Shields {
                 if(parseTrackers(new FileInputStream(tmp)).length<100) return -1;
             } else if (!validList(new FileInputStream(tmp),"abp".equals(l[4]))) return -1;
             reason="Could not save";
-            if(!tmp.renameTo(file(c,id))) return -1;
+            File current=file(c,id);
+            if(current.exists()) {
+                if(!snapshot(current,previous(c,id))) return -1;
+                prefs(c).edit().putLong("prev_at_"+id,prefs(c).getLong("at_"+id,0))
+                    .putInt("prev_long_"+id,prefs(c).getInt("long_"+id,0)).apply();
+            }
+            if(!tmp.renameTo(current)) return -1;
             reason=null;
-            prefs(c).edit().putLong("at_"+id,System.currentTimeMillis()).remove("err_"+id)
+            prefs(c).edit().putLong("at_"+id,System.currentTimeMillis()).remove("err_"+id).remove("hold_"+id)
                 .putInt("long_"+id,intake.skipped).apply();
             return 1;
         } catch(Exception e) { return -1; }
@@ -604,7 +656,7 @@ public final class Shields {
             for (String[] l : LISTS) {
                 if (tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
-                if (!have || (update && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
+                if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
             }
             if (want.isEmpty()) return -3;
             for (String id : want) {
@@ -623,8 +675,9 @@ public final class Shields {
         if (list(id) == null || !beginUpdate()) return false;
         try {
             File current = file(c, id);
+            if(previous(c,id).exists() && !previous(c,id).delete()) return false;
             if (current.exists() && !current.delete()) return false;
-            prefs(c).edit().putBoolean("removed_" + id, true).remove("at_" + id).apply();
+            prefs(c).edit().putBoolean("removed_" + id, true).remove("at_" + id).remove("err_"+id).remove("hold_"+id).remove("long_"+id).apply();
             reload(c);
             return true;
         } finally { busy = false; }
@@ -644,7 +697,7 @@ public final class Shields {
     static final Set<String> TRACK = new HashSet<String>(java.util.Arrays.asList(
             "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_eid", "mc_cid", "yclid", "igshid", "igsh",
             "twclid", "ttclid", "li_fat_id", "_hsenc", "_hsmi", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv",
-            "s_kwcid", "ef_id", "_openstat", "srsltid", "rdt_cid", "epik", "sc_click_id", "irclickid", "gad_source", "gad_campaignid", "mibextid"));
+            "s_kwcid", "ef_id", "_openstat", "srsltid", "rdt_cid", "epik", "sc_click_id", "irclickid", "gad_source", "gad_campaignid", "mibextid", "gbraid_source", "mc_tc", "wickedid", "zanpid", "tt_campaignid", "vero_conv_id", "fb_action_ids", "fb_action_types", "fb_source", "li_click_id", "oly_enc_id", "s_cid", "gad_adgroupid"));
 
     /** Removes click-tracking tags (utm_*, fbclid, gclid ...) from a web address. Returns the same text if nothing changes. */
     public static String clean(String url) {
