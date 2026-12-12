@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.9.0-beta.6, build 24)
+# Nepal Browser — source (version 1.9.0-beta.7, build 25)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -15,10 +15,10 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build 24 is a device-test beta. The stable website download is build 18.
+Build 25 is a device-test beta. The stable website download is build 18.
 The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
 AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
-min API 21, target 34, version code 24 and version name 1.9.0-beta.6. Add classes.dex
+min API 21, target 34, version code 25 and version name 1.9.0-beta.7. Add classes.dex
 at the APK root, zipalign, sign with the existing release key and verify with apksigner.
 
 StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
@@ -30,7 +30,7 @@ The media helper works on top-level HTML media. Cross-origin players can limit c
 
 Not made by or connected to Brave Software.
 
-## Beta 6 regression checks
+## Beta 7 regression checks
 
 From the repository root, run `node browser-app/tests/test-media.cjs` for the simulated media checks.
 Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
@@ -38,7 +38,7 @@ those compiled classes, org.json 20240303 and android.jar on the classpath, in t
 Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
 These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.
 
-## Verify build 24
+## Verify build 25
 
 Run from the repository root with JDK 17, Android SDK platform 35, build tools 36.0.0,
 Python 3, Node 18+, zip and org.json 20240303 installed. Set JAVA_HOME, ANDROID_HOME
@@ -66,3 +66,28 @@ Ghostery TrackerDB is downloaded separately under CC BY-NC-SA 4.0.
 Only advertising, pornvertising and site analytics filter records in supported whole-host
 syntax are matched against third-party subresources. Ownership entries are excluded.
 The count may overlap other lists. Verify site exceptions and playback before promotion.
+
+## Build 25 full-screen audit
+
+The report shows YouTube controls and a blurred backdrop in Fit, Stretch and Crop.
+The top-right browser toolbar overlaps captions and settings. A screenshot cannot
+establish whether the decoder, site layout, compositor or a filter lost the image.
+
+* Build 24 forced 100% dimensions even when the parent had zero height and replaced
+  positioning and transforms. Fit now clears browser sizing completely. Other modes
+  preserve site dimensions and transforms. Independent CSS scale requires compatible WebView.
+* The WebView parent previously became GONE during playback. Keep it measured behind
+  an opaque full-screen view and restore its accessibility state on exit.
+* Cancel outdated sizing callbacks by checking full-screen generation, tab and document.
+  Restore site sizing and orientation on exit. Ignore hide callbacks from unrelated tabs.
+* Offset browser controls from the top row, hide the entire touch wrapper after 2.2 s
+  and suppress size-selection toasts during full screen.
+* Use site full-screen controls only bypasses the gesture frame, toolbar and custom sizes.
+
+Run node browser-app/tests/fullscreen.cjs with Playwright and Chromium installed.
+This optional synthetic rendering test checks a moving canvas stream in a collapsed
+wrapper, five size states, two orientations, a reachable CC button and playback on exit.
+Desktop rendering and Android emulator launch failed on the build host. No pixel-level
+or phone pass is claimed. Repeat on Samsung using the same YouTube URL, first with Fit,
+then Crop, Stretch, pinch, PiP and back. Repeat with only site controls enabled and
+compare automatic rotation on and off. Confirm picture, captions, settings and sound.

@@ -122,20 +122,39 @@
     zoom = mode === 'custom' && isFinite(factor) ? Math.max(0.5,Math.min(4,factor)) :
       mode === 'zoom' ? 1.25 : mode === 'zoom2' ? 1.5 : 1;
     var m = best();
-    var expanded = nativeFull || document.fullscreenElement || document.webkitFullscreenElement;
-    if (sized && (m !== sized || pinned || !video(m))) sized.classList.remove('__nbfit');
-    sized = !pinned && video(m) ? m : null;
+    // Fit hands the original box and transform back to the site, even on a zero-height wrapper.
+    var target = !pinned && mode !== 'fit' && video(m) ? m : null;
+    if (sized && sized !== target) sized.classList.remove('__nbfit');
+    sized = target;
     var type = mode === 'crop' ? 'cover' : mode === 'stretch' ? 'fill' : 'contain';
     if (pinned) {
       style('__nbfitcss','');
       layout();
     } else if (sized) {
       sized.classList.add('__nbfit');
-      style('__nbfitcss','html body video.__nbfit.__nbfit{object-fit:'+type+'!important;object-position:center!important;'+
-        (expanded ? 'width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;left:0!important;top:0!important;margin:0!important;' : '')+
-        'transform:scale('+zoom+')!important;transform-origin:center!important;transition:none!important}');
+      // Keep positioning and CSS transforms owned by the player. Independent scale
+      // composes with translate/rotate. Old engines can still use object-fit.
+      var geometry = '';
+      if (mode === 'crop' || mode === 'stretch') style('__nbfitcss','');
+      if (nativeFull && (mode === 'crop' || mode === 'stretch') &&
+          window.innerWidth > 1 && window.innerHeight > 1 && m.getBoundingClientRect) {
+        var box = m.getBoundingClientRect();
+        if (box.width>1 && box.height>1 && Math.abs(box.left+box.width/2-window.innerWidth/2)<4 &&
+            Math.abs(box.top+box.height/2-window.innerHeight/2)<4) {
+          var sx = window.innerWidth/box.width, sy = window.innerHeight/box.height;
+          if (mode === 'crop') sx = sy = Math.max(sx,sy);
+          if (sx>0 && sy>0 && sx<=4 && sy<=4) geometry='scale:'+sx+' '+sy+'!important;';
+        }
+      }
+      if (zoom !== 1) geometry = 'scale:'+zoom+'!important;';
+      style('__nbfitcss','html body video.__nbfit.__nbfit{object-fit:'+type+'!important;'+geometry+'}');
     } else style('__nbfitcss','');
     return mode;
+  }
+  function resetSize() {
+    nativeFull = false;
+    setFit('fit',1,false);
+    sizeRequested = false;
   }
   function refreshSize() { if (sizeRequested) setFit(fit,zoom); }
   document.addEventListener('fullscreenchange',refreshSize,true);
@@ -219,7 +238,7 @@
     pending = false;
     if (pipRequested && (!pinned || best() !== pinned || !intact())) pip(true);
     var m = best();
-    if (!pinned && sizeRequested && video(m) && (m !== sized || !m.classList.contains('__nbfit'))) refreshSize();
+    if (!pinned && sizeRequested && fit !== 'fit' && video(m) && (m !== sized || !m.classList.contains('__nbfit'))) refreshSize();
     if (m && active(m)) deliberate = false;
     background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
@@ -288,7 +307,7 @@
     }
   }
   window.__nbMedia = {
-    youtubeHeader:youtubeHeader, background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, seek:seek,
+    youtubeHeader:youtubeHeader, background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();
