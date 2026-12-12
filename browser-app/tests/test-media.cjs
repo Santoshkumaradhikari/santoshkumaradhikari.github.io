@@ -20,7 +20,7 @@ let n=0; function check(x){assert.ok(x,'case '+(n+1));n++}
 check(states[0]==='1,1,1,640,360,0,1,1');
 check(api.src()===v.currentSrc);
 check(api.pip(true));check(api.pip(true));check(parent.classList.has('__nbparent'));
-api.fit('zoom');check(styles.__nbfitcss.textContent.includes('scale(1.25)'));
+api.fit('zoom');check(styles.__nbpipcss.textContent.includes('scale(1.25)'));
 api.seek(-10);check(v.currentTime===0);
 v.currentTime=57;api.seek(10);check(v.currentTime===60);
 v.duration=Infinity;v.currentTime=31;v.seekable={length:2,start:i=>[0,30][i],end:i=>[10,35][i]};
@@ -32,7 +32,7 @@ nodes.push(next);check(api.best()===v);
 nodes=[next];observer([{removedNodes:[v],addedNodes:[next]}]);timer();
 check(next.classList.has('__nbpipv')&&!v.classList.has('__nbpipv'));
 api.pip(false);check(!parent.classList.has('__nbparent')&&!root.classList.has('__nbpip'));
-api.fit('fit');check(styles.__nbfitcss.textContent==='');
+api.fit('fit');check(!styles.__nbfitcss || styles.__nbfitcss.textContent==='');
 for (const url of ['blob:abc','https://x/a.m3u8','https://x/stream?b=.mp4','https://x/x.mpd','https://x/stream']){next.currentSrc=url;check(api.src()==='')}
 nodes=[{...next,tagName:'AUDIO',currentSrc:'https://x/a.mp4'}];check(!api.pip(true));check(api.src()==='');
 nodes=[];events.emptied();timer();check(states.at(-1)==='0,0,0,0,0,0,0,1');
@@ -64,4 +64,42 @@ api.pip(false);
 check(!next.classList.has('__nbpipv'));
 nodes = [v]; v.duration = 60; v.currentTime = 60;
 api.play();check(v.currentTime === 0 && !v.paused);
+const viewportEvents = {};
+ctx.window.visualViewport = {
+  width: 857, height: 482, offsetLeft: 0, offsetTop: 0,
+  addEventListener: (event,fn) => viewportEvents[event] = fn,
+  removeEventListener: event => delete viewportEvents[event]
+};
+v.ended = false;
+api.pip(true);
+const css = () => styles.__nbpipcss.textContent;
+check(css().includes('width:857px') && css().includes('height:482px'));
+Object.assign(ctx.window.visualViewport,{width:473,height:266,offsetLeft:12,offsetTop:24});
+viewportEvents.resize();
+check(css().includes('width:473px') && css().includes('height:266px'));
+check(css().includes('left:12px') && css().includes('top:24px'));
+ctx.window.visualViewport.offsetLeft = 18;
+viewportEvents.scroll();
+check(css().includes('left:18px'));
+const newParent = node('DIV',body);
+v.parentElement = newParent;
+api.pip(true);
+check(!parent.classList.has('__nbparent') && newParent.classList.has('__nbparent'));
+v.paused = true;
+v.currentTime = 15;
+api.resumePip();
+check(!v.paused && v.currentTime === 15);
+v.paused = v.ended = true;
+api.resumePip();
+check(v.paused);
+v.ended = false;
+v.error = {};
+api.resumePip();
+check(v.paused);
+v.error = null;
+api.pip(false);
+check(Object.keys(viewportEvents).length === 0 && !listeners.has('resize'));
+check(!newParent.classList.has('__nbparent'));
+api.resumePip();
+check(v.paused);
 console.log(n+' media helper checks passed');

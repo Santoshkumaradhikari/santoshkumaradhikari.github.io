@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.2";
+    public static final String VERSION = "1.9.0-beta.3";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -86,6 +86,7 @@ public class BrowserActivity extends Activity {
     StyleExtensions extensions;
     String mediaScript;
     Tab pipTab;
+    final PipPlayback<Tab> pipPlayback = new PipPlayback<>();
     Tab mediaTab;                    // tab whose page reported a video or song
     boolean mediaPlaying, mediaVideo;
     int mediaW = 16, mediaH = 9;
@@ -130,6 +131,42 @@ public class BrowserActivity extends Activity {
     int playbackGeneration;
     int closeGeneration;
     boolean exiting;
+
+    final Runnable pipLayout = () -> {
+        if (!inPip || pipTab == null || pipTab != cur || pipTab != mediaTab || !mediaVideo || !tabs.contains(pipTab)) return;
+        pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(true)", null);
+    };
+
+    void refreshPipLayout() {
+        if (!inPip || pipTab == null) return;
+        content.removeCallbacks(pipLayout);
+        content.postOnAnimation(pipLayout);
+    }
+
+    void preparePip() {
+        if (!inPip && mediaTab != null && mediaTab == cur && mediaVideo && mediaPlaying)
+            pipPlayback.prepare(mediaTab, android.os.SystemClock.elapsedRealtime());
+    }
+
+    void recoverPipPlayback(Tab tab) {
+        if (!inPip || tab != pipTab || !pipPlayback.wants(tab)) return;
+        content.removeCallbacks(recoverPip);
+        content.postDelayed(recoverPip, 250);
+    }
+
+    final Runnable recoverPip = new Runnable() {
+        @Override public void run() {
+            Tab t = pipTab;
+            if (!inPip || t == null || t != mediaTab || t != cur || !tabs.contains(t)
+                    || !mediaVideo || mediaPlaying || isFinishing() || isDestroyed()
+                    || inCall() || !screenOn() || lockedScreen() || (lock != null && lock.locked)) return;
+            if (!pipPlayback.tryResume(t, android.os.SystemClock.elapsedRealtime())) return;
+            t.web.onResume();
+            t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.resumePip()", null);
+            // A refused play() promise may produce no second media event.
+            content.postDelayed(this, 850);
+        }
+    };
 
     void cancelPicker(Tab tab) {
         if (tab == null || tab != fileOwner) return;
@@ -184,6 +221,11 @@ public class BrowserActivity extends Activity {
         progress = (ProgressBar) findViewById(id("progress"));
         content = (FrameLayout) findViewById(id("content"));
         full = (FrameLayout) findViewById(id("full"));
+        View.OnLayoutChangeListener resizePip = (view, l, top, r, b, oldL, oldTop, oldR, oldB) -> {
+            if (inPip && (r-l != oldR-oldL || b-top != oldB-oldTop)) refreshPipLayout();
+        };
+        content.addOnLayoutChangeListener(resizePip);
+        full.addOnLayoutChangeListener(resizePip);
         statBlocked = prefs().getLong("stat_blocked", 0);
         statPopups = prefs().getLong("stat_popups", 0);
         statHttps = prefs().getLong("stat_https", 0);
@@ -265,7 +307,16 @@ public class BrowserActivity extends Activity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // Some players pause on blur, before onUserLeaveHint or onPause arrives.
+        if (!focused && mediaTab != null && pipWanted()) preparePip();
+        if (focused && !inPip) pipPlayback.clear();
+    }
+
+    @Override
     protected void onPause() {
+        if (pipWanted()) preparePip();
         super.onPause();
         bgOnLeave();                         // still on screen: Android allows starting the media service now
         saveSession();
@@ -286,6 +337,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!inPip) pipPlayback.clear();
         closeGeneration++;
         // On screen for 2 seconds: this start worked (see CrashLog.starting)
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() { public void run() { CrashLog.started(BrowserActivity.this); } }, 2000);
@@ -308,7 +360,15 @@ public class BrowserActivity extends Activity {
         super.onStop();
         visibleNow = false;
         updateScreenOn();
-        if (!inPip && mediaPlaying && !on("bg_play", true)) mediaCmd("pause");
+        if (!inPip && mediaPlaying && !on("bg_play", true)) {
+            final Tab leaving = mediaTab;
+            if (pipPlayback.entering(leaving, android.os.SystemClock.elapsedRealtime())) {
+                content.postDelayed(() -> {
+                    if (!isDestroyed() && !visibleNow && !inPip && leaving == mediaTab && mediaPlaying
+                            && !on("bg_play", true)) mediaCmd("pause");
+                }, 900);
+            } else mediaCmd("pause");
+        }
         bgOnLeave();
         if (lock != null) lock.onStop();
         // The floating window was closed (swiped away or X): stop the video, as Android asks.
@@ -324,6 +384,9 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        content.removeCallbacks(pipLayout);
+        content.removeCallbacks(recoverPip);
+        pipPlayback.clear();
         cancelPicker(fileOwner);
         playbackGeneration++;
         closeGeneration++;
@@ -749,7 +812,7 @@ public class BrowserActivity extends Activity {
         askedBattery = true;
         content.postDelayed(new Runnable() { public void run() {
             try {
-                if (!visibleNow || !mediaPlaying || batteryFreeNow() || isFinishing()) return;
+                if (!visibleNow || inPip || !mediaPlaying || batteryFreeNow() || isFinishing()) return;
                 prefs().edit().putBoolean("asked_battery", true).apply();
                 new android.app.AlertDialog.Builder(BrowserActivity.this)
                         .setTitle("Keep videos playing with the screen off?")
@@ -789,7 +852,7 @@ public class BrowserActivity extends Activity {
             final int generation = playbackGeneration;
             content.postDelayed(new Runnable() { public void run() {
                 try {
-                    if (generation != playbackGeneration || t != mediaTab || mediaPlaying || !tabs.contains(t) || !on("bg_play", true) || isFinishing()) return;
+                    if (inPip || generation != playbackGeneration || t != mediaTab || mediaPlaying || !tabs.contains(t) || !on("bg_play", true) || isFinishing()) return;
                     if (System.currentTimeMillis() - userPauseAt < 3000 || !awayFromPage() || inCall()) return;
                     keep(t, true);
                     t.web.onResume();
@@ -876,7 +939,7 @@ public class BrowserActivity extends Activity {
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
         if (!has) { if (t == mediaTab) mediaGone(t); return; }
-        if ((t != cur || (!visibleNow && !inPip)) && playing && !on("bg_play", true)) {
+        if ((t != cur || (!visibleNow && !inPip && !pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime()))) && playing && !on("bg_play", true)) {
             t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pause()", null);
             return;
         }
@@ -896,16 +959,29 @@ public class BrowserActivity extends Activity {
         mediaW = w > 0 && h > 0 ? w : 16;
         mediaH = w > 0 && h > 0 ? h : 9;
         if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
-        if (inPip && video && customView == null && t == pipTab)
-            t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(true)", null);
+        if (ended) pipPlayback.clear();
+        if (!inPip && playing && hasWindowFocus()) pipPlayback.clear();
+        if (inPip && t == pipTab && video) {
+            refreshPipLayout();
+            if (playing) {
+                content.removeCallbacks(recoverPip);
+                pipPlayback.enter(t, true, android.os.SystemClock.elapsedRealtime());
+            } else if (!ended) recoverPipPlayback(t);
+        }
         boolean bg = on("bg_play", true);
-        keep(t, playing && bg);
+        keep(t, (playing && bg) || (inPip && pipPlayback.wants(t)));
         if (bg) {
-            if (playing) { askNotifications(); importantEngine(t); if (video) offerBattery(); }
+            if (playing) {
+                importantEngine(t);
+                if (!inPip && visibleNow) {
+                    askNotifications();
+                    if (video) offerBattery();
+                }
+            }
             String site = t.priv || t.host == null ? "" : Shields.site(t.host);
             MediaService.update(this, t.priv ? "Private playback" : title == null || title.length() == 0 ? site : title, site, playing, (visibleNow || batteryFreeNow()) && !isFinishing());
         }
-        if (wasPlaying && !playing && !ended && bg) {
+        if (wasPlaying && !playing && !ended && bg && !inPip) {
             maybeResume(t);
         }
         updatePip();
@@ -918,6 +994,8 @@ public class BrowserActivity extends Activity {
     void mediaGone(Tab t) {
         if (t != mediaTab) return;
         keep(t, false);
+        content.removeCallbacks(recoverPip);
+        pipPlayback.clear();
         playbackGeneration++;
         mediaTab = null;
         speed = 1f;
@@ -941,7 +1019,12 @@ public class BrowserActivity extends Activity {
     void mediaCmd(final String cmd) {
         ui(new Runnable() { public void run() {
             playbackGeneration++;
-            if ("pause".equals(cmd) || "stop".equals(cmd) || ("toggle".equals(cmd) && mediaPlaying)) userPauseAt = System.currentTimeMillis();
+            boolean pausing = "pause".equals(cmd) || "stop".equals(cmd) || ("toggle".equals(cmd) && mediaPlaying);
+            if (pausing || "play".equals(cmd) || "toggle".equals(cmd)) {
+                content.removeCallbacks(recoverPip);
+                pipPlayback.command(!pausing);
+                userPauseAt = pausing ? System.currentTimeMillis() : 0;
+            }
             Tab t = mediaTab != null ? mediaTab : audioTab;
             if (t == null) { if ("stop".equals(cmd)) MediaService.stop(BrowserActivity.this); return; }
             String js = "play".equals(cmd) ? "play()" : "pause".equals(cmd) || "stop".equals(cmd) ? "pause()"
@@ -977,6 +1060,7 @@ public class BrowserActivity extends Activity {
     boolean enterPip() {
         if (Build.VERSION.SDK_INT < 24) return false;
         try {
+            preparePip();
             if (Build.VERSION.SDK_INT >= 26) return enterPictureInPictureMode(pipParams());
             enterPictureInPictureMode();
             return true;
@@ -994,13 +1078,13 @@ public class BrowserActivity extends Activity {
         java.util.ArrayList<android.app.RemoteAction> acts = new java.util.ArrayList<android.app.RemoteAction>();
         if (mediaTab != null && mediaTab == cur && mediaVideo) {
             acts.add(pipButton("ic_back10", "Back 10 seconds", "back", 51));
-            acts.add(pipButton(mediaPlaying ? "ic_pause" : "ic_play", mediaPlaying ? "Pause" : "Play", "toggle", 52));
+            acts.add(pipButton(mediaPlaying ? "ic_pause" : "ic_play", mediaPlaying ? "Pause" : "Play", mediaPlaying ? "pause" : "play", 52));
             acts.add(pipButton("ic_fwd10", "Forward 10 seconds", "fwd", 53));
         }
         b.setActions(acts);
         if (Build.VERSION.SDK_INT >= 31) {
             b.setAutoEnterEnabled(pipWanted());       // Home button or gesture: Android opens the floating window by itself
-            b.setSeamlessResizeEnabled(false);       // video: no blurry stretch while resizing
+            b.setSeamlessResizeEnabled(true);
         }
         return b.build();
     }
@@ -1492,7 +1576,7 @@ public class BrowserActivity extends Activity {
             }
             applyFitSoon(t);
             // A wide video turns to landscape by itself (as Chrome and Samsung Internet do); a tall one (Shorts, Reels) stays upright
-            if (on("auto_rotate", true) && t == mediaTab && mediaW > mediaH && mediaH > 0) {
+            if (!inPip && on("auto_rotate", true) && t == mediaTab && mediaW > mediaH && mediaH > 0) {
                 try { setRequestedOrientation(6); } catch (Throwable ignored) { }       // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
             updateDlFab();
@@ -1512,7 +1596,7 @@ public class BrowserActivity extends Activity {
         if (fullBar != null) fullBar.removeCallbacks(hideFit);
         if (fitFrame != null) { fitFrame.removeView(customView); full.removeView(fitFrame); fitFrame = null; fitBtn = null; fullBar = null; speedBtn = null; dlFullBtn = null; gestureTip = null; }
         else full.removeView(customView);
-        try { setRequestedOrientation(-1); } catch (Throwable ignored) { }                // back to the phone's own rotation
+        if (!inPip) try { setRequestedOrientation(-1); } catch (Throwable ignored) { }
         resetBrightness();
         if (fullTab != null) applyFitSoon(fullTab);
         fullTab = null;
@@ -1522,6 +1606,7 @@ public class BrowserActivity extends Activity {
         customView = null;
         if (customCb != null) customCb.onCustomViewHidden();
         customCb = null;
+        refreshPipLayout();
         updateBar();
         updatePip();
         updateScreenOn();
@@ -1847,7 +1932,8 @@ public class BrowserActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
-        updateBar();
+        if (inPip) refreshPipLayout();
+        else updateBar();
     }
 
     // ================= quick response helpers =================
@@ -1962,13 +2048,19 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (Build.VERSION.SDK_INT < 31 && pipWanted()) enterPip();
+        if (pipWanted()) {
+            preparePip();
+            if (Build.VERSION.SDK_INT < 31) enterPip();
+        }
     }
 
     @Override
     public void onPictureInPictureModeChanged(boolean pip) {
         super.onPictureInPictureModeChanged(pip);
+        if (pip == inPip) { refreshPipLayout(); return; }
         inPip = pip;
+        content.removeCallbacks(recoverPip);
+        content.removeCallbacks(pipLayout);
         if (pip) {
             closeGeneration++;
             pipTab = customView != null ? fullTab : cur;
@@ -1979,16 +2071,30 @@ public class BrowserActivity extends Activity {
             if (dlFab != null) dlFab.setVisibility(View.GONE);
             bar.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
-            // A video that is not full screen: make it fill the small window (the page is put back afterwards)
-            if (customView == null && pipTab != null && pipTab == mediaTab) pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(true)", null);
-            if (!"fit".equals(videoFit)) applyFitSoon(fullTab != null ? fullTab : mediaTab);
+            if (pipTab != null && pipTab == mediaTab && mediaVideo) {
+                pipPlayback.enter(pipTab, mediaPlaying, android.os.SystemClock.elapsedRealtime());
+                keep(pipTab, pipPlayback.wants(pipTab));
+                pipTab.web.onResume();
+                setBackgroundPlayback(pipTab.web, true);
+                pipLayout.run();
+                refreshPipLayout();
+                if (!mediaPlaying) recoverPipPlayback(pipTab);
+            }
         } else {
             leftPipAt = System.currentTimeMillis();
             if (customView != null) showFitButton();
             bar.setVisibility(View.VISIBLE);
             if (lockPending && lock != null) { lockPending = false; lock.onStart(); }
             updateDlFab();
-            if (pipTab != null && tabs.contains(pipTab)) pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(false)", null);
+            pipPlayback.clear();
+            if (pipTab != null && tabs.contains(pipTab)) {
+                pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(false)", null);
+                setBackgroundPlayback(pipTab.web, on("bg_play", true));
+                keep(pipTab, mediaPlaying && pipTab == mediaTab && on("bg_play", true));
+            }
+            if (customView == null && getRequestedOrientation() == 6) {
+                try { setRequestedOrientation(-1); } catch (IllegalStateException ignored) { }
+            }
             pipTab = null;
             if (!visibleNow) schedulePipCloseCheck();
             if (!"fit".equals(videoFit)) applyFitSoon(fullTab != null ? fullTab : mediaTab);

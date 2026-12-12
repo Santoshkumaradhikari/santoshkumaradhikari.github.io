@@ -70,7 +70,10 @@
     });
     var scale = mode === 'zoom' ? 1.25 : mode === 'zoom2' ? 1.5 : 1;
     var type = mode === 'crop' ? 'cover' : mode === 'stretch' ? 'fill' : 'contain';
-    if (video(m) && mode !== 'fit') {
+    if (pinned) {
+      style('__nbfitcss','');
+      layout();
+    } else if (video(m) && mode !== 'fit') {
       m.classList.add('__nbfit');
       style('__nbfitcss', 'html body video.__nbfit.__nbfit{object-fit:'+type+'!important;'+
         (pinned || document.fullscreenElement || document.webkitFullscreenElement ?
@@ -79,27 +82,58 @@
     } else style('__nbfitcss','');
     return mode;
   }
-  var parents = [];
+  // Android can move or resize PiP while the page retains its desktop layout viewport.
+  // Keep the original media element attached, and size it to the visible rectangle.
+  var parents = [], watching = false;
+  function layout() {
+    if (!pinned) return;
+    var viewport = window.visualViewport;
+    var width = viewport && viewport.width || window.innerWidth;
+    var height = viewport && viewport.height || window.innerHeight;
+    var x = viewport && viewport.offsetLeft || 0;
+    var y = viewport && viewport.offsetTop || 0;
+    var box = width > 0 && height > 0 ?
+      'left:'+x+'px!important;top:'+y+'px!important;width:'+width+'px!important;height:'+height+'px!important;' :
+      'left:0!important;top:0!important;width:100vw!important;height:100vh!important;';
+    var type = fit === 'crop' ? 'cover' : fit === 'stretch' ? 'fill' : 'contain';
+    var scale = fit === 'zoom' ? 1.25 : fit === 'zoom2' ? 1.5 : 1;
+    style('__nbpipcss','html.__nbpip,html.__nbpip body{overflow:hidden!important;background:#000!important}'+
+      'html.__nbpip body *:not(.__nbparent):not(.__nbpipv){visibility:hidden!important}'+
+      'html.__nbpip .__nbparent{visibility:visible!important;transform:none!important;filter:none!important;contain:none!important;'+
+      'will-change:auto!important;perspective:none!important;overflow:visible!important;clip-path:none!important;'+
+      'clip:auto!important;opacity:1!important;content-visibility:visible!important;transition:none!important}'+
+      'html.__nbpip body video.__nbpipv.__nbpipv{visibility:visible!important;display:block!important;'+
+      'position:fixed!important;right:auto!important;bottom:auto!important;'+box+
+      'max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;'+
+      'margin:0!important;padding:0!important;border:0!important;opacity:1!important;z-index:2147483647!important;'+
+      'object-fit:'+type+'!important;object-position:center!important;background:black!important;'+
+      'transform:scale('+scale+')!important;transform-origin:center!important;transition:none!important;'+
+      'clip:auto!important;clip-path:none!important;translate:none!important;rotate:none!important}');
+  }
+  function watch(enable) {
+    if (enable === watching || !window.addEventListener) return;
+    watching = enable;
+    var method = enable ? 'addEventListener' : 'removeEventListener';
+    window[method]('resize',layout);
+    if (window.visualViewport) {
+      window.visualViewport[method]('resize',layout);
+      window.visualViewport[method]('scroll',layout);
+    }
+  }
   function pip(on) {
     var replacement = on && pinned && pinned.ended && successor();
-    if (on && !replacement && pinned && document.contains(pinned)) return true;
+    if (on && !replacement && pinned && document.contains(pinned) && parents[0] === pinned.parentElement) {
+      layout();
+      return true;
+    }
+    var m = on && (replacement || best());
     if (pinned) pinned.classList.remove('__nbpipv');
     pinned = null;
     parents.forEach(function (e) { e.classList.remove('__nbparent'); });
     parents = [];
     document.documentElement.classList.remove('__nbpip');
-    if (on) {
-      var m = replacement || best();
-      if (!video(m)) return false;
+    if (video(m)) {
       pinned = m;
-      style('__nbpipcss','html.__nbpip,html.__nbpip body{overflow:hidden!important;background:#000!important}'+
-        'html.__nbpip body *{visibility:hidden!important}'+
-        'html.__nbpip .__nbparent{transform:none!important;filter:none!important;contain:none!important;'+
-        'will-change:auto!important;perspective:none!important;overflow:visible!important;clip-path:none!important;opacity:1!important}'+
-        'html.__nbpip video.__nbpipv{visibility:visible!important;position:fixed!important;left:0!important;top:0!important;'+
-        'width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;'+
-        'min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;'+
-        'z-index:2147483647!important;object-fit:contain!important;background:black!important;opacity:1!important;transform:none!important}');
       for (var e = m.parentElement; e && e !== document.documentElement; e = e.parentElement) {
         parents.push(e);
         e.classList.add('__nbparent');
@@ -107,12 +141,17 @@
       m.classList.add('__nbpipv');
       document.documentElement.classList.add('__nbpip');
     }
+    watch(!!pinned);
     setFit(fit);
-    return true;
+    return !on || !!pinned;
+  }
+  function resumePip() {
+    if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || !pinned.paused) return;
+    play();
   }
   function send() {
     pending = false;
-    if (pinned && (!document.contains(pinned) || pinned.ended)) pip(true);
+    if (pinned && (!document.contains(pinned) || pinned.ended || parents[0] !== pinned.parentElement)) pip(true);
     var m = best();
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
       m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',');
@@ -158,7 +197,7 @@
     }
   }
   window.__nbMedia = {
-    background:background, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, seek:seek,
+    background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();
