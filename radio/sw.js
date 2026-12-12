@@ -1,7 +1,7 @@
 /* Nepal FM Radio – small service worker.
    It keeps a copy of the radio page so the app opens even on a weak connection.
    It never touches the radio streams themselves (they come from other websites). */
-const CACHE = "nfm-app-v1";
+const CACHE = "nfm-app-v2";
 const SHELL = ["./", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "config.js"];
 
 self.addEventListener("install", e => {

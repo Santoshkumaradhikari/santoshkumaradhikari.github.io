@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.7";
+    public static final String VERSION = "1.9.0-beta.8";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -95,9 +95,7 @@ public class BrowserActivity extends Activity {
     long userPauseAt = 0;            // the last time you paused (notification, lock screen, floating window, headphones)
     long resumeWindow = 0;           // auto-resume: at most 3 tries a minute
     int resumes = 0, resumeNotes = 0;
-    boolean lockPending = false;     // the screen came back on while the floating window was open: ask for the PIN when it is opened full size
     boolean lowRam = false;
-    AppLock lock;                    // PIN screen
     boolean safeStart = false;
     boolean visibleNow = false;      // between onStart and onStop (Android lets us start the media service then)
     Tab fullTab;                     // tab whose video is full screen
@@ -163,7 +161,7 @@ public class BrowserActivity extends Activity {
             Tab t = pipTab;
             if (!inPip || t == null || t != mediaTab || t != cur || !tabs.contains(t)
                     || !mediaVideo || mediaPlaying || isFinishing() || isDestroyed()
-                    || inCall() || !screenOn() || lockedScreen() || (lock != null && lock.locked)) return;
+                    || inCall() || !screenOn() || lockedScreen()) return;
             if (!pipPlayback.recent(android.os.SystemClock.elapsedRealtime()) || !pipPlayback.tryResume(t, android.os.SystemClock.elapsedRealtime())) return;
             t.web.onResume();
             t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.resumePip()", null);
@@ -241,11 +239,8 @@ public class BrowserActivity extends Activity {
         videoZoom = VideoSize.factor(videoFit);
         placeBar();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
-        try {
-            lock = new AppLock(this, "Nepal Browser", "Forgot the PIN? Android Settings → Apps → Nepal Browser → Storage → Clear data. That also deletes bookmarks and history.");
-            lock.simple = safeStart;
-            lock.onChange = new Runnable() { public void run() { updatePip(); } };
-        } catch (Throwable e) { problem("app lock", e); }
+        // Discard only the retired app-lock credentials on upgrade.
+        getSharedPreferences("applock", MODE_PRIVATE).edit().clear().apply();
         offerCrashReport();
 
         new Thread(new Runnable() { public void run() {
@@ -338,9 +333,6 @@ public class BrowserActivity extends Activity {
     protected void onStart() {
         super.onStart();
         visibleNow = true;
-        boolean pipNow = inPip;
-        try { if (Build.VERSION.SDK_INT >= 24) pipNow = isInPictureInPictureMode(); } catch (Throwable ignored) { }
-        if (lock != null) { if (pipNow) lockPending = true; else lock.onStart(); }
         updateScreenOn();
     }
 
@@ -382,7 +374,6 @@ public class BrowserActivity extends Activity {
             } else mediaCmd("pause");
         }
         bgOnLeave();
-        if (lock != null) lock.onStop();
         // The floating window was closed (swiped away or X): stop the video, as Android asks.
         // Not when the screen just turned off: then it keeps playing.
         // Phones tell apps about the closed window and the screen in different orders, so wait a moment and look again.
@@ -434,7 +425,6 @@ public class BrowserActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (lock != null && lock.onBack()) return;
         if (customView != null) { exitFullscreen(); return; }
         if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
         if (cur == null) { moveTaskToBack(true); return; }
@@ -1075,7 +1065,6 @@ public class BrowserActivity extends Activity {
     /** Only the current playing video is eligible for automatic PiP. */
     boolean pipWanted() {
         if (Build.VERSION.SDK_INT < 24 || !on("pip", true)) return false;
-        if (lock != null && lock.locked) return false;
         if (cur != null && cur.priv && !on("private_pip", false)) return false;
         if (fileOwner != null || exiting || isFinishing()) return false;
         return getPackageManager().hasSystemFeature("android.software.picture_in_picture")
@@ -1129,7 +1118,7 @@ public class BrowserActivity extends Activity {
         View shortcut = findViewById(id("b_pip"));
         if (shortcut == null || url == null) return;
         boolean visible = cur != null && !cur.home && cur == mediaTab && mediaVideo
-                && !url.hasFocus() && customView == null && !inPip && (lock == null || !lock.locked)
+                && !url.hasFocus() && customView == null && !inPip
                 && Build.VERSION.SDK_INT >= 24 && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
         shortcut.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
@@ -2243,7 +2232,6 @@ public class BrowserActivity extends Activity {
             leftPipAt = System.currentTimeMillis();
             if (customView != null) showFitButton();
             bar.setVisibility(View.VISIBLE);
-            if (lockPending && lock != null) { lockPending = false; lock.onStart(); }
             updateDlFab();
             pipPlayback.clear();
             if (pipTab != null && tabs.contains(pipTab)) {
@@ -2541,14 +2529,6 @@ public class BrowserActivity extends Activity {
             } });
         }
 
-        // ---- app lock (Settings) ----
-        @JavascriptInterface public String lockInfo() { return AppLock.enabled(BrowserActivity.this) ? "1" : "0"; }
-        @JavascriptInterface public String lockSet(String pin, boolean on) { String result = AppLock.setOn(BrowserActivity.this, pin, on);
-            if ("setup".equals(result)) ui(() -> { hidePanel(); lock.show(); });
-            return result; }
-        @JavascriptInterface public String lockChange(String old, String nw) { return AppLock.change(BrowserActivity.this, old, nw); }
-        @JavascriptInterface public int lockWait() { return (int) ((AppLock.waitLeft(BrowserActivity.this) + 999) / 1000); }
-
         @JavascriptInterface public String state() {
             return onUi(new java.util.concurrent.Callable<String>() { public String call() { return stateJson(); } }, "{}");
         }
@@ -2827,7 +2807,6 @@ public class BrowserActivity extends Activity {
         if ("extensions".equals(a)) { hidePanel(); extensions.manage(); return; }
         if ("pip".equals(a)) {
             hidePanel();
-            if (lock != null && lock.locked) return;
             if (Build.VERSION.SDK_INT < 24 || !getPackageManager().hasSystemFeature("android.software.picture_in_picture")) { toast("This device does not support floating video"); return; }
             if (customView == null && (mediaTab == null || mediaTab != cur || !mediaVideo)) { toast("Play a video first, then tap Floating video"); return; }
             if (!enterPip()) toast("This phone did not open the floating window. Check Settings → Apps → Nepal Browser → Picture-in-picture.");

@@ -76,7 +76,7 @@ public final class OfflineStore {
 
     static InputStream open(Context c, String rel) {
         try {
-            File f = new File(c.getFilesDir(), "site/" + rel);
+            File f = new File(c.getFilesDir(), "site-v14/" + rel);
             if (f.exists() && f.length() > 0) return new FileInputStream(f);
         } catch (Exception ignored) { }
         try { return c.getAssets().open("site/" + rel); } catch (Exception e) { return null; }
@@ -125,7 +125,7 @@ public final class OfflineStore {
         final Context c = ctx.getApplicationContext();
         final SharedPreferences sp = Patro.prefs(c);
         if (refreshing || !online(c)) return;
-        if (System.currentTimeMillis() - sp.getLong("site_checked", 0) < 30 * 60000L) return;
+        if (System.currentTimeMillis() - sp.getLong("site_checked_v14", 0) < 30 * 60000L) return;
         refreshing = true;
         new Thread(new Runnable() { public void run() {
             int ok = 0;
@@ -134,7 +134,7 @@ public final class OfflineStore {
                     if (!online(c)) break;
                     if (fetch(c, sp, rel)) ok++;
                 }
-                sp.edit().putLong("site_checked", System.currentTimeMillis()).apply();
+                sp.edit().putLong("site_checked_v14", System.currentTimeMillis()).apply();
             } finally {
                 refreshing = false;
             }
@@ -149,8 +149,8 @@ public final class OfflineStore {
             con.setConnectTimeout(10000);
             con.setReadTimeout(20000);
             con.setUseCaches(false);
-            File dest = new File(c.getFilesDir(), "site/" + rel);
-            String tag = sp.getString("etag_" + rel, null);
+            File dest = new File(c.getFilesDir(), "site-v14/" + rel);
+            String tag = sp.getString("etag_v14_" + rel, null);
             if (tag != null && dest.exists()) con.setRequestProperty("If-None-Match", tag);
             int code = con.getResponseCode();
             if (code == 304) return true;
@@ -169,7 +169,7 @@ public final class OfflineStore {
             if (total == 0 || (want > 0 && total != want)) { tmp.delete(); return false; }   // cut off: keep the old copy
             if (!tmp.renameTo(dest)) { tmp.delete(); return false; }
             String et = con.getHeaderField("ETag");
-            if (et != null) sp.edit().putString("etag_" + rel, et).apply();
+            if (et != null) sp.edit().putString("etag_v14_" + rel, et).apply();
             return true;
         } catch (Exception e) {
             return false;

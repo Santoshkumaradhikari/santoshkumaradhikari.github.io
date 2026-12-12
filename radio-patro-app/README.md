@@ -1,6 +1,6 @@
 # Radio Patro (Nepal Radio & Patro) Android app — source
 
-Version 1.5.2 (build 13). Includes an app lock (`AppLock`, screen built in code). The app shows https://santoshkumaradhikari.com.np/app/ (Radio and Patro tabs)
+Version 1.5.3 (build 14). Opens directly. The previous app PIN preferences are cleared on upgrade. The app shows https://santoshkumaradhikari.com.np/app/ (Radio and Patro tabs)
 and adds native parts the website cannot do on its own:
 
 - `RadioService` – plays the radio in the background (screen off or locked) with a notification,
@@ -21,3 +21,13 @@ How it was built: `javac --release 8` against Android API stand-ins, dex2jar `d2
 uber-apk-signer with the same key as earlier versions. Run `node gendata.js <site folder> app/assets/patro.txt`
 first, then `python3 mkassets.py <site folder>` (re-run it whenever the bundled pages change). When you change anything, raise `versionCode`/`versionName` in `app/apktool.yml` and `VERSION` in
 `MainActivity.java`, and keep the old APK in `/app/versions/`.
+
+## Build 14
+
+The previous signed 1.5.2 APK provides resources, the offline site and the Station,
+Widgets, WBase, WToday, WEvents, WStrip, WMonth, WRadio, DateNotify and Res classes
+missing from the Java tree. Build 14 uses Apktool 2.11.1 and recompiles the available
+Java sources with JDK 17, SDK 35 and D8 min API 21. Keep only those listed classes
+and their nested classes from build 13. Replace the app, radio and credits HTML
+and radio service worker in the offline assets. Version the downloaded web cache
+separately so existing installs immediately use the new embedded pages.

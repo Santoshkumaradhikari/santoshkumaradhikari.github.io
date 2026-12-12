@@ -3,29 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>html.pinlock body>*:not(#pinGate){display:none!important}
-#pinGate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:#7a0a1c;color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-#pinGate form{width:100%;max-width:340px;text-align:center}#pinGate h1{font-size:1.4rem;margin:10px 0 4px}#pinGate p{margin:0 0 16px;opacity:.9}
-#pinGate input{display:block;width:100%;box-sizing:border-box;padding:14px;border-radius:16px;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.14);color:#fff;font-size:1.6rem;text-align:center;letter-spacing:.35em}
-#pinGate button{margin-top:12px;width:100%;padding:13px;border:0;border-radius:999px;background:#fff;color:#7a0a1c;font-weight:800;font-size:1rem;cursor:pointer}
-#pinGate .m{min-height:1.5em;margin:10px 0 0;color:#ffd7dc;font-size:.92rem}#pinGate a{color:#fff}#batTxt strong{display:inline;font-weight:700;color:inherit}
+<style>#batTxt strong{display:inline;font-weight:700;color:inherit}
 </style>
-<script>(function(){var S="75d3206081fdcfecf0aa1ac3af0ba7fa",H="676b07b438204c15948c1bcd5280ecfef48117e52b0b6d27c270b718f5b1e66a",K="sk-pin-ok";
-try{if(sessionStorage.getItem(K)==="1")return}catch(e){}
-if(/NepalRadioPatro\//.test(navigator.userAgent)||window.NRPApp||window.NepalStream)return;
-if(!(window.crypto&&crypto.subtle&&window.TextEncoder))return;
-var d=document.documentElement;d.classList.add("pinlock");
-function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
-function bytes(h){var a=new Uint8Array(h.length/2);for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
-function check(p){return crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]).then(function(k){return crypto.subtle.deriveBits({name:"PBKDF2",salt:bytes(S),iterations:150000,hash:"SHA-256"},k,256)}).then(function(b){return hex(b)===H})}
-function build(){if(document.getElementById("pinGate"))return;var g=document.createElement("div");g.id="pinGate";
-g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/patro/">Nepali Patro</a> · <a href="/investors-canon/">The Investor\'s Canon</a></p></form>';
-document.body.appendChild(g);var f=g.querySelector("form"),i=g.querySelector("input"),m=g.querySelector(".m"),tries=0,until=0;i.focus();
-f.addEventListener("submit",function(e){e.preventDefault();var now=Date.now();if(now<until){m.textContent="Too many tries. Wait "+Math.ceil((until-now)/1000)+" seconds.";return}
-var p=i.value.trim();i.value="";if(!/^[0-9]{4,8}$/.test(p)){m.textContent="The PIN is 4 to 8 digits.";return}m.textContent="Checking…";
-check(p).then(function(ok){if(ok){try{sessionStorage.setItem(K,"1")}catch(e){}d.classList.remove("pinlock");g.remove();return}
-tries++;if(tries>=5){tries=0;until=Date.now()+30000;m.textContent="Too many tries. Wait 30 seconds."}else m.textContent="Wrong PIN. · गलत पिन"})})}
-if(document.body)build();else document.addEventListener("DOMContentLoaded",build)})();</script>
+
 <meta name="referrer" content="no-referrer">
 <title>Nepal Radio &amp; Patro</title>
 <meta name="robots" content="noindex">
@@ -86,8 +66,6 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
 .w .pv{flex:none;width:92px;height:62px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:grid;place-items:center;font-family:"Mukta",system-ui,sans-serif;font-weight:800;color:var(--red);font-size:1.05rem;text-align:center;line-height:1.05}
 .w .pv small{display:block;font-size:.62rem;color:var(--muted);font-weight:600}
 .w .tx{flex:1;min-width:0}.w b{display:block}.w span{display:block;color:var(--muted);font-size:.82rem;line-height:1.35}
-.lkbox{display:block!important}.pinin{display:block;width:100%;box-sizing:border-box;margin:0 0 8px;padding:11px 14px;border-radius:12px;border:1.5px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:1.05rem;letter-spacing:.25em}
-.pinin::placeholder{letter-spacing:0}.lkbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}#lkMsg{display:block;margin-top:8px;font-size:.84rem;min-height:1em}
 .help{color:var(--muted);font-size:.84rem;margin:10px 4px 0;line-height:1.5}
 .ok{color:#15803d;font-weight:700;font-size:.85rem}
 </style>
@@ -133,16 +111,6 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
     <div class="wg" id="wg"></div>
     <p class="help" id="wHelp">You can also add them yourself: touch and hold an empty spot on your home screen, tap <b>Widgets</b>, then find <b>Radio Patro</b>.</p>
 
-    <h2>App lock · एप लक</h2>
-    <div class="card" id="lockCard">
-      <div class="row"><span class="tx"><b>PIN to open the app</b><small id="lkTxt"></small></span></div>
-      <div class="row lkbox">
-        <input id="lkCur" class="pinin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="Current PIN" autocomplete="off" aria-label="Current PIN">
-        <input id="lkNew" class="pinin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="New PIN (4 to 8 digits)" autocomplete="off" aria-label="New PIN">
-        <div class="lkbtns"><button type="button" class="btn" id="lkChange">Change PIN</button><button type="button" class="btn ghost" id="lkToggle">Turn lock off</button></div>
-        <small id="lkMsg" role="status"></small>
-      </div>
-    </div>
     <h2>About</h2>
     <div class="card"><div class="row"><span class="tx"><b>Radio Patro <span id="ver"></span></b><small>The radio list and the Patro come from santoshkumaradhikari.com.np, so they stay up to date without a new app. Widgets and the date notification work offline.</small></span></div></div>
     <h2>Credits · धन्यवाद</h2>
@@ -156,7 +124,7 @@ nav button.st[aria-selected="true"]{color:var(--ink)}
       <button class="btn ghost" id="credBtn" type="button" style="margin-top:10px">All credits and licences</button></span></div></div>
   </div></section>
 </div>
-<div class="upd" id="upd" hidden><span style="flex:1"><b>New app: version 1.5.2</b>The official 2083 saait list (wedding, bratabandha, pasni and more) and Dashain saait times, in the Patro and the 7:00 morning notification.</span><a href="https://santoshkumaradhikari.github.io/app/nepal-radio-patro.apk">Download</a><button type="button" id="updX" aria-label="Close">×</button></div>
+<div class="upd" id="upd" hidden><span style="flex:1"><b>Radio Patro 1.5.3</b>Opens directly without an app PIN. Your favourites stay on this device.</span><a href="https://santoshkumaradhikari.github.io/app/nepal-radio-patro.apk">Download</a><button type="button" id="updX" aria-label="Close">×</button></div>
 <nav role="tablist" aria-label="Radio and Patro">
   <button role="tab" id="tRadio" aria-controls="fRadio" class="rd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/></svg><span>Radio <span class="live" aria-hidden="true"></span></span><span class="np">रेडियो</span></button>
   <button role="tab" id="tPatro" aria-controls="fPatro" class="pt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Nepali Patro</span><span class="np">पात्रो</span></button>
@@ -272,10 +240,10 @@ if (APP) {
 }
 /* Older app (1.1.0 to 1.3.1): offer the new version. The github.io link opens in the phone's browser. */
 let appVer = ""; try { appVer = APP ? String(APP.version()) : ""; } catch(e){}
-if ((!APP && /; wv\)/.test(navigator.userAgent)) || /^1\.([0-4]\.|5\.[01]$)/.test(appVer)) {
-  let seen = false; try { seen = localStorage.getItem("upd-152") === "1"; } catch(e){}
+if ((!APP && /; wv\)/.test(navigator.userAgent)) || /^1\.([0-4]\.|5\.[012]$)/.test(appVer)) {
+  let seen = false; try { seen = localStorage.getItem("upd-153") === "1"; } catch(e){}
   if (!seen) upd.hidden = false;
-  updX.onclick = () => { upd.hidden = true; try { localStorage.setItem("upd-152", "1"); } catch(e){} };
+  updX.onclick = () => { upd.hidden = true; try { localStorage.setItem("upd-153", "1"); } catch(e){} };
 }
 /* The app tells us what the player is doing; pass it on to the radio page */
 window.NRP_event = (t, a) => {
@@ -292,33 +260,7 @@ if (start === "settings" && !APP) start = "radio";
 if (location.hash === "#patro") start = "patro";
 if (location.hash === "#radio") start = "radio";
 show(start);
-/* ---------- App lock (PIN to open the app) ---------- */
-(function(){
-  const B = (window.NRPApp && NRPApp.api ? NRPApp : null); if (!B || !B.lockInfo) { const c = document.getElementById("lockCard"); if (c) { c.hidden = true; if (c.previousElementSibling) c.previousElementSibling.hidden = true; } return; }
-  const $l = id => document.getElementById(id);
-  const MSG = {ok: "", wrong: "Wrong current PIN. · गलत पिन", bad: "The new PIN must be 4 to 8 digits.", wait: "Too many wrong tries. Wait a little and try again."};
-  function paintLock(t, bad){
-    const on = B.lockInfo() === "1";
-    $l("lkTxt").textContent = on ? "On. The app asks for the PIN when it opens, and again after 30 seconds away. The first PIN is 2047; please change it." : "Off. Anyone with your phone can open the app.";
-    $l("lkToggle").textContent = on ? "Turn lock off" : "Turn lock on";
-    $l("lkNew").hidden = !on;
-    $l("lkChange").hidden = !on;
-    const m = $l("lkMsg"); m.textContent = t || ""; m.style.color = bad ? "var(--red)" : "";
-  }
-  function done(r, okText){
-    const w = B.lockWait ? B.lockWait() : 0;
-    $l("lkCur").value = ""; $l("lkNew").value = "";
-    if (r === "ok") paintLock(okText, false);
-    else paintLock(r === "wait" && w ? `Too many wrong tries. Wait ${w} seconds.` : MSG[r] || "Something went wrong.", true);
-  }
-  $l("lkChange").addEventListener("click", () => done(B.lockChange($l("lkCur").value.trim(), $l("lkNew").value.trim()), "PIN changed. Remember the new PIN. · पिन फेरियो"));
-  $l("lkToggle").addEventListener("click", () => {
-    const on = B.lockInfo() === "1";
-    done(B.lockSet($l("lkCur").value.trim(), !on), on ? "App lock is off." : "App lock is on.");
-  });
-  paintLock("", false);
-  window.paintLock = paintLock;
-})();
+
 </script>
 <script src="/app/dl.js" defer></script>
 </body>
