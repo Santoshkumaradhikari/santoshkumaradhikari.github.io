@@ -40,6 +40,10 @@ final class PipPlayback<T> {
         return tab != null && tab == candidate && now < expires;
     }
 
+    boolean eligible(T tab, boolean playing, long now) {
+        return !explicitlyPaused && (playing || entering(tab, now));
+    }
+
     void enter(T tab, boolean playing, long now) {
         if (tab == owner) {
             if (playing && !explicitlyPaused) wanted = true;
@@ -49,7 +53,7 @@ final class PipPlayback<T> {
         java.util.Arrays.fill(next, 0L);
         slot = 0;
         transition(now);
-        wanted = !explicitlyPaused && (playing || entering(tab, now));
+        wanted = eligible(tab, playing, now);
         owner = tab;
         candidate = null;
     }

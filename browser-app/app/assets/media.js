@@ -456,6 +456,7 @@
   }
   function pip(on) {
     if (on && !pipRequested) lastInput = 0;
+    if (!on) triedPlayer = null;
     pipRequested = on;
     var m = on && best();
     if (pinned && m === pinned && intact()) {
@@ -489,11 +490,25 @@
     last = '';
     send();
   }
+  function probePip() {
+    if (pipRequested) send();
+  }
   function resumePip() {
     if (deliberate || !pipRequested || best() !== pinned || candidates().some(active)) return;
     if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || pinned.seeking || !pinned.paused) return;
+    // Let YouTube update its own playback state on single-video watch players.
+    // Fall back to HTML media on subsequent attempts or unsupported players.
+    if (youtube() && mainPlayer(pinned) && triedPlayer !== pinned) {
+      var player = pinned.closest('#movie_player');
+      if (player && typeof player.playVideo === 'function' && player.querySelectorAll &&
+          player.querySelectorAll('video').length === 1) {
+        triedPlayer = pinned;
+        try { player.playVideo(); return; } catch (ignored) {}
+      }
+    }
     play();
   }
+  var triedPlayer = null;
   function send() {
     pending = false;
     if (pipRequested && (!pinned || best() !== pinned || !intact())) pip(true);
@@ -501,7 +516,7 @@
     if (muteAds) syncAd(m);
     if (nativeFull && !pinned && youtube() && cinema !== m) fullscreenVideo(m);
     if (!pinned && sizeRequested && fit !== 'fit' && video(m) && (m !== sized || !m.classList.contains('__nbfit'))) refreshSize();
-    if (m && active(m)) deliberate = false;
+    if (m && active(m)) { deliberate = false; triedPlayer = null; }
     background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
       m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',') + (m && adMedia===m ? (deliberate ? ',1,1' : ',0,1') : deliberate ? ',1' : '');
@@ -606,7 +621,7 @@
   }
   window.__nbMedia = {
     restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
-    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, enterPip:enterPip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

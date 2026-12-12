@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.16";
+    public static final String VERSION = "1.9.0-beta.17";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -156,20 +156,58 @@ public class BrowserActivity extends Activity {
             target.web.evaluateJavascript("window.__nbMedia&&__nbMedia.preparePip()", null);
             content.postDelayed(() -> {
                 if (!isDestroyed() && !inPip && tabs.contains(target)
-                        && !pipPlayback.entering(target,android.os.SystemClock.elapsedRealtime()))
+                        && !pipPlayback.entering(target,android.os.SystemClock.elapsedRealtime())) {
                     keep(target, target == mediaTab && mediaPlaying && on("bg_play",true));
+                    updatePip();
+                }
             }, 3100);
         }
     }
 
     void recoverPipPlayback(Tab tab) {
         if (!inPip || tab != pipTab || !pipPlayback.wants(tab)) return;
-        content.removeCallbacks(recoverPip);
+        if (recoveryQueued || missingPlayer != null) return;
+        recoveryQueued = true;
         content.postDelayed(recoverPip, 250);
     }
 
+    boolean recoveryQueued;
+    void cancelRecovery() {
+        content.removeCallbacks(recoverPip);
+        recoveryQueued = false;
+    }
+
+    // The WebView can throttle its event timer during a window transition.
+    // Sample actual state from Android, independently of the last "playing" report.
+    final int[] probeDelays = {160, 380, 650, 1000, 1100};
+    int probeIndex;
+    void startProbes() {
+        if (probeIndex != 0 || !pipPlayback.wants(pipTab)) return;
+        content.postDelayed(probePlayer, probeDelays[probeIndex++]);
+    }
+    void stopProbes() {
+        content.removeCallbacks(probePlayer);
+        probeIndex = 0;
+    }
+    final Runnable probePlayer = new Runnable() {
+        public void run() {
+            Tab t = pipTab;
+            if (inPip && t != null && t == cur && t == mediaTab && tabs.contains(t)
+                    && pipPlayback.wants(t) && !isDestroyed() && !isFinishing()
+                    && screenOn() && !lockedScreen() && !inCall()) {
+                t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.probePip()", null);
+                if (probeIndex < probeDelays.length) {
+                    content.postDelayed(this, probeDelays[probeIndex++]);
+                    return;
+                }
+            }
+            probeIndex = 0;
+        }
+    };
+
     final Runnable recoverPip = new Runnable() {
         @Override public void run() {
+            recoveryQueued = false;
             Tab t = pipTab;
             if (!inPip || t == null || t != mediaTab || t != cur || !tabs.contains(t)
                     || !mediaVideo || mediaPlaying || isFinishing() || isDestroyed()
@@ -182,6 +220,7 @@ public class BrowserActivity extends Activity {
             t.web.onResume();
             t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.resumePip()", null);
             // A refused play() promise may produce no second media event.
+            recoveryQueued = true;
             content.postDelayed(this, 850);
         }
     };
@@ -248,6 +287,7 @@ public class BrowserActivity extends Activity {
                 // A resize can arrive without a configuration callback.
                 pipPlayback.transition(android.os.SystemClock.elapsedRealtime());
                 refreshPipLayout();
+                startProbes();
                 if (!mediaPlaying && missingPlayer == null) recoverPipPlayback(pipTab);
             }
         };
@@ -344,7 +384,7 @@ public class BrowserActivity extends Activity {
         if (cur != null && tabs.contains(cur) && on("yt_skip",true)) youtubeTools(cur);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && mediaTab != null && pipWanted()) preparePip();
-        if (focused && !inPip) pipPlayback.clear();
+        if (focused && !inPip) { pipPlayback.clear(); updatePip(); }
     }
 
     @Override
@@ -422,7 +462,8 @@ public class BrowserActivity extends Activity {
         content.removeCallbacks(expirePlayer);
         content.removeCallbacks(refreshDate);
         content.removeCallbacks(pipLayout);
-        content.removeCallbacks(recoverPip);
+        cancelRecovery();
+        stopProbes();
         pipPlayback.clear();
         cancelPicker(fileOwner);
         playbackGeneration++;
@@ -1084,8 +1125,9 @@ public class BrowserActivity extends Activity {
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
         if (!has) {
-            if (t == mediaTab && inPip && t == pipTab && pipPlayback.wants(t)) {
-                content.removeCallbacks(recoverPip);
+            if (t == mediaTab && ((inPip && t == pipTab && pipPlayback.wants(t))
+                    || (!inPip && pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime())))) {
+                cancelRecovery();
                 if (missingPlayer == null) {
                     missingPlayer = t;
                     content.postDelayed(expirePlayer, 1500);
@@ -1121,14 +1163,14 @@ public class BrowserActivity extends Activity {
             playbackGeneration++;
             userPauseAt = System.currentTimeMillis();
             pipPlayback.command(false);
-            content.removeCallbacks(recoverPip);
+            cancelRecovery();
         }
         if (ended) pipPlayback.clear();
         if (!inPip && playing && hasWindowFocus()) pipPlayback.clear();
         if (inPip && t == pipTab && video) {
             refreshPipLayout();
             if (playing) {
-                content.removeCallbacks(recoverPip);
+                cancelRecovery();
                 pipPlayback.enter(t, true, android.os.SystemClock.elapsedRealtime());
             } else if (!ended) {
                 if (wasPlaying) pipPlayback.interrupted(t);
@@ -1163,7 +1205,8 @@ public class BrowserActivity extends Activity {
         missingPlayer = null;
         content.removeCallbacks(expirePlayer);
         keep(t, false);
-        content.removeCallbacks(recoverPip);
+        cancelRecovery();
+        stopProbes();
         pipPlayback.clear();
         playbackGeneration++;
         mediaTab = null;
@@ -1190,7 +1233,7 @@ public class BrowserActivity extends Activity {
             playbackGeneration++;
             boolean pausing = "pause".equals(cmd) || "stop".equals(cmd) || ("toggle".equals(cmd) && mediaPlaying);
             if (pausing || "play".equals(cmd) || "toggle".equals(cmd)) {
-                content.removeCallbacks(recoverPip);
+                cancelRecovery();
                 pipPlayback.command(!pausing);
                 userPauseAt = pausing ? System.currentTimeMillis() : 0;
             }
@@ -1224,7 +1267,8 @@ public class BrowserActivity extends Activity {
         if (cur != null && cur.priv && !on("private_pip", false)) return false;
         if (fileOwner != null || exiting || isFinishing()) return false;
         return getPackageManager().hasSystemFeature("android.software.picture_in_picture")
-                && MediaPolicy.autoPip(cur != null && !cur.home, cur == mediaTab, mediaPlaying, mediaVideo);
+                && MediaPolicy.autoPip(cur != null && !cur.home, cur == mediaTab,
+                        pipPlayback.eligible(cur, mediaPlaying, android.os.SystemClock.elapsedRealtime()), mediaVideo);
     }
 
     boolean enterPip() {
@@ -2270,6 +2314,7 @@ public class BrowserActivity extends Activity {
         if (inPip) {
             pipPlayback.transition(android.os.SystemClock.elapsedRealtime());
             refreshPipLayout();
+            startProbes();
             if (!mediaPlaying && missingPlayer == null) recoverPipPlayback(pipTab);
         } else updateBar();
     }
@@ -2412,7 +2457,8 @@ public class BrowserActivity extends Activity {
         super.onPictureInPictureModeChanged(pip);
         if (pip == inPip) { refreshPipLayout(); return; }
         inPip = pip;
-        content.removeCallbacks(recoverPip);
+        stopProbes();
+        cancelRecovery();
         content.removeCallbacks(pipLayout);
         if (pip) {
             closeGeneration++;
@@ -2434,6 +2480,7 @@ public class BrowserActivity extends Activity {
                 // Force one fresh media report even if the pause event was lost during resize.
                 pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.enterPip()", null);
                 refreshPipLayout();
+                startProbes();
                 if (!mediaPlaying) recoverPipPlayback(pipTab);
             }
         } else {
