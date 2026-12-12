@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.8.0, build 18)
+# Nepal Browser — source (version 1.9.0-beta.1, build 19)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -7,7 +7,7 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `MediaService` – background play: a media-playback foreground service with notification, lock-screen and headphone
   controls, a wake lock and a Wi-Fi lock while something plays. `TabWebView` keeps the page "visible" to the web engine
   while media plays, so the screen turning off does not pause it. Picture-in-picture is in `BrowserActivity`
-  (`pipParams`, `onPictureInPictureModeChanged`), with `Extras.MEDIA_JS` making an inline video fill the floating window.
+  (`pipParams`, `onPictureInPictureModeChanged`), with `app/assets/media.js` making an inline video fill the floating window.
 - `Filters` – the Maximum level: reads Adblock Plus–format filter lists (EasyList, EasyPrivacy, AdGuard, IndianList):
   network rules with exceptions, third-party and domain= options, and element-hiding rules. Script-injecting rules are not used.
 - `Shields` – built-in list `app/assets/blocklist.txt` (our own list of well-known ad and tracker domains) and the optional
@@ -15,8 +15,17 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build: `javac --release 8` against Android API stand-ins, dex2jar `d2j-jar2dex` + `d2j-dex2smali`,
-`python3 fixsmali.py app/smali`, `apktool b app`, then sign with the same key as the other apps.
-For every change raise `versionCode`/`versionName` in `app/apktool.yml` and `VERSION` in `BrowserActivity.java`,
-and keep the old APK in `/browser/versions/`.
+Build 19 is a device-test beta. The stable website download is build 18.
+The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
+AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
+min API 21, target 34, version code 19 and version name 1.9.0-beta.1. Add classes.dex
+at the APK root, zipalign, sign with the existing release key and verify with apksigner.
+
+StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
+CSS files. The sample is /browser/reading-style.zip. Use one content_scripts entry
+with one exact https://hostname/* match and a css array. No scripts, permissions,
+at-rules, functions, CSS escapes, comments or subdirectories. Limit 64 KiB unpacked,
+10 entries, 16 hosts. Site styles require JavaScript in WebView and skip private tabs.
+The media helper works on top-level HTML media. Cross-origin players can limit controls.
+
 Not made by or connected to Brave Software.
