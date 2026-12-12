@@ -64,6 +64,7 @@ public final class Shields {
             {"trackerdb", "Ghostery TrackerDB", "https://github.com/ghostery/trackerdb/releases/latest/download/trackerdb.txt", "CC BY-NC-SA 4.0", "trackerdb", "pro"},
     };
     public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5, PRO = 6;
+    static volatile long[] unsafePaths=new long[0];
     static volatile long[] trackers = new long[0];
 
     // Ownership records alone do not establish tracking. Require an explicit filter.
@@ -93,6 +94,73 @@ public final class Shields {
         return ids.done();
     }
 
+    // Store exact host/path fingerprints instead of scanning thousands of rules for the same CDN.
+    static int readPaths(InputStream stream,Fp domains,Fp paths) throws IOException {
+        int n=0;
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(stream,"UTF-8"))) {
+            String line;
+            while((line=reader.readLine())!=null) {
+                if(!line.startsWith("||") || !line.endsWith("^$all") || line.length()<9) continue;
+                String target=line.substring(2,line.length()-5);
+                int slash=target.indexOf('/');
+                String host=slash<0?target:target.substring(0,slash);
+                if(!host.equals(domainOf(host))) continue;
+                if(slash<0) domains.add(fp(host)); else paths.add(fp(target));
+                n++;
+            }
+        }
+        return n;
+    }
+    static boolean unsafePath(String host,String url) {
+        int start=url.indexOf("://");
+        if(start<0) return false;
+        int path=url.indexOf('/',start+3);
+        if(path<0) return false;
+        String key=host+url.substring(path);
+        int q=key.indexOf('?');
+        return has(unsafePaths,key) || (q>0 && has(unsafePaths,key.substring(0,q)));
+    }
+    static int decision(int level,String page,String h,String address) {
+            if(level==0 || page.isEmpty() || h.isEmpty()) return 0;
+            String site = SiteDomains.base(page);
+            String requestSite = SiteDomains.base(h);
+            boolean third = !requestSite.equals(site);
+            // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
+            boolean block = third ? Shields.isBlocked(h) : level >= 2 && Shields.isBlocked(h, site);
+            Filters f = Filters.cur;
+            String normalized = null;
+            if (level >= Shields.MAXIMUM) {
+                // Maximum: supported rules of the downloaded filter lists, with their exceptions (so sites keep working)
+                if (f.pageAllowed(page)) return 0;
+                String url = normalized = address.toLowerCase(java.util.Locale.ROOT);
+                if (adPath(url) || (level>=EXTREME_PLUS && unsafePath(h,address))) block=true;
+                if (block) block = !f.allowed(url, h, page, third);
+                else block = f.check(url, h, page, third) > 0;
+                if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
+                // Extreme+: also the site's own servers named like ads or trackers (ads.example.com on example.com), as Brave's aggressive mode
+                if (!block && level >= Shields.EXTREME_PLUS && !third && !h.equals(page) && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
+            }
+            if (normalized != null && level >= Shields.PRO && Shields.trackerMatch(Shields.trackers,h,requestSite,third)
+                    && !f.allowed(normalized,h,page,true)) {
+                return 2;
+            }
+            if ((level==2 || (level==1 && third)) && adPath(address.toLowerCase(java.util.Locale.ROOT))) block=true;
+            return block ? 1 : 0;
+    }
+    static boolean adPath(String url) {
+        int start=url.indexOf("://");
+        if(start<0) return false;
+        int slash=url.indexOf('/',start+3);
+        if(slash<0) return false;
+        int q=url.indexOf('?',start+3);
+        if(q>=0 && q<slash) return false;
+        String path=url.substring(slash,q<0?url.length():q);
+        return path.endsWith("/ads/banner.js") || path.endsWith("/ads/loader.js")
+            || path.endsWith("/ads/vast.xml") || path.endsWith("/ads/vmap.xml")
+            || path.endsWith("/video-ads/vast") || path.endsWith("/gampad/ads")
+            || path.endsWith("/pagead/ads") || path.endsWith("/pagead/interaction/")
+            || path.endsWith("/api/stats/ads") || path.endsWith("/adsbygoogle.js");
+    }
     static boolean trackerMatch(long[] ids, String host, String base, boolean third) {
         if (!third || ids.length==0 || base.isEmpty()) return false;
         host = SiteDomains.canonical(host);
@@ -120,7 +188,7 @@ public final class Shields {
      *  (ads.example.com, pagead2..., tracker...). A few sites may break; turn Shields off for them. */
     static final java.util.Set<String> AD_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
             "ad", "ads", "adserver", "adservice", "adservices", "adsrv", "adx", "adtech", "pagead", "pagead2", "ads-api",
-            "track", "tracker", "tracking", "pixel", "analytics", "metrics", "telemetry", "beacon", "stats", "doubleclick", "banners"));
+            "track", "tracker", "tracking", "pixel", "analytics", "telemetry", "beacon", "doubleclick", "banners"));
 
     public static boolean adWordHost(String host) {
         if (host == null) return false;
@@ -139,7 +207,7 @@ public final class Shields {
     public static final String CSS = "ins.adsbygoogle,[id^='google_ads_'],[id^='div-gpt-ad'],[data-google-query-id],.adsbygoogle,"
             + "iframe[src*='doubleclick.net'],iframe[src*='googlesyndication'],[class^='ad-slot'],[class*=' ad-slot'],"
             + ".ad-banner,.ad-container,.ad-wrapper,.advertisement,.sponsored-ad,.trc_rbox_container,.OUTBRAIN,"
-            + "[id^='taboola-'],[id*='-taboola'],.taboola,[data-ad-slot],[data-ad-unit],amp-ad,amp-embed[type='taboola']"
+            + "[id^='taboola-'],[id*='-taboola'],.taboola,[data-ad-slot],[data-ad-unit],amp-ad,amp-embed[type='taboola'],[data-ad-client][data-ad-slot],.ad-placement,.video-ad-banner,.ad-leaderboard,[data-ad-unit-id],.ad-inserter-wrapper,.sticky-ad-container"
             + "{display:none!important}";
 
     /** CSS that hides common cookie-consent pop-ups (Aggressive level). Hiding a prompt expresses no consent decision. */
@@ -166,7 +234,7 @@ public final class Shields {
 
     /** Growable list of domain fingerprints, sorted and de-duplicated at the end. */
     static final class Fp {
-        long[] a = new long[1 << 16];
+        long[] a = new long[512];
         int n = 0;
         void add(long v) { if (n == a.length) a = java.util.Arrays.copyOf(a, n * 2); a[n++] = v; }
         long[] done() {
@@ -185,8 +253,22 @@ public final class Shields {
         return h;
     }
 
-    public static synchronized void load(Context c) {
+    private static boolean complete;
+    static void bootstrap(Context c) {
         if (loaded) return;
+        synchronized (Shields.class) {
+        if (loaded) return;
+        Fp initial=new Fp();
+        try {
+            builtIn=read(c.getAssets().open("blocklist.txt"),initial,null);
+            dom=initial.done();
+            readAllow(c);
+            loaded=true;
+        } catch (Exception ignored) { }
+    }
+    }
+    public static synchronized void load(Context c) {
+        if (complete) return;
         Fp f = new Fp();
         Filters fl = new Filters();
         Map<String, Integer> sz = new HashMap<String, Integer>();
@@ -196,6 +278,7 @@ public final class Shields {
         boolean rulesOk = true;
         int lv = level(c);
         long[] extra = new long[0];
+        Fp paths=new Fp();
         for (String[] l : LISTS) {
             File fi = file(c, l[0]);
             if (!fi.exists()) continue;
@@ -205,6 +288,11 @@ public final class Shields {
                     extra = parseTrackers(new FileInputStream(fi));
                     sz.put(l[0],extra.length);
                 } catch (IOException ignored) { }
+                continue;
+            }
+            if ("urlhaus".equals(l[0])) {
+                try { sz.put(l[0], readPaths(new FileInputStream(fi),f,paths)); }
+                catch(IOException | OutOfMemoryError e) { paths=new Fp(); CrashLog.note(c,"URL list unavailable"); }
                 continue;
             }
             try { sz.put(l[0], read(new FileInputStream(fi), f, "abp".equals(l[4]) && rulesOk ? fl : null)); }
@@ -218,15 +306,23 @@ public final class Shields {
         }
         long[] d;
         try { d = f.done(); } catch (OutOfMemoryError oom) { d = dom; CrashLog.note(c, "not enough memory to update the block lists"); }
+        try { unsafePaths=paths.done(); }
+        catch(OutOfMemoryError oom) { CrashLog.note(c,"Could not refresh URL index"); }
         trackers = extra;
         dom = d;
         Filters.cur = rulesOk ? fl : new Filters();
         synchronized (sizes) { sizes.clear(); sizes.putAll(sz); }
+        readAllow(c);
+        complete=true;
+        loaded=true;
+    }
+    private static void readAllow(Context c) {
+        synchronized (siteLock) {
         Set<String> al = new HashSet<String>();
         String a = prefs(c).getString("allow", "");
         for (String s : a.split(",")) if (s.length() > 0) al.add(s);
         allow = al;
-        loaded = true;
+        }
     }
 
     static File file(Context c, String id) { return new File(c.getFilesDir(), "list_" + id + ".txt"); }
@@ -242,6 +338,7 @@ public final class Shields {
         String line;
         try {
             while ((line = r.readLine()) != null) {
+                if (line.endsWith("$image")) continue; // Unsupported typed rules must not broaden into host bans.
                 String d = domainOf(line);
                 if (d != null) { f.add(fp(d)); n++; }
                 else if (rules != null) rules.add(line);
@@ -380,6 +477,64 @@ public final class Shields {
     }
 
     static final int MAX_BYTES = 16 * 1024 * 1024;
+    static int limit(String id) {
+        return "agtrack".equals(id) || "urlhaus".equals(id) ? 32*1024*1024 : MAX_BYTES;
+    }
+    // Keep only complete lines. An oversized rule must never turn into a shorter, broader rule.
+    interface Source { InputStream open(String name) throws IOException; }
+    static class Intake {
+        final int limit;
+        final Source includes;
+        final Set<String> visited=new HashSet<>();
+        int total, skipped;
+        Intake(int max, Source source) { limit=max; includes=source; }
+        void copy(InputStream stream, java.io.OutputStream dest,int depth) throws IOException {
+            try (InputStream in=new java.io.BufferedInputStream(stream,32768)) {
+                byte[] line=new byte[16384], buf=new byte[32768];
+                int n, used=0;
+                while ((n=in.read(buf))!=-1) {
+                    if ((total+=n)>limit) throw new IOException("File limit");
+                    for(int i=0;i<n;i++) {
+                        byte b=buf[i];
+                        if(b==0) throw new IOException("Invalid data");
+                        if(b==10 || b==13) { emit(line,used,dest,depth); used=0; }
+                        else if(used<line.length) line[used++]=b;
+                        else used=line.length+1;
+                    }
+                }
+                emit(line,used,dest,depth);
+            }
+        }
+        void emit(byte[] data,int n,java.io.OutputStream out,int depth) throws IOException {
+            if(n==0) return;
+            if(n>data.length) { if(++skipped>128) throw new IOException("Too many long lines"); return; }
+            if(includes!=null && data[0]=='!') {
+                String line=new String(data,0,n,"UTF-8");
+                if(line.startsWith("!#include ")) {
+                    String name=line.substring(10).trim();
+                    if(depth>=3 || !name.matches("[A-Za-z0-9_-]{1,80}\\.txt") || visited.size()>=24)
+                        throw new IOException("Invalid include");
+                    if(visited.add(name)) copy(includes.open(name),out,depth+1);
+                    return;
+                }
+            }
+            out.write(data,0,n); out.write(10);
+        }
+    }
+    static InputStream openList(String url,boolean include,int cap) throws IOException {
+        HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
+        try {
+            if(include) con.setInstanceFollowRedirects(false);
+            con.setConnectTimeout(15000);
+            con.setReadTimeout(60000);
+            con.setRequestProperty("User-Agent","NepalBrowser/"+BrowserActivity.VERSION);
+            if(con.getResponseCode()!=200 || !"https".equalsIgnoreCase(con.getURL().getProtocol())
+                    || con.getContentLength()>cap) throw new IOException("Source unavailable or too large");
+            return new java.io.FilterInputStream(con.getInputStream()) {
+                public void close() throws IOException {try { super.close(); } finally {con.disconnect();}}
+            };
+        } catch(IOException e){con.disconnect();throw e;}
+    }
     static boolean validList(InputStream source, boolean abp) throws IOException {
         java.util.Set<String> seen = new java.util.HashSet<>();
         Filters sample = new Filters();
@@ -405,44 +560,31 @@ public final class Shields {
     static int fetch(Context c, String id) {
         String[] l = list(id);
         if (l == null) return -1;
-        HttpURLConnection con = null;
-        File tmp = new File(c.getFilesDir(), "list_" + id + ".part");
+        File tmp=new File(c.getFilesDir(),"list_"+id+".part");
+        String reason="Network or file limit";
         try {
-            con = (HttpURLConnection) new URL(l[2]).openConnection();
-            con.setConnectTimeout(15000);
-            con.setReadTimeout(60000);
-            con.setRequestProperty("User-Agent", "NepalBrowser/" + BrowserActivity.VERSION);
-            if (con.getResponseCode() != 200) return -1;
-            if (!"https".equalsIgnoreCase(con.getURL().getProtocol()) || con.getContentLength() > MAX_BYTES) return -1;
-            long total = 0;
-            try (InputStream in = con.getInputStream(); FileOutputStream o = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[32768];
-                int n, line = 0;
-                while ((n = in.read(buf)) != -1) {
-                    total += n;
-                    if (total > MAX_BYTES) return -1;
-                    for (int i=0;i<n;i++) {
-                        if (buf[i] == 10 || buf[i] == 13) line = 0;
-                        else if (++line > 16384) return -1;
-                    }
-                    o.write(buf,0,n);
-                }
-                o.getFD().sync();
+            String root="https://ublockorigin.github.io/uAssets/filters/";
+            Intake intake=new Intake(limit(id),l[2].startsWith(root)?name->openList(root+name,true,MAX_BYTES):null);
+            try(FileOutputStream file=new FileOutputStream(tmp);
+                java.io.BufferedOutputStream out=new java.io.BufferedOutputStream(file,32768)) {
+                intake.copy(openList(l[2],false,limit(id)),out,0);
+                out.flush(); file.getFD().sync();
             }
-            if (total < 2000) return -1;
-            if ("trackerdb".equals(id)) {
-                if (parseTrackers(new FileInputStream(tmp)).length < 100) return -1;
+            reason="Validation failed";
+            if(tmp.length()<2000 || tmp.length()>limit(id)) return -1;
+            if("trackerdb".equals(id)) {
+                if(parseTrackers(new FileInputStream(tmp)).length<100) return -1;
             } else if (!validList(new FileInputStream(tmp),"abp".equals(l[4]))) return -1;
-            File dest = file(c, id);
-            if (!tmp.renameTo(dest)) { tmp.delete(); return -1; }
-            prefs(c).edit().putLong("at_" + id, System.currentTimeMillis()).apply();
+            reason="Could not save";
+            if(!tmp.renameTo(file(c,id))) return -1;
+            reason=null;
+            prefs(c).edit().putLong("at_"+id,System.currentTimeMillis()).remove("err_"+id)
+                .putInt("long_"+id,intake.skipped).apply();
             return 1;
-        } catch (Exception e) {
+        } catch(Exception e) { return -1; }
+        finally {
             tmp.delete();
-            return -1;
-        } finally {
-            tmp.delete();
-            if (con != null) con.disconnect();
+            if(reason!=null) prefs(c).edit().putString("err_"+id,reason).apply();
         }
     }
 
@@ -489,7 +631,7 @@ public final class Shields {
     }
 
     static synchronized void reload(Context c) {
-        loaded = false;
+        complete = false;
         load(c);
     }
 

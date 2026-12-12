@@ -228,6 +228,31 @@ class Checks {
         style(host,"div{background:url(x)}","",false);
         style(host,"x".repeat(66000),"",false);
         if(args.length>0)check(StyleExtensions.parse(new FileInputStream(args[0])).host.equals("santoshkumaradhikari.com.np"));
+        check(Shields.decision(0,"news.example","ads.example","https://ads.example/ads/banner.js")==0);
+        check(Shields.decision(2,"news.example","news.example","https://news.example/ads/banner.js?v=7")==1);
+        check(Shields.decision(1,"news.example","news.example","https://news.example/ads/banner.js")==0);
+        check(Shields.decision(1,"news.example","video.example","https://video.example/ads/vast.xml")==1);
+        check(!Shields.adPath("https://media.example/play?next=/ads/banner.js"));
+        check(!Shields.adPath("https://media.example/content/ads/banner.js.mp4"));
+        check(!Shields.adWordHost("stats.news.example") && !Shields.adWordHost("metrics.news.example"));
+        check(Shields.adWordHost("ads.news.example"));
+        Shields.Fp badHosts=new Shields.Fp(), badPaths=new Shields.Fp();
+        check(Shields.readPaths(new ByteArrayInputStream("||files.example/bad.zip^$all\n||fake.example^$all\n".getBytes("UTF-8")),badHosts,badPaths)==2);
+        Shields.unsafePaths=badPaths.done();
+        check(Shields.unsafePath("files.example","https://files.example/bad.zip?t=2"));
+        check(!Shields.unsafePath("files.example","https://files.example/good.zip"));
+        check(badHosts.done().length==1);
+        ByteArrayOutputStream cleaned=new ByteArrayOutputStream();
+        Shields.Intake intake=new Shields.Intake(50000,x->new ByteArrayInputStream("inside.example\n".getBytes("UTF-8")));
+        String batch="before.example\n!#include part.txt\n!#include part.txt\n"+new String(new char[16500]).replace('\0','a')+"\nafter.example";
+        intake.copy(new ByteArrayInputStream(batch.getBytes("UTF-8")),cleaned,0);
+        check(cleaned.toString("UTF-8").equals("before.example\ninside.example\nafter.example\n") && intake.skipped==1);
+        for(String bad:new String[]{"../outside.txt","https://other.example/x.txt","file.txt?x=1"}) {
+            try {intake.copy(new ByteArrayInputStream(("!#include "+bad).getBytes("UTF-8")),cleaned,0);check(false);}
+            catch(IOException rejected){check(true);}
+        }
+        try {new Shields.Intake(3,null).copy(new ByteArrayInputStream(new byte[5]),cleaned,0);check(false);}
+        catch(IOException rejected){check(true);}
         System.out.println(count+" Java policy and ZIP checks passed");
     }
 }

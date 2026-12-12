@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.14";
+    public static final String VERSION = "1.9.0-beta.15";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -257,6 +257,7 @@ public class BrowserActivity extends Activity {
         statPopups = prefs().getLong("stat_popups", 0);
         statHttps = prefs().getLong("stat_https", 0);
         statParams = prefs().getLong("stat_params", 0);
+        Shields.bootstrap(this);
         level = Shields.level(this);
         videoFit = prefs().getString("video_fit", "fit");
         videoZoom = VideoSize.factor(videoFit);
@@ -340,7 +341,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (cur != null && tabs.contains(cur) && on("yt_skip",false)) youtubeTools(cur);
+        if (cur != null && tabs.contains(cur) && on("yt_skip",true)) youtubeTools(cur);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && mediaTab != null && pipWanted()) preparePip();
         if (focused && !inPip) pipPlayback.clear();
@@ -682,8 +683,8 @@ public class BrowserActivity extends Activity {
             if (x != t && on("sleep_tabs", true) && !(x == mediaTab && mediaPlaying)) x.web.onPause(); else x.web.onResume();
         }
         if (t.home) showPanel("home"); else hidePanel();
-        if (on("yt_skip",false) && prev != t && prev != null && tabs.contains(prev)) youtubeTools(prev);
-        if (on("yt_skip",false) || (t == mediaTab && mediaPlaying)) youtubeTools(t);
+        if (on("yt_skip",true) && prev != t && prev != null && tabs.contains(prev)) youtubeTools(prev);
+        if (on("yt_skip",true) || (t == mediaTab && mediaPlaying)) youtubeTools(t);
         updateBar();
         updatePip();
         updateScreenOn();
@@ -990,12 +991,14 @@ public class BrowserActivity extends Activity {
 
     void youtubeTools(Tab t) {
         if (t.home || t.pending != null || exiting || isDestroyed() || !tabs.contains(t)) return;
-        if (t.sponsorId == null && !("youtube.com".equalsIgnoreCase(t.host) || "www.youtube.com".equalsIgnoreCase(t.host)
-                || "m.youtube.com".equalsIgnoreCase(t.host))) return;
+        if (t.host==null) return;
+        String host=Shields.site(t.host);
+        if (t.sponsorId==null && !host.equals("youtube.com") && !host.equals("m.youtube.com") &&
+                !host.equals("music.youtube.com") && !host.equals("youtube-nocookie.com") && !host.equals("netflix.com")) return;
         boolean shields = protectedPage(t);
         boolean cards = shields && on("yt_cards",true);
-        boolean skip = shields && t == cur && hasWindowFocus() && !inPip && on("yt_skip",false);
-        boolean mute = shields && on("yt_mute",true);
+        boolean skip = shields && t == cur && (hasWindowFocus() || (inPip && pipTab==t)) && on("yt_skip",true);
+        boolean mute = shields && (host.equals("netflix.com") ? on("netflix_mute",true) : on("yt_mute",true));
         t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cards("+cards+","+skip+","+mute+")",null);
         String id = eligibleVideo(t);
         if (id != null && id.equals(t.sponsorId)) return;
@@ -1534,28 +1537,9 @@ public class BrowserActivity extends Activity {
             h = SiteDomains.canonical(h);
             page = SiteDomains.canonical(page);
             if (h.isEmpty() || page.isEmpty()) return null;
-            String site = base(page);
-            String requestSite = base(h);
-            boolean third = !requestSite.equals(site);
-            // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
-            boolean block = third ? Shields.isBlocked(h) : level >= 2 && Shields.isBlocked(h, site);
-            Filters f = Filters.cur;
-            String normalized = null;
-            if (level >= Shields.MAXIMUM) {
-                // Maximum: every rule of the downloaded filter lists, with their exceptions (so sites keep working)
-                if (f.pageAllowed(page)) return null;
-                String url = normalized = r.getUrl().toString().toLowerCase(java.util.Locale.ROOT);
-                if (block) block = !f.allowed(url, h, page, third);
-                else block = f.check(url, h, page, third) > 0;
-                if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
-                // Extreme+: also the site's own servers named like ads or trackers (ads.example.com on example.com), as Brave's aggressive mode
-                if (!block && level >= Shields.EXTREME_PLUS && !third && !h.equals(page) && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
-            }
-            if (normalized != null && level >= Shields.PRO && Shields.trackerMatch(Shields.trackers,h,requestSite,third)
-                    && !f.allowed(normalized,h,page,true)) {
-                t.trackerHits.incrementAndGet();
-                block = true;
-            }
+            int decision=Shields.decision(level,page,h,r.getUrl().toString());
+            if (decision==2) t.trackerHits.incrementAndGet();
+            boolean block=decision!=0;
             if (!block) return null;
             t.blocked.incrementAndGet();
             if (!t.priv) statBlocked.incrementAndGet();
@@ -2420,6 +2404,7 @@ public class BrowserActivity extends Activity {
             bar.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
             if (pipTab != null && pipTab == mediaTab && mediaVideo) {
+                youtubeTools(pipTab);
                 pipPlayback.enter(pipTab, mediaPlaying, android.os.SystemClock.elapsedRealtime());
                 keep(pipTab, pipPlayback.wants(pipTab));
                 pipTab.web.onResume();
@@ -2437,6 +2422,7 @@ public class BrowserActivity extends Activity {
             pipPlayback.clear();
             if (pipTab != null && tabs.contains(pipTab)) {
                 pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pip(false)", null);
+                youtubeTools(pipTab);
                 setBackgroundPlayback(pipTab.web, on("bg_play", true));
                 keep(pipTab, mediaPlaying && pipTab == mediaTab && on("bg_play", true));
             }
@@ -2694,15 +2680,15 @@ public class BrowserActivity extends Activity {
         for (int i = 0; i < Shields.LISTS.length; i++) {
             String[] l = Shields.LISTS[i];
             b.append(i > 0 ? "," : "").append("{\"id\":").append(Store.q(l[0])).append(",\"name\":").append(Store.q(l[1])).append(",\"lic\":").append(Store.q(l[3]))
-                    .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"size\":").append(Shields.size(l[0])).append(",\"at\":").append(prefs().getLong("at_" + l[0], 0)).append('}');
+                    .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"size\":").append(Shields.size(l[0])).append(",\"err\":").append(Store.q(prefs().getString("err_"+l[0],""))).append(",\"longLines\":").append(prefs().getInt("long_"+l[0],0)).append(",\"at\":").append(prefs().getLong("at_" + l[0], 0)).append('}');
         }
         b.append("]}");
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "cast_controls", "yt_mute"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, false, true};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, true, true, false, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2836,7 +2822,7 @@ public class BrowserActivity extends Activity {
                         }
                     }
                 }
-                if ("yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                if ("netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
                     for (Tab tab : tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : tabs) if (!t.home) applyYouTubeHeader(t.web);
                 if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
@@ -3043,7 +3029,7 @@ public class BrowserActivity extends Activity {
         if (detected) address.setText(source);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle("Native video player")
-            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback connects to stream hosts outside WebView and Shields.")
+            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback checks stream requests against Shields for the direct link host. Some streams require ads.")
             .setView(address)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Play",null).create();

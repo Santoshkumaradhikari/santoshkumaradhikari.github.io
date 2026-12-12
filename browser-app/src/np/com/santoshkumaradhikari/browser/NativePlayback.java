@@ -16,7 +16,7 @@ import com.google.android.exoplayer2.audio.AudioAttributes;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSourceFactory;
+import com.google.android.exoplayer2.upstream.*;
 import com.google.android.exoplayer2.video.VideoListener;
 
 /** Local, non-exported phone UI over SmartTube's ExoPlayer core and HLS sources. */
@@ -119,7 +119,23 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 }
             });
             Uri uri=Uri.parse(url);
-            DefaultHttpDataSourceFactory http=new DefaultHttpDataSourceFactory("NepalBrowser/"+BrowserActivity.VERSION);
+            DefaultHttpDataSourceFactory upstream=new DefaultHttpDataSourceFactory("NepalBrowser/"+BrowserActivity.VERSION);
+            String site=SiteDomains.canonical(uri.getHost());
+            DataSource.Factory http=()->new DataSource(){
+                final DataSource inner=upstream.createDataSource();
+                public long open(DataSpec spec) throws java.io.IOException {
+                    String host=SiteDomains.canonical(spec.uri.getHost());
+                    if(Shields.onFor(NativePlayback.this,site) &&
+                            Shields.decision(Shields.level(NativePlayback.this),site,host,spec.uri.toString())!=0)
+                        throw new java.io.IOException("Blocked by Shields");
+                    return inner.open(spec);
+                }
+                public int read(byte[] b,int start,int count)throws java.io.IOException{return inner.read(b,start,count);}
+                public Uri getUri(){return inner.getUri();}
+                public java.util.Map<String,java.util.List<String>> getResponseHeaders(){return inner.getResponseHeaders();}
+                public void addTransferListener(TransferListener l){inner.addTransferListener(l);}
+                public void close()throws java.io.IOException{inner.close();}
+            };
             MediaSource source=uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".m3u8")
                 ? new HlsMediaSource.Factory(http).createMediaSource(uri)
                 : new ProgressiveMediaSource.Factory(http).createMediaSource(uri);

@@ -4,7 +4,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bt="$ANDROID_HOME/build-tools/36.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-apk=browser/versions/nepal-browser-1.9.0-beta.14.apk
+apk=browser/versions/nepal-browser-1.9.0-beta.15.apk
 export PATH="$JAVA_HOME/bin:$PATH"
 bash browser-app/webkit.sh "$out"
 ANDROID_HOME="${platform%/platforms/*}" bash browser-app/native-engine.sh "$out"
@@ -13,7 +13,7 @@ mkdir "$out/classes" "$out/dex" "$out/tests"
 "$JAVA_HOME/bin/jar" cf "$out/app.jar" -C "$out/classes" .
 "$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar" "$out/webkit.jar" "$out/engine.jar"
 "$bt/aapt2" compile --dir browser-app/app/res -o "$out/res.zip"
-"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 32 --version-name 1.9.0-beta.14 -o "$out/app.apk" "$out/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 33 --version-name 1.9.0-beta.15 -o "$out/app.apk" "$out/res.zip"
 zip -qj "$out/app.apk" "$out/dex/classes.dex"
 cp="$out/classes:$out/engine.jar:$JSON_JAR:$platform"
 javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
@@ -34,6 +34,8 @@ defaults = re.findall(r'true|false',activity.split('boolean[] defs = {')[1].spli
 if len(keys)+1 != len(defaults) or keys[-1]!='yt_mute' or defaults[-1]!='true' or 'on("yt_mute",true)' not in activity:
     sys.exit("YouTube mute setting defaults do not match")
 panel = signed.read("assets/ui/panel.html").decode()
+if keys[-4:-2] != ["yt_skip","netflix_mute"] or defaults[-4:-2] != ["true","true"] or 'data-set="netflix_mute"' not in panel:
+    sys.exit("Video filter settings mismatch")
 if keys[-2] != "cast_controls" or defaults[-2] != "false" or 'data-set="cast_controls"' not in panel or 'data-act="cast"' not in panel or '!!S.priv || !(S.set || {}).cast_controls' not in panel:
     sys.exit("Check Cast defaults and menu visibility")
 extras = {"META-INF/NEPALFM.SF","META-INF/NEPALFM.RSA","META-INF/MANIFEST.MF"}

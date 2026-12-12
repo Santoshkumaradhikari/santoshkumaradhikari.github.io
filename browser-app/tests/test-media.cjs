@@ -221,7 +221,7 @@ showingAd=false;v.muted=false;v.paused=true;
 const startTime=v.currentTime;
 api.cards(true,false,true);
 check(!v.muted && !statusLabel && !!playerClassChanged);
-check(styles.__nbBreakCSS.textContent.includes('#movie_player.ad-showing video{filter:brightness(0)'));
+check(styles.__nbBreakCSS.textContent.includes('#movie_player.ad-showing video.__nbAdVideo{filter:brightness(0)'));
 check(styles.__nbBreakCSS.textContent.includes('pointer-events:none'));
 showingAd=true;playerClassChanged();
 check(v.muted && statusLabel.textContent.includes('Ad break') && v.paused);
@@ -238,6 +238,28 @@ api.cards(false,false,false);check(v.muted && !statusLabel);
 delete ctx.window.MutationObserver;doc.createElement=beforeCreate;
 v.muted=false;v.paused=false;v.closest=realClosest;
 
+const originalNodes=nodes;nodes=[v];let cutoff=null;
+ctx.window.setTimeout=(fn,ms)=>{check(ms===45000);cutoff=fn;return 7};
+ctx.window.clearTimeout=id=>{check(id===7);cutoff=null};
+for(const url of ['music.youtube.com','www.youtube-nocookie.com','m.youtube.com']){
+ ctx.window.location.hostname=url;showingAd=true;
+ v.closest=s=>s.includes('ad-showing') && showingAd?parent:null;
+ api.cards(true,false,true);check(v.muted && v.classList.has('__nbAdVideo'));
+ cutoff();tick();check(!v.muted && !v.classList.has('__nbAdVideo'));
+ showingAd=false;tick();showingAd=true;tick();check(v.muted);
+ api.cards(false,false,false);check(!v.muted && !cutoff);
+}
+let badge={getClientRects:()=>[{}],closest:()=>null,textContent:'Ad 0:10'};
+const netflixPlayer={querySelector:()=>badge,querySelectorAll:()=>[v]};
+v.closest=s=>s.includes('watch-video')?netflixPlayer:null;
+ctx.window.location.hostname='www.netflix.com';
+api.cards(false,false,true);check(v.muted && v.classList.has('__nbAdVideo'));
+badge.textContent='';tick();check(!v.muted);
+badge.textContent='00:12';badge.getClientRects=()=>[];tick();check(!v.muted);
+badge.getClientRects=()=>[{}];tick();check(v.muted);api.cards(false,false,false);check(!v.muted);
+ctx.window.location.hostname='www.netflix.com.example';api.cards(false,false,true);check(!v.muted);
+ctx.window.location.hostname='m.youtube.com';v.closest=realClosest;
+nodes=originalNodes;delete ctx.window.setTimeout;delete ctx.window.clearTimeout;
 api.sponsors('abcdefghijk',[[5,10,60],[9,12,60],[21,25,60]]);
 v.seeking=true;tick();check(v.currentTime===5);v.seeking=false;
 v.paused=true;tick();check(v.currentTime===5);v.paused=false;

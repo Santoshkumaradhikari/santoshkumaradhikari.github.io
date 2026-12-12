@@ -273,12 +273,13 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <h2>YouTube</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Hide YouTube ad cards</b><small>Hides recognised promoted cards and banner slots when Shields is on. In-stream ads may still play.</small></span><span class="sw"><input type="checkbox" data-set="yt_cards"><i></i></span></label>
-      <label class="row"><span class="tx"><b>Use YouTube’s Skip button</b><small>Press a recognised, visible Skip button when YouTube makes it available. Ads without this button will still play. Requires Shields.</small></span><span class="sw"><input type="checkbox" data-set="yt_skip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Use YouTube’s Skip button</b><small>Press a recognised, visible Skip button when YouTube makes it available. On by default. Ads without this button will still play. Requires Shields.</small></span><span class="sw"><input type="checkbox" data-set="yt_skip"><i></i></span></label>
       <label class="row"><span class="tx"><b>Hide and mute YouTube ads</b><small>With Shields on, cover recognised video ads and mute their audio. Non-skippable ads still take time. Turn this off if the picture stays hidden.</small></span><span class="sw"><input type="checkbox" data-set="yt_mute"><i></i></span></label>
       <label class="row"><span class="tx"><b>Skip creator sponsorships</b><small>Optional SponsorBlock for regular YouTube watch pages with Shields on. Sends a short video hash prefix and your IP to sponsor.ajay.app. Markers can be wrong. Rewind to replay a skipped part.</small></span><span class="sw"><input type="checkbox" data-set="yt_sponsors"><i></i></span></label>
       <label class="row"><span class="tx"><b>Hide YouTube Open App</b><small>Hide recognized app prompts in the mobile YouTube header. Turn off to show them again.</small></span><span class="sw"><input type="checkbox" data-set="yt_header"><i></i></span></label>
     </div>
     <h2>Video playback</h2>
+    <div class="card"><label class="row"><span class="tx"><b>Hide and mute detected Netflix ads</b><small>Experimental. Requires a recognised visible ad countdown in the web player. Ad time remains. Turn off and reload if the picture stays dark.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute"><i></i></span></label></div>
     <div class="card">
       <label class="row"><span class="tx"><b>Chromecast controls</b><small>Show Cast in the menu and video tools for regular tabs. Android or Google Home mirrors your screen, including notifications. Turning this off hides the shortcut. Stop mirroring separately in the casting app.</small></span><span class="sw"><input type="checkbox" data-set="cast_controls"><i></i></span></label>
       <label class="row"><span class="tx"><b>Automatic picture-in-picture</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
@@ -514,11 +515,11 @@ function paintSettings(){
   const DESC = {easylist: "The main ad-blocking list, used by most ad blockers worldwide. About 2 MB.",
     trackerdb: "Pro Max only. Ghostery TrackerDB via GitHub. Selected third-party ad and analytics rules. Non-commercial use, CC BY-NC-SA 4.0.",
     easyprivacy: "Blocks tracking and spying scripts. About 2 MB.",
-    adguard: "AdGuard's main ad list, for sites in many countries. About 3 MB.",
+    adguard: "AdGuard's main ad list, for sites in many countries. Size varies.",
     adguardmobile: "Ads made for phones and mobile sites. Small.",
     indian: "Ads on Indian and Nepali language sites. Small.",
     hagezi: "About 230,000 ad, tracker and scam domains. About 5 MB.",
-    steven: "About 80,000 ad, tracker and malware domains. About 3 MB.", oisd: "Popular list made to block ads without breaking sites. About 1 MB.",
+    steven: "About 80,000 ad, tracker and malware domains. Size varies.", oisd: "Popular list made to block ads without breaking sites. About 1 MB.",
     adaway: "Ad servers, from the AdAway app. Small.",
     anudeep: "About 42,000 ad server domains. About 1 MB.",
     agdns: "Extreme: AdGuard's DNS-level list of ad and tracker servers.", agtrack: "Extreme: web counters and analytics.", agsocial: "Extreme: like and share buttons and social trackers.",
@@ -528,7 +529,7 @@ function paintSettings(){
     uboquick: "Extreme+: fresh fixes for sites that changed this week.", ubounbreak: "Extreme+: exceptions that keep sites working.", uboannoy: "Extreme+: pop-ups, overlays and other annoyances.",
     plowe: "Extreme+: a small, careful list of ad and tracking servers.", urlhaus: "Extreme+: web addresses that spread malware, updated often.",
     bravefp: "Extreme+: Brave's list of ads served from a site's own servers.", braveunbreak: "Extreme+: Brave's exceptions that keep sites working."};
-  $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} loaded domains, ${new Date(l.at).toLocaleDateString()}</span>` : ""}</small></span>
+  $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} host or URL entries, ${new Date(l.at).toLocaleDateString()}</span>` : ""}${l.err ? " · Last update failed — "+esc(l.err) : ""}${l.longLines ? " · "+l.longLines+" long rules omitted" : ""}</small></span>
     <span style="display:flex;flex-direction:column;gap:6px"><button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
   $("ver").textContent = S.version || "";
   $("zoom").value = s.zoom || 100; $("zoomVal").textContent = (s.zoom || 100) + "%";

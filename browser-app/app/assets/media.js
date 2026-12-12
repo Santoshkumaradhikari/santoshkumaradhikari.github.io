@@ -36,7 +36,19 @@
   function active(m) { return !m.paused && !m.ended; }
   function video(m) { return m && m.tagName === 'VIDEO' && m.videoWidth > 0; }
   function youtube() {
-    return !!window.location && /^(m\.|www\.)?youtube\.com$/i.test(window.location.hostname);
+    return !!window.location && /^((m\.|www\.|music\.)?youtube\.com|(www\.)?youtube-nocookie\.com)$/i.test(window.location.hostname);
+  }
+  function netflix() {
+    return !!window.location && /^(www\.)?netflix\.com$/i.test(window.location.hostname);
+  }
+  // Opt out when the player, badge or running countdown is ambiguous.
+  function netflixBreak(m) {
+    var box=m.closest('.watch-video,.watch-video--player-view,[data-uia="player"]');
+    if (!box || !box.querySelector || !box.querySelectorAll || box.querySelectorAll('video').length!==1) return null;
+    var badge=box.querySelector('[data-uia="ad-countdown"],[data-uia="ads-countdown"],[data-uia="ad-break-countdown"]');
+    if (!badge || !badge.getClientRects().length || badge.closest('[hidden],[aria-hidden="true"]')) return null;
+    var css=window.getComputedStyle(badge);
+    return css.visibility==='visible' && Number(css.opacity)>0 && /\d/.test(badge.textContent || '') ? box : null;
   }
   function mainPlayer(m) {
     return video(m) && m.closest && m.closest('#movie_player, #player-container-id, ytm-player') &&
@@ -134,9 +146,9 @@
   // Only the site's own visible, enabled Skip control. Never touch an ad link or seek the ad.
   function skipAvailableAd(event) {
     if (!skipAvailable || !youtube() || document.hidden || !video(event.target) || !active(event.target)) return;
-    var player = event.target.closest && event.target.closest('#movie_player.ad-showing,.html5-video-player.ad-showing');
+    var player = event.target.closest && event.target.closest(adSelector);
     if (!player || !player.querySelector) { lastButton = null; return; }
-    var button = player.querySelector('button.ytp-ad-skip-button,button.ytp-skip-ad-button,button.ytp-ad-skip-button-modern');
+    var button = player.querySelector('button.ytp-ad-skip-button,button.ytp-skip-ad-button,button.ytp-ad-skip-button-modern,button.ytp-ad-skip-button-slot,button.ytp-skip-ad-button-modern');
     if (!button || button.form || button.disabled || button.hidden || button.getAttribute('aria-disabled')==='true' ||
         button.closest('a,[hidden],[aria-hidden="true"]')) return;
     var now = Date.now();
@@ -152,22 +164,24 @@
     button.click();
   }
   document.addEventListener('timeupdate',function(e){
-    if (muteAds && e.target && e.target.tagName==='VIDEO' &&
+    if (muteAds && netflix() && e.target && e.target.tagName==='VIDEO') syncAd(best());
+    else if (muteAds && e.target && e.target.tagName==='VIDEO' &&
         (e.target===adMedia || !adMedia || !document.contains(adMedia)) &&
         (adMedia || !adObserver || (e.target.closest && e.target.closest(adSelector)))) syncAd(e.target);
     if (skipAvailable) skipAvailableAd(e);
     if (markers.length) skipSponsor(e);
   },true);
   var muteAds=false, adMedia=null, mutedByBrowser=false;
+  var adTimer=null, expiredMedia=null;
   var observedPlayer=null, adObserver=null, adLabel=null;
   var adSelector='#movie_player.ad-showing,.html5-video-player.ad-showing,'+
     '#movie_player.ad-interrupting,.html5-video-player.ad-interrupting';
   // Keep controls and the real timeline intact. The CSS stops matching immediately
   // when the player drops its ad marker, even if timeupdate has stopped.
   function adStyle(on) {
-    var css='';
+    var css=on ? 'html body video.__nbAdVideo.__nbAdVideo{filter:brightness(0)!important;transition:none!important}' : '';
     if (on) adSelector.split(',').forEach(function(selector) {
-      css+='html body '+selector+' video{filter:brightness(0)!important;transition:none!important}'+
+      css+='html body '+selector+' video.__nbAdVideo{filter:brightness(0)!important;transition:none!important}'+
         'html body '+selector+' > .__nbBreak{display:block!important;visibility:visible!important;'+
         'position:absolute!important;top:22%!important;left:50%!important;transform:translateX(-50%)!important;'+
         'background:#1c2332!important;color:#f1f5ff!important;font:500 13px/1.4 sans-serif!important;'+
@@ -178,6 +192,8 @@
   }
   function releaseAd() {
     var old=adMedia, restore=mutedByBrowser;
+    if (adTimer!==null) { window.clearTimeout(adTimer); adTimer=null; }
+    if (old && old.classList) old.classList.remove('__nbAdVideo');
     adMedia=null;
     mutedByBrowser=false;
     if (adLabel && adLabel.parentNode) adLabel.parentNode.removeChild(adLabel);
@@ -196,17 +212,25 @@
     adObserver.observe(player,{attributes:true,attributeFilter:['class']});
   }
   function syncAd(m) {
-    if (!muteAds || !youtube()) {watchPlayer(null);releaseAd();return;}
+    if (!muteAds || !(youtube() || netflix())) {expiredMedia=null;watchPlayer(null);releaseAd();return;}
     var valid=m && m.tagName==='VIDEO' && !m.ended && !m.error && m.closest && document.contains(m);
-    var showing=valid && m.closest(adSelector);
+    var showing=valid && (netflix() ? netflixBreak(m) : m.closest(adSelector));
+    if (!showing || expiredMedia!==m) expiredMedia=null;
+    if (expiredMedia && expiredMedia===m) return;
     var player=showing || (valid && m.closest('#movie_player,.html5-video-player')) || null;
-    if (adMedia && (adMedia!==m || !showing || observedPlayer!==player)) releaseAd();
-    watchPlayer(player);
+    if (adMedia && (adMedia!==m || !showing || (!netflix() && observedPlayer!==player))) releaseAd();
+    watchPlayer(netflix() ? null : player);
     if (!showing || adMedia===m) return;
     adMedia=m;
+    if(m.classList) m.classList.add('__nbAdVideo');
+    if (window.setTimeout && window.clearTimeout) adTimer=window.setTimeout(function(){
+      if(adMedia!==m) return;
+      expiredMedia=m;
+      releaseAd();
+    },45000);
     mutedByBrowser=!m.muted;
     if(mutedByBrowser) m.muted=true;
-    if (showing.appendChild) {
+    if (showing.appendChild && !netflix()) {
       adLabel=document.createElement('span');
       adLabel.className='__nbBreak';
       adLabel.textContent='Ad break · waiting for video';
@@ -224,7 +248,7 @@
       syncAd(e.target);
   },true);
   function cards(enabled, useSkip, useMute) {
-    muteAds=!!useMute && youtube();
+    muteAds=!!useMute && (youtube() || netflix());
     adStyle(muteAds);
     syncAd(muteAds ? best() : null);
     skipAvailable = !!useSkip && youtube();
@@ -236,6 +260,8 @@
       'ytm-companion-ad-renderer,ytd-banner-promo-renderer,#masthead-ad,'+
       'ytd-promoted-video-renderer,ytm-promoted-video-renderer,ytd-promoted-sparkles-text-search-renderer,'+
       'ytm-promoted-sparkles-text-search-renderer,ytd-search-pyv-renderer,ytd-video-masthead-ad-v3-renderer,'+
+      'ytm-promoted-sparkles-renderer,ytd-action-companion-ad-renderer,'+
+      'ytm-ad-slot-renderer-view-model,ad-slot-renderer-view-model,yt-ad-slot-renderer-view-model,'+
       '.ytp-ad-image-overlay,.ytp-ad-text-overlay{display:none!important}' : '');
   }
 
