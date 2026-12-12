@@ -18,7 +18,9 @@ final class CrashLog {
     static final int MAX = 24000;                 // keep the file small
     static File file(Context c) { return new File(c.getFilesDir(), "crash.txt"); }
 
-    static void install(final Context app) {
+    static boolean installed;
+    static synchronized void install(final Context app) {
+        if (installed) return;
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             public void uncaughtException(Thread th, Throwable e) {
@@ -30,6 +32,7 @@ final class CrashLog {
                 if (prev != null) prev.uncaughtException(th, e);
             }
         });
+        installed = true;
     }
 
     /** Adds a line about a problem that did not close the app (for example the page engine restarting). */

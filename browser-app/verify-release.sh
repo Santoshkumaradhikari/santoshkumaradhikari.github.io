@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+bt="$ANDROID_HOME/build-tools/36.0.0"
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+apk=browser/versions/nepal-browser-1.9.0-beta.4.apk
+export PATH="$JAVA_HOME/bin:$PATH"
+mkdir "$out/classes" "$out/dex" "$out/tests"
+"$JAVA_HOME/bin/javac" --release 8 -cp "$platform" -d "$out/classes" $(find browser-app/src -name '*.java')
+"$JAVA_HOME/bin/jar" cf "$out/app.jar" -C "$out/classes" .
+"$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar"
+"$bt/aapt2" compile --dir browser-app/app/res -o "$out/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 22 --version-name 1.9.0-beta.4 -o "$out/app.apk" "$out/res.zip"
+zip -qj "$out/app.apk" "$out/dex/classes.dex"
+cp="$out/classes:$JSON_JAR:$platform"
+javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
+java -cp "$out/tests:$cp" np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip
+node browser-app/tests/test-media.cjs
+"$bt/zipalign" -c 4 "$apk"
+"$bt/apksigner" verify --print-certs "$apk" > "$out/signer"
+grep -F 'certificate SHA-256 digest: 1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5' "$out/signer"
+python3 - "$apk" "$out/app.apk" <<'PY'
+import sys, zipfile, hashlib, pathlib
+signed, built = map(zipfile.ZipFile,sys.argv[1:])
+extras = {"META-INF/NEPALFM.SF","META-INF/NEPALFM.RSA","META-INF/MANIFEST.MF"}
+if signed.testzip() or len(signed.namelist()) != len(set(signed.namelist())):
+    sys.exit("Invalid signed archive")
+if set(signed.namelist()) != set(built.namelist()) | extras:
+    sys.exit("Unexpected payload entries")
+for key in built.namelist():
+    if signed.read(key) != built.read(key):
+        sys.exit("Build differs at " + key)
+digest = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()
+page = pathlib.Path("browser/index.html").read_text()
+if page.count(digest) < 2 or page.count(sys.argv[1]) < 2:
+    sys.exit("Check website links and hashes")
+print(len(built.namelist()),"payload entries matched",digest)
+PY

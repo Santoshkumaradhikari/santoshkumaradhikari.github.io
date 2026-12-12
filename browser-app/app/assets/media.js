@@ -2,10 +2,16 @@
   if (window.__nbMedia || !window.NBMedia) return;
   var pinned = null, last = '', pending = false, fit = 'fit';
   // Preserve site-defined properties and restore them when background play is disabled.
-  var saved = null;
+  var saved = null, enabledByUser = false, pipRequested = false, lastInput = 0, deliberate = false;
+  var report = typeof nbReport === 'function' ? nbReport : window.NBMedia.state.bind(window.NBMedia);
+  function background(enabled) {
+    enabledByUser = enabled;
+    var m = best();
+    applyBackground(!!(enabled && m && active(m)));
+  }
   function suppress(event) { event.stopImmediatePropagation(); }
   function blur(event) { if (event.target === window) suppress(event); }
-  function background(enabled) {
+  function applyBackground(enabled) {
     if (!!saved === enabled) return;
     var values = {hidden:false, visibilityState:'visible', webkitHidden:false,
       webkitVisibilityState:'visible', hasFocus:function () { return true; }};
@@ -31,15 +37,18 @@
   function video(m) { return m && m.tagName === 'VIDEO' && m.videoWidth > 0; }
   function successor() {
     var videos = document.querySelectorAll('video,audio');
+    var found = null;
     for (var i = 0; i < videos.length; i++) {
-      if (video(videos[i]) && active(videos[i])) return videos[i];
+      var v = videos[i];
+      if (!video(v) || !active(v) || v === pinned || (v.muted && pinned && !pinned.muted)) continue;
+      if (found) return null;
+      found = v;
     }
-    return null;
+    return found;
   }
   function best() {
     if (pinned && document.contains(pinned)) {
-      if (pinned.ended) return successor() || pinned;
-      return pinned;
+      return active(pinned) || deliberate ? pinned : successor() || pinned;
     }
     var items = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
     function rank(m) { return active(m) ? 3 : m.ended ? 0 : m.currentTime > 0 ? 2 : 1; }
@@ -120,13 +129,20 @@
       window.visualViewport[method]('scroll',layout);
     }
   }
+  function intact() {
+    var i = 0;
+    for (var e = pinned.parentElement; e && e !== document.documentElement; e = e.parentElement) {
+      if (parents[i++] !== e) return false;
+    }
+    return i === parents.length;
+  }
   function pip(on) {
-    var replacement = on && pinned && pinned.ended && successor();
-    if (on && !replacement && pinned && document.contains(pinned) && parents[0] === pinned.parentElement) {
+    pipRequested = on;
+    var m = on && best();
+    if (pinned && m === pinned && intact()) {
       layout();
       return true;
     }
-    var m = on && (replacement || best());
     if (pinned) pinned.classList.remove('__nbpipv');
     pinned = null;
     parents.forEach(function (e) { e.classList.remove('__nbparent'); });
@@ -146,24 +162,36 @@
     return !on || !!pinned;
   }
   function resumePip() {
+    if (deliberate || Array.prototype.some.call(document.querySelectorAll('video,audio'),active)) return;
     if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || !pinned.paused) return;
     play();
   }
   function send() {
     pending = false;
-    if (pinned && (!document.contains(pinned) || pinned.ended || parents[0] !== pinned.parentElement)) pip(true);
+    if (pipRequested && (!pinned || best() !== pinned || !intact())) pip(true);
     var m = best();
+    if (m && active(m)) deliberate = false;
+    background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
-      m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',');
+      m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',') + (deliberate ? ',1' : '');
     if (state !== last) {
       last = state;
-      window.NBMedia.state(state,document.title || '');
+      report(state,(document.title || '').slice(0,256));
     }
   }
   function schedule() {
     if (!pending) { pending = true; setTimeout(send,0); }
   }
-  events.forEach(function (event) { document.addEventListener(event,schedule,true); });
+  ['pointerdown','keydown','touchstart'].forEach(function (type) {
+    document.addEventListener(type,function (e) { if (e.isTrusted) lastInput = Date.now(); },true);
+  });
+  events.forEach(function (event) {
+    document.addEventListener(event,function (e) {
+      if (event === 'pause' && e && e.target === (pinned || best()) && Date.now()-lastInput < 750)
+        deliberate = true;
+      schedule();
+    },true);
+  });
   function mediaNode(node) {
     return node.nodeType === 1 && (node.tagName === 'VIDEO' || node.tagName === 'AUDIO' ||
       node.querySelector('video,audio'));
@@ -175,6 +203,7 @@
     }
   }).observe(document,{childList:true,subtree:true});
   function play() {
+    deliberate = false;
     var m = best();
     if (m && (m.paused || m.ended)) {
       if (m.ended && isFinite(m.duration)) m.currentTime = 0;
@@ -182,16 +211,28 @@
       if (promise && promise.catch) promise.catch(schedule);
     }
   }
-  function pause() { var m = best(); if (m && !m.paused) m.pause(); }
+  function pause() { var m = best(); deliberate = true; if (m && !m.paused) m.pause(); }
   function seek(delta) {
     var m = best();
     if (!m) return;
     var t = m.currentTime, ranges = m.seekable;
     if (ranges && ranges.length) {
+      var target = t + delta;
       for (var i=0; i<ranges.length; i++) {
         var a = ranges.start(i), b = ranges.end(i);
-        if (t>=a && t<=b) { m.currentTime = Math.max(a, Math.min(b,t+delta)); return; }
+        if (target < a) {
+          if (!i) m.currentTime = a;
+          else {
+            var prev = ranges.end(i-1);
+            if (t <= prev) m.currentTime = prev;
+            else if (t >= a) m.currentTime = a;
+            else m.currentTime = delta > 0 ? a : prev;
+          }
+          return;
+        }
+        if (target <= b) { m.currentTime = target; return; }
       }
+      m.currentTime = ranges.end(ranges.length-1);
     } else if (isFinite(m.duration) && m.duration>0) {
       m.currentTime = Math.max(0,Math.min(m.duration,t+delta));
     }

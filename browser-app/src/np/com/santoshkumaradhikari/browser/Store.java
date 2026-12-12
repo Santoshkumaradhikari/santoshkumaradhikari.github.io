@@ -65,9 +65,10 @@ public final class Store {
         return false;
     }
 
-    public static synchronized void clear(Context c, String name) {
+    public static synchronized boolean clear(Context c, String name) {
         if ("history.txt".equals(name)) historyGeneration++;
-        new File(c.getFilesDir(), name).delete();
+        File file = new File(c.getFilesDir(), name);
+        return !file.exists() || file.delete();
     }
 
     // ---------- tiny JSON writer for the panel ----------

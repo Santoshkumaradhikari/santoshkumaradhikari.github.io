@@ -140,12 +140,8 @@ final class Filters {
                     exc = b.isEmpty() ? null : b.toArray(new String[0]);
                 } else if (o.equals("document") || o.equals("doc")) doc = true;
                 else if (o.equals("elemhide") || o.equals("ehide") || o.equals("generichide") || o.equals("ghide")) hide = true;
-                else if (o.equals("script") || o.equals("image") || o.equals("stylesheet") || o.equals("css") || o.equals("xmlhttprequest")
-                        || o.equals("xhr") || o.equals("subdocument") || o.equals("frame") || o.equals("media") || o.equals("font")
-                        || o.equals("object") || o.equals("ping") || o.equals("websocket") || o.equals("other") || o.equals("match-case")
-                        || o.equals("beacon") || o.equals("object-subrequest") || o.startsWith("~")) {
-                    // resource types: applied to every request type (the web view does not say which type a request is)
-                } else return;                                                          // options this browser does not support
+                // WebView does not reliably identify the request type. Never widen scoped rules.
+                else return;
             }
         }
         boolean host = pat.startsWith("||");

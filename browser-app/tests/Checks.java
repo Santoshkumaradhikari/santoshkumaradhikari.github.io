@@ -23,6 +23,41 @@ class Checks {
             check(NavigationPolicy.localHost(name));
         for (String name : new String[]{"10.example.org","127.example.com","172.32.1.1","172.15.1.1","192.168.4.999"})
             check(!NavigationPolicy.localHost(name));
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        try {
+            CrashLog.install(null);
+            Thread.UncaughtExceptionHandler handler = Thread.getDefaultUncaughtExceptionHandler();
+            CrashLog.install(null);
+            check(handler != previous && handler == Thread.getDefaultUncaughtExceptionHandler());
+        } finally { Thread.setDefaultUncaughtExceptionHandler(previous); }
+        SiteDomains.load(new FileInputStream("browser-app/app/assets/public_suffix_list.dat"));
+        for (String h : new String[]{"example.com.np","example.co.uk","example.github.io","www.ck","a.b.ck"})
+            check(h.equals(SiteDomains.base("x."+h+".")));
+        check(SiteDomains.base("10.0.0.1").equals("10.0.0.1"));
+        check(!SiteDomains.base("a.github.io").equals(SiteDomains.base("b.github.io")));
+        Filters rules = new Filters();
+        rules.add("||sample.org^$image");
+        rules.add("||sample.org^$~script");
+        check(rules.isEmpty());
+        rules.add("||sample.org^$third-party");
+        check(rules.network==1);
+        StringBuilder list = new StringBuilder();
+        for (int i=0;i<50;i++) list.append("ads"+i+".example.org\n");
+        check(Shields.validList(new ByteArrayInputStream(list.toString().getBytes("UTF-8")),false));
+        check(!Shields.validList(new ByteArrayInputStream(("<html>\n"+list).getBytes("UTF-8")),true));
+        check(!Shields.validList(new ByteArrayInputStream("ads.site.org\n".getBytes("UTF-8")),false));
+        check(Shields.beginUpdate() && !Shields.beginUpdate());
+        Shields.busy = false;
+        PipPlayback<Object> probe = new PipPlayback<>();
+        Object player = new Object();
+        probe.enter(player,false,0);
+        check(!probe.wants(player));
+        probe.enter(player,true,1);
+        check(probe.wants(player) && probe.recent(100) && !probe.recent(5000));
+        for (int i=0;i<3;i++) {
+            probe.command(true); check(probe.tryResume(player,100+i)); probe.clear(); probe.enter(player,true,200+i);
+        }
+        check(!probe.tryResume(player,500));
         PipPlayback<Object> pip = new PipPlayback<>();
         Object tab = new Object(), other = new Object();
         pip.prepare(tab, 100);

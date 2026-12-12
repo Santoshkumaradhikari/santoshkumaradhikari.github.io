@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.9.0-beta.3, build 21)
+# Nepal Browser — source (version 1.9.0-beta.4, build 22)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -11,14 +11,14 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `Filters` – the Maximum level: reads Adblock Plus–format filter lists (EasyList, EasyPrivacy, AdGuard, IndianList):
   network rules with exceptions, third-party and domain= options, and element-hiding rules. Script-injecting rules are not used.
 - `Shields` – built-in list `app/assets/blocklist.txt` (our own list of well-known ad and tracker domains) and the optional
-  Steven Black "Unified hosts" list (MIT), downloaded on the phone only if the person chooses.
+  provider lists in Shields.LISTS. Maximum and higher check for missing and week-old lists at startup on unmetered networks.
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build 21 is a device-test beta. The stable website download is build 18.
+Build 22 is a device-test beta. The stable website download is build 18.
 The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
 AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
-min API 21, target 34, version code 21 and version name 1.9.0-beta.3. Add classes.dex
+min API 21, target 34, version code 22 and version name 1.9.0-beta.4. Add classes.dex
 at the APK root, zipalign, sign with the existing release key and verify with apksigner.
 
 StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
@@ -30,10 +30,28 @@ The media helper works on top-level HTML media. Cross-origin players can limit c
 
 Not made by or connected to Brave Software.
 
-## Beta 3 regression checks
+## Beta 4 regression checks
 
 From the repository root, run `node browser-app/tests/test-media.cjs` for the simulated media checks.
 Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
 those compiled classes, org.json 20240303 and android.jar on the classpath, in that order.
 Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
 These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.
+
+## Verify build 22
+
+Run from the repository root with JDK 17, Android SDK platform 35, build tools 36.0.0,
+Python 3, Node 18+, zip and org.json 20240303 installed. Set JAVA_HOME, ANDROID_HOME
+and JSON_JAR (absolute path) then run bash browser-app/verify-release.sh.
+The script needs no signing key. It compares the unsigned payload with the release,
+checks the signer and website digest and runs both suites.
+
+Use https://publicsuffix.org/list/public_suffix_list.dat (Mozilla Public Suffix List, MPL 2.0)
+to refresh app/assets/public_suffix_list.dat at release time. Keep its attribution and
+run the domain fixtures. Unsupported resource-type and regular-expression rules are skipped.
+The bridge ID rejects stale document reports. The page itself can influence media events.
+
+Before promotion test a fresh PIN, legacy and custom PIN upgrades, tab retention on restart,
+cookie clearing with active pages, private downloads, filter interruption and midnight changes.
+On Android, test Home and full-screen PiP with background play on and off. Drag, resize,
+pause for ten seconds, resume, change tracks, expand and close. Verify audio stops on close.

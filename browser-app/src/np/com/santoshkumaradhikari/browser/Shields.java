@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -308,10 +309,43 @@ public final class Shields {
 
     /** Downloads one list from its maker (background thread) and reloads. Returns the new total, or -1. */
     public static int download(Context c, String id) {
-        int ok = fetch(c, id);
-        if (ok < 0) return -1;
-        reload(c);
-        return count();
+        if (!beginUpdate()) return -2;
+        try {
+            if (fetch(c,id) < 0) return -1;
+            reload(c);
+            return count();
+        } finally { busy = false; }
+    }
+
+    private static final Object updateLock = new Object();
+    static boolean beginUpdate() {
+        synchronized (updateLock) {
+            if (busy) return false;
+            busy = true;
+            return true;
+        }
+    }
+
+    static final int MAX_BYTES = 16 * 1024 * 1024;
+    static boolean validList(InputStream source, boolean abp) throws IOException {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        Filters sample = new Filters();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(source, "UTF-8"))) {
+            String s;
+            while ((s = reader.readLine()) != null) {
+                if (s.length() > 16384 || s.indexOf(0) >= 0) return false;
+                s = s.trim();
+                if (s.startsWith("<") || s.startsWith("{")) return false;
+                if (seen.size() >= 25 || s.isEmpty() || s.startsWith("!") || seen.contains(s)) continue;
+                if (domainOf(s) != null) seen.add(s);
+                else if (abp && (s.startsWith("||") || s.startsWith("@@") || s.contains("##") || s.startsWith("/"))) {
+                    int n = sample.network + sample.cosmetic;
+                    sample.add(s);
+                    if (sample.network + sample.cosmetic > n) seen.add(s);
+                }
+            }
+        }
+        return seen.size() >= 25;
     }
 
     /** Saves one list to the phone without reloading. 1 = saved, -1 = failed. */
@@ -326,14 +360,23 @@ public final class Shields {
             con.setReadTimeout(60000);
             con.setRequestProperty("User-Agent", "NepalBrowser/" + BrowserActivity.VERSION);
             if (con.getResponseCode() != 200) return -1;
-            InputStream in = con.getInputStream();
-            FileOutputStream o = new FileOutputStream(tmp);
-            byte[] buf = new byte[32768];
-            int r;
+            if (!"https".equalsIgnoreCase(con.getURL().getProtocol()) || con.getContentLength() > MAX_BYTES) return -1;
             long total = 0;
-            try { while ((r = in.read(buf)) > 0) { o.write(buf, 0, r); total += r; } }
-            finally { o.close(); in.close(); }
-            if (total < 2000) { tmp.delete(); return -1; }                    // an error page, not a list
+            try (InputStream in = con.getInputStream(); FileOutputStream o = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[32768];
+                int n, line = 0;
+                while ((n = in.read(buf)) != -1) {
+                    total += n;
+                    if (total > MAX_BYTES) return -1;
+                    for (int i=0;i<n;i++) {
+                        if (buf[i] == 10 || buf[i] == 13) line = 0;
+                        else if (++line > 16384) return -1;
+                    }
+                    o.write(buf,0,n);
+                }
+                o.getFD().sync();
+            }
+            if (total < 2000 || !validList(new FileInputStream(tmp),"abp".equals(l[4]))) return -1;
             File dest = file(c, id);
             if (!tmp.renameTo(dest)) { tmp.delete(); return -1; }
             prefs(c).edit().putLong("at_" + id, System.currentTimeMillis()).apply();
@@ -342,6 +385,7 @@ public final class Shields {
             tmp.delete();
             return -1;
         } finally {
+            tmp.delete();
             if (con != null) con.disconnect();
         }
     }
@@ -354,8 +398,7 @@ public final class Shields {
 
     /** upTo = the Shields level: lists for higher levels are left out. */
     public static int downloadAll(Context c, boolean update, Progress progress, int upTo) {
-        if (busy) return 0;
-        busy = true;
+        if (!beginUpdate()) return -2;
         int failed = 0, done = 0;
         try {
             java.util.List<String> want = new java.util.ArrayList<String>();
@@ -365,6 +408,7 @@ public final class Shields {
                 boolean have = has(c, l[0]);
                 if (!have || (update && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
             }
+            if (want.isEmpty()) return -3;
             for (String id : want) {
                 if (fetch(c, id) < 0) failed++;
                 done++;

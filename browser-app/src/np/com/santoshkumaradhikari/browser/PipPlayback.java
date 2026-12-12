@@ -7,8 +7,12 @@ final class PipPlayback<T> {
     private T owner;
     private boolean wanted;
     private boolean explicitlyPaused;
-    private int attempts;
-    private long windowStart;
+    private int slot;
+    private final long[] next = new long[3];
+    private long transitionUntil;
+
+    void transition(long now) { transitionUntil = now + 3500; }
+    boolean recent(long now) { return now < transitionUntil; }
 
     void prepare(T tab, long now) {
         if (owner != null || explicitlyPaused) return;
@@ -21,19 +25,20 @@ final class PipPlayback<T> {
     }
 
     void enter(T tab, boolean playing, long now) {
-        if (tab == owner) return;
+        if (tab == owner) {
+            if (playing && !explicitlyPaused) wanted = true;
+            return;
+        }
+        transition(now);
         wanted = !explicitlyPaused && (playing || entering(tab, now));
         owner = tab;
         candidate = null;
-        attempts = 0;
-        windowStart = now;
     }
 
     void command(boolean play) {
         candidate = null;
         explicitlyPaused = !play;
         wanted = play && owner != null;
-        attempts = 0;
     }
 
     void clear() {
@@ -49,12 +54,9 @@ final class PipPlayback<T> {
 
     boolean tryResume(T tab, long now) {
         if (!wants(tab)) return false;
-        if (now - windowStart >= 60000) {
-            windowStart = now;
-            attempts = 0;
-        }
-        if (attempts >= 3) return false;
-        attempts++;
+        if (now < next[slot]) return false;
+        next[slot] = now + 60000;
+        slot = (slot + 1) % next.length;
         return true;
     }
 }

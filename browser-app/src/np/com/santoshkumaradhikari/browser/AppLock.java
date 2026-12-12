@@ -16,12 +16,13 @@ import java.security.SecureRandom;
 /**
  * App lock: a PIN screen that covers the app when it opens, and again after it has been away for more than
  * 30 seconds. The PIN is never stored as plain digits: only a salted SHA-256 fingerprint of it is kept,
- * on this phone only. The first PIN is 2047; it can be changed or the lock turned off in Settings
+ * on this phone only. Choose a PIN on first use; it can be changed or the lock turned off in Settings
  * (both need the current PIN). After 5 wrong tries the lock waits 30 seconds, then longer each time.
  * Music or radio that is playing keeps playing while the app is locked.
  */
 final class AppLock {
-    static final String DEFAULT_PIN = "2047";
+    static final String LEGACY_PIN = "2047";
+    String pendingPin;
     static final long GRACE = 30000;              // away for less than 30 s (a call, a quick look): no PIN
 
     final Activity a;
@@ -41,15 +42,13 @@ final class AppLock {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("applock", 0); }
 
-    /** First run of a version with the lock: PIN 2047, lock on. */
-    static void ensure(Context c) {
+    static boolean needsSetup(Context c) {
         SharedPreferences p = prefs(c);
-        if (p.contains("hash")) return;
-        String salt = salt();
-        p.edit().putString("salt", salt).putString("hash", hash(salt, DEFAULT_PIN)).putBoolean("on", true).apply();
+        if (!p.contains("hash")) return true;
+        return !p.getBoolean("personal", false) && hash(p.getString("salt",""), LEGACY_PIN).equals(p.getString("hash",""));
     }
 
-    static boolean enabled(Context c) { ensure(c); return prefs(c).getBoolean("on", true); }
+    static boolean enabled(Context c) { return prefs(c).getBoolean("on", true); }
 
     static String salt() {
         byte[] b = new byte[16];
@@ -79,7 +78,7 @@ final class AppLock {
 
     /** Checks a PIN and counts wrong tries (5 wrong: wait 30 s, then 1 min, 2 min ...). */
     static boolean check(Context c, String p) {
-        ensure(c);
+        if (needsSetup(c)) return false;
         if (waitLeft(c) > 0 || !valid(p)) return false;
         SharedPreferences s = prefs(c);
         boolean ok = hash(s.getString("salt", ""), p).equals(s.getString("hash", "-"));
@@ -96,16 +95,17 @@ final class AppLock {
     /** "ok", "wrong" (current PIN wrong), "bad" (new PIN not 4-8 digits) or "wait". */
     static String change(Context c, String old, String nw) {
         if (waitLeft(c) > 0) return "wait";
-        if (!valid(nw)) return "bad";
+        if (!valid(nw) || LEGACY_PIN.equals(nw)) return "bad";
         if (!check(c, old)) return waitLeft(c) > 0 ? "wait" : "wrong";
         String salt = salt();
-        prefs(c).edit().putString("salt", salt).putString("hash", hash(salt, nw)).apply();
+        prefs(c).edit().putString("salt", salt).putString("hash", hash(salt, nw)).putBoolean("personal",true).apply();
         return "ok";
     }
 
     /** Turns the lock on or off; needs the current PIN. "ok", "wrong" or "wait". */
     static String setOn(Context c, String p, boolean on) {
         if (waitLeft(c) > 0) return "wait";
+        if (on && needsSetup(c)) return "setup";
         if (!check(c, p)) return waitLeft(c) > 0 ? "wait" : "wrong";
         prefs(c).edit().putBoolean("on", on).apply();
         return "ok";
@@ -236,6 +236,7 @@ final class AppLock {
     }
 
     void show() {
+        pendingPin = null;
         if (root == null) build();
         locked = true;
         root.setVisibility(View.VISIBLE);
@@ -244,6 +245,7 @@ final class AppLock {
         pin.setText("");
         long w = waitLeft(a);
         msg.setText(w > 0 ? "Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds." : "");
+        if (needsSetup(a)) msg.setText("Choose a new PIN of 4 to 8 digits. Then enter it again.");
         pin.requestFocus();
         pin.postDelayed(new Runnable() { public void run() {
             try {
@@ -261,6 +263,31 @@ final class AppLock {
             long w = waitLeft(a);
             if (w > 0) { msg.setText("Too many wrong tries. Wait " + ((w + 999) / 1000) + " seconds."); pin.setText(""); return; }
             if (p.length() == 0) { msg.setText("Type the PIN first."); return; }
+            if (needsSetup(a)) {
+                pin.setText("");
+                if (!valid(p) || LEGACY_PIN.equals(p)) {
+                    pendingPin = null;
+                    msg.setText("Choose a different PIN of 4 to 8 digits.");
+                    return;
+                }
+                if (pendingPin == null) {
+                    pendingPin = p;
+                    msg.setText("Enter your new PIN again to confirm.");
+                    return;
+                }
+                boolean matches = pendingPin.equals(p);
+                pendingPin = null;
+                if (!matches) { msg.setText("PINs differ. Choose a PIN again."); return; }
+                String salt = salt(), digest = hash(salt,p);
+                if (digest.isEmpty() || !prefs(a).edit().putString("salt",salt).putString("hash",digest)
+                        .putBoolean("personal",true).putBoolean("on",true).putInt("fails",0).putInt("rounds",0)
+                        .remove("wait_until").commit()) {
+                    msg.setText("Could not save the PIN. Retry.");
+                    return;
+                }
+                hide();
+                return;
+            }
             if (check(a, p)) { hide(); return; }
             pin.setText("");
             w = waitLeft(a);
