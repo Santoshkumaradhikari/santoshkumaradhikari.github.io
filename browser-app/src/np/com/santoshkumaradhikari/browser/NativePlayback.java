@@ -1,0 +1,213 @@
+package np.com.santoshkumaradhikari.browser;
+
+import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.net.Uri;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.*;
+import android.widget.*;
+import com.google.android.exoplayer2.*;
+import com.google.android.exoplayer2.audio.AudioAttributes;
+import com.google.android.exoplayer2.source.MediaSource;
+import com.google.android.exoplayer2.source.ProgressiveMediaSource;
+import com.google.android.exoplayer2.source.hls.HlsMediaSource;
+import com.google.android.exoplayer2.upstream.DefaultHttpDataSourceFactory;
+import com.google.android.exoplayer2.video.VideoListener;
+
+/** Local, non-exported phone UI over SmartTube's ExoPlayer core and HLS sources. */
+public final class NativePlayback extends Activity implements MediaController.MediaPlayerControl {
+    private FrameLayout root;
+    private SurfaceView screen;
+    private HorizontalScrollView tools;
+    private MediaController controls;
+    private SimpleExoPlayer player;
+    private MediaSession session;
+    private float aspect=16f/9, scale=1;
+    private boolean crop, pip, failed, moved;
+    private Button fit, rate;
+    private int rateIndex=1;
+    private final float[] rates={.75f,1f,1.25f,1.5f,2f};
+    private final Runnable hide=()->{ if (tools!=null) tools.setVisibility(View.GONE); };
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        String url=getIntent().getStringExtra("source");
+        if (!MediaPolicy.directStream(url)) { finish(); return; }
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        root=new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        screen=new SurfaceView(this);
+        root.addView(screen,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        setContentView(root);
+        tools=new HorizontalScrollView(this);
+        LinearLayout row=new LinearLayout(this);
+        tools.addView(row);
+        root.addView(tools,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        button(row,"Back",v->finish());
+        fit=button(row,"Fit",v->{ crop=scale==1 && !crop; scale=1; size(); });
+        rate=button(row,"1×",v->{
+            if(player==null) return;
+            rateIndex=(rateIndex+1)%rates.length;
+            player.setPlaybackParameters(new PlaybackParameters(rates[rateIndex]));
+            rate.setText(rates[rateIndex]+"×");
+        });
+        if(Build.VERSION.SDK_INT>=26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            button(row,"PiP",v->{
+                try { controls.hide(); enterPictureInPictureMode(new PictureInPictureParams.Builder().build()); }
+                catch(RuntimeException unavailable){ reveal(); }
+            });
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
+        ScaleGestureDetector pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            @Override public boolean onScale(ScaleGestureDetector d){
+                if(!pip && VideoSize.validStep(d.getScaleFactor())){
+                    scale=VideoSize.limit(scale*d.getScaleFactor());
+                    size();
+                }
+                return true;
+            }
+        });
+        pinch.setQuickScaleEnabled(false);
+        root.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_DOWN) moved=false;
+            if(e.getPointerCount()>1) moved=true;
+            pinch.onTouchEvent(e);
+            if(!moved && e.getActionMasked()==MotionEvent.ACTION_UP) reveal();
+            return true;
+        });
+        controls=new MediaController(this);
+        controls.setAnchorView(root);
+        controls.setMediaPlayer(this);
+        try {
+            player=ExoPlayerFactory.newSimpleInstance(this);
+            player.setAudioAttributes(AudioAttributes.DEFAULT,true);
+            player.setVideoSurfaceView(screen);
+            session=new MediaSession(this,"Nepal Browser native video");
+            session.setCallback(new MediaSession.Callback(){
+                @Override public void onPlay(){ start(); }
+                @Override public void onPause(){ pause(); }
+                @Override public void onStop(){ pause(); finish(); }
+                @Override public void onSeekTo(long ms){ seekTo((int)Math.min(Integer.MAX_VALUE,ms)); }
+                @Override public void onFastForward(){ seekTo(getCurrentPosition()+10000); }
+                @Override public void onRewind(){ seekTo(getCurrentPosition()-10000); }
+            });
+            session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            session.setActive(true);
+            player.addVideoListener(new VideoListener(){
+                @Override public void onVideoSizeChanged(int width,int height,int rotation,float ratio){
+                    if(width>0 && height>0 && ratio>0) {
+                        aspect=width*ratio/height;
+                        if(rotation==90 || rotation==270) aspect=1/aspect;
+                        size();
+                    }
+                }
+            });
+            player.addListener(new Player.EventListener(){
+                @Override public void onPositionDiscontinuity(int reason){ publish(); }
+                @Override public void onPlaybackParametersChanged(PlaybackParameters p){ publish(); }
+                @Override public void onPlayerError(ExoPlaybackException e){ failure(); }
+                @Override public void onPlayerStateChanged(boolean play,int status){
+                    screen.setKeepScreenOn(play && status!=Player.STATE_ENDED && status!=Player.STATE_IDLE);
+                    publish();
+                    if(status==Player.STATE_ENDED) reveal();
+                }
+            });
+            Uri uri=Uri.parse(url);
+            DefaultHttpDataSourceFactory http=new DefaultHttpDataSourceFactory("NepalBrowser/"+BrowserActivity.VERSION);
+            MediaSource source=uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".m3u8")
+                ? new HlsMediaSource.Factory(http).createMediaSource(uri)
+                : new ProgressiveMediaSource.Factory(http).createMediaSource(uri);
+            player.prepare(source);
+            long pos=state!=null?state.getLong("pos"):getIntent().getLongExtra("position",0);
+            if(pos>0 && !(source instanceof HlsMediaSource)) player.seekTo(pos);
+            player.setPlayWhenReady(state==null || state.getBoolean("play"));
+            root.post(this::reveal);
+        } catch(RuntimeException | LinkageError unsupported){ failure(); }
+    }
+
+    private void publish(){
+        if(session==null || player==null) return;
+        long actions=PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_STOP;
+        if(canSeekForward()) actions|=PlaybackState.ACTION_SEEK_TO|PlaybackState.ACTION_FAST_FORWARD|PlaybackState.ACTION_REWIND;
+        int state=!isPlaying()?PlaybackState.STATE_PAUSED:player.getPlaybackState()==Player.STATE_BUFFERING?
+            PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PLAYING;
+        session.setPlaybackState(new PlaybackState.Builder().setActions(actions)
+            .setState(state,getCurrentPosition(),isPlaying()?player.getPlaybackParameters().speed:0f).build());
+    }
+
+    private void failure(){
+        if(failed || isFinishing()) return;
+        failed=true;
+        Toast.makeText(this,"Native playback unavailable. Continue in the web player.",Toast.LENGTH_LONG).show();
+        finish();
+    }
+
+    private Button button(LinearLayout row,String label,View.OnClickListener action){
+        Button b=new Button(this);
+        b.setAllCaps(false);
+        b.setText(label);
+        b.setOnClickListener(v->{reveal();action.onClick(v);});
+        row.addView(b);
+        return b;
+    }
+
+    private void size(){
+        int w=root.getWidth(),h=root.getHeight();
+        if(w<=0 || h<=0 || aspect<=0) return;
+        float height=(crop && !pip?Math.max(h,w/aspect):Math.min(h,w/aspect))*(pip?1:scale);
+        int width=Math.max(1,Math.round(height*aspect)), high=Math.max(1,Math.round(height));
+        if(screen.getLayoutParams().width!=width || screen.getLayoutParams().height!=high)
+            screen.setLayoutParams(new FrameLayout.LayoutParams(width,high,Gravity.CENTER));
+        fit.setText(scale==1?(crop?"Crop":"Fit"):Math.round(scale*100)+"%");
+    }
+
+    private void reveal(){
+        if(pip || isFinishing() || isDestroyed() || player==null || !root.isAttachedToWindow()) return;
+        tools.setVisibility(View.VISIBLE);
+        root.removeCallbacks(hide);
+        root.postDelayed(hide,3500);
+        controls.show(3500);
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean value,Configuration c){
+        super.onPictureInPictureModeChanged(value,c);
+        pip=value;
+        if(pip) {controls.hide();hide.run();} else reveal();
+        size();
+    }
+    @Override protected void onSaveInstanceState(Bundle b){
+        b.putLong("pos",getCurrentPosition()); b.putBoolean("play",isPlaying()); super.onSaveInstanceState(b);
+    }
+    @Override protected void onStart(){
+        super.onStart();
+        if(session!=null) session.setActive(true);
+    }
+    @Override protected void onStop(){
+        if(session!=null) session.setActive(false);
+        if(controls!=null) controls.hide();
+        pause();
+        super.onStop();
+    }
+    @Override protected void onDestroy(){
+        if(root!=null) root.removeCallbacks(hide);
+        if(controls!=null) controls.hide();
+        if(session!=null){session.release();session=null;}
+        if(player!=null){player.release();player=null;}
+        super.onDestroy();
+    }
+    public void start(){if(player!=null){if(player.getPlaybackState()==Player.STATE_ENDED) player.seekTo(0);player.setPlayWhenReady(true);}}
+    public void pause(){if(player!=null) player.setPlayWhenReady(false);}
+    public boolean isPlaying(){return player!=null && player.getPlayWhenReady() && player.getPlaybackState()!=Player.STATE_ENDED;}
+    public int getDuration(){return player==null || player.getDuration()<=0 ? 0:(int)Math.min(Integer.MAX_VALUE,player.getDuration());}
+    public int getCurrentPosition(){return player==null?0:(int)Math.min(Integer.MAX_VALUE,player.getCurrentPosition());}
+    public int getBufferPercentage(){return player==null?0:player.getBufferedPercentage();}
+    public void seekTo(int ms){if(canSeekForward()) player.seekTo(Math.max(0,ms));}
+    public boolean canPause(){return true;}
+    public boolean canSeekBackward(){return canSeekForward();}
+    public boolean canSeekForward(){return player!=null && player.isCurrentWindowSeekable();}
+    public int getAudioSessionId(){return 0;}
+}

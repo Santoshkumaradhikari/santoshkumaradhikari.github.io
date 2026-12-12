@@ -20,6 +20,22 @@ final class MediaPolicy {
         return 1f;
     }
 
+    static boolean directStream(String value) {
+        if (value == null || value.length() > 8192) return false;
+        try {
+            URI uri = URI.create(value);
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || uri.getUserInfo()!=null
+                    || (uri.getPort()!=-1 && uri.getPort()!=443) || uri.getRawFragment()!=null) return false;
+            host = SiteDomains.canonical(host);
+            if (NavigationPolicy.localHost(host) || host.indexOf('.')<0 || host.indexOf(':')>=0
+                    || host.matches("[0-9.]+")) return false;
+            for (String d : new String[]{"youtube.com","youtu.be","youtube-nocookie.com","googlevideo.com"})
+                if (host.equals(d) || host.endsWith("."+d)) return false;
+            return uri.getRawPath().matches("(?i).+\\.(mp4|webm|m4v|m3u8)");
+        } catch (RuntimeException invalid) { return false; }
+    }
+
     static boolean videoUrl(String value) {
         try {
             URI u = URI.create(value);

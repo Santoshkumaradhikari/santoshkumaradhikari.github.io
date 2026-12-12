@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.11";
+    public static final String VERSION = "1.9.0-beta.12";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -944,6 +944,7 @@ public class BrowserActivity extends Activity {
 
     /** Leaving the app (Home, another app, screen off) while something plays: keep it playing. */
     void bgOnLeave() {
+        if (nativeOpen) return;
         try {
             if (!on("bg_play", true) || isFinishing()) return;
             if (mediaTab != null && mediaPlaying) {
@@ -981,7 +982,8 @@ public class BrowserActivity extends Activity {
         boolean shields = protectedPage(t);
         boolean cards = shields && on("yt_cards",true);
         boolean skip = shields && t == cur && hasWindowFocus() && !inPip && on("yt_skip",false);
-        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cards("+cards+","+skip+")",null);
+        boolean mute = shields && on("yt_mute",false);
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cards("+cards+","+skip+","+mute+")",null);
         String id = eligibleVideo(t);
         if (id != null && id.equals(t.sponsorId)) return;
         t.sponsorId = null;
@@ -1053,6 +1055,10 @@ public class BrowserActivity extends Activity {
         boolean has = "1".equals(p[0]), playing = "1".equals(p[1]), video = "1".equals(p[2]);
         boolean ended = p.length > 5 && "1".equals(p[5]);
         boolean canSave = p.length > 6 && "1".equals(p[6]);
+        if (nativeOpen && playing) {
+            t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.pause()",null);
+            return;
+        }
         boolean wasPlaying = t == mediaTab && mediaPlaying;
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
@@ -1188,7 +1194,9 @@ public class BrowserActivity extends Activity {
     }
 
     /** Only the current playing video is eligible for automatic PiP. */
+    boolean nativeOpen;
     boolean pipWanted() {
+        if (nativeOpen) return false;
         if (Build.VERSION.SDK_INT < 24 || !on("pip", true)) return false;
         if (cur != null && cur.priv && !on("private_pip", false)) return false;
         if (fileOwner != null || exiting || isFinishing()) return false;
@@ -2528,6 +2536,11 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 43) {
+            nativeOpen = false;
+            updatePip();
+            return;
+        }
         if (req == VerifiedUpdate.SAVE) {
             updates.save(this,res == RESULT_OK && data != null ? data.getData() : null);
             return;
@@ -2670,9 +2683,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "yt_mute"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2806,7 +2819,7 @@ public class BrowserActivity extends Activity {
                         }
                     }
                 }
-                if ("yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                if ("yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
                     for (Tab tab : tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : tabs) if (!t.home) applyYouTubeHeader(t.web);
                 if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
@@ -3001,7 +3014,66 @@ public class BrowserActivity extends Activity {
 
     final VerifiedUpdate updates = new VerifiedUpdate();
 
+    void nativeDialog(final Tab t, final String source, final String document) {
+        if (isFinishing() || isDestroyed() || cur != t || t.priv || !document.equals(t.mediaId)) return;
+        final boolean detected = MediaPolicy.directStream(source);
+        final EditText address = new EditText(this);
+        address.setHint("https://example.org/video.mp4");
+        address.setSingleLine(true);
+        address.setSaveEnabled(false);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        if (Build.VERSION.SDK_INT>=26) address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        if (detected) address.setText(source);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+            .setTitle("Native video player")
+            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback connects to stream hosts outside WebView and Shields.")
+            .setView(address)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Play",null).create();
+        dialog.show();
+        dialog.getButton(-1).setOnClickListener(button -> {
+            String url=address.getText().toString().trim();
+            if (!MediaPolicy.directStream(url)) { address.setError("Enter a direct HTTPS video or playlist link"); return; }
+            if (cur != t || !document.equals(t.mediaId) || nativeOpen) {dialog.dismiss(); return;}
+            dialog.dismiss();
+            if (!detected || !url.equals(source)) { startNative(url,0); return; }
+            t.web.evaluateJavascript("(function(){var x=window.__nbMedia,m=x&&x.best();return m&&x.direct()==="+Store.q(url)+"?Math.floor(m.currentTime*1000):-1})()",value->{
+                if (isDestroyed() || isFinishing() || t!=cur || !document.equals(t.mediaId)) return;
+                long pos=-1;
+                try {pos=Long.parseLong(value);} catch (RuntimeException ignored) { }
+                if (pos<0) {toast("Video changed. Open the player again.");return;}
+                startNative(url,pos);
+            });
+        });
+    }
+
+    void startNative(String source,long ms) {
+        if (nativeOpen || inPip || cur==null || cur.priv || !MediaPolicy.directStream(source)) return;
+        nativeOpen=true;
+        if (mediaTab!=null) mediaCmd("stop");
+        updatePip();
+        try {
+            startActivityForResult(new Intent(this,NativePlayback.class)
+                .putExtra("source",source).putExtra("position",ms),43);
+        } catch (RuntimeException e) {
+            nativeOpen=false;
+            updatePip();
+            toast("Native player unavailable. Continue on the page.");
+        }
+    }
+
     void doAction(String a) {
+        if ("nativevideo".equals(a)) {
+            Tab owner=cur;
+            if (owner==null || owner.priv || inPip) return;
+            String doc=owner.mediaId;
+            hidePanel();
+            if (owner.home || owner.host==null || noDownloadSite(owner.host) || !on("js",true))
+                nativeDialog(owner,"",doc);
+            else owner.web.evaluateJavascript("window.__nbMedia&&__nbMedia.direct?__nbMedia.direct():''",
+                value -> nativeDialog(owner,Extras.unjson(value),doc));
+            return;
+        }
         if ("checkupdate".equals(a)) { updates.check(this); return; }
         if ("extensions".equals(a)) { hidePanel(); extensions.manage(); return; }
         if ("pip".equals(a)) {

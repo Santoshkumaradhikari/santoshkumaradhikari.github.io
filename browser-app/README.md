@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.9.0-beta.11, build 29)
+# Nepal Browser — source (version 1.9.0-beta.12, build 30)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -15,10 +15,10 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build 29 is the default beta download. It keeps the PIN removed in build 26. See AUDIT-BUILD-29.md for changes and limitations. Build 18 remains in the archive.
+Build 30 is the default beta download. It keeps the PIN removed in build 26. See AUDIT-BUILD-30.md for changes and limitations. Build 18 remains in the archive.
 The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
 AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
-min API 21, target 34, version code 29 and version name 1.9.0-beta.11. Add classes.dex
+min API 21, target 34, version code 30 and version name 1.9.0-beta.12. Add classes.dex
 at the APK root, zipalign, sign with the existing release key and verify with apksigner.
 
 StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
@@ -30,19 +30,26 @@ The media helper works on top-level HTML media. Cross-origin players can limit c
 
 Not made by or connected to Brave Software.
 
-## Beta 11 regression checks
+## Beta 12 regression checks
 
 From the repository root, run `node browser-app/tests/test-media.cjs` for the simulated media checks.
 Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
-those compiled classes, org.json 20240303 and android.jar on the classpath, in that order.
+those compiled classes, engine.jar, org.json 20240303 and android.jar on the classpath, in that order.
 Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
 These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.
 
-## Verify build 29
+## Verify build 30
 
 Run from the repository root with JDK 17, Android SDK platform 35, build tools 36.0.0,
 Python 3, Node 18+, zip and org.json 20240303 installed. Set JAVA_HOME, ANDROID_HOME
 and JSON_JAR (absolute path) then run bash browser-app/verify-release.sh.
+The build uses native-engine.sh to fetch a pinned SmartTube source archive and compile its
+ExoPlayer core and HLS Java sources. It never runs the upstream build scripts. The helper
+requires JAVA_HOME and ANDROID_HOME. For an offline rebuild set ENGINE_INPUTS to an absolute
+directory containing st12.zip, st-ann.jar, st-qual.jar and st-compat.jar with the pinned hashes.
+Use engine.jar in both javac and D8, as in verify-release.sh. The native player is opt-in
+for trusted direct links only. No YouTube stream service is bundled.
+
 The build downloads AndroidX WebKit 1.12.1 from Google Maven with a pinned SHA-256.
 For an offline build set WEBKIT_AAR to the absolute path of that AAR. Include the extracted
 webkit.jar on the javac classpath and pass it to D8 alongside app.jar. The AndroidX license

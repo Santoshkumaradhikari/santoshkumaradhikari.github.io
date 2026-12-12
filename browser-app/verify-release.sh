@@ -4,17 +4,18 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bt="$ANDROID_HOME/build-tools/36.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-apk=browser/versions/nepal-browser-1.9.0-beta.11.apk
+apk=browser/versions/nepal-browser-1.9.0-beta.12.apk
 export PATH="$JAVA_HOME/bin:$PATH"
 bash browser-app/webkit.sh "$out"
+ANDROID_HOME="${platform%/platforms/*}" bash browser-app/native-engine.sh "$out"
 mkdir "$out/classes" "$out/dex" "$out/tests"
-"$JAVA_HOME/bin/javac" --release 8 -cp "$platform:$out/webkit.jar" -d "$out/classes" $(find browser-app/src -name '*.java')
+"$JAVA_HOME/bin/javac" --release 8 -cp "$platform:$out/webkit.jar:$out/engine.jar:$out/st-ann.jar" -d "$out/classes" $(find browser-app/src -name '*.java')
 "$JAVA_HOME/bin/jar" cf "$out/app.jar" -C "$out/classes" .
-"$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar" "$out/webkit.jar"
+"$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar" "$out/webkit.jar" "$out/engine.jar"
 "$bt/aapt2" compile --dir browser-app/app/res -o "$out/res.zip"
-"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 29 --version-name 1.9.0-beta.11 -o "$out/app.apk" "$out/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 30 --version-name 1.9.0-beta.12 -o "$out/app.apk" "$out/res.zip"
 zip -qj "$out/app.apk" "$out/dex/classes.dex"
-cp="$out/classes:$JSON_JAR:$platform"
+cp="$out/classes:$out/engine.jar:$JSON_JAR:$platform"
 javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
 java -cp "$out/tests:$cp" np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip
 node browser-app/tests/test-media.cjs
@@ -31,6 +32,10 @@ if signed.testzip() or len(signed.namelist()) != len(set(signed.namelist())):
     sys.exit("Invalid signed archive")
 if set(signed.namelist()) != set(built.namelist()) | extras:
     sys.exit("Unexpected payload entries")
+dex = signed.read("classes.dex")
+for name in (b"NativePlayback;", b"SimpleExoPlayer;", b"HlsMediaSource;", b"ProgressiveMediaSource;"):
+    if name not in dex: sys.exit("Missing native component " + str(name))
+if not signed.read("assets/ExoPlayer-LICENSE.txt"): sys.exit("Missing license")
 for key in built.namelist():
     if signed.read(key) != built.read(key):
         sys.exit("Build differs at " + key)

@@ -196,6 +196,15 @@ class Checks {
         check("https://example.org/".equals(MediaPolicy.referrer(page,"https://example.org/x")));
         for(String target:new String[]{"http://example.org/","https://other.com/","https://example.org:8080/","file:///x","bad url"})
             check(MediaPolicy.referrer(page,target)==null);
+        for(String ext:new String[]{"mp4","M3U8","webm","m4v"})
+            check(MediaPolicy.directStream("https://cdn.example.org/media."+ext+"?v=123"));
+        for(String value:new String[]{null,"http://example.org/a.mp4","https://example.org/a.mpd",
+                "https://user@example.org/a.mp4","https://localhost/test.mp4","https://192.168.0.1/a.mp4",
+                "https://www.youtube.com/watch?v=abcd","https://video.googlevideo.com/a.mp4","https://youtube.com./a.mp4",
+                "https://example.org/a.mp4#fragment","https://example.org:444/a.mp4","file:///test.mp4","blob:https://a.org/a.mp4"})
+            check(!MediaPolicy.directStream(value));
+        check(com.google.android.exoplayer2.extractor.MpegAudioHeader.getFrameSize(0xfffb9000)==417);
+        check(com.google.android.exoplayer2.extractor.MpegAudioHeader.getFrameSize(0)==-1);
         check(MediaPolicy.videoUrl("https://example.org/x.MP4?t=1"));
         for(String value:new String[]{"https://x/a.m3u8?a=.mp4","https://x/a.mpd","blob:https://x/a.mp4","file:///x.mp4","http://user@x/a.mp4",null})check(!MediaPolicy.videoUrl(value));
         check(MediaPolicy.speed("NaN")==1 && MediaPolicy.speed("1.25")==1.25);
