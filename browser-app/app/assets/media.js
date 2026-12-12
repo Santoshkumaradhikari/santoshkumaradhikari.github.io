@@ -7,7 +7,7 @@
   function background(enabled) {
     enabledByUser = enabled;
     var m = best();
-    applyBackground(!!(enabled && m && active(m)));
+    applyBackground(!!(enabled && m && (active(m) || (pipRequested && !deliberate && !m.ended))));
   }
   function suppress(event) { event.stopImmediatePropagation(); }
   function blur(event) { if (event.target === window) suppress(event); }
@@ -405,6 +405,7 @@
     return i === parents.length;
   }
   function pip(on) {
+    if (on && !pipRequested) lastInput = 0;
     pipRequested = on;
     var m = on && best();
     if (pinned && m === pinned && intact()) {
@@ -428,6 +429,15 @@
     watch(!!pinned);
     setFit(fit,zoom);
     return !on || !!pinned;
+  }
+  function preparePip() {
+    // A touch on the page before switching windows is not a PiP pause command.
+    lastInput = 0;
+  }
+  function enterPip() {
+    pip(true);
+    last = '';
+    send();
   }
   function resumePip() {
     if (deliberate || !pipRequested || best() !== pinned || candidates().some(active)) return;
@@ -509,7 +519,7 @@
     }
   }
   window.__nbMedia = {
-    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, enterPip:enterPip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

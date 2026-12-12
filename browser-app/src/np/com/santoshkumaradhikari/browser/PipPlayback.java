@@ -45,6 +45,9 @@ final class PipPlayback<T> {
             if (playing && !explicitlyPaused) wanted = true;
             return;
         }
+        // A new PiP session gets its own budget. Resizes and repeated reports do not reset it.
+        java.util.Arrays.fill(next, 0L);
+        slot = 0;
         transition(now);
         wanted = !explicitlyPaused && (playing || entering(tab, now));
         owner = tab;

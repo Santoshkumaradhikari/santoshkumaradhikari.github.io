@@ -129,7 +129,16 @@ class Checks {
         for (int i=0;i<3;i++) {
             probe.command(true); check(probe.tryResume(player,100+i)); probe.clear(); probe.enter(player,true,200+i);
         }
-        check(!probe.tryResume(player,500));
+        check(probe.tryResume(player,500));
+        check(probe.tryResume(player,600));
+        probe.transition(700);
+        check(!probe.tryResume(player,701));
+        probe.clear();
+        probe.prepare(player,800);
+        probe.enter(player,false,900);
+        check(probe.tryRecover(player,1000));
+        probe.command(false);
+        check(!probe.tryRecover(player,1100));
         PipPlayback<Object> pip = new PipPlayback<>();
         Object tab = new Object(), other = new Object();
         String tail = "/watch?v=movie&t=45&list=A%2BB#chapter";

@@ -61,6 +61,8 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 try { controls.hide(); enterPictureInPictureMode(new PictureInPictureParams.Builder().build()); }
                 catch(RuntimeException unavailable){ reveal(); }
             });
+        if (Shields.prefs(this).getBoolean("cast_controls",false))
+            button(row,"Cast",v->ScreenCast.show(this));
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
         ScaleGestureDetector pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             @Override public boolean onScale(ScaleGestureDetector d){

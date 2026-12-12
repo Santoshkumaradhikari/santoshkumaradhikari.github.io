@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.13";
+    public static final String VERSION = "1.9.0-beta.14";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -146,8 +146,20 @@ public class BrowserActivity extends Activity {
     }
 
     void preparePip() {
-        if (!inPip && mediaTab != null && mediaTab == cur && mediaVideo && mediaPlaying)
-            pipPlayback.prepare(mediaTab, android.os.SystemClock.elapsedRealtime());
+        if (!inPip && mediaTab != null && mediaTab == cur && mediaVideo && mediaPlaying) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (pipPlayback.entering(mediaTab, now)) return;
+            pipPlayback.prepare(mediaTab, now);
+            if (!pipPlayback.entering(mediaTab, now)) return;
+            Tab target = mediaTab;
+            keep(target, true);
+            target.web.evaluateJavascript("window.__nbMedia&&__nbMedia.preparePip()", null);
+            content.postDelayed(() -> {
+                if (!isDestroyed() && !inPip && tabs.contains(target)
+                        && !pipPlayback.entering(target,android.os.SystemClock.elapsedRealtime()))
+                    keep(target, target == mediaTab && mediaPlaying && on("bg_play",true));
+            }, 3100);
+        }
     }
 
     void recoverPipPlayback(Tab tab) {
@@ -355,6 +367,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (openingCast) { openingCast = false; updatePip(); }
         refreshDate.run();
         if (!inPip) pipPlayback.clear();
         closeGeneration++;
@@ -1114,7 +1127,8 @@ public class BrowserActivity extends Activity {
             }
         }
         boolean bg = on("bg_play", true);
-        keep(t, (playing && bg) || (inPip && pipPlayback.wants(t)));
+        keep(t, (playing && bg) || (inPip && pipPlayback.wants(t))
+                || pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime()));
         if (bg) {
             if (playing) {
                 if (!inPip && visibleNow) {
@@ -1194,9 +1208,9 @@ public class BrowserActivity extends Activity {
     }
 
     /** Only the current playing video is eligible for automatic PiP. */
-    boolean nativeOpen;
+    boolean nativeOpen, openingCast;
     boolean pipWanted() {
-        if (nativeOpen) return false;
+        if (nativeOpen || openingCast) return false;
         if (Build.VERSION.SDK_INT < 24 || !on("pip", true)) return false;
         if (cur != null && cur.priv && !on("private_pip", false)) return false;
         if (fileOwner != null || exiting || isFinishing()) return false;
@@ -2121,6 +2135,8 @@ public class BrowserActivity extends Activity {
                 public void onClick(View v) { doAction("pip"); }
             }));
         }
+        if (on("cast_controls",false) && cur != null && !cur.priv)
+            fullBar.addView(pill("Cast", "Screen casting controls", v -> doAction("cast")));
         dlFullBtn = pill("⬇ Save", "Download video", new View.OnClickListener() { public void onClick(View v) { saveVideo(fullTab); } });
         dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
         fullBar.addView(dlFullBtn);
@@ -2408,7 +2424,8 @@ public class BrowserActivity extends Activity {
                 keep(pipTab, pipPlayback.wants(pipTab));
                 pipTab.web.onResume();
                 setBackgroundPlayback(pipTab.web, true);
-                pipLayout.run();
+                // Force one fresh media report even if the pause event was lost during resize.
+                pipTab.web.evaluateJavascript("window.__nbMedia&&__nbMedia.enterPip()", null);
                 refreshPipLayout();
                 if (!mediaPlaying) recoverPipPlayback(pipTab);
             }
@@ -2683,9 +2700,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "yt_mute"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip", "cast_controls", "yt_mute"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, true};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, false, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -3076,6 +3093,12 @@ public class BrowserActivity extends Activity {
         }
         if ("checkupdate".equals(a)) { updates.check(this); return; }
         if ("extensions".equals(a)) { hidePanel(); extensions.manage(); return; }
+        if ("cast".equals(a)) {
+            if (cur == null || cur.priv || inPip || !on("cast_controls",false)) return;
+            hidePanel();
+            ScreenCast.show(this);
+            return;
+        }
         if ("pip".equals(a)) {
             hidePanel();
             if (Build.VERSION.SDK_INT < 24 || !getPackageManager().hasSystemFeature("android.software.picture_in_picture")) { toast("This device does not support floating video"); return; }
