@@ -131,6 +131,7 @@ class Checks {
         }
         check(probe.tryResume(player,500));
         check(probe.tryResume(player,600));
+        check(probe.tryResume(player,650));
         probe.transition(700);
         check(!probe.tryResume(player,701));
         probe.clear();
