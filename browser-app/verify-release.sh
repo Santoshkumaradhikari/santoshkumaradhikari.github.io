@@ -4,7 +4,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bt="$ANDROID_HOME/build-tools/36.0.0"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
-apk=browser/versions/nepal-browser-1.9.0-beta.17.apk
+apk=browser/versions/nepal-browser-1.9.0-beta.18.apk
 python3 browser-app/tests/check-pip.py "$bt/aapt" "$apk"
 export PATH="$JAVA_HOME/bin:$PATH"
 bash browser-app/webkit.sh "$out"
@@ -14,7 +14,7 @@ mkdir "$out/classes" "$out/dex" "$out/tests"
 "$JAVA_HOME/bin/jar" cf "$out/app.jar" -C "$out/classes" .
 "$bt/d8" --lib "$platform" --min-api 21 --output "$out/dex" "$out/app.jar" "$out/webkit.jar" "$out/engine.jar"
 "$bt/aapt2" compile --dir browser-app/app/res -o "$out/res.zip"
-"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 35 --version-name 1.9.0-beta.17 -o "$out/app.apk" "$out/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest browser-app/app/AndroidManifest.xml -A browser-app/app/assets --min-sdk-version 21 --target-sdk-version 34 --version-code 36 --version-name 1.9.0-beta.18 -o "$out/app.apk" "$out/res.zip"
 zip -qj "$out/app.apk" "$out/dex/classes.dex"
 cp="$out/classes:$out/engine.jar:$JSON_JAR:$platform"
 javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
