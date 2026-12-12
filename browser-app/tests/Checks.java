@@ -52,6 +52,17 @@ class Checks {
         check(!VerifiedUpdate.accepts("nb","nb",28,29,"different"));
         check(VideoSize.validStep(1.1f) && !VideoSize.validStep(Float.NaN) && !VideoSize.validStep(0));
         check(!VideoSize.validStep(Float.POSITIVE_INFINITY));
+        String sid="dQw4w9WgXcQ";
+        check(sid.equals(SponsorSegments.video("https://m.youtube.com/watch?list=a&v="+sid+"&t=3")));
+        check(SponsorSegments.prefix(sid).equals("5f6b"));
+        for(String bad : new String[]{"http://m.youtube.com/watch?v="+sid,"https://youtube.com.example.com/watch?v="+sid,
+                "https://youtube.com/watch?v=a","https://youtube.com/watch?v="+sid+"&v="+sid,"https://youtube.com/shorts/"+sid})
+            check(SponsorSegments.video(bad)==null);
+        String rec="{\"category\":\"sponsor\",\"actionType\":\"skip\",\"videoDuration\":90,\"segment\":[4,16]}";
+        String data="[{\"videoID\":\""+sid+"\",\"segments\":["+rec+","+rec.replace("sponsor","intro")+","+
+            rec.replace("skip","mute")+","+rec.replace("[4,16]","[4,99]")+","+rec.replace("[4,16]","[1,89]")+"]}]";
+        check(SponsorSegments.parse(sid,data).equals("[[4,16,90]]"));
+        check(SponsorSegments.parse("differentID",data).equals("[]"));
         check(VideoSize.limit(.3f)==.5f && VideoSize.limit(7f)==4f);
         check(VideoSize.limit(Float.NaN)==1f && VideoSize.limit(1.55f)==1.55f);
         check(VideoSize.factor("zoom")==1.25f && VideoSize.factor("zoom2")==1.5f);

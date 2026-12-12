@@ -267,12 +267,21 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
       <label class="row"><span class="tx"><b>Always allow zoom</b><small>Pinch to zoom on every page, even sites that turn zoom off (helps with small text).</small></span><span class="sw"><input type="checkbox" data-set="zoom_all"><i></i></span></label>
       <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
+    </div>
+    <h2>YouTube</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Hide YouTube ad cards</b><small>Hides recognised promoted cards and banner slots when Shields is on. In-stream ads may still play.</small></span><span class="sw"><input type="checkbox" data-set="yt_cards"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Use YouTube’s Skip button</b><small>Press a recognised, visible Skip button when YouTube makes it available. Ads without this button will still play. Requires Shields.</small></span><span class="sw"><input type="checkbox" data-set="yt_skip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Skip creator sponsorships</b><small>Optional SponsorBlock for regular YouTube watch pages with Shields on. Sends a short video hash prefix and your IP to sponsor.ajay.app. Markers can be wrong. Rewind to replay a skipped part.</small></span><span class="sw"><input type="checkbox" data-set="yt_sponsors"><i></i></span></label>
       <label class="row"><span class="tx"><b>Hide YouTube Open App</b><small>Hide recognized app prompts in the mobile YouTube header. Turn off to show them again.</small></span><span class="sw"><input type="checkbox" data-set="yt_header"><i></i></span></label>
+    </div>
+    <h2>Video playback</h2>
+    <div class="card">
       <label class="row"><span class="tx"><b>Automatic picture-in-picture</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
       <label class="row"><span class="tx"><b>Auto PiP in private tabs</b><small>Allow a private video to float over other apps when you leave. Manual PiP is always available on supported devices.</small></span><span class="sw"><input type="checkbox" data-set="private_pip"><i></i></span></label>
       <label class="row"><span class="tx"><b>Keep the screen on while a video plays</b><small>The screen does not dim or lock while you watch, like video apps. It turns off as normal when the video is paused.</small></span><span class="sw"><input type="checkbox" data-set="keep_screen"><i></i></span></label>
       <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
-        <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
+        <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="width">Fit width</button><button data-fit="height">Fit height</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
       <label class="row"><span class="tx"><b>Download button on videos</b><small>A round ⬇ button appears over a page whose video is a plain file that can be saved (as in Aloha and Opera). Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on streamed videos. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
       <label class="row"><span class="tx"><b>Turn wide videos sideways in full screen</b><small>A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright.</small></span><span class="sw"><input type="checkbox" data-set="auto_rotate"><i></i></span></label>
       <label class="row"><span class="tx"><b>Use site full-screen controls only</b><small>If the picture disappears, turn this on and enter full screen again. Disables Nepal Browser’s size overrides, gestures and floating toolbar in full screen.</small></span><span class="sw"><input type="checkbox" data-set="site_fullscreen"><i></i></span></label>
@@ -332,6 +341,7 @@ Nepal Browser (code, design, icon, texts) © 2026 Santosh Adhikari. Free to use;
 · OISD (sjhgvr), <i>small</i> list – GPL-3.0 licence<br>
 · AdAway, <i>default hosts</i> – CC BY 3.0<br>
 · anudeepND, <i>AdServers</i> – MIT licence<br>
+<b>Video tools</b> · SmartTube, © 2020–present yuliskov (MIT, see assets/SmartTube-LICENSE.txt). Uses SponsorBlock data from https://sponsor.ajay.app/ under CC BY-NC-SA 4.0. Only sponsor skip ranges are selected locally.<br>
 <b>Phone and web services:</b> Google Safe Browsing (dangerous-site warnings), Google Translate (when you tap Translate), and your phone's speech, text-to-speech and print services.<br>
 <b>Nepali dates:</b> our own Nepali Patro, using the classical Surya Siddhanta method (public domain) and the Government of Nepal's holiday list.<br>
 <b>Built with:</b> Apktool (Apache-2.0, Connor Tumbleson, Ryszard Wiśniewski and contributors), smali/baksmali (BSD-3, Ben Gruver), dex2jar (Apache-2.0, Panxiaobo and contributors), uber-apk-signer (Apache-2.0, Patrick Favre-Bulle), OpenJDK (GPL-2.0 with Classpath Exception) and Playwright (Apache-2.0, Microsoft). These tools are not inside the app.<br>
@@ -440,7 +450,7 @@ function paintMenu(){
   $("quickChk").textContent = S.inQuick ? "✓" : "";
 }
 
-const FITNAME = {fit: "Fit", crop: "Crop", stretch: "Stretch", zoom: "Zoom 125%", zoom2: "Zoom 150%"};
+const FITNAME = {fit: "Fit", width: "Fit width", height: "Fit height", crop: "Crop", stretch: "Stretch", zoom: "Zoom 125%", zoom2: "Zoom 150%"};
 function paintFit(f){ f = FITNAME[f] ? f : "fit"; document.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fit === f ? "true" : "false")); const t = document.getElementById("fitTxt"); if (t) t.textContent = FITNAME[f]; }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-fit]"); if (!b) return; try { NB.videoFit(b.dataset.fit); } catch(err){} if (window.S && S.set) S.set.fit = b.dataset.fit; paintFit(b.dataset.fit); });
 const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+", "Pro Max"];

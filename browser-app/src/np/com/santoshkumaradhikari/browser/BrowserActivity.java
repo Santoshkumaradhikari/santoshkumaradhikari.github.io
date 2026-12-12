@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.10";
+    public static final String VERSION = "1.9.0-beta.11";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -119,9 +119,9 @@ public class BrowserActivity extends Activity {
             "tv.apple.com", "hulu.com", "max.com", "hbomax.com", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "twitter.com",
             "x.com", "twitch.tv", "kick.com", "dailymotion.com", "vimeo.com", "soundcloud.com"};
     boolean askedBattery = false;
-    static final String[] FIT = {"fit", "crop", "stretch", "zoom", "zoom2"};
-    static final String[] FIT_NAME = {"Fit", "Crop", "Stretch", "Zoom 125%", "Zoom 150%"};
-    static final String[] FIT_TIP = {"Fit: the whole picture, with black bars", "Crop: fills the screen, edges are cut",
+    static final String[] FIT = {"fit", "width", "height", "crop", "stretch", "zoom", "zoom2"};
+    static final String[] FIT_NAME = {"Fit", "Width", "Height", "Crop", "Stretch", "Zoom 125%", "Zoom 150%"};
+    static final String[] FIT_TIP = {"Fit: the whole picture, with black bars", "Fit width, preserve proportions", "Fit height, preserve proportions", "Crop: fills the screen, edges are cut",
             "Stretch: fills the screen, the picture is stretched", "Zoom 125%", "Zoom 150%"};
     android.content.BroadcastReceiver pipRx;
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.PIP_BUTTON";
@@ -328,6 +328,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (cur != null && tabs.contains(cur) && on("yt_skip",false)) youtubeTools(cur);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && mediaTab != null && pipWanted()) preparePip();
         if (focused && !inPip) pipPlayback.clear();
@@ -426,6 +427,7 @@ public class BrowserActivity extends Activity {
         privateSession.end();
         content.removeView(panel);
         panel.destroy();
+        segmentWorker.shutdownNow();
         io.shutdown();
         if (tts != null) tts.shutdown();
         super.onDestroy();
@@ -667,6 +669,8 @@ public class BrowserActivity extends Activity {
             if (x != t && on("sleep_tabs", true) && !(x == mediaTab && mediaPlaying)) x.web.onPause(); else x.web.onResume();
         }
         if (t.home) showPanel("home"); else hidePanel();
+        if (on("yt_skip",false) && prev != t && prev != null && tabs.contains(prev)) youtubeTools(prev);
+        if (on("yt_skip",false) || (t == mediaTab && mediaPlaying)) youtubeTools(t);
         updateBar();
         updatePip();
         updateScreenOn();
@@ -698,6 +702,8 @@ public class BrowserActivity extends Activity {
     }
 
     void detachPlayer(Tab t) {
+        t.sponsorId = null;
+        t.sponsorGeneration++;
         t.mediaId = java.util.UUID.randomUUID().toString();
         cancelPicker(t);
         if (fullTab == t) exitFullscreen();
@@ -957,6 +963,45 @@ public class BrowserActivity extends Activity {
         view.evaluateJavascript("window.__nbMedia&&__nbMedia.youtubeHeader(" + on("yt_header",true) + ")",null);
     }
 
+    final java.util.concurrent.ExecutorService segmentWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    boolean protectedPage(Tab t) {
+        return level > 0 && t.host != null && Shields.onFor(this,t.host);
+    }
+
+    String eligibleVideo(Tab t) {
+        if (t.priv || t.home || !on("js",true) || !on("yt_sponsors",false) || !protectedPage(t)) return null;
+        return SponsorSegments.video(t.web.getUrl());
+    }
+
+    void youtubeTools(Tab t) {
+        if (t.home || t.pending != null || exiting || isDestroyed() || !tabs.contains(t)) return;
+        if (t.sponsorId == null && !("youtube.com".equalsIgnoreCase(t.host) || "www.youtube.com".equalsIgnoreCase(t.host)
+                || "m.youtube.com".equalsIgnoreCase(t.host))) return;
+        boolean shields = protectedPage(t);
+        boolean cards = shields && on("yt_cards",true);
+        boolean skip = shields && t == cur && hasWindowFocus() && !inPip && on("yt_skip",false);
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cards("+cards+","+skip+")",null);
+        String id = eligibleVideo(t);
+        if (id != null && id.equals(t.sponsorId)) return;
+        t.sponsorId = null;
+        int generation = ++t.sponsorGeneration;
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.sponsors('',[])",null);
+        if (id == null || t!=cur || t!=mediaTab || !mediaPlaying || !mediaVideo || segmentWorker.isShutdown()) return;
+        t.sponsorId = id;
+        WebView web = t.web;
+        String document = t.mediaId;
+        segmentWorker.execute(() -> {
+            if (Thread.currentThread().isInterrupted() || !on("yt_sponsors",false) || generation != t.sponsorGeneration) return;
+            String ranges = SponsorSegments.fetch(id);
+            runOnUiThread(() -> {
+                if (isDestroyed() || exiting || !tabs.contains(t) || web != t.web ||
+                    generation != t.sponsorGeneration || !document.equals(t.mediaId) || !id.equals(eligibleVideo(t))) return;
+                web.evaluateJavascript("window.__nbMedia&&__nbMedia.sponsors("+Store.q(id)+","+ranges+")",null);
+            });
+        });
+    }
+
     void injectMedia(Tab owner, WebView v) {
         if (owner.web != v || owner.home || !tabs.contains(owner)) return;
         try {
@@ -973,6 +1018,7 @@ public class BrowserActivity extends Activity {
                     "})(function(s,title){window.NBMedia.state('" + owner.mediaId + "',s,title)})", null);
             setBackgroundPlayback(v, on("bg_play", true));
             applyYouTubeHeader(v);
+            youtubeTools(owner);
         } catch (Exception ignored) { }
     }
 
@@ -1038,6 +1084,7 @@ public class BrowserActivity extends Activity {
         mediaTab = t;
         mediaPlaying = playing;
         mediaVideo = video;
+        if (playing && video && t == cur && !t.priv && on("yt_sponsors",false)) youtubeTools(t);
         mediaDownloadable = canSave && video;
         mediaW = w > 0 && h > 0 ? w : 16;
         mediaH = w > 0 && h > 0 ? h : 9;
@@ -2623,9 +2670,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "yt_skip"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2759,6 +2806,8 @@ public class BrowserActivity extends Activity {
                         }
                     }
                 }
+                if ("yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                    for (Tab tab : tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : tabs) if (!t.home) applyYouTubeHeader(t.web);
                 if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
                 if ("no_images".equals(key)) for (Tab t : tabs) t.web.getSettings().setBlockNetworkImage(v);
@@ -2794,6 +2843,7 @@ public class BrowserActivity extends Activity {
             ui(new Runnable() { public void run() {
                 if (cur == null || cur.host == null) return;
                 Shields.setSite(BrowserActivity.this, cur.host, onNow);
+                for (Tab tab : tabs) youtubeTools(tab);
                 cur.blocked.set(0); cur.trackerHits.set(0);
                 cur.web.reload();
                 updateBar();
@@ -2861,6 +2911,7 @@ public class BrowserActivity extends Activity {
                 int old = level;
                 level = Math.max(0, Math.min(Shields.PRO, lv));
                 prefs().edit().putInt("level", level).apply();
+                for (Tab tab : tabs) youtubeTools(tab);
                 if (level >= Shields.MAXIMUM) getAllLists(old != level && Math.max(old, level) >= Shields.EXTREME);
                 else if (old >= Shields.EXTREME && old != level) new Thread(new Runnable() { public void run() {
                     try { Shields.reload(BrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }

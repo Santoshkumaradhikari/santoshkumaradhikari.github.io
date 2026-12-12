@@ -126,6 +126,94 @@
       headerObserver.observe(document,{childList:true,subtree:true});
     }
   }
+  var skipAvailable = false, lastButton = null, lastClick = 0;
+  // Only the site's own visible, enabled Skip control. Never touch an ad link or seek the ad.
+  function skipAvailableAd(event) {
+    if (!skipAvailable || !youtube() || document.hidden || !video(event.target) || !active(event.target)) return;
+    var player = event.target.closest && event.target.closest('#movie_player.ad-showing,.html5-video-player.ad-showing');
+    if (!player || !player.querySelector) { lastButton = null; return; }
+    var button = player.querySelector('button.ytp-ad-skip-button,button.ytp-skip-ad-button,button.ytp-ad-skip-button-modern');
+    if (!button || button.form || button.disabled || button.hidden || button.getAttribute('aria-disabled')==='true' ||
+        button.closest('a,[hidden],[aria-hidden="true"]')) return;
+    var now = Date.now();
+    if (button === lastButton && now-lastClick < 3000) return;
+    var b=button.getBoundingClientRect();
+    if (!(b.width>0 && b.height>0)) return;
+    var top=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+    if (!top || !button.contains(top)) return;
+    var css=window.getComputedStyle(button);
+    if (css.visibility!=='visible' || Number(css.opacity)<0.5 || css.pointerEvents==='none') return;
+    lastButton=button;
+    lastClick=now;
+    button.click();
+  }
+  document.addEventListener('timeupdate',function(e){
+    if (skipAvailable) skipAvailableAd(e);
+    if (markers.length) skipSponsor(e);
+  },true);
+  function cards(enabled, useSkip) {
+    skipAvailable = !!useSkip && youtube();
+    if (!youtube()) return;
+    style('__nbAdCards',enabled ?
+      'ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,'+
+      'ytm-promoted-sparkles-web-renderer,ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,'+
+      'ytd-display-ad-renderer,ytm-display-ad-renderer,ytd-companion-slot-renderer,'+
+      'ytm-companion-ad-renderer,ytd-banner-promo-renderer,#masthead-ad{display:none!important}' : '');
+  }
+
+  // Adapted from SmartTube's SponsorBlockController (MIT, assets/SmartTube-LICENSE.txt).
+  // Use media events instead of a timer. One skip per range allows replay by rewinding.
+  var sponsorId = '', markers = [];
+  function watchId() {
+    if (!youtube() || window.location.protocol !== 'https:' || window.location.pathname !== '/watch') return '';
+    var matches = (window.location.search || '').match(/[?&]v=[^&]*/g);
+    return matches && matches.length === 1 ? matches[0].slice(3) : '';
+  }
+  function sponsors(id, ranges) {
+    markers = [];
+    sponsorId = '';
+    if (!id || id !== watchId()) return;
+    sponsorId = id;
+    ranges.forEach(function (r) {
+      if (r.length !== 3 || !r.every(function(n){return typeof n === 'number' && isFinite(n);})) return;
+      if (r[0] >= 0 && r[1]-r[0] >= 1 && r[1]-r[0] <= 600 && r[1] <= r[2]+1 && r[1]-r[0] < .8*r[2])
+        markers.push({start:r[0],end:r[1],duration:r[2],done:false});
+    });
+    markers.sort(function (a,b) {return a.start-b.start;});
+  }
+  function skipSponsor(event) {
+    if (!markers.length || sponsorId !== watchId()) return;
+    var m = event.target;
+    if (!mainPlayer(m) || !active(m) || m.seeking || m.error || !isFinite(m.duration) || !(m.duration > 0) ||
+        m.closest('.ad-showing, .ad-interrupting') || m !== best()) return;
+    var t = m.currentTime;
+    for (var i=0;i<markers.length;i++) {
+      var r = markers[i];
+      if (r.done || Math.abs(r.duration-m.duration)>2 || t<r.start || t>=r.end ||
+          t-r.start>2*Math.max(1,m.playbackRate) || r.end>m.duration) continue;
+      var end = r.end, j=i+1;
+      while (j<markers.length && markers[j].start<=end && markers[j].duration===r.duration &&
+             markers[j].end<=m.duration && !markers[j].done && markers[j].end-r.start<.8*m.duration) {
+        end=Math.max(end,markers[j++].end);
+      }
+      var seekable=m.seekable, ok=false;
+      if (seekable) for (var k=0;k<seekable.length;k++)
+        if (end>=seekable.start(k) && end<=seekable.end(k)) { ok=true; break; }
+      if (!ok) return;
+      try {
+        m.currentTime=end;
+        for (var n=i;n<j;n++) markers[n].done=true;
+      } catch (unavailable) { /* Playback continues without a skip. */ }
+      return;
+    }
+  }
+
+  function axisScale(mode,m,width,height,boxWidth,boxHeight) {
+    if (!video(m) || !m.videoHeight || !(boxWidth>0 && boxHeight>0)) return 1;
+    var contained=Math.min(boxWidth/m.videoWidth,boxHeight/m.videoHeight);
+    var target=mode==='width' ? width/m.videoWidth : height/m.videoHeight;
+    return Math.max(0.25,Math.min(4,target/contained));
+  }
   var nativeFull = false, sized = null, zoom = 1, sizeRequested = false;
   var cinema = null;
   function fullscreenVideo(m) {
@@ -166,13 +254,15 @@
       // Keep positioning and CSS transforms owned by the player. Independent scale
       // composes with translate/rotate. Old engines can still use object-fit.
       var geometry = '';
-      if (mode === 'crop' || mode === 'stretch') style('__nbfitcss','');
-      if (nativeFull && (mode === 'crop' || mode === 'stretch') &&
+      var axis = mode === 'width' || mode === 'height';
+      if (axis || mode === 'crop' || mode === 'stretch') style('__nbfitcss','');
+      if (nativeFull && (axis || mode === 'crop' || mode === 'stretch') &&
           window.innerWidth > 1 && window.innerHeight > 1 && m.getBoundingClientRect) {
         var box = m.getBoundingClientRect();
         if (box.width>1 && box.height>1 && Math.abs(box.left+box.width/2-window.innerWidth/2)<4 &&
             Math.abs(box.top+box.height/2-window.innerHeight/2)<4) {
           var sx = window.innerWidth/box.width, sy = window.innerHeight/box.height;
+          if (axis) sx = sy = axisScale(mode,m,window.innerWidth,window.innerHeight,box.width,box.height);
           if (mode === 'crop') sx = sy = Math.max(sx,sy);
           if (sx>0 && sy>0 && sx<=4 && sy<=4) geometry='scale:'+sx+' '+sy+'!important;';
         }
@@ -204,7 +294,8 @@
       'left:'+x+'px!important;top:'+y+'px!important;width:'+width+'px!important;height:'+height+'px!important;' :
       'left:0!important;top:0!important;width:100vw!important;height:100vh!important;';
     var type = fit === 'crop' ? 'cover' : fit === 'stretch' ? 'fill' : 'contain';
-    var scale = zoom;
+    var scale = (fit==='width'||fit==='height') && width>0 && height>0 ?
+      axisScale(fit,pinned,width,height,width,height) : zoom;
     style('__nbpipcss','html.__nbpip,html.__nbpip body{overflow:hidden!important;background:#000!important}'+
       'html.__nbpip body *:not(.__nbparent):not(.__nbpipv){visibility:hidden!important}'+
       'html.__nbpip .__nbparent{visibility:visible!important;transform:none!important;filter:none!important;contain:none!important;'+
@@ -339,7 +430,7 @@
     }
   }
   window.__nbMedia = {
-    youtubeHeader:youtubeHeader, background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();
