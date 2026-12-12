@@ -18,7 +18,7 @@ git -C "$HOME/nepal-source/src/brave" diff --stat
 
 ## Build on a separate Linux workstation
 
-Use a fresh path for init. Follow [Brave Android setup](https://github.com/brave/brave-browser/wiki/Android-Development-Environment) and [Chromium Android prerequisites](https://chromium.googlesource.com/chromium/src/+/main/docs/android_build_instructions.md). Use x86-64 Linux, at least 100 GiB free before initialization with extra space for compilation, Git 2.41+, Node 26.13.1 or later in the 26.x series, and pnpm 11.28.11 or later as required by this snapshot. The following build sequence has not run on Linux.
+Init accepts a fresh path or the prepared checkout. It temporarily removes verified generated files and reapplies them after sync. Unrelated edits stop initialization. Follow [Brave Android setup](https://github.com/brave/brave-browser/wiki/Android-Development-Environment) and [Chromium Android prerequisites](https://chromium.googlesource.com/chromium/src/+/main/docs/android_build_instructions.md). Use x86-64 Linux, at least 100 GiB free before initialization with extra space for compilation, Git 2.41+, Node 26.13.1 or later in the 26.x series, and pnpm 11.28.11 or later as required by this snapshot. The following build sequence has not run on Linux.
 
 ```sh
 root="$HOME/nepal-android"
@@ -29,3 +29,8 @@ python3 check.py "$root"
 ```
 
 The build action selects Static, ARM64 and APK. Inspect the resulting package ID with Android build tools before installation. Verify default browser intents, package authorities, icons, private data isolation, Shields updates, YouTube playback, intentional pause, full screen and PiP on a device. Review remaining brand assets, permissions, third-party services, update signing, license notices and corresponding source distribution before any public build. Nepal Browser bookmarks, local features, private profiles and preferences have no migration path yet. Never install over Beta 18 for testing.
+
+
+## APK validation
+
+Run `python3 verify_apk.py /absolute/path/to/output.apk "$ANDROID_HOME/build-tools/36.0.0"` on the development APK. It checks the signature, package, default label, ARM64 libraries and ZIP integrity. Compare the printed signer fingerprint against the expected development key separately. Passing these checks does not establish runtime compatibility.
