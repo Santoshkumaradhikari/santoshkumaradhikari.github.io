@@ -83,7 +83,8 @@ public final class Shields {
                 }
                 if (!eligible) continue;
                 eligible = false;
-                if (line.endsWith("$3p")) line = line.substring(0,line.length()-3);
+                if (line.endsWith("$3p") || line.endsWith("$third-party")) line = line.substring(0,line.indexOf('$'));
+                line = line.toLowerCase(java.util.Locale.ROOT);
                 if (!line.startsWith("||") || !line.endsWith("^") || line.length()>258) continue;
                 String host = domainOf(line);
                 if (host!=null && line.equals("||"+host+"^")) ids.add(fp(host));
@@ -94,6 +95,8 @@ public final class Shields {
 
     static boolean trackerMatch(long[] ids, String host, String base, boolean third) {
         if (!third || ids.length==0 || base.isEmpty()) return false;
+        host = SiteDomains.canonical(host);
+        if (!host.equals(base) && !host.endsWith("." + base)) return false;
         while (true) {
             if (has(ids,host)) return true;
             if (host.equals(base)) return false;

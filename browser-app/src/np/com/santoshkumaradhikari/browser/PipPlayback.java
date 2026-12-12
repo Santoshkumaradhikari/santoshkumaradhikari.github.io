@@ -7,7 +7,18 @@ final class PipPlayback<T> {
     private T owner;
     private boolean wanted;
     private boolean explicitlyPaused;
+    private boolean unexpectedPause;
     private int slot;
+
+    // Android may move the floating window without any app layout callback.
+    // Allow one attempt per observed playing -> paused edge outside the entry window.
+    void interrupted(T tab) { unexpectedPause = wants(tab); }
+
+    boolean tryRecover(T tab, long now) {
+        if (!wants(tab) || (!recent(now) && !unexpectedPause)) return false;
+        unexpectedPause = false;
+        return tryResume(tab,now);
+    }
     private final long[] next = new long[3];
     private long transitionUntil;
 
@@ -41,12 +52,14 @@ final class PipPlayback<T> {
     }
 
     void command(boolean play) {
+        unexpectedPause = false;
         candidate = null;
         explicitlyPaused = !play;
         wanted = play && owner != null;
     }
 
     void clear() {
+        unexpectedPause = false;
         candidate = null;
         owner = null;
         explicitlyPaused = false;

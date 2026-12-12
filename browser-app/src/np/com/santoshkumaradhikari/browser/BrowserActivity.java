@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.9";
+    public static final String VERSION = "1.9.0-beta.10";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -162,7 +162,11 @@ public class BrowserActivity extends Activity {
             if (!inPip || t == null || t != mediaTab || t != cur || !tabs.contains(t)
                     || !mediaVideo || mediaPlaying || isFinishing() || isDestroyed()
                     || inCall() || !screenOn() || lockedScreen()) return;
-            if (!pipPlayback.recent(android.os.SystemClock.elapsedRealtime()) || !pipPlayback.tryResume(t, android.os.SystemClock.elapsedRealtime())) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (!pipPlayback.tryRecover(t,now)) {
+                if (!mediaPlaying) keep(t,false);
+                return;
+            }
             t.web.onResume();
             t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.resumePip()", null);
             // A refused play() promise may produce no second media event.
@@ -220,6 +224,7 @@ public class BrowserActivity extends Activity {
         main = findViewById(id("main"));
         bar = findViewById(id("bar"));
         url = (EditText) findViewById(id("url"));
+        url.setSaveEnabled(false);
         findViewById(id("b_pip")).setOnClickListener(v -> doAction("pip"));
         tabsBtn = (TextView) findViewById(id("b_tabs"));
         count = (TextView) findViewById(id("t_count"));
@@ -294,6 +299,7 @@ public class BrowserActivity extends Activity {
         });
 
         makePanel(-1);
+        privateSession.sweep();
 
         // Open the tabs from last time, or a new tab
         if (!remember("restore_tabs")) prefs().edit().remove("session").apply();
@@ -303,7 +309,10 @@ public class BrowserActivity extends Activity {
         if (saved.length() > 0) for (String s : saved.split("\n")) if (s.length() > 0) lazyTab(s);   // opens only when you look at it
         if (start != null) newTab(start, false, true);
         else if (tabs.isEmpty()) newTab(null, false, true);
-        else select(tabs.get(tabs.size() - 1));
+        else {
+            int selected = prefs().getInt("session_index",-1);
+            select(tabs.get(selected >= 0 && selected < tabs.size() ? selected : tabs.size()-1));
+        }
     }
 
     @Override
@@ -393,6 +402,8 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        updates.discard();
+        content.removeCallbacks(checkpoint);
         content.removeCallbacks(expirePlayer);
         content.removeCallbacks(refreshDate);
         content.removeCallbacks(pipLayout);
@@ -412,6 +423,7 @@ public class BrowserActivity extends Activity {
             t.web.destroy();
         }
         tabs.clear();
+        privateSession.end();
         content.removeView(panel);
         panel.destroy();
         io.shutdown();
@@ -421,12 +433,26 @@ public class BrowserActivity extends Activity {
 
     boolean remember(String key) { return on(key, on("save_history", true)); }
 
+    final Runnable checkpoint = () -> { if (!isDestroyed()) saveSession(); };
+
+    void scheduleCheckpoint() {
+        content.removeCallbacks(checkpoint);
+        if (!exiting && remember("restore_tabs")) content.postDelayed(checkpoint,1000);
+    }
+
     void saveSession() {
+        content.removeCallbacks(checkpoint);
         if (exiting || !remember("restore_tabs")) return;
-        if (exiting || (isFinishing() && on("clear_on_exit", false))) return;
+        if (isFinishing() && on("clear_on_exit", false)) return;
         StringBuilder b = new StringBuilder();
-        for (Tab t : tabs) if (!t.priv && !t.home && t.url.startsWith("http")) b.append(t.url).append('\n');
-        prefs().edit().putString("session", b.toString()).apply();
+        int selected = -1, index = 0;
+        for (Tab t : tabs) if (!t.priv && !t.home && t.url != null && t.url.startsWith("http")
+                && t.url.indexOf('\n') < 0 && t.url.indexOf('\r') < 0) {
+            if (t == cur) selected = index;
+            index++;
+            b.append(t.url).append('\n');
+        }
+        prefs().edit().putString("session", b.toString()).putInt("session_index",selected).apply();
     }
 
     @Override
@@ -482,8 +508,8 @@ public class BrowserActivity extends Activity {
     void engineGone(WebView v, android.webkit.RenderProcessGoneDetail d, Tab t) {
         boolean crashed = false;
         try { crashed = d != null && d.didCrash(); } catch (Throwable ignored) { }
-        long now = System.currentTimeMillis();
-        if (now - engineNoteAt > 5000) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (engineNoteAt == 0 || now - engineNoteAt > 5000) {
             engineNoteAt = now;
             CrashLog.note(this, "web engine " + (crashed ? "crashed" : "was closed by Android to free memory") + "; tabs: " + tabs.size()
                     + "; Shields level " + level + "; low-memory phone: " + lowRam);
@@ -500,18 +526,31 @@ public class BrowserActivity extends Activity {
             return;
         }
         if (t == null || !tabs.contains(t) || t.web != v) return;
+        t.errorPage = false;
+        t.fileAccess = false;
+        t.upgradedFrom = null;
         detachPlayer(t);
         int idx = content.indexOfChild(v);
         content.removeView(v);
         try { v.destroy(); } catch (Throwable ignored) { }
-        t.web = new TabWebView(this);
-        setup(t);
+        if (!createView(t)) {
+            tabs.remove(t);
+            if (tabs.isEmpty()) newTab(null,false,true);
+            else if (cur == t) select(tabs.get(0));
+            finishPrivateIfEmpty();
+            return;
+        }
         content.addView(t.web, idx >= 0 ? idx : content.indexOfChild(panel));
         t.web.setVisibility(t == cur && !t.home ? View.VISIBLE : View.GONE);
-        boolean again = now - t.goneAt < 30000;          // the same page lost its engine twice in 30 s
+        boolean again = t.goneAt > 0 && now - t.goneAt < 30000;          // the same page lost its engine twice in 30 s
         t.goneAt = now;
         if (t.home || t.url == null || !t.url.startsWith("http")) return;
-        if (t != cur) { t.pending = t.url; return; }    // other tabs reload when opened
+        if (t != cur) {
+            t.pending = again ? null : t.url;
+            if (again) showError(t,t.url,-100);
+            else if (on("sleep_tabs",true)) t.web.onPause();
+            return;
+        }    // other tabs reload when opened
         if (again) showError(t, t.url, -100);              // do not keep reloading a page that is too heavy
         else load(t, t.url);
     }
@@ -555,16 +594,34 @@ public class BrowserActivity extends Activity {
 
     /** Sets "keep the page visible to the engine" on a tab (background play). */
     static void keep(Tab t, boolean on) {
-        if (t != null && t.web instanceof TabWebView) ((TabWebView) t.web).keepVisible = on;
+        if (t == null || !(t.web instanceof TabWebView)) return;
+        TabWebView view = (TabWebView)t.web;
+        if (view.keepVisible == on) return;
+        view.keepVisible = on;
+        if (Build.VERSION.SDK_INT >= 26) try {
+            view.setRendererPriorityPolicy(on ? WebView.RENDERER_PRIORITY_IMPORTANT : WebView.RENDERER_PRIORITY_BOUND, !on);
+        } catch (RuntimeException gone) { /* renderer cleanup */ }
     }
 
     // ================= tabs =================
 
+    final PrivateSession privateSession = new PrivateSession();
+
+    boolean createView(Tab tab) {
+        tab.web = new TabWebView(this);
+        if (tab.priv && !privateSession.bind(tab.web)) {
+            tab.web.destroy();
+            toast("Private tabs require a WebView with multi-profile support. Update Android System WebView.");
+            return false;
+        }
+        setup(tab);
+        return true;
+    }
+
     Tab newTab(String address, boolean priv, boolean select) {
         final Tab t = new Tab();
         t.priv = priv;
-        t.web = new TabWebView(this);
-        setup(t);
+        if (!createView(t)) { finishPrivateIfEmpty(); return null; }
         content.addView(t.web, content.indexOfChild(panel));
         t.web.setVisibility(View.GONE);
         tabs.add(t);
@@ -596,6 +653,13 @@ public class BrowserActivity extends Activity {
         if (prev != t && prev != null && prev == mediaTab && mediaPlaying && !on("bg_play", true))
             mediaCmd("pause");
         cur = t;
+        scheduleCheckpoint();
+        secureWindow();
+        if (Build.VERSION.SDK_INT >= 26) {
+            url.setImportantForAutofill(t.priv ? View.IMPORTANT_FOR_AUTOFILL_NO : View.IMPORTANT_FOR_AUTOFILL_AUTO);
+            int flag = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+            url.setImeOptions(t.priv ? url.getImeOptions() | flag : url.getImeOptions() & ~flag);
+        }
         if (t.pending != null) { String p = t.pending; t.pending = null; load(t, p); }
         for (Tab x : tabs) {
             x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
@@ -609,11 +673,17 @@ public class BrowserActivity extends Activity {
         updateDlFab();
     }
 
+    void finishPrivateIfEmpty() {
+        for (Tab tab : tabs) if (tab.priv) return;
+        privateSession.end();
+    }
+
     void closeTab(Tab t) {
         int i = tabs.indexOf(t);
         if (i < 0) return;
         detachPlayer(t);
         tabs.remove(i);
+        scheduleCheckpoint();
         if (remember("recent_tabs") && !t.priv && !t.home && t.url.startsWith("http")) {
             closed.add(0, new String[]{t.url, t.title});
             while (closed.size() > 10) closed.remove(closed.size() - 1);
@@ -621,6 +691,7 @@ public class BrowserActivity extends Activity {
 
         content.removeView(t.web);
         t.web.destroy();
+        if (t.priv) { finishPrivateIfEmpty(); secureWindow(); }
         if (tabs.isEmpty()) newTab(null, false, true);
         else if (cur == t) select(tabs.get(Math.max(0, i - 1)));
         updateBar();
@@ -670,7 +741,12 @@ public class BrowserActivity extends Activity {
         s.setSaveFormData(false);
         s.setAllowFileAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        if (t.priv) s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        if (t.priv) {
+            s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            w.setSaveEnabled(false);
+            if (Build.VERSION.SDK_INT >= 26) w.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
+        if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true);
         s.setTextZoom(prefs().getInt("text_zoom", 100));
         s.setBlockNetworkImage(on("no_images", false));
         if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(on("safe_browsing", true));
@@ -799,12 +875,6 @@ public class BrowserActivity extends Activity {
         } catch (Throwable e) { problem("keep screen on", e); }
     }
 
-    /** A playing page's engine is kept as important as an app on screen, so Android does not close it while the screen is off. */
-    void importantEngine(Tab t) {
-        if (Build.VERSION.SDK_INT < 26 || t == null || t.web == null) return;
-        try { t.web.setRendererPriorityPolicy(2, false); } catch (Throwable ignored) { }   // RENDERER_PRIORITY_IMPORTANT, also when hidden
-    }
-
     /**
      * Once: if the phone limits Nepal Browser's battery use, Android may stop videos a few minutes after the screen
      * turns off. Offer to turn the battery saver off for Nepal Browser.
@@ -872,7 +942,6 @@ public class BrowserActivity extends Activity {
             if (!on("bg_play", true) || isFinishing()) return;
             if (mediaTab != null && mediaPlaying) {
                 keep(mediaTab, true);
-                importantEngine(mediaTab);
                 String site = mediaTab.priv || mediaTab.host == null ? "" : Shields.site(mediaTab.host);
                 MediaService.update(this, mediaTab.priv ? "Private playback" : mediaTab.title == null || mediaTab.title.length() == 0 ? site : mediaTab.title, site, true, true);
                 return;
@@ -986,13 +1055,15 @@ public class BrowserActivity extends Activity {
             if (playing) {
                 content.removeCallbacks(recoverPip);
                 pipPlayback.enter(t, true, android.os.SystemClock.elapsedRealtime());
-            } else if (!ended) recoverPipPlayback(t);
+            } else if (!ended) {
+                if (wasPlaying) pipPlayback.interrupted(t);
+                recoverPipPlayback(t);
+            }
         }
         boolean bg = on("bg_play", true);
         keep(t, (playing && bg) || (inPip && pipPlayback.wants(t)));
         if (bg) {
             if (playing) {
-                importantEngine(t);
                 if (!inPip && visibleNow) {
                     askNotifications();
                     if (video) offerBattery();
@@ -1340,7 +1411,15 @@ public class BrowserActivity extends Activity {
     }
 
     /** The find bar is a strip at the bottom; everything else covers the page. */
+    void secureWindow() {
+        boolean secure = cur != null && cur.priv;
+        if ("tabs".equals(panelMode)) for (Tab tab : tabs) if (tab.priv) secure = true;
+        if (secure) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
     void layoutPanel() {
+        secureWindow();
         float d = getResources().getDisplayMetrics().density;
         boolean find = "find".equals(panelMode);
         panel.setLayoutParams(new FrameLayout.LayoutParams(-1, find ? (int) (64 * d) : -1, find ? Gravity.BOTTOM : Gravity.TOP));
@@ -1350,6 +1429,7 @@ public class BrowserActivity extends Activity {
         if ("find".equals(panelMode) && cur != null) cur.web.clearMatches();
         if (cur != null && cur.home) { if (!"home".equals(panelMode)) showPanel("home"); return; }
         panelMode = "";
+        secureWindow();
         panel.setVisibility(View.GONE);
         updateDlFab();
     }
@@ -1382,26 +1462,28 @@ public class BrowserActivity extends Activity {
             String page = t.host;
             if (h == null || page == null || !Shields.loaded) return null;
             if (level == 0 || !Shields.onFor(BrowserActivity.this, page)) return null;
-            h = h.toLowerCase();
-            page = page.toLowerCase();
+            h = SiteDomains.canonical(h);
+            page = SiteDomains.canonical(page);
+            if (h.isEmpty() || page.isEmpty()) return null;
             String site = base(page);
             String requestSite = base(h);
             boolean third = !requestSite.equals(site);
             // The site's own files always load in Standard. Aggressive also blocks the site's own listed tracker sub-domains.
             boolean block = third ? Shields.isBlocked(h) : level >= 2 && Shields.isBlocked(h, site);
+            Filters f = Filters.cur;
+            String normalized = null;
             if (level >= Shields.MAXIMUM) {
                 // Maximum: every rule of the downloaded filter lists, with their exceptions (so sites keep working)
-                Filters f = Filters.cur;
                 if (f.pageAllowed(page)) return null;
-                String url = r.getUrl().toString().toLowerCase(java.util.Locale.ROOT);
+                String url = normalized = r.getUrl().toString().toLowerCase(java.util.Locale.ROOT);
                 if (block) block = !f.allowed(url, h, page, third);
                 else block = f.check(url, h, page, third) > 0;
                 if (!block && level >= Shields.EXTREME && third && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
                 // Extreme+: also the site's own servers named like ads or trackers (ads.example.com on example.com), as Brave's aggressive mode
                 if (!block && level >= Shields.EXTREME_PLUS && !third && !h.equals(page) && Shields.adWordHost(h) && !f.allowed(url, h, page, third)) block = true;
             }
-            if (level >= Shields.PRO && Shields.trackerMatch(Shields.trackers,h,requestSite,third)
-                    && !Filters.cur.allowed(r.getUrl().toString().toLowerCase(java.util.Locale.ROOT),h,page,true)) {
+            if (normalized != null && level >= Shields.PRO && Shields.trackerMatch(Shields.trackers,h,requestSite,third)
+                    && !f.allowed(normalized,h,page,true)) {
                 t.trackerHits.incrementAndGet();
                 block = true;
             }
@@ -1475,6 +1557,7 @@ public class BrowserActivity extends Activity {
             if (!t.mainError) t.upgradedFrom = null;
             if (u.startsWith("http")) {
                 t.url = u;
+                if (!t.priv && !t.mainError) scheduleCheckpoint();
                 String title = v.getTitle();
                 if (title != null) t.title = title;
                 if (!t.priv && on("save_history", true) && !t.errorPage) {
@@ -1509,13 +1592,36 @@ public class BrowserActivity extends Activity {
             return true;                     // do not close the app
         }
 
+        @Override
+        public void onSafeBrowsingHit(WebView view, WebResourceRequest request, int threat,
+                android.webkit.SafeBrowsingResponse response) {
+            response.backToSafety(false);
+            if (t == cur && t.web == view && request.isForMainFrame())
+                toast("WebView blocked a dangerous page");
+        }
+
         void fallBack() {
             if (t.upgradedFrom == null) return;
             String back = t.upgradedFrom;
             t.upgradedFrom = null;
-            t.url = back;
-            t.web.loadUrl(back, headers());
-            toast("HTTPS connection failed. Opened over unencrypted HTTP.");
+            if (t != cur || t.home || isFinishing() || isDestroyed()) {
+                showError(t,back,-6);
+                return;
+            }
+            final WebView owner = t.web;
+            String secure = "https://" + back.substring(7);
+            t.url = secure;
+            showError(t,secure,-6);
+            new android.app.AlertDialog.Builder(BrowserActivity.this)
+                .setTitle("HTTPS unavailable")
+                .setMessage("An unencrypted connection to " + Uri.parse(back).getHost() + " could expose your data.")
+                .setNegativeButton("Stay safe", null)
+                .setPositiveButton("Open HTTP", (dialog,which) -> {
+                    if (cur == t && tabs.contains(t) && !t.home && owner == t.web && secure.equals(t.url)) {
+                        t.url = back;
+                        t.web.loadUrl(back,headers());
+                    }
+                }).show();
         }
 
         @Override
@@ -1567,6 +1673,7 @@ public class BrowserActivity extends Activity {
                 return false;
             }
             Tab n = newTab(null, t.priv, true);
+            if (n == null) return false;
             n.home = false;
             select(n);
             WebView.WebViewTransport tr = (WebView.WebViewTransport) msg.obj;
@@ -1658,6 +1765,7 @@ public class BrowserActivity extends Activity {
         if (!inPip) try { setRequestedOrientation(previousOrientation); } catch (Throwable ignored) { }
         resetBrightness();
         content.removeCallbacks(drawZoom);
+        zoomQueued = false;
         if ("custom".equals(videoFit)) {
             videoFit = prefs().getString("video_fit","fit");
             videoZoom = VideoSize.factor(videoFit);
@@ -1822,6 +1930,8 @@ public class BrowserActivity extends Activity {
             if (pinching) {
                 if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
                     pinching = false;
+                    if (action == android.view.MotionEvent.ACTION_UP && Math.abs(owner.videoZoom-1f) < .04f
+                            && "custom".equals(owner.videoFit)) owner.setFit("fit");
                     owner.hideGestureTip();
                 }
                 return true;
@@ -2000,16 +2110,21 @@ public class BrowserActivity extends Activity {
     float videoZoom = 1f;
     String fitName() { return "custom".equals(videoFit) ? Math.round(videoZoom*100)+"%" : FIT_NAME[fitIndex()]; }
 
+    boolean zoomQueued;
     final Runnable drawZoom = () -> {
+        zoomQueued = false;
         if (fullTab != null && !inPip) applyFit(fullTab);
     };
     void pinchVideo(float factor) {
+        if (!VideoSize.validStep(factor) || siteFullscreen) return;
         videoZoom = VideoSize.limit(videoZoom * factor);
         videoFit = "custom";
         gestureTip(fitName());
         if (fitBtn != null) fitBtn.setText("⤢ " + fitName());
-        content.removeCallbacks(drawZoom);
-        content.postOnAnimation(drawZoom);
+        if (!zoomQueued) {
+            zoomQueued = true;
+            content.postOnAnimation(drawZoom);
+        }
     }
 
     /** The size the video is shown at, on the page that has it. */
@@ -2025,11 +2140,13 @@ public class BrowserActivity extends Activity {
         final View surface = t == fullTab ? customView : null;
         final int generation = fullscreenGeneration;
         final float factor = videoZoom;
+        final String requestedFit = videoFit;
         try {
             t.web.evaluateJavascript("(function(){var m=window.__nbMedia;if(!m)return false;m.fit("
                     + Store.q(videoFit) + "," + factor + "," + (surface != null)
-                    + ");var v=m.best();return !!(v&&v.videoWidth)})()", result -> {
-                if (generation != fullscreenGeneration || surface == null || surface != customView || t != fullTab || inPip || factor != videoZoom) return;
+                    + ");var v=m.best();return !!(v&&v.videoWidth&&("
+                    + factor + "===1||(window.CSS&&CSS.supports('scale','1'))))})()", result -> {
+                if (generation != fullscreenGeneration || surface == null || surface != customView || t != fullTab || inPip || factor != videoZoom || !requestedFit.equals(videoFit)) return;
                 // Embedded players may expose only an Android custom view. Never scale both layers.
                 float nativeScale = "true".equals(result) ? 1f : factor;
                 surface.setScaleX(nativeScale);
@@ -2086,6 +2203,7 @@ public class BrowserActivity extends Activity {
 
     /** Address-bar suggestions, shown in the panel above the keyboard. */
     void suggest(String q) {
+        if (cur != null && cur.priv) return;
         if (q.length() == 0) {
             if (cur != null && cur.home) showPanel("home");
             else if ("suggest".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); }
@@ -2185,7 +2303,7 @@ public class BrowserActivity extends Activity {
         if (u == null || u.length() == 0) return;
         hidePanel();
         if ("newtab".equals(what)) { newTab(u, false, false); toast("Opened in a new tab"); }
-        else if ("privtab".equals(what)) { newTab(u, true, false); toast("Opened in a private tab"); }
+        else if ("privtab".equals(what)) { if (newTab(u, true, false) != null) toast("Opened in a private tab"); }
         else if ("open".equals(what)) { go(u); }
         else if ("copy".equals(what)) {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -2363,6 +2481,10 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == VerifiedUpdate.SAVE) {
+            updates.save(this,res == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (req == StyleExtensions.PICK) {
             if (res == RESULT_OK && data != null) extensions.load(data.getData());
             return;
@@ -2428,8 +2550,12 @@ public class BrowserActivity extends Activity {
 
     void clearData(boolean cookies, boolean cache, boolean history) {
         boolean ok = true;
-        if (cache) { if (!tabs.isEmpty()) tabs.get(0).web.clearCache(true); else if (panel != null) panel.clearCache(true); }
+        if (cache) {
+            if (panel != null) panel.clearCache(true);
+            for (Tab t : tabs) if (t.priv) { t.web.clearCache(true); break; }
+        }
         if (history) {
+            content.removeCallbacks(checkpoint);
             closed.clear();
             ok = Store.clear(this, "history.txt");
             for (Tab t : tabs) t.web.clearHistory();
@@ -2440,6 +2566,10 @@ public class BrowserActivity extends Activity {
 
     void finishClear(boolean cookies, final boolean filesOk) {
         if (!cookies) { cleared(filesOk, ""); return; }
+        for (Tab t : tabs) if (t.priv) {
+            toast("Close all private tabs to end their separate session");
+            break;
+        }
         try {
             CookieManager manager = CookieManager.getInstance();
             manager.removeAllCookies(changed -> {
@@ -2799,6 +2929,7 @@ public class BrowserActivity extends Activity {
         if (mediaTab != null) mediaGone(mediaTab);
         MediaService.stop(this);
         for (Tab t : new ArrayList<Tab>(tabs)) { tabs.remove(t); content.removeView(t.web); t.web.clearCache(true); t.web.clearHistory(); t.web.destroy(); }
+        privateSession.end();
         WebStorage.getInstance().deleteAllData();
         WebViewDatabase db = WebViewDatabase.getInstance(this);
         db.clearFormData();
@@ -2817,7 +2948,10 @@ public class BrowserActivity extends Activity {
         finishClear(true,ok);
     }
 
+    final VerifiedUpdate updates = new VerifiedUpdate();
+
     void doAction(String a) {
+        if ("checkupdate".equals(a)) { updates.check(this); return; }
         if ("extensions".equals(a)) { hidePanel(); extensions.manage(); return; }
         if ("pip".equals(a)) {
             hidePanel();

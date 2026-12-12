@@ -143,6 +143,17 @@ v.closest=s=>s.includes('#movie_player')?parent:null;
 nodes=[preview,v];v.paused=true;
 check(api.best()===v);check(api.pip(true));api.pip(false);
 v.paused=false;check(api.best()===v);
+const otherMain={...node('VIDEO',parent),paused:false,videoWidth:1920,videoHeight:1080,closest:v.closest,
+  getBoundingClientRect:()=>({width:0,height:0})};
+nodes=[otherMain,v];check(api.best()===v);
+doc.fullscreenElement={contains:m=>m===otherMain};
+api.fit('fit',1,true);check(api.best()===otherMain);
+check(styles.__nbCinemaStyle.textContent.includes('100vw'));
+check(otherMain.classList.has('__nbCinema'));
+api.resetSize();check(!otherMain.classList.has('__nbCinema')&&!styles.__nbCinemaStyle.textContent);
+delete doc.fullscreenElement;nodes=[preview,v];
+api.pip(true);v.seeking=true;v.paused=true;api.resumePip();check(v.paused);
+v.paused=false;v.seeking=false;api.pip(false);
 ctx.window.location.hostname='fakeyoutube.com';check(api.best()===preview);
 ctx.window.location.hostname='m.youtube.com';
 const labels=['Open App','Open in YouTube app','Search','Open application','Subscribe'];

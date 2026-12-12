@@ -45,6 +45,13 @@ class Checks {
             CrashLog.install(null);
             check(handler != previous && handler == Thread.getDefaultUncaughtExceptionHandler());
         } finally { Thread.setDefaultUncaughtExceptionHandler(previous); }
+        check(VerifiedUpdate.accepts("nb","nb",28,29,VerifiedUpdate.SIGNER));
+        check(!VerifiedUpdate.accepts("nb","nb",28,28,VerifiedUpdate.SIGNER));
+        check(!VerifiedUpdate.accepts("nb","nb",28,27,VerifiedUpdate.SIGNER));
+        check(!VerifiedUpdate.accepts("nb","other",28,29,VerifiedUpdate.SIGNER));
+        check(!VerifiedUpdate.accepts("nb","nb",28,29,"different"));
+        check(VideoSize.validStep(1.1f) && !VideoSize.validStep(Float.NaN) && !VideoSize.validStep(0));
+        check(!VideoSize.validStep(Float.POSITIVE_INFINITY));
         check(VideoSize.limit(.3f)==.5f && VideoSize.limit(7f)==4f);
         check(VideoSize.limit(Float.NaN)==1f && VideoSize.limit(1.55f)==1.55f);
         check(VideoSize.factor("zoom")==1.25f && VideoSize.factor("zoom2")==1.5f);
@@ -57,6 +64,11 @@ class Checks {
                 +prefix+"advertising trackerdb_filter\n||cdn.example.org/a.js\n";
         long[] ids = Shields.parseTrackers(new ByteArrayInputStream(sample.getBytes("UTF-8")));
         check(ids.length==2);
+        check(Shields.trackerMatch(ids,"ADS.EXAMPLE.ORG.","example.org",true));
+        check(!Shields.trackerMatch(ids,"ads.example.org","notexample.org",true));
+        check(SiteDomains.canonical("münchen.de.").equals("xn--mnchen-3ya.de"));
+        String alternate = prefix+"advertising trackerdb_filter\n||ADS.EXAMPLE.ORG^$third-party\n";
+        check(Shields.parseTrackers(new ByteArrayInputStream(alternate.getBytes("UTF-8"))).length==1);
         check(Shields.trackerMatch(ids,"sub.ads.example.org","example.org",true));
         check(!Shields.trackerMatch(ids,"ads.example.org","example.org",false));
         check(!Shields.trackerMatch(ids,"video.example.org","example.org",true));
@@ -88,6 +100,17 @@ class Checks {
         Shields.busy = false;
         PipPlayback<Object> probe = new PipPlayback<>();
         Object player = new Object();
+        PipPlayback<Object> moved = new PipPlayback<>();
+        moved.enter(player,true,0);
+        check(!moved.tryRecover(player,7000));
+        moved.interrupted(player);
+        check(moved.tryRecover(player,7100));
+        check(!moved.tryRecover(player,7200));
+        moved.command(false);
+        moved.interrupted(player);
+        check(!moved.tryRecover(player,8000));
+        moved.transition(8100);
+        check(!moved.tryRecover(player,8200));
         probe.enter(player,false,0);
         check(!probe.wants(player));
         probe.enter(player,true,1);

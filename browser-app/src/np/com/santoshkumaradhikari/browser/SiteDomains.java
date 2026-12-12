@@ -27,11 +27,26 @@ final class SiteDomains {
         rules = next;
     }
 
+    static String canonical(String input) {
+        if (input == null || input.isEmpty()) return "";
+        String h = input.endsWith(".") ? input.substring(0,input.length()-1) : input;
+        h = h.toLowerCase(Locale.ROOT);
+        for (int i=0; i<h.length(); i++) if (h.charAt(i)>127) {
+            try { return ascii(h); } catch (IllegalArgumentException bad) { return ""; }
+        }
+        return h;
+    }
+
     static String base(String input) {
         if (input == null) return "";
-        String h = input.endsWith(".") ? input.substring(0,input.length()-1) : input;
-        if (h.indexOf(':') >= 0 || h.matches("[0-9.]+")) return h;
-        try { h = ascii(h); } catch (IllegalArgumentException e) { return h; }
+        String h = canonical(input);
+        if (h.indexOf(':') >= 0 || h.isEmpty()) return h;
+        boolean numeric = true;
+        for (int i=0; i<h.length(); i++) {
+            char c = h.charAt(i);
+            if (c != '.' && (c<'0' || c>'9')) { numeric = false; break; }
+        }
+        if (numeric) return h;
         Set<String> list = rules;
         if (list.isEmpty()) return h;
         String previous = h, suffix = h;

@@ -44,9 +44,21 @@
   }
   function candidates() {
     var items = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+    var root = document.fullscreenElement || document.webkitFullscreenElement;
+    if (root && root.contains) {
+      var inside = items.filter(function(m) { return video(m) && root.contains(m); });
+      if (inside.length) items = inside;
+    }
     if (youtube() && window.location.pathname === '/watch') {
       var primary = items.filter(mainPlayer);
-      if (primary.length) return primary;
+      if (primary.length) {
+        var visible = primary.filter(function(m) {
+          if (m === pinned || !m.getBoundingClientRect) return true;
+          var box = m.getBoundingClientRect();
+          return box.width > 1 && box.height > 1;
+        });
+        return visible.length ? visible : primary;
+      }
     }
     return items;
   }
@@ -115,6 +127,24 @@
     }
   }
   var nativeFull = false, sized = null, zoom = 1, sizeRequested = false;
+  var cinema = null;
+  function fullscreenVideo(m) {
+    var target = nativeFull && !pinned && youtube() && mainPlayer(m) ? m : null;
+    if (cinema && cinema !== target) cinema.classList.remove('__nbCinema');
+    cinema = target;
+    if (!target) { style('__nbCinemaStyle',''); return; }
+    target.classList.add('__nbCinema');
+    // Suppress only the decorative ambient layer. Keep the player and its controls intact.
+    var css = '#cinematics,ytm-cinematic-container-renderer,.ytp-ambient-mode{display:none!important}' +
+      'video.__nbCinema{visibility:visible!important;opacity:1!important;filter:none!important;background:#000!important}';
+    if (target.getBoundingClientRect && window.innerWidth && window.innerHeight) {
+      var rect = target.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1 || rect.right <= 0 || rect.bottom <= 0 ||
+          rect.left >= window.innerWidth || rect.top >= window.innerHeight)
+        css += 'video.__nbCinema{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain}';
+    }
+    style('__nbCinemaStyle',css);
+  }
   function setFit(mode, factor, full) {
     sizeRequested = true;
     fit = mode;
@@ -122,6 +152,7 @@
     zoom = mode === 'custom' && isFinite(factor) ? Math.max(0.5,Math.min(4,factor)) :
       mode === 'zoom' ? 1.25 : mode === 'zoom2' ? 1.5 : 1;
     var m = best();
+    fullscreenVideo(m);
     // Fit hands the original box and transform back to the site, even on a zero-height wrapper.
     var target = !pinned && mode !== 'fit' && video(m) ? m : null;
     if (sized && sized !== target) sized.classList.remove('__nbfit');
@@ -230,14 +261,15 @@
     return !on || !!pinned;
   }
   function resumePip() {
-    if (deliberate || best() !== pinned || candidates().some(active)) return;
-    if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || !pinned.paused) return;
+    if (deliberate || !pipRequested || best() !== pinned || candidates().some(active)) return;
+    if (!pinned || !document.contains(pinned) || pinned.ended || pinned.error || pinned.seeking || !pinned.paused) return;
     play();
   }
   function send() {
     pending = false;
     if (pipRequested && (!pinned || best() !== pinned || !intact())) pip(true);
     var m = best();
+    if (nativeFull && !pinned && youtube() && cinema !== m) fullscreenVideo(m);
     if (!pinned && sizeRequested && fit !== 'fit' && video(m) && (m !== sized || !m.classList.contains('__nbfit'))) refreshSize();
     if (m && active(m)) deliberate = false;
     background(enabledByUser);

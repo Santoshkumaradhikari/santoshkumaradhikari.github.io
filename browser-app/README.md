@@ -1,4 +1,4 @@
-# Nepal Browser — source (version 1.9.0-beta.9, build 27)
+# Nepal Browser — source (version 1.9.0-beta.10, build 28)
 
 A small privacy browser on Android System WebView, written for santoshkumaradhikari.com.np.
 
@@ -15,10 +15,10 @@ A small privacy browser on Android System WebView, written for santoshkumaradhik
 - `app/assets/ui/panel.html` – new-tab page, menu, tabs, bookmarks, history, find bar, settings (talks to `NB` bridge).
 - `Patro` + `app/assets/patro.txt` – today's Nepali date on the new-tab page (same data as the Radio Patro widgets).
 
-Build 27 is the default beta download. It keeps the PIN removed in build 26. See AUDIT-BUILD-27.md for changes and limitations. Build 18 remains in the archive.
+Build 28 is the default beta download. It keeps the PIN removed in build 26. See AUDIT-BUILD-28.md for changes and limitations. Build 18 remains in the archive.
 The beta uses JDK 17 (javac --release 8), SDK platform 35, D8 with min API 21, and
 AAPT2 compile/link with app/res, app/AndroidManifest.xml and app/assets. Link with
-min API 21, target 34, version code 27 and version name 1.9.0-beta.9. Add classes.dex
+min API 21, target 34, version code 28 and version name 1.9.0-beta.10. Add classes.dex
 at the APK root, zipalign, sign with the existing release key and verify with apksigner.
 
 StyleExtensions imports a flat Manifest V3 ZIP containing manifest.json and simple
@@ -30,7 +30,7 @@ The media helper works on top-level HTML media. Cross-origin players can limit c
 
 Not made by or connected to Brave Software.
 
-## Beta 9 regression checks
+## Beta 10 regression checks
 
 From the repository root, run `node browser-app/tests/test-media.cjs` for the simulated media checks.
 Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
@@ -38,11 +38,15 @@ those compiled classes, org.json 20240303 and android.jar on the classpath, in t
 Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
 These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.
 
-## Verify build 27
+## Verify build 28
 
 Run from the repository root with JDK 17, Android SDK platform 35, build tools 36.0.0,
 Python 3, Node 18+, zip and org.json 20240303 installed. Set JAVA_HOME, ANDROID_HOME
 and JSON_JAR (absolute path) then run bash browser-app/verify-release.sh.
+The build downloads AndroidX WebKit 1.12.1 from Google Maven with a pinned SHA-256.
+For an offline build set WEBKIT_AAR to the absolute path of that AAR. Include the extracted
+webkit.jar on the javac classpath and pass it to D8 alongside app.jar. The AndroidX license
+is in app/assets/androidx-webkit-LICENSE.txt.
 The script needs no signing key. It compares the unsigned payload with the release,
 checks the signer and website digest and runs both suites.
 

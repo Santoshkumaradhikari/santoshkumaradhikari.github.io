@@ -1,6 +1,7 @@
 package np.com.santoshkumaradhikari.browser;
 
 final class VideoSize {
+    static boolean validStep(float scale) { return scale > 0 && !Float.isInfinite(scale); }
     static float limit(float scale) {
         if (Float.isNaN(scale) || Float.isInfinite(scale)) return 1f;
         return Math.max(.5f, Math.min(4f,scale));
