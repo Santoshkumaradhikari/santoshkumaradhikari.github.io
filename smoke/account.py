@@ -71,5 +71,10 @@ for label,expected in [('YouTube app · Tap You','com.google.android.youtube'),(
  state=adb('dumpsys','activity','activities')
  current=[line for line in state.splitlines() if 'topResumedActivity' in line or 'mResumedActivity' in line]
  print('LIBRARY foreground',current[:1],flush=True)
- assert any(expected in line for line in current),current
+ if any('GrantPermissionsActivity' in line for line in current):
+  visible=[line for line in state.splitlines() if ('Hist  #' in line or 'mLastPausedActivity' in line) and expected+'/' in line]
+  print('LIBRARY app below permission UI',visible[:2],flush=True)
+  assert visible and any(('YouTube' if 'youtube' in expected else 'Chrome') in x for x in texts()),current
+  adb('am','force-stop',expected)
+ else:assert any(expected in line for line in current),current
  print('PASS handoff to '+label,flush=True)
