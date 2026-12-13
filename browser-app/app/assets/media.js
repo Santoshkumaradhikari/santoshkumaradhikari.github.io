@@ -130,6 +130,15 @@
     x.tracks.forEach(function(t,i){t.mode=i===index?'showing':'disabled';});
     return true;
   }
+  function playerInfo(){
+    var m=best();
+    if(!mainPlayer(m) || m.ended || m.error || !document.contains(m)) return 'none,0';
+    if(m.closest(adSelector) || adMedia===m) return 'ad,0';
+    var kind=m.mediaKeys?'protected':m.srcObject || /^blob:/.test(m.currentSrc||'')?'browser':
+        !isFinite(m.duration)?'live':m.paused?'paused':'active';
+    var ms=isFinite(m.currentTime) && m.currentTime>0 && isFinite(m.duration)?Math.floor(m.currentTime*1000):0;
+    return kind+','+ms;
+  }
   var transfer=null;
   function youtubeTransfer() {
     transfer=null;
@@ -757,7 +766,7 @@
   }
   window.__nbMedia = {
     restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
-    webTracks:webTracks, webCaption:webCaption, youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    webTracks:webTracks, webCaption:webCaption, playerInfo:playerInfo, youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

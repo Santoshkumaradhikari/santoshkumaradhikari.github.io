@@ -227,6 +227,16 @@ class Checks {
         check(TrackLabel.describe(3840,2160,15000000,null,null,-1,1).equals("3840 × 2160 · 15000 kbps"));
         check(TrackLabel.describe(-1,-1,-1,"ne","Nepali",2,1).equals("ne · Nepali · 2 ch"));
         check(TrackLabel.describe(-1,-1,-1,"und",null,-1,3).equals("Track 3"));
+        String watchTest="https://m.youtube.com/watch?v=abcdefghijk&t=45s";
+        check(MediaPolicy.startTime(watchTest,"browser,12999")==12999);
+        check(MediaPolicy.startTime(watchTest,"ad,30000")==45000);
+        check(MediaPolicy.startTime(watchTest,"active,9999999999")==45000);
+        check(MediaPolicy.startTime(watchTest,"none,0")==45000);
+        check(MediaPolicy.startTime("https://example.com/watch?v=abcdefghijk","active,13000")==0);
+        check(MediaPolicy.startTime(watchTest+"&v=abcdefghijk","paused,1200")==0);
+        check(MediaPolicy.shareable(watchTest));
+        for(String link:new String[]{"http://example.org/","https://user@example.org/","https://127.0.0.1","https://site.local","https://192.168.1.1","https://localhost","javascript:void(0)",null})
+            check(!MediaPolicy.shareable(link));
         check(Downloads.video("movie.MP4", null));
         check(Downloads.kind("song.M4A",null).equals("Audio"));
         check(Downloads.kind("x","video/mp4").equals("Videos"));

@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.26";
+    public static final String VERSION = "1.9.0-beta.27";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -3199,12 +3199,99 @@ public class BrowserActivity extends Activity {
         });
     }
 
+    private boolean samePage(Tab t,String doc,String address){
+        return !isFinishing() && !isDestroyed() && !nativeOpen && !inPip && cur==t && t!=null &&
+            !t.priv && !t.home && doc!=null && doc.equals(t.mediaId) && address!=null && address.equals(t.web.getUrl());
+    }
+
+    void playbackOptions(boolean watch,String reason){
+        Tab t=cur;
+        if(t==null || t.priv || t.home || inPip || nativeOpen)return;
+        String address=t.web.getUrl(),doc=t.mediaId;
+        hidePanel();
+        if(!MediaPolicy.shareable(address)){toast("Choose a public HTTPS page");return;}
+        if(!watch){otherBrowser(t,doc,address,address);return;}
+        if(SponsorSegments.video(address)==null)return;
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.playerInfo&&__nbMedia.playerInfo()",value->{
+            if(!samePage(t,doc,address))return;
+            String info=Extras.unjson(value);
+            long ms=MediaPolicy.startTime(address,info);
+            String target=MediaPolicy.youtubeLink(address,ms);
+            String status="YouTube playback";
+            if(info!=null){
+                if(info.startsWith("browser,"))status="Browser-managed stream";
+                if(info.startsWith("protected,"))status="Protected video";
+                if(info.startsWith("live,"))status="Live or unknown duration";
+                if(info.startsWith("none,"))status="No active video detected";
+                if(info.startsWith("ad,"))status="Ad break";
+            }
+            final String[] options={"YouTube in-app player","Continue in YouTube app","Open in another browser",
+                "Try ExoPlayer (direct streams only)","Stay on this page"};
+            new android.app.AlertDialog.Builder(this).setTitle(reason==null?status:reason)
+                .setItems(options,(dialog,index)->{
+                    if(!samePage(t,doc,address))return;
+                    if(index==0){
+                        if(!on("js",true) || t.scriptsOff){toast("Enable JavaScript to use this player");return;}
+                        new android.app.AlertDialog.Builder(this).setTitle("Open YouTube’s embedded player?")
+                            .setMessage("Loads the video ID and starting time from YouTube in a separate WebView. Browser filters and extensions do not run there. YouTube may show ads. Back returns to this page.")
+                            .setNegativeButton("Cancel",null).setPositiveButton("Open player",(d,w)->{
+                                if(!samePage(t,doc,address))return;
+                                nativeOpen=true; updatePip();
+                                if(mediaTab!=null)mediaCmd("stop");
+                                try{startActivityForResult(new Intent(this,WatchPlayer.class).putExtra("watch",target)
+                                    .putExtra("start",ms/1000).putExtra("pip",on("pip",true)),43);}
+                                catch(RuntimeException e){nativeOpen=false;updatePip();toast("Player unavailable");}
+                            }).show();
+                    }else if(index==1)launchReader(t,target,"com.google.android.youtube",false);
+                    else if(index==2)otherBrowser(t,doc,address,target);
+                    else if(index==3)tryYoutubeNative();
+                }).show();
+        });
+    }
+    void otherBrowser(Tab t,String doc,String address,String target){
+        if(!samePage(t,doc,address) || !MediaPolicy.shareable(target))return;
+        String[] names={"Chrome","Brave","Firefox","Edge","Samsung Internet","Opera","Chrome Beta"};
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),packages=new java.util.ArrayList<>();
+        for(int i=0;i<BROWSERS.length;i++){
+            Intent action=new Intent(Intent.ACTION_VIEW,Uri.parse(target)).setPackage(BROWSERS[i]);
+            if(action.resolveActivity(getPackageManager())!=null){
+                labels.add(names[i]); packages.add(BROWSERS[i]);
+            }
+        }
+        if(labels.isEmpty()){toast("No supported browser installed. Staying here.");return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Share link with browser")
+          .setItems(labels.toArray(new String[0]),(d,i)->{
+              if(!samePage(t,doc,address))return;
+              new android.app.AlertDialog.Builder(this).setTitle("Open in "+labels.get(i)+"?")
+                .setMessage("This browser will receive the link below and use its own cookies and protections.\n\n"+target)
+                .setNegativeButton("Cancel",null).setPositiveButton("Open",(dialog,which)->{
+                    if(samePage(t,doc,address))launchReader(t,target,packages.get(i),true);
+                }).show();
+          }).setNegativeButton("Cancel",null).show();
+    }
+    void launchReader(Tab t,String target,String pkg,boolean customTab){
+        if(t!=cur || t.priv || inPip || nativeOpen || !MediaPolicy.shareable(target))return;
+        Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(target)).setPackage(pkg);
+        if(customTab){
+            Bundle extras=new Bundle();
+            extras.putBinder("android.support.customtabs.extra.SESSION",null);
+            i.putExtras(extras);
+        }
+        openingCast=true; updatePip();
+        try{
+            startActivity(i);
+            if(mediaTab==t)mediaCmd("pause");
+        }catch(RuntimeException unavailable){
+            openingCast=false;updatePip();toast("App unavailable. Staying on this page.");
+        }
+    }
+
     private Tab ytOwner;
     private String ytDoc, ytAddress;
     void tryYoutubeNative(){
         Tab t=cur;
         if(t==null || t.priv || t.home || nativeOpen || inPip) return;
-        if(t!=mediaTab || !mediaPlaying){hidePanel();toast("Start playing the YouTube video first");return;}
+        if(t!=mediaTab || !mediaPlaying){playbackOptions(true,"ExoPlayer needs a playing video");return;}
         String address=t.web.getUrl(), doc=t.mediaId;
         if(doc==null || SponsorSegments.video(address)==null) return;
         hidePanel();
@@ -3221,7 +3308,7 @@ public class BrowserActivity extends Activity {
                     return;
                 }
             }catch(org.json.JSONException | RuntimeException invalid){}
-            toast("No compatible direct stream. Staying in the web player.");
+            playbackOptions(true,"No compatible direct stream");
         });
     }
     void returnYoutube(Intent result) {
@@ -3237,37 +3324,24 @@ public class BrowserActivity extends Activity {
         t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.returnTransfer("+ms+","+resume+")",null);
     }
 
-    void playerHandoff(boolean youtube) {
+    void playerHandoff() {
         Tab t=cur;
         if(t==null || t.priv || t.home || nativeOpen || inPip || t.host==null) return;
         String doc=t.mediaId, address=t.web.getUrl();
-        if(doc==null || address==null || (youtube ? SponsorSegments.video(address)==null : noDownloadSite(t.host))) return;
+        if(doc==null || address==null || noDownloadSite(t.host)) return;
         hidePanel();
         t.web.evaluateJavascript("(function(){var x=window.__nbMedia,m=x&&x.best();"+
             "if(!m||m.ended||m.error||m.closest('.ad-showing,.ad-interrupting'))return '';"+
-            "return JSON.stringify(["+(youtube?"''":"x.direct()")+",Math.floor(m.currentTime*1000)])})()",value->{
+            "return JSON.stringify([x.direct(),Math.floor(m.currentTime*1000)])})()",value->{
             if(isDestroyed() || isFinishing() || t!=cur || t.priv || inPip || nativeOpen ||
                 !doc.equals(t.mediaId) || !address.equals(t.web.getUrl())) return;
             try {
                 org.json.JSONArray data=new org.json.JSONArray(Extras.unjson(value));
                 long ms=data.getLong(1);
                 if(ms<0) return;
-                if(!youtube){
-                    String src=data.getString(0);
-                    if(MediaPolicy.directStream(src)) startNative(src,ms);
-                    else toast("This video needs the web player");
-                    return;
-                }
-                String target=MediaPolicy.youtubeLink(address,ms);
-                if(target==null) return;
-                openingCast=true; updatePip();
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(target)).setPackage("com.google.android.youtube"));
-                    if(mediaTab==t) mediaCmd("pause");
-                } catch(RuntimeException missing){
-                    openingCast=false; updatePip();
-                    toast("YouTube app unavailable. Continuing in browser.");
-                }
+                String src=data.getString(0);
+                if(MediaPolicy.directStream(src)) startNative(src,ms);
+                else toast("This video needs the web player");
             } catch(Exception e){toast("Start the video first");}
         });
     }
@@ -3356,10 +3430,10 @@ public class BrowserActivity extends Activity {
                     else if("pickbox".equals(a)) toast("Tap an element to hide it. Cancel by waiting 15 seconds."); });
             return;
         }
-        if ("playhere".equals(a)) { playerHandoff(false); return; }
+        if ("playhere".equals(a)) { playerHandoff(); return; }
         if ("webtracks".equals(a)) { webTrackMenu(); return; }
-        if ("ytnative".equals(a)) { tryYoutubeNative(); return; }
-        if ("openyoutube".equals(a)) { playerHandoff(true); return; }
+        if ("ytplayer".equals(a)) { playbackOptions(true,null); return; }
+        if ("otherbrowser".equals(a)) { playbackOptions(false,null); return; }
         if ("nativevideo".equals(a)) {
             Tab owner=cur;
             if (owner==null || owner.priv || inPip) return;

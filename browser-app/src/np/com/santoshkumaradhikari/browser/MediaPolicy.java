@@ -9,6 +9,29 @@ final class MediaPolicy {
         return "https://www.youtube.com/watch?v="+id+(ms>=1000 && ms<=Integer.MAX_VALUE ? "&t="+ms/1000+"s" : "");
     }
 
+    static long startTime(String address,String info){
+        if(SponsorSegments.video(address)==null) return 0;
+        if(info!=null && info.matches("(active|paused|protected|browser),[0-9]{1,10}")){
+            long ms=Long.parseLong(info.substring(info.indexOf(',')+1));
+            if(ms>0 && ms<=Integer.MAX_VALUE)return ms;
+        }
+        for(String pair:URI.create(address).getRawQuery().split("&")){
+            if(!pair.matches("(t|start)=[0-9]{1,7}s?"))continue;
+            long ms=Long.parseLong(pair.substring(pair.indexOf('=')+1).replace("s",""))*1000;
+            return ms<=Integer.MAX_VALUE?ms:0;
+        }
+        return 0;
+    }
+
+    static boolean shareable(String address){
+        if(address==null || address.length()>8192 || !address.startsWith("https://"))return false;
+        try{
+            URI url=URI.create(address);
+            return url.getHost()!=null && url.getRawUserInfo()==null && url.getHost().contains(".") &&
+                !NavigationPolicy.localHost(url.getHost()) && (url.getPort()==-1 || url.getPort()==443);
+        }catch(IllegalArgumentException invalid){return false;}
+    }
+
     static boolean autoPip(boolean page, boolean current, boolean playing, boolean video) {
         return page && current && playing && video;
     }
