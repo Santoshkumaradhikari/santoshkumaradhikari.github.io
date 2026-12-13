@@ -13,3 +13,7 @@ The app stores the selected package name locally in regular mode. The shortcut i
 ## Verification scope
 
 The routing tests cover Library, history, watch links, Google OAuth, invalid hosts and unsupported destinations. No real account credentials were entered. Device-specific app resolution, authentication and access to a particular account's Library require a phone with that account.
+
+## Build 46 results
+
+465 Java and ZIP checks, 250 media tests and 16 Shields panel checks passed. The clean rebuild matched all 39 payload files. The [Android 15 test](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49101859403) verified the menu shortcut, a simulated Google redirect to Library, cancellation and launch of YouTube and Chrome. YouTube displayed a first-run Android permission dialog and Chrome displayed its first-run screen. The test verified the target applications without granting permissions or signing in. No signed-in Library content was tested.
