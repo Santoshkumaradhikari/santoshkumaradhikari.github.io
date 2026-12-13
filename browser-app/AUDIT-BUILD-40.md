@@ -19,3 +19,7 @@ Select Shields → Shields level for all sites → Pro Max. Download **Brave –
 ## Scope and device checks
 
 The review covered PiP state, downloads and targeted filtering. It did not certify every browser feature. There is no bundled Chromium fork or native Chrome extension runtime. Test with the same YouTube link on your phone. Press Home, wait ten seconds, move the window, verify playback, deliberately pause and resume. Repeat via the PiP shortcut. Test the same link once with Shields off to isolate filtering. A controlled Android test cannot reproduce all YouTube experiments, audio focus changes or device power policies.
+
+## Release evidence
+
+The clean rebuild matched 39 signed APK payload entries. The verification suite passed 386 Java checks, 228 media checks and 16 Shields panel checks. All 40 archive checksums matched. The [Android 15 test](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49047715525) used a synthetic video in an emulator with the app exempted from battery optimisation. It suppressed a delayed pause event and ignored the first play call. Playback progressed again in PiP after both Home and button entry. A dummy MP4 attachment appeared as saved in the Videos list. This test verified listing, not video decoding or physical-device behaviour.
