@@ -84,6 +84,12 @@ final class PipPlayback<T> {
         return tab != null && owner == tab && wanted;
     }
 
+    /** Keep the active renderer important while PiP still owns playback, even during a transient pause. */
+    boolean shouldKeepRendererImportant(T tab, boolean playing, boolean backgroundAllowed, boolean inPip) {
+        if (inPip && owner == tab) return wants(tab);
+        return playing && backgroundAllowed;
+    }
+
     boolean tryResume(T tab, long now) {
         if (!wants(tab)) return false;
         if (now < next[slot]) return false;

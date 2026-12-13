@@ -457,8 +457,10 @@ public class BrowserActivity extends Activity {
             schedulePipCloseCheck();
         }
         leftPipAt = 0;
-        // Not playing in the background: let the page know it is hidden, as normal
-        if (mediaTab != null && !(mediaPlaying && on("bg_play", true))) keep(mediaTab, false);
+        // A transient pause report in PiP must not lower the renderer priority before recovery runs.
+        // Explicit PiP pause clears wants(), so an intentionally paused player can still release it.
+        if (mediaTab != null && !pipPlayback.shouldKeepRendererImportant(mediaTab, mediaPlaying,
+                on("bg_play", true), inPip && mediaTab == pipTab)) keep(mediaTab, false);
     }
 
     @Override

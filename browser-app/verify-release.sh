@@ -19,6 +19,8 @@ zip -qj "$out/app.apk" "$out/dex/classes.dex"
 cp="$out/classes:$out/engine.jar:$JSON_JAR:$platform"
 javac -cp "$cp" -d "$out/tests" browser-app/tests/Checks.java
 java -cp "$out/tests:$cp" np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip
+javac --release 8 -d "$out/tests" browser-app/src/np/com/santoshkumaradhikari/browser/PipPlayback.java browser-app/tests/PipPlaybackChecks.java
+java -cp "$out/tests" np.com.santoshkumaradhikari.browser.PipPlaybackChecks
 node browser-app/tests/test-media.cjs
 node browser-app/tests/test-shields.cjs
 node -e "new Function(require('fs').readFileSync('browser-app/app/assets/ui/panel.html','utf8').split('<script>')[1].split('</script>')[0])"
