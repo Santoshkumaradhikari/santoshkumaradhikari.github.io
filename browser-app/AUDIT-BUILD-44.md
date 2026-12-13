@@ -1,10 +1,10 @@
 # Nepal Browser Beta 26 • build 44
 
-Signed APK SHA-256 `a9296a99db6e07c3782c36dfff28fbf8fe19049a6d7b40482ad1beb739ce8e59`
+Signed APK SHA-256 `dbaebf331fac130ed3ec5d1d7e71e1181c9f5099dec2c603671fb5099ffb082f`
 
 ## Native player
 
-Use Menu → Native video player with a trusted HTTPS MPD or M3U8 manifest. The player can read separate video and audio representations from a compatible manifest. Tap the screen and choose Tracks for Quality, Audio and Subtitles (CC). Automatic lets ExoPlayer choose. The manual list filters to formats the renderer reports as handled. 3840 × 2160 requires both an available track and device support. The text overlay uses plain text. It omits bitmap subtitles and authored placement.
+Use Menu → Native video player with a trusted HTTPS MPD or M3U8 manifest. The player can read separate video and audio representations from a compatible manifest. Press and hold the picture or tap Tracks for Quality, Audio and Subtitles (CC). Automatic lets ExoPlayer choose. The manual list filters to formats the renderer reports as handled. 3840 × 2160 requires both an available track and device support. The text overlay uses plain text. It omits bitmap subtitles and authored placement.
 
 DASH uses the same pinned engine archive as HLS and excludes the optional SmartTube-specific parser. The player has no YouTube watch URL resolver, separate YouTube audio retrieval or DRM licence support. Native playback contacts the servers in the manifest outside WebView. Only use trusted sources.
 

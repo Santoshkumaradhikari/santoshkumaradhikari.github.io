@@ -83,6 +83,23 @@ public final class NativePlayback extends Activity implements MediaController.Me
         super.finish();
     }
     private Button fit, rate;
+    private void showTracks(){
+            if(player==null || pip || isFinishing()) return;
+            controls.hide();
+            tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Video tracks")
+                .setItems(new String[]{"Quality","Audio","Subtitles (CC)"},(d,i)->{
+                    if(i==0) tracks(C.TRACK_TYPE_VIDEO,"Quality");
+                    else if(i==1) tracks(C.TRACK_TYPE_AUDIO,"Audio");
+                    else tracks(C.TRACK_TYPE_TEXT,"Subtitles");
+                }).setNegativeButton("Cancel",null).show();
+    }
+    @Override public boolean onKeyDown(int code, KeyEvent e){
+        if(code==KeyEvent.KEYCODE_CAPTIONS && !pip && player!=null){
+            if(e.getRepeatCount()==0) showTracks();
+            return true;
+        }
+        return super.onKeyDown(code,e);
+    }
     private int rateIndex=1;
     private final float[] rates={.75f,1f,1.25f,1.5f,2f};
     private final Runnable hide=()->{ if (tools!=null) tools.setVisibility(View.GONE); };
@@ -120,16 +137,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         tools.addView(row);
         root.addView(tools,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         button(row,"Back",v->finish());
-        button(row,"Tracks",v->{
-            if(player==null || pip || isFinishing()) return;
-            controls.hide();
-            tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Video tracks")
-                .setItems(new String[]{"Quality","Audio","Subtitles (CC)"},(d,i)->{
-                    if(i==0) tracks(C.TRACK_TYPE_VIDEO,"Quality");
-                    else if(i==1) tracks(C.TRACK_TYPE_AUDIO,"Audio");
-                    else tracks(C.TRACK_TYPE_TEXT,"Subtitles");
-                }).setNegativeButton("Cancel",null).show();
-        });
+        button(row,"Tracks",v->showTracks());
         fit=button(row,"Fit",v->{ crop=scale==1 && !crop; scale=1; size(); });
         rate=button(row,"1×",v->{
             if(player==null) return;
@@ -154,9 +162,16 @@ public final class NativePlayback extends Activity implements MediaController.Me
             }
         });
         pinch.setQuickScaleEnabled(false);
+        GestureDetector hold=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
+            @Override public boolean onDown(MotionEvent event){return true;}
+            @Override public void onLongPress(MotionEvent event){
+                if(!moved && !pip){moved=true;showTracks();}
+            }
+        });
         root.setOnTouchListener((v,e)->{
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN) moved=false;
             if(e.getPointerCount()>1) moved=true;
+            hold.onTouchEvent(e);
             pinch.onTouchEvent(e);
             if(!moved && e.getActionMasked()==MotionEvent.ACTION_UP) reveal();
             return true;
@@ -288,7 +303,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         if(pip || isFinishing() || isDestroyed() || player==null || !root.isAttachedToWindow()) return;
         tools.setVisibility(View.VISIBLE);
         root.removeCallbacks(hide);
-        root.postDelayed(hide,3500);
+        root.postDelayed(hide,6500);
         controls.show(3500);
     }
 
