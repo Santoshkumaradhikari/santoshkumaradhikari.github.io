@@ -201,6 +201,15 @@ class Checks {
         check(Filters.destination(java.util.Collections.singletonMap("sec-fetch-dest","iframe"))==Filters.FRAME);
         check(Filters.destination(java.util.Collections.singletonMap("Sec-Fetch-Dest","video"))==Filters.MEDIA);
         check(Filters.destination(java.util.Collections.singletonMap("Accept","image/png"))==0);
+        for(String h:new String[]{"youtube.com","M.YouTube.com","www.youtube.com.","music.youtube.com","youtu.be","www.youtube-nocookie.com"}) {
+            check(!NavigationPolicy.pageZoom(h,false));
+            check(NavigationPolicy.pageZoom(h,true));
+        }
+        for(String h:new String[]{null,"youtube.com.example","notyoutube.com","example.org","maps.google.com"})
+            check(NavigationPolicy.pageZoom(h,false));
+        boolean cname=false;
+        for(String[] list:Shields.LISTS) if(list[0].equals("bravecname")) cname=Shields.tier(list)==Shields.PRO;
+        check(cname);
         Filters priority=new Filters();
         String ad="https://cdn.adexample.org/ads/loader.js";
         priority.add("||cdn.adexample.org^$script");

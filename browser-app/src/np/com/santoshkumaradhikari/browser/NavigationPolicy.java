@@ -21,6 +21,15 @@ final class NavigationPolicy {
         return (desktop ? "https://www.youtube.com" : "https://m.youtube.com") + address.substring(path);
     }
 
+    static boolean pageZoom(String host, boolean allowYouTube) {
+        if (host == null || allowYouTube) return true;
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        if (h.endsWith(".")) h = h.substring(0,h.length()-1);
+        return !(h.equals("youtube.com") || h.endsWith(".youtube.com")
+                || h.equals("youtube-nocookie.com") || h.endsWith(".youtube-nocookie.com")
+                || h.equals("youtu.be"));
+    }
+
     static boolean localHost(String host) {
         String name = host.toLowerCase(java.util.Locale.ROOT);
         if (name.equals("localhost") || name.endsWith(".local") || name.equals("::1") || name.equals("[::1]"))

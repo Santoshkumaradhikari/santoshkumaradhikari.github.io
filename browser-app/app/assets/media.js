@@ -3,11 +3,13 @@
   var pinned = null, last = '', pending = false, fit = 'fit';
   // Preserve site-defined properties and restore them when background play is disabled.
   var saved = null, enabledByUser = false, pipRequested = false, lastInput = 0, deliberate = false;
+  var preparing = false;
   var report = typeof nbReport === 'function' ? nbReport : window.NBMedia.state.bind(window.NBMedia);
   function background(enabled) {
     enabledByUser = enabled;
     var m = best();
-    applyBackground(!!(enabled && m && (active(m) || (pipRequested && !deliberate && !m.ended))));
+    applyBackground(!!(m && !m.ended && !m.error && ((enabled && active(m)) ||
+      ((pipRequested || preparing) && !deliberate))));
   }
   function suppress(event) { event.stopImmediatePropagation(); }
   function blur(event) { if (event.target === window) suppress(event); }
@@ -314,7 +316,9 @@
     style('__nbAdCards',enabled ?
       'ytm-promoted-video-renderer,ytm-search-pyv-renderer,ytm-display-ad-renderer,ytm-companion-slot-renderer,'+
       'ytd-promoted-sparkles-renderer,ytm-banner-promo-renderer,ytm-video-masthead-ad-v3-renderer,'+
-      'ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,'+
+      'ytm-in-feed-ad-layout-renderer,ytm-promoted-sparkles-web-renderer,ytm-action-companion-ad-renderer,'+
+      'ytm-search-ad-renderer,ytd-search-ad-renderer,ytm-companion-ad-renderer,ytm-ad-slot-renderer-view-model,'+
+      'ytm-promoted-sparkles-text-search-renderer,ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,'+
       'ytm-promoted-sparkles-web-renderer,ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,'+
       'ytd-display-ad-renderer,ytm-display-ad-renderer,ytd-companion-slot-renderer,'+
       'ytm-companion-ad-renderer,ytd-banner-promo-renderer,#masthead-ad,'+
@@ -499,6 +503,7 @@
   function pip(on) {
     if (on && !pipRequested) lastInput = 0;
     if (!on) triedPlayer = null;
+    preparing = false;
     pipRequested = on;
     var m = on && best();
     if (pinned && m === pinned && intact()) {
@@ -520,12 +525,19 @@
       document.documentElement.classList.add('__nbpip');
     }
     watch(!!pinned);
+    if (!on) background(enabledByUser);
     setFit(fit,zoom);
     return !on || !!pinned;
   }
   function preparePip() {
     // A touch on the page before switching windows is not a PiP pause command.
     lastInput = 0;
+    preparing = !deliberate;
+    background(enabledByUser);
+  }
+  function cancelPrepare() {
+    preparing = false;
+    background(enabledByUser);
   }
   function enterPip() {
     pip(true);
@@ -533,7 +545,11 @@
     send();
   }
   function probePip() {
-    if (pipRequested) send();
+    if (!pipRequested) return;
+    // The steady-state probe should not scan every video in the feed.
+    if (pinned && document.contains(pinned) && active(pinned) && video(pinned)
+        && !pinned.error && last.indexOf('1,1,1,')===0 && intact()) return;
+    send();
   }
   function resumePip() {
     if (deliberate || !pipRequested || !pinned || best() !== pinned) return;
@@ -566,6 +582,8 @@
     background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
       m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',') + (m && adMedia===m ? (deliberate ? ',1,1' : ',0,1') : deliberate ? ',1' : '');
+    if (m && m.tagName==='VIDEO' && !video(m) && !m.ended && !m.error)
+      state += (deliberate ? ',0,1' : ',0,0,1');
     if (state !== last) {
       last = state;
       report(state,(document.title || '').slice(0,256));
@@ -671,7 +689,7 @@
   }
   window.__nbMedia = {
     restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
-    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

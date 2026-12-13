@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.20";
+    public static final String VERSION = "1.9.0-beta.21";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -157,6 +157,7 @@ public class BrowserActivity extends Activity {
             content.postDelayed(() -> {
                 if (!isDestroyed() && !inPip && tabs.contains(target)
                         && !pipPlayback.entering(target,android.os.SystemClock.elapsedRealtime())) {
+                    target.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cancelPrepare()", null);
                     keep(target, target == mediaTab && mediaPlaying && on("bg_play",true));
                     updatePip();
                 }
@@ -182,7 +183,9 @@ public class BrowserActivity extends Activity {
     final int[] probeDelays = {160, 380, 650, 1000, 1100};
     int probeIndex;
     void startProbes() {
-        if (probeIndex != 0 || !pipPlayback.wants(pipTab)) return;
+        if (!pipPlayback.wants(pipTab)) return;
+        if (probeIndex == probeDelays.length) stopProbes();
+        if (probeIndex != 0) return;
         content.postDelayed(probePlayer, probeDelays[probeIndex++]);
     }
     void stopProbes() {
@@ -196,8 +199,11 @@ public class BrowserActivity extends Activity {
                     && pipPlayback.wants(t) && !isDestroyed() && !isFinishing()
                     && screenOn() && !lockedScreen() && !inCall()) {
                 t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.probePip()", null);
-                if (probeIndex < probeDelays.length) {
-                    content.postDelayed(this, probeDelays[probeIndex++]);
+                // A PiP drag may have no resize callback. Check the pinned video
+                // while playing, and stop when paused, absent or no longer wanted.
+                if (probeIndex < probeDelays.length || mediaPlaying) {
+                    content.postDelayed(this, probeIndex < probeDelays.length
+                            ? probeDelays[probeIndex++] : 2500);
                     return;
                 }
             }
@@ -880,6 +886,16 @@ public class BrowserActivity extends Activity {
         select(cur);
     }
 
+    // Full-screen video gestures use a separate detector on the custom view.
+    void pageZoom(WebView view, String host, boolean committed) {
+        boolean allow = NavigationPolicy.pageZoom(host,on("yt_page_zoom",false));
+        WebSettings settings = view.getSettings();
+        settings.setSupportZoom(allow);
+        settings.setBuiltInZoomControls(allow);
+        if (committed && allow && on("zoom_all",false))
+            view.evaluateJavascript(Extras.ZOOM_JS,null);
+    }
+
     void load(Tab t, String address) {
         t.upgradedFrom = null;
         if (on("strip_tracking", true) && address.startsWith("http")) {
@@ -896,6 +912,7 @@ public class BrowserActivity extends Activity {
         }
         address = NavigationPolicy.watchAddress(address,t.desktop);
         t.url = address;
+        pageZoom(t.web,Uri.parse(address).getHost(),false);
         t.web.loadUrl(address, headers());
     }
 
@@ -1080,7 +1097,7 @@ public class BrowserActivity extends Activity {
             }
             v.evaluateJavascript("(function(nbReport){" + mediaScript +
                     "})(function(s,title){window.NBMedia.state('" + owner.mediaId + "',s,title)})", null);
-            setBackgroundPlayback(v, on("bg_play", true));
+            setBackgroundPlayback(v, (inPip && owner==pipTab) || on("bg_play", true));
             applyYouTubeHeader(v);
             youtubeTools(owner);
         } catch (Exception ignored) { }
@@ -1124,13 +1141,17 @@ public class BrowserActivity extends Activity {
         boolean wasPlaying = t == mediaTab && mediaPlaying;
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
-        if (!has) {
+        // An HTML video can temporarily lose its dimensions during a source swap.
+        boolean pendingVideo = p.length>10 && "1".equals(p[10]) && !ended
+                && !(p.length>8 && "1".equals(p[8]));
+        if (!has || (pendingVideo && mediaVideo && t==mediaTab && pipPlayback.wants(t))) {
             if (t == mediaTab && ((inPip && t == pipTab && pipPlayback.wants(t))
                     || (!inPip && pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime())))) {
                 cancelRecovery();
                 if (missingPlayer == null) {
                     missingPlayer = t;
-                    content.postDelayed(expirePlayer, 1500);
+                    if (inPip) startProbes();
+                    content.postDelayed(expirePlayer, 2200);
                 }
             } else if (t == mediaTab) mediaGone(t);
             return;
@@ -1163,15 +1184,17 @@ public class BrowserActivity extends Activity {
             playbackGeneration++;
             userPauseAt = System.currentTimeMillis();
             pipPlayback.command(false);
+            stopProbes();
             cancelRecovery();
         }
-        if (ended) pipPlayback.clear();
+        if (ended) { cancelRecovery(); stopProbes(); pipPlayback.clear(); }
         if (!inPip && playing && hasWindowFocus()) pipPlayback.clear();
         if (inPip && t == pipTab && video) {
             refreshPipLayout();
             if (playing) {
                 cancelRecovery();
                 pipPlayback.enter(t, true, android.os.SystemClock.elapsedRealtime());
+                if (probeIndex==0) startProbes();
             } else if (!ended) {
                 if (wasPlaying) pipPlayback.interrupted(t);
                 recoverPipPlayback(t);
@@ -1235,6 +1258,7 @@ public class BrowserActivity extends Activity {
             if (pausing || "play".equals(cmd) || "toggle".equals(cmd)) {
                 cancelRecovery();
                 pipPlayback.command(!pausing);
+                if (pausing) stopProbes();
                 userPauseAt = pausing ? System.currentTimeMillis() : 0;
             }
             Tab t = mediaTab;
@@ -1653,6 +1677,7 @@ public class BrowserActivity extends Activity {
             t.resetReport();
             if(h==null || !h.equals(t.pausedHost)) t.pausedHost=null;
             t.host = h;
+            pageZoom(v,h,false);
             t.url = u;
             t.mainError = false;
             if (t == cur && !inPip) { updateBar(); progress.setVisibility(View.VISIBLE); }
@@ -1660,13 +1685,13 @@ public class BrowserActivity extends Activity {
 
         @Override
         public void onPageCommitVisible(WebView v, String u) {
-            if (!t.home && u.startsWith("http")) { hideAds(v, t); injectMedia(t,v); if (on("zoom_all", false)) v.evaluateJavascript(Extras.ZOOM_JS, null); }
+            if (v==t.web && !t.home && u.startsWith("http")) { hideAds(v, t); injectMedia(t,v); pageZoom(v,t.host,true); }
         }
 
         @Override
         public void onPageFinished(WebView v, String u) {
             if (t.home || t.web != v || !tabs.contains(t) || exiting) return;
-            if (u.startsWith("http")) { injectMedia(t,v); if (on("zoom_all", false)) v.evaluateJavascript(Extras.ZOOM_JS, null); }
+            if (u.startsWith("http")) { injectMedia(t,v); pageZoom(v,t.host,true); }
             if (t.errorPage) { t.errorPage = false; if (t == cur) { updateBar(); progress.setVisibility(View.GONE); } return; }
             if (!t.mainError) extensions.apply(t, u);
             t.canBack = v.canGoBack();
@@ -2757,9 +2782,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, true, false, false, true, true, false, true};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, false, true, false, false, true, true, false, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2904,10 +2929,11 @@ public class BrowserActivity extends Activity {
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
                 if ("dl_button".equals(key)) updateDlFab();
-                if ("zoom_all".equals(key) && v && cur != null && !cur.home) cur.web.evaluateJavascript(Extras.ZOOM_JS, null);
+                if ("zoom_all".equals(key) || "yt_page_zoom".equals(key))
+                    for (Tab tab : tabs) if (!tab.home && tab.web!=null) pageZoom(tab.web,tab.host,true);
                 if ("bg_play".equals(key)) {
                     for (Tab tab : tabs) {
-                        if (!tab.home && tab.pending == null) setBackgroundPlayback(tab.web, v);
+                        if (!tab.home && tab.pending == null) setBackgroundPlayback(tab.web, v || (inPip && tab==pipTab));
                     }
                     if (v && mediaTab != null && mediaPlaying) bgOnLeave();
                 }
