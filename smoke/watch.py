@@ -15,6 +15,11 @@ def tap(key):
  for n in elements():
   if n.get('resource-id','').endswith('/'+key) or n.get('text','').lower()==key.lower():
    l,t,r,b=map(int,re.findall('[0-9]+',n.get('bounds')))
+   print("WATCH tap",key,l,t,r,b,flush=True)
+   if b<=t or r<=l or t>=h-70:
+    adb('input','swipe',str(w//2),str(3*h//4),str(w//2),str(h//3),'380')
+    time.sleep(1)
+    return False
    adb('input','tap',str((l+r)//2),str((t+b)//2))
    time.sleep(2)
    return True
@@ -32,12 +37,16 @@ def choose(name):
 w,h=map(int,re.findall(r'(\d+)x(\d+)',adb('wm','size'))[-1])
 choose('b_menu')
 choose('Play a YouTube link')
+snapshot=texts()
+print('WATCH dialog',snapshot[:8],flush=True)
+assert any('YouTube video link' in text for text in snapshot),snapshot[:8]
 field=next(n for n in elements() if n.get('class')=='android.widget.EditText')
 l,t,r,b=map(int,re.findall('[0-9]+',field.get('bounds')))
 adb('input','tap',str((l+r)//2),str((t+b)//2))
 time.sleep(1)
 adb('input','text','M7lc1UVf-VE')
 time.sleep(1)
+print('WATCH entered',texts()[:8],flush=True)
 choose('OPEN PLAYER')
 time.sleep(21)
 assert 'WatchPlayer' in adb('dumpsys','activity','activities')
