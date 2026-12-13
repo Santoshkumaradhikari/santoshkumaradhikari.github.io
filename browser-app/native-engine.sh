@@ -18,7 +18,7 @@ fetch_checked st-qual.jar "$repo/checker-qual/3.33.0/checker-qual-3.33.0.jar" e3
 fetch_checked st-compat.jar "$repo/checker-compat-qual/2.5.5/checker-compat-qual-2.5.5.jar" 11d134b245e9cacc474514d2d66b5b8618f8039a1465cdc55bbc0b34e0008b7a
 cd "$out"
 lib="SmartTube-$rev/exoplayer-amzn-2.10.6/library"
-unzip -q st12.zip "$lib/core/src/main/java/*.java" "$lib/hls/src/main/java/*.java"
+unzip -q st12.zip "$lib/core/src/main/java/*.java" "$lib/hls/src/main/java/*.java" "$lib/dash/src/main/java/*.java" -x "*/DashManifestParser2.java"
 python3 - "$lib" <<'PY'
 import pathlib,sys
 up=pathlib.Path(sys.argv[1])/'core/src/main/java/com/google/android/exoplayer2/upstream'

@@ -18,6 +18,10 @@ import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
 import com.google.android.exoplayer2.upstream.*;
 import com.google.android.exoplayer2.video.VideoListener;
+import com.google.android.exoplayer2.source.dash.DashMediaSource;
+import com.google.android.exoplayer2.source.TrackGroupArray;
+import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
+import com.google.android.exoplayer2.trackselection.MappingTrackSelector.MappedTrackInfo;
 
 /** Local, non-exported phone UI over SmartTube's ExoPlayer core and HLS sources. */
 public final class NativePlayback extends Activity implements MediaController.MediaPlayerControl {
@@ -26,6 +30,48 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private HorizontalScrollView tools;
     private MediaController controls;
     private SimpleExoPlayer player;
+    private DefaultTrackSelector selector;
+    private TextView subtitles;
+    private android.app.AlertDialog tracksDialog;
+    private void tracks(int type,String title){
+        if(player==null || selector==null || pip || isFinishing()) return;
+        MappedTrackInfo info=selector.getCurrentMappedTrackInfo();
+        if(info==null){Toast.makeText(this,"Wait for playback to start",Toast.LENGTH_SHORT).show();return;}
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+        java.util.ArrayList<int[]> options=new java.util.ArrayList<>();
+        labels.add("Automatic"); options.add(null);
+        if(type==C.TRACK_TYPE_TEXT){labels.add("Off"); options.add(null);}
+        int defaults=labels.size();
+        for(int r=0;r<info.getRendererCount();r++){
+            if(info.getRendererType(r)!=type) continue;
+            TrackGroupArray groups=info.getTrackGroups(r);
+            for(int g=0;g<groups.length;g++) for(int i=0;i<groups.get(g).length;i++){
+                if(info.getTrackSupport(r,g,i)!=RendererCapabilities.FORMAT_HANDLED) continue;
+                Format f=groups.get(g).getFormat(i);
+                if(type==C.TRACK_TYPE_TEXT && f.sampleMimeType!=null &&
+                    (f.sampleMimeType.contains("pgs") || f.sampleMimeType.contains("dvbsubs"))) continue;
+                String label=TrackLabel.describe(f.width,f.height,f.bitrate,f.language,f.label,f.channelCount,options.size()-defaults+1);
+                labels.add(label); options.add(new int[]{r,g,i});
+            }
+        }
+        if(labels.size()==defaults){
+            Toast.makeText(this,"No supported "+title.toLowerCase(java.util.Locale.ROOT)+" tracks",Toast.LENGTH_SHORT).show();return;
+        }
+        tracksDialog=new android.app.AlertDialog.Builder(this).setTitle(title)
+            .setItems(labels.toArray(new String[0]),(d,index)->{
+                if(player==null || selector.getCurrentMappedTrackInfo()!=info || isFinishing()) return;
+                int[] item=options.get(index);
+                boolean off=type==C.TRACK_TYPE_TEXT && index==1;
+                DefaultTrackSelector.ParametersBuilder settings=selector.buildUponParameters();
+                for(int r=0;r<info.getRendererCount();r++) if(info.getRendererType(r)==type){
+                    settings.clearSelectionOverrides(r).setRendererDisabled(r,off || (item!=null && item[0]!=r));
+                    if(item!=null && item[0]==r) settings.setSelectionOverride(r,info.getTrackGroups(r),
+                        new DefaultTrackSelector.SelectionOverride(item[1],item[2]));
+                }
+                if(type==C.TRACK_TYPE_TEXT) subtitles.setText("");
+                selector.setParameters(settings.build());
+            }).setNegativeButton("Cancel",null).show();
+    }
     private MediaSession session;
     private float aspect=16f/9, scale=1;
     private boolean crop, pip, failed, moved, youtube, rendered;
@@ -59,6 +105,15 @@ public final class NativePlayback extends Activity implements MediaController.Me
         root.setBackgroundColor(Color.BLACK);
         screen=new SurfaceView(this);
         root.addView(screen,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        subtitles=new TextView(this);
+        subtitles.setTextColor(Color.WHITE);
+        subtitles.setShadowLayer(5,1,2,Color.BLACK);
+        subtitles.setTextSize(18);
+        subtitles.setGravity(Gravity.CENTER);
+        subtitles.setMaxLines(4);
+        FrameLayout.LayoutParams cc=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        cc.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);
+        root.addView(subtitles,cc);
         setContentView(root);
         tools=new HorizontalScrollView(this);
         LinearLayout row=new LinearLayout(this);
@@ -76,6 +131,9 @@ public final class NativePlayback extends Activity implements MediaController.Me
             button(row,"PiP",v->enterVideoPip());
         if (Shields.prefs(this).getBoolean("cast_controls",false))
             button(row,"Cast",v->{openingCast=true; refreshPip(); ScreenCast.show(this);});
+        button(row,"Quality",v->tracks(C.TRACK_TYPE_VIDEO,"Quality"));
+        button(row,"Audio",v->tracks(C.TRACK_TYPE_AUDIO,"Audio"));
+        button(row,"CC",v->tracks(C.TRACK_TYPE_TEXT,"Subtitles"));
         button(row,"−10s",v->seekTo(getCurrentPosition()-10000));
         button(row,"+10s",v->seekTo((int)Math.min(getDuration()>0?getDuration():Integer.MAX_VALUE,(long)getCurrentPosition()+10000)));
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
@@ -100,7 +158,16 @@ public final class NativePlayback extends Activity implements MediaController.Me
         controls.setAnchorView(root);
         controls.setMediaPlayer(this);
         try {
-            player=ExoPlayerFactory.newSimpleInstance(this);
+            selector=new DefaultTrackSelector();
+            player=ExoPlayerFactory.newSimpleInstance(this,selector);
+            player.addTextOutput(cues->{
+                StringBuilder text=new StringBuilder();
+                for(com.google.android.exoplayer2.text.Cue cue:cues) if(cue.text!=null){
+                    if(text.length()>0) text.append('\n');
+                    text.append(cue.text);
+                }
+                subtitles.setText(text.toString());
+            });
             player.setAudioAttributes(AudioAttributes.DEFAULT,true);
             player.setVideoSurfaceView(screen);
             session=new MediaSession(this,"Nepal Browser native video");
@@ -159,14 +226,16 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 public void addTransferListener(TransferListener l){inner.addTransferListener(l);}
                 public void close()throws java.io.IOException{inner.close();}
             };
-            source=uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".m3u8")
+            String path=uri.getPath().toLowerCase(java.util.Locale.ROOT);
+            source=path.endsWith(".mpd") ? new DashMediaSource.Factory(http).createMediaSource(uri)
+                : path.endsWith(".m3u8")
                 ? new HlsMediaSource.Factory(http).createMediaSource(uri)
                 : new ProgressiveMediaSource.Factory(http).createMediaSource(uri);
             }
             if(youtube) root.postDelayed(startupTimeout,12000);
             player.prepare(source);
             long pos=state!=null?state.getLong("pos"):getIntent().getLongExtra("position",0);
-            if(pos>0 && !(source instanceof HlsMediaSource)) player.seekTo(pos);
+            if(pos>0 && source instanceof ProgressiveMediaSource) player.seekTo(pos);
             player.setPlayWhenReady(state==null || state.getBoolean("play"));
             root.post(this::reveal);
         } catch(RuntimeException | LinkageError unsupported){ failure(); }
@@ -219,6 +288,8 @@ public final class NativePlayback extends Activity implements MediaController.Me
     @Override public void onPictureInPictureModeChanged(boolean value,Configuration c){
         super.onPictureInPictureModeChanged(value,c);
         pip=value;
+        if(pip && tracksDialog!=null) tracksDialog.dismiss();
+        if(subtitles!=null) subtitles.setTextSize(pip?11:18);
         if(pip) {controls.hide();hide.run();} else reveal();
         if(root!=null)size();
     }
@@ -270,6 +341,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     @Override protected void onDestroy(){
         if(root!=null) { root.removeCallbacks(hide); root.removeCallbacks(startupTimeout); }
         if(controls!=null) controls.hide();
+        if(tracksDialog!=null) tracksDialog.dismiss();
         if(session!=null){session.release();session=null;}
         if(player!=null){player.release();player=null;}
         super.onDestroy();

@@ -224,6 +224,9 @@ class Checks {
         for(String host:new String[]{"user@x.googlevideo.com","googlevideo.com.fake.com","a.googlevideo.com:8080","evilgooglevideo.com"})
             check(!MediaPolicy.youtubeProgressive("https://"+host+"/videoplayback?itag=18"));
         check(!MediaPolicy.directStream(progressive+"18"));
+        check(TrackLabel.describe(3840,2160,15000000,null,null,-1,1).equals("3840 × 2160 · 15000 kbps"));
+        check(TrackLabel.describe(-1,-1,-1,"ne","Nepali",2,1).equals("ne · Nepali · 2 ch"));
+        check(TrackLabel.describe(-1,-1,-1,"und",null,-1,3).equals("Track 3"));
         check(Downloads.video("movie.MP4", null));
         check(Downloads.kind("song.M4A",null).equals("Audio"));
         check(Downloads.kind("x","video/mp4").equals("Videos"));
@@ -424,9 +427,9 @@ class Checks {
         check("https://example.org/".equals(MediaPolicy.referrer(page,"https://example.org/x")));
         for(String target:new String[]{"http://example.org/","https://other.com/","https://example.org:8080/","file:///x","bad url"})
             check(MediaPolicy.referrer(page,target)==null);
-        for(String ext:new String[]{"mp4","M3U8","webm","m4v"})
+        for(String ext:new String[]{"mp4","M3U8","webm","m4v","mpd","MPD"})
             check(MediaPolicy.directStream("https://cdn.example.org/media."+ext+"?v=123"));
-        for(String value:new String[]{null,"http://example.org/a.mp4","https://example.org/a.mpd",
+        for(String value:new String[]{null,"http://example.org/a.mp4","https://example.org/a.mpd.exe",
                 "https://user@example.org/a.mp4","https://localhost/test.mp4","https://192.168.0.1/a.mp4",
                 "https://www.youtube.com/watch?v=abcd","https://video.googlevideo.com/a.mp4","https://youtube.com./a.mp4",
                 "https://example.org/a.mp4#fragment","https://example.org:444/a.mp4","file:///test.mp4","blob:https://a.org/a.mp4"})
@@ -439,6 +442,9 @@ class Checks {
         check(!MediaPolicy.confirmed("null",1) && !MediaPolicy.confirmed("0",1) && MediaPolicy.confirmed("1.5",1.5f));
         String host="https://example.org/*",css="body{color:navy}";
         style(host,css,"",true);
+        style(host+"\",\"https://second.example.org/*",css,"",true);
+        style(host+"\",\"https://*.example.org/*",css,"",false);
+        style(host+"\",\""+host,css,"",false);
         style(host,css,",\"js\":[\"a.js\"]",false);
         style("https://*.example.org/*",css,"",false);
         style("http://example.org/*",css,"",false);

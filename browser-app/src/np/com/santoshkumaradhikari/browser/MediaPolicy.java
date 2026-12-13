@@ -62,7 +62,7 @@ final class MediaPolicy {
                     || host.matches("[0-9.]+")) return false;
             for (String d : new String[]{"youtube.com","youtu.be","youtube-nocookie.com","googlevideo.com"})
                 if (host.equals(d) || host.endsWith("."+d)) return false;
-            return uri.getRawPath().matches("(?i).+\\.(mp4|webm|m4v|m3u8)");
+            return uri.getRawPath().matches("(?i).+\\.(mp4|webm|m4v|m3u8|mpd)");
         } catch (RuntimeException invalid) { return false; }
     }
 

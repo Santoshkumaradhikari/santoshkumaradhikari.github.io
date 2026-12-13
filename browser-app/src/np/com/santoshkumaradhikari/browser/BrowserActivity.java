@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.25";
+    public static final String VERSION = "1.9.0-beta.26";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -3142,7 +3142,7 @@ public class BrowserActivity extends Activity {
         if (detected) address.setText(source);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle("Native video player")
-            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback checks stream requests against Shields for the direct link host. Some streams require ads.")
+            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V, DASH (.mpd) or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback checks stream requests against Shields for the direct link host. Some streams require ads.")
             .setView(address)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Play",null).create();
@@ -3163,11 +3163,48 @@ public class BrowserActivity extends Activity {
         });
     }
 
+    void webTrackMenu(){
+        Tab t=cur;
+        if(t==null || t.home || inPip || nativeOpen) return;
+        hidePanel();
+        String doc=t.mediaId,address=t.web.getUrl();
+        if(doc==null || address==null) return;
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.webTracks()",value->{
+            if(isFinishing() || isDestroyed() || t!=cur || !doc.equals(t.mediaId) || !address.equals(t.web.getUrl()))return;
+            try{
+                org.json.JSONArray data=new org.json.JSONArray(Extras.unjson(value));
+                org.json.JSONArray tracks=data.getJSONArray(2);
+                if(tracks.length()>40) return;
+                String info=data.getInt(0)+" × "+data.getInt(1)+" · "+
+                    (data.getBoolean(3)?"Protected video":data.getBoolean(4)?"Browser stream":"Web video");
+                String help="For quality, open the video’s settings and choose an available resolution. For site-managed subtitles use CC.";
+                if(SponsorSegments.video(address)!=null) help="Tap the YouTube player, then Settings → Quality. Choose Advanced if offered. Use CC for YouTube captions.";
+                if(tracks.length()==0){
+                    new android.app.AlertDialog.Builder(this).setTitle(info).setMessage(help)
+                        .setPositiveButton("Done",null).show();
+                    return;
+                }
+                String[] items=new String[tracks.length()+2];
+                items[0]="Quality options"; items[1]="Captions off";
+                for(int i=0;i<tracks.length();i++) items[i+2]=tracks.getString(i);
+                final String tips=help;
+                new android.app.AlertDialog.Builder(this).setTitle(info).setItems(items,(d,i)->{
+                    if(isFinishing() || isDestroyed() || t!=cur || !doc.equals(t.mediaId) || !address.equals(t.web.getUrl()))return;
+                    if(i==0){new android.app.AlertDialog.Builder(this).setTitle("Quality").setMessage(tips).setPositiveButton("Done",null).show();return;}
+                    t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.webCaption("+(i-2)+")",ok->{
+                        if(!"true".equals(ok)) toast("Video changed. Reopen captions.");
+                    });
+                }).setNegativeButton("Cancel",null).show();
+            } catch(org.json.JSONException | RuntimeException e){toast("Play a video first, then reopen this menu");}
+        });
+    }
+
     private Tab ytOwner;
     private String ytDoc, ytAddress;
     void tryYoutubeNative(){
         Tab t=cur;
-        if(t==null || t.priv || t.home || nativeOpen || inPip || t!=mediaTab) return;
+        if(t==null || t.priv || t.home || nativeOpen || inPip) return;
+        if(t!=mediaTab || !mediaPlaying){hidePanel();toast("Start playing the YouTube video first");return;}
         String address=t.web.getUrl(), doc=t.mediaId;
         if(doc==null || SponsorSegments.video(address)==null) return;
         hidePanel();
@@ -3320,6 +3357,7 @@ public class BrowserActivity extends Activity {
             return;
         }
         if ("playhere".equals(a)) { playerHandoff(false); return; }
+        if ("webtracks".equals(a)) { webTrackMenu(); return; }
         if ("ytnative".equals(a)) { tryYoutubeNative(); return; }
         if ("openyoutube".equals(a)) { playerHandoff(true); return; }
         if ("nativevideo".equals(a)) {

@@ -56,22 +56,26 @@ final class StyleExtensions {
                 final Style style = parse(stream);
                 app.ui(() -> confirm(style));
             } catch (Exception e) {
-                app.ui(() -> app.toast("Use a CSS-only MV3 ZIP for one HTTPS host, up to 64 KiB unpacked"));
+                app.ui(() -> app.toast("Use a CSS-only MV3 ZIP for up to 16 exact HTTPS hosts, up to 64 KiB unpacked"));
             }
         });
     }
 
     private void confirm(Style style) {
         if (app.isFinishing() || app.isDestroyed()) return;
-        if (styles.getAll().size() >= 16 && !styles.contains(style.host)) {
+        java.util.Set<String> combined=new java.util.HashSet<>(styles.getAll().keySet());
+        combined.addAll(Arrays.asList(style.hosts));
+        if (combined.size()>16) {
             app.toast("Remove a style first (16 sites maximum)");
             return;
         }
-        new AlertDialog.Builder(app).setTitle("Apply style to " + style.host + "?")
-            .setMessage("This replaces any style for this host in regular tabs. CSS can hide or change page content. Only install styles you trust.")
+        new AlertDialog.Builder(app).setTitle("Apply style to these sites?")
+            .setMessage(android.text.TextUtils.join("\n",style.hosts)+"\n\nThis replaces the style for each listed host in regular tabs. CSS can hide or change page content. Only install styles you trust.")
             .setPositiveButton("Apply", (dialog, which) -> {
-                styles.edit().putString(style.host, style.css).apply();
-                refresh(style.host);
+                SharedPreferences.Editor editor=styles.edit();
+                for(String host:style.hosts) editor.putString(host,style.css);
+                editor.apply();
+                for(String host:style.hosts) refresh(host);
             }).setNegativeButton("Cancel",null).show();
     }
 
@@ -96,7 +100,8 @@ final class StyleExtensions {
 
     static final class Style {
         final String host, css;
-        Style(String host, String css) { this.host = host; this.css = css; }
+        final String[] hosts;
+        Style(String[] hosts, String css) { this.hosts=hosts; this.host = hosts[0]; this.css = css; }
     }
 
     private static void only(JSONObject obj, String... keys) throws IOException {
@@ -133,9 +138,15 @@ final class StyleExtensions {
         JSONObject rule = scripts.getJSONObject(0);
         only(rule,"matches","css");
         JSONArray matches = rule.getJSONArray("matches");
-        String pattern = matches.getString(0);
-        if (matches.length() != 1 || !pattern.matches("https://[a-z0-9.-]+/\\*")) throw new IOException();
-        String host = pattern.substring(8,pattern.length()-2);
+        if(matches.length()<1 || matches.length()>16) throw new IOException();
+        java.util.LinkedHashSet<String> sites=new java.util.LinkedHashSet<>();
+        for(int i=0;i<matches.length();i++){
+            String pattern=matches.getString(i);
+            if(!pattern.matches("https://[a-z0-9.-]+/\\*")) throw new IOException();
+            String site=pattern.substring(8,pattern.length()-2);
+            if(site.length()>253 || !site.equals(java.net.URI.create(pattern).getHost()) ||
+                !site.contains(".") || site.endsWith(".") || !sites.add(site)) throw new IOException();
+        }
         StringBuilder css = new StringBuilder();
         JSONArray sheets = rule.getJSONArray("css");
         if (sheets.length() > 9) throw new IOException();
@@ -148,6 +159,6 @@ final class StyleExtensions {
         // No imports, escape sequences, comments or resource-loading functions.
         if (text.isEmpty() || text.contains("@") || text.contains("\\") || text.contains("/*")
             || text.contains("(") || text.contains("<")) throw new IOException();
-        return new Style(host,text);
+        return new Style(sites.toArray(new String[0]),text);
     }
 }
