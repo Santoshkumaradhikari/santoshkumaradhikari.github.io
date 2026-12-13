@@ -104,6 +104,30 @@ sessions=adb('shell','dumpsys','media_session')
 print([x for x in sessions.splitlines() if 'PlaybackState' in x or 'Nepal Browser' in x][:10],flush=True)
 assert 'Nepal Browser native video' in sessions and re.search('state=(?:PLAYING|3)',sessions,re.I)
 print('PASS local native playback',flush=True)
+for control,expected in [('CC','eng'),('Audio','nep'),('Quality','320 × 180')]:
+ time.sleep(4)
+ adb('shell','input','tap',str(w//2),str(h//2))
+ adb('shell','input','swipe',str(w-40),'65','15','65','180')
+ adb('shell','uiautomator','dump','/sdcard/ui.xml')
+ nodes=list(ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node'))
+ for x in nodes:
+  if x.get('text')==control:
+   l,t,r,b=map(int,re.findall('[0-9]+',x.get('bounds')))
+   adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
+   break
+ else:
+  print('TRACK unavailable',control,[x.get('text') for x in nodes if x.get('text')][:12],flush=True)
+  continue
+ choices=screen()
+ print('TRACK',control,choices[:12],flush=True)
+ matches=[x for x in choices if expected in x or (control=='CC' and x=='en') or (control=='Audio' and x.startswith('ne '))]
+ if matches:
+  tap(matches[0])
+  if control=='CC':
+   time.sleep(4)
+   print('TRACK caption rendered', 'Nepal caption check' in screen(),flush=True)
+ elif 'Automatic' in choices: tap('Automatic')
+
 adb('shell','input','keyevent','KEYCODE_HOME')
 time.sleep(4)
 assert pinned(),'native player did not enter PiP'
