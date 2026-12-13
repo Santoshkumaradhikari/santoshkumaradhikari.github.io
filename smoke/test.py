@@ -2,25 +2,29 @@ import http.server, threading, time, subprocess, re
 from pathlib import Path
 pkg='np.com.santoshkumaradhikari.browser'
 page='OK'
-sample=Path('/tmp/sample.mp4').read_bytes()
+sample=bytes(65536)
 release=threading.Event()
 events=[]
 class Handler(http.server.BaseHTTPRequestHandler):
  def log_message(self,*args): pass
  def do_GET(self):
   events.append(self.path)
-  if self.path=='/sample.mp4':
+  if self.path=='/retry.mp4':
+   if events.count(self.path)==2:
+    self.send_error(404)
+    return
+   self.protocol_version='HTTP/1.1'
    self.send_response(200)
    self.send_header('Content-Type','video/mp4')
-   self.send_header('Content-Disposition','attachment; filename="sample.mp4"')
-   self.send_header('Content-Length',str(len(sample)))
+   self.send_header('Content-Disposition','attachment; filename="retry.mp4"')
+   self.send_header('Transfer-Encoding','chunked')
    self.end_headers()
    try:
-    step=len(sample)//100
-    for index in range(0,len(sample),step):
-     self.wfile.write(sample[index:index+step])
+    for i in range(100):
+     self.wfile.write(b'10000\r\n'+sample+b'\r\n')
      self.wfile.flush()
-     if index<step*80:release.wait(.65)
+     time.sleep(.6)
+    self.wfile.write(b'0\r\n\r\n')
    except (BrokenPipeError,ConnectionResetError):pass
    return
   data=(page if self.path=='/' else command).encode()
@@ -48,7 +52,7 @@ adb('shell','dumpsys','deviceidle','whitelist','+'+pkg)
 w,h=map(int,re.findall(r'(\d+)x(\d+)',adb('shell','wm','size'))[-1])
 print('Checking download entry using a test attachment',flush=True)
 adb('shell','am','force-stop',pkg)
-adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','http://127.0.0.1:8123/sample.mp4','-n',pkg+'/.BrowserActivity')
+adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','http://127.0.0.1:8123/retry.mp4','-n',pkg+'/.BrowserActivity')
 time.sleep(7)
 import xml.etree.ElementTree as ET
 def tap(label):
@@ -71,37 +75,18 @@ tap('Videos')
 def screen():
  adb('shell','uiautomator','dump','/sdcard/ui.xml')
  return [n.get('text') for n in ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node') if n.get('text')]
-first=screen()
-print('Progress',first,flush=True)
-assert 'sample.mp4' in first and any('Downloading' in t and '%' in t for t in first)
-time.sleep(3)
-second=screen()
-print('Progress',second,flush=True)
-assert first!=second and any(' / ' in t for t in second)
-release.set()
-waitfor(lambda:any('Saved' in t for t in screen()),25)
-print('Saved',screen(),flush=True)
-tap('sample.mp4')
-time.sleep(3)
-assert 'NativePlayback' in adb('shell','dumpsys','activity','activities')
-sessions=adb('shell','dumpsys','media_session')
-print([x for x in sessions.splitlines() if 'PlaybackState' in x or 'Nepal Browser' in x][:10],flush=True)
-assert 'Nepal Browser native video' in sessions and re.search('state=(?:PLAYING|3)',sessions,re.I)
-print('PASS local native playback',flush=True)
-for i in range(2):
- adb('shell','input','keyevent','KEYCODE_BACK')
- time.sleep(1)
- if 'sample.mp4' in screen():break
-tap('Options for sample.mp4')
-tap('Details')
-assert any('video/mp4' in x for x in screen())
-tap('OK')
-tap('Options for sample.mp4')
-tap('Delete file')
-tap('Back')
-assert 'sample.mp4' in screen()
-tap('Options for sample.mp4')
-tap('Delete file')
-tap('Delete file')
-assert 'sample.mp4' not in screen()
-print('PASS details, deletion cancellation and deletion of fixture')
+print('Failed row',screen(),flush=True)
+assert any('404' in t for t in screen()),events
+tap('retry.mp4')
+tap('Retry')
+tap('Retry')
+time.sleep(5)
+print('Unknown size',screen(),flush=True)
+assert any('Size unknown' in t for t in screen())
+tap('Active')
+tap('retry.mp4')
+tap('Cancel download')
+tap('Cancel download')
+time.sleep(2)
+assert 'retry.mp4' not in screen()
+print('PASS 404, retry, no length and cancellation',flush=True)
