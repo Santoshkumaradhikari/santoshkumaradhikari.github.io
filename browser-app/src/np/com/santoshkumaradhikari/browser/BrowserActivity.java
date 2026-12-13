@@ -1448,13 +1448,15 @@ public class BrowserActivity extends Activity {
         boolean library=AccountRoute.LIBRARY.equals(destination);
         String last=tab.priv?"":prefs().getString(youtube?"yt_account_app":"google_account_app","");
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),packages=new java.util.ArrayList<>();
+        final Intent appHome=library?getPackageManager().getLaunchIntentForPackage(AccountRoute.YOUTUBE):null;
         for(int n=youtube?-1:0;n<BROWSERS.length;n++){
+            if(n<0 && library && appHome==null)continue;
             String pkg=n<0?AccountRoute.YOUTUBE:BROWSERS[n];
             Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(destination)).setPackage(pkg);
-            if(i.resolveActivity(getPackageManager())==null)continue;
+            if(!(n<0 && library) && i.resolveActivity(getPackageManager())==null)continue;
             boolean recent=pkg.equals(last);
             int at=recent?0:packages.size();
-            labels.add(at,(n<0?"YouTube app":BROWSER_NAMES[n])+(recent?" · Last used":""));
+            labels.add(at,(n<0?(library?"YouTube app · Tap You":"YouTube app"):BROWSER_NAMES[n])+(recent?" · Last used":""));
             packages.add(at,pkg);
         }
         String title=library?"Open YouTube Library":youtube?"Continue on YouTube":"Sign in to Google";
@@ -1485,7 +1487,9 @@ public class BrowserActivity extends Activity {
             choice.setText(labels.get(n));
             choice.setOnClickListener(v->{
                 if(cur!=tab || inPip || isFinishing() || isDestroyed()){dlg.dismiss();return;}
-                Intent request=new Intent(Intent.ACTION_VIEW,Uri.parse(destination)).setPackage(pkg);
+                // YouTube can redirect Library web links to Chrome. Launch the app directly.
+                Intent request=library && AccountRoute.YOUTUBE.equals(pkg) ? new Intent(appHome)
+                    : new Intent(Intent.ACTION_VIEW,Uri.parse(destination)).setPackage(pkg);
                 if(!AccountRoute.YOUTUBE.equals(pkg)){
                     Bundle extra=new Bundle();
                     extra.putBinder("android.support.customtabs.extra.SESSION",null);
