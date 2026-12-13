@@ -35,6 +35,19 @@ public final class PipPlaybackChecks {
         check(!state.shouldKeepRendererImportant(tab, true, false, false));
         check(!state.shouldKeepRendererImportant(tab, false, true, false));
 
+        PipMediaGesture<Object> gesture = new PipMediaGesture<>();
+        Object first = new Object();
+        Object second = new Object();
+        check(gesture.begin(first, true));
+        check(gesture.owns(first));
+        check(!gesture.begin(first, false));
+        check(gesture.finish(second) == null);
+        check(Boolean.TRUE.equals(gesture.finish(first)));
+        check(!gesture.owns(first));
+        check(gesture.begin(first, false));
+        check(Boolean.FALSE.equals(gesture.clear()));
+        check(gesture.clear() == null);
+
         System.out.println(checks + " PiP lifecycle checks passed");
     }
 }

@@ -86,7 +86,9 @@ public class BrowserActivity extends Activity {
     StyleExtensions extensions;
     String mediaScript;
     Tab pipTab;
+    Tab pipMediaGestureTab;
     final PipPlayback<Tab> pipPlayback = new PipPlayback<>();
+    final PipMediaGesture<Tab> pipMediaGesture = new PipMediaGesture<>();
     Tab mediaTab;                    // tab whose page reported a video or song
     boolean mediaPlaying, mediaVideo, adMasked;
     int mediaW = 16, mediaH = 9;
@@ -152,17 +154,49 @@ public class BrowserActivity extends Activity {
             pipPlayback.prepare(mediaTab, now);
             if (!pipPlayback.entering(mediaTab, now)) return;
             Tab target = mediaTab;
+            allowPipMediaPlayback(target);
             keep(target, true);
             target.web.evaluateJavascript("window.__nbMedia&&__nbMedia.preparePip()", null);
             content.postDelayed(() -> {
                 if (!isDestroyed() && !inPip && tabs.contains(target)
                         && !pipPlayback.entering(target,android.os.SystemClock.elapsedRealtime())) {
                     target.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cancelPrepare()", null);
+                    pipPlayback.cancelEntry();
+                    restorePipMediaPlayback(target);
                     keep(target, target == mediaTab && mediaPlaying && on("bg_play",true));
                     updatePip();
                 }
             }, 3100);
         }
+    }
+
+    void allowPipMediaPlayback(Tab tab) {
+        if (tab == null || tab.web == null) return;
+        if (pipMediaGestureTab != null && pipMediaGestureTab != tab) {
+            restorePipMediaPlayback(pipMediaGestureTab);
+        }
+        WebSettings settings = tab.web.getSettings();
+        if (pipMediaGesture.begin(tab, settings.getMediaPlaybackRequiresUserGesture())) {
+            pipMediaGestureTab = tab;
+            settings.setMediaPlaybackRequiresUserGesture(false);
+        }
+    }
+
+    void restorePipMediaPlayback(Tab tab) {
+        if (tab == null || tab.web == null) return;
+        Boolean required = pipMediaGesture.finish(tab);
+        if (required != null) {
+            tab.web.getSettings().setMediaPlaybackRequiresUserGesture(required.booleanValue());
+            if (pipMediaGestureTab == tab) pipMediaGestureTab = null;
+        }
+    }
+
+    void restorePipMediaPlaybackOnDestroy() {
+        Boolean required = pipMediaGesture.clear();
+        if (required != null && pipMediaGestureTab != null && pipMediaGestureTab.web != null) {
+            pipMediaGestureTab.web.getSettings().setMediaPlaybackRequiresUserGesture(required.booleanValue());
+        }
+        pipMediaGestureTab = null;
     }
 
     void recoverPipPlayback(Tab tab) {
@@ -416,7 +450,10 @@ public class BrowserActivity extends Activity {
         super.onResume();
         if (openingCast) { openingCast = false; updatePip(); }
         refreshDate.run();
-        if (!inPip) pipPlayback.clear();
+        if (!inPip && !pipPlayback.entering(mediaTab, android.os.SystemClock.elapsedRealtime())) {
+            pipPlayback.clear();
+            restorePipMediaPlayback(pipMediaGestureTab);
+        }
         closeGeneration++;
         // On screen for 2 seconds: this start worked (see CrashLog.starting)
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() { public void run() { CrashLog.started(BrowserActivity.this); } }, 2000);
@@ -465,6 +502,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        restorePipMediaPlaybackOnDestroy();
         updates.discard();
         content.removeCallbacks(checkpoint);
         content.removeCallbacks(expirePlayer);
@@ -748,6 +786,7 @@ public class BrowserActivity extends Activity {
     void closeTab(Tab t) {
         int i = tabs.indexOf(t);
         if (i < 0) return;
+        if (t == pipMediaGestureTab) restorePipMediaPlayback(t);
         detachPlayer(t);
         tabs.remove(i);
         scheduleCheckpoint();
@@ -807,6 +846,7 @@ public class BrowserActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setMediaPlaybackRequiresUserGesture(on("no_autoplay", true));
+        if (pipMediaGesture.owns(t)) s.setMediaPlaybackRequiresUserGesture(false);
         s.setGeolocationEnabled(false);
         s.setSaveFormData(false);
         s.setAllowFileAccess(false);
@@ -1303,12 +1343,15 @@ public class BrowserActivity extends Activity {
             preparePip();
             if (Build.VERSION.SDK_INT >= 26) {
                 boolean entered = enterPictureInPictureMode(pipParams());
-                if (!entered) pipPlayback.cancelEntry();
+                if (!entered) {
+                    pipPlayback.cancelEntry();
+                    restorePipMediaPlayback(mediaTab);
+                }
                 return entered;
             }
             enterPictureInPictureMode();
             return true;
-        } catch (Exception e) { pipPlayback.cancelEntry(); return false; }
+        } catch (Exception e) { pipPlayback.cancelEntry(); restorePipMediaPlayback(mediaTab); return false; }
     }
 
     /** Shape of the floating window (the video's own shape, within Android's limits) and its buttons. */
@@ -2517,6 +2560,7 @@ public class BrowserActivity extends Activity {
         if (pip) {
             closeGeneration++;
             pipTab = customView != null ? fullTab : cur;
+            if (pipTab == mediaTab && mediaVideo) allowPipMediaPlayback(pipTab);
             leftPipAt = 0;
             if (customView != null) { customView.setScaleX(1f); customView.setScaleY(1f); }
             if (toolsOverlay != null) toolsOverlay.setVisibility(View.GONE);
@@ -2539,6 +2583,7 @@ public class BrowserActivity extends Activity {
             }
         } else {
             leftPipAt = System.currentTimeMillis();
+            restorePipMediaPlayback(pipMediaGestureTab);
             if (customView != null) showFitButton();
             bar.setVisibility(View.VISIBLE);
             updateDlFab();

@@ -36,7 +36,7 @@ From the repository root, run `node browser-app/tests/test-media.cjs` for the si
 Compile the app sources with JDK 17 and android.jar as above. Compile tests/Checks.java separately with
 those compiled classes, engine.jar, org.json 20240303 and android.jar on the classpath, in that order.
 Run `np.com.santoshkumaradhikari.browser.Checks browser/reading-style.zip` with the test classes included.
-These checks cover media state, URL policy and style imports. Verify Android lifecycle transitions on a device.
+These checks cover media state, URL policy and style imports. `verify-release.sh` also runs the standalone PiP lifecycle and media-gesture restoration checks. Verify Android lifecycle transitions on a device.
 
 ## Verify build 46
 
