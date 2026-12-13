@@ -104,6 +104,25 @@
     });
     return items[0] || null;
   }
+  var transfer=null;
+  function youtubeTransfer() {
+    transfer=null;
+    var m=best();
+    if (!youtube() || window.location.pathname!=='/watch' || !mainPlayer(m) || !active(m) ||
+        m.mediaKeys || m.srcObject || m.error || m.seeking || !isFinite(m.duration) || !(m.duration>0) ||
+        m.closest(adSelector) || adMedia===m || !/^https:\/\/[a-z0-9-]+\.googlevideo\.com\/videoplayback\?/.test(m.currentSrc)) return '';
+    var root=m.closest('#movie_player, #player-container-id, ytm-player');
+    if(!root.querySelectorAll || root.querySelectorAll('video').length!==1) return '';
+    transfer={media:m,src:m.currentSrc};
+    return JSON.stringify([m.currentSrc,Math.floor(m.currentTime*1000)]);
+  }
+  function returnTransfer(ms,resume) {
+    var old=transfer; transfer=null;
+    if(!old || old.media!==best() || old.src!==old.media.currentSrc || !document.contains(old.media) ||
+       old.media.ended || old.media.error || old.media.closest(adSelector) || !old.media.paused) return;
+    if(ms>=0 && ms<old.media.duration*1000) old.media.currentTime=ms/1000;
+    if(resume) play();
+  }
   function direct() {
     var m=best(), u=video(m) && (m.currentSrc || m.src);
     return u && !m.mediaKeys && /^https:\/\/[^?#]+\.(mp4|webm|m4v|m3u8)(\?[^#]*)?$/i.test(u) ? u : '';
@@ -710,7 +729,7 @@
   }
   window.__nbMedia = {
     restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
-    direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

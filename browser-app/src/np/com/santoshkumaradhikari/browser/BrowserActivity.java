@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.24";
+    public static final String VERSION = "1.9.0-beta.25";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -2637,6 +2637,7 @@ public class BrowserActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         if (req == 43) {
             nativeOpen = false;
+            returnYoutube(data);
             updatePip();
             return;
         }
@@ -3162,6 +3163,43 @@ public class BrowserActivity extends Activity {
         });
     }
 
+    private Tab ytOwner;
+    private String ytDoc, ytAddress;
+    void tryYoutubeNative(){
+        Tab t=cur;
+        if(t==null || t.priv || t.home || nativeOpen || inPip || t!=mediaTab) return;
+        String address=t.web.getUrl(), doc=t.mediaId;
+        if(doc==null || SponsorSegments.video(address)==null) return;
+        hidePanel();
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.youtubeTransfer()",value->{
+            if(isFinishing() || isDestroyed() || t!=cur || t.priv || t!=mediaTab || inPip || nativeOpen ||
+                !doc.equals(t.mediaId) || !address.equals(t.web.getUrl())) return;
+            try {
+                org.json.JSONArray data=new org.json.JSONArray(Extras.unjson(value));
+                String src=data.getString(0);
+                long ms=data.getLong(1);
+                if(MediaPolicy.youtubeProgressive(src) && ms>=0 && ms<Integer.MAX_VALUE && mediaPlaying){
+                    ytOwner=t; ytDoc=doc; ytAddress=address;
+                    startPlayer(src,ms,true);
+                    return;
+                }
+            }catch(org.json.JSONException | RuntimeException invalid){}
+            toast("No compatible direct stream. Staying in the web player.");
+        });
+    }
+    void returnYoutube(Intent result) {
+        Tab t=ytOwner;
+        ytOwner=null;
+        String doc=ytDoc,address=ytAddress;
+        ytDoc=ytAddress=null;
+        if(t==null || t!=cur || t.priv || !doc.equals(t.mediaId) || !address.equals(t.web.getUrl()) ||
+           result==null || isFinishing() || isDestroyed()) return;
+        long ms=result.getLongExtra("ms",-1);
+        boolean resume=result.getBooleanExtra("retry",false) && screenOn() && !lockedScreen() && !inCall()
+            && (mediaTab==null || mediaTab==t);
+        t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.returnTransfer("+ms+","+resume+")",null);
+    }
+
     void playerHandoff(boolean youtube) {
         Tab t=cur;
         if(t==null || t.priv || t.home || nativeOpen || inPip || t.host==null) return;
@@ -3199,15 +3237,19 @@ public class BrowserActivity extends Activity {
 
     void startNative(String source,long ms) {
         if (nativeOpen || inPip || cur==null || cur.priv || !MediaPolicy.directStream(source)) return;
+        startPlayer(source,ms,false);
+    }
+    private void startPlayer(String source,long ms,boolean youtube) {
         nativeOpen=true;
         if (mediaTab!=null) mediaCmd("stop");
         updatePip();
         try {
             startActivityForResult(new Intent(this,NativePlayback.class)
-                .putExtra("source",source).putExtra("position",ms),43);
+                .putExtra("source",source).putExtra("position",ms).putExtra("youtube",youtube),43);
         } catch (RuntimeException e) {
             nativeOpen=false;
             updatePip();
+            returnYoutube(new Intent().putExtra("retry",true));
             toast("Native player unavailable. Continue on the page.");
         }
     }
@@ -3278,6 +3320,7 @@ public class BrowserActivity extends Activity {
             return;
         }
         if ("playhere".equals(a)) { playerHandoff(false); return; }
+        if ("ytnative".equals(a)) { tryYoutubeNative(); return; }
         if ("openyoutube".equals(a)) { playerHandoff(true); return; }
         if ("nativevideo".equals(a)) {
             Tab owner=cur;

@@ -26,6 +26,30 @@ final class MediaPolicy {
         return 1f;
     }
 
+    // Only a complete, already playable progressive rendition. Never resolve a watch URL.
+    static boolean youtubeProgressive(String value) {
+        if(value==null || value.length()>8192) return false;
+        try {
+            URI u=URI.create(value);
+            if(!"https".equals(u.getScheme()) || u.getRawUserInfo()!=null || u.getPort()!=-1 ||
+                u.getRawFragment()!=null || !"/videoplayback".equals(u.getRawPath()) ||
+                u.getHost()==null || !u.getHost().matches("[a-z0-9-]+\\.googlevideo\\.com") ||
+                u.getRawQuery()==null) return false;
+            boolean muxed=false;
+            for(String pair:u.getRawQuery().split("&")){
+                int eq=pair.indexOf('=');
+                if(eq<1) return false;
+                String key=pair.substring(0,eq);
+                if(!key.matches("[a-zA-Z0-9_-]+") || "range".equals(key) || "sq".equals(key)) return false;
+                if("itag".equals(key)){
+                    if(muxed || !(pair.equals("itag=18") || pair.equals("itag=22"))) return false;
+                    muxed=true;
+                }
+            }
+            return muxed;
+        }catch(IllegalArgumentException invalid){return false;}
+    }
+
     static boolean directStream(String value) {
         if (value == null || value.length() > 8192) return false;
         try {

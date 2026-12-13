@@ -28,7 +28,14 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private SimpleExoPlayer player;
     private MediaSession session;
     private float aspect=16f/9, scale=1;
-    private boolean crop, pip, failed, moved;
+    private boolean crop, pip, failed, moved, youtube, rendered;
+    private final Runnable startupTimeout=()->{if(!rendered && !isDestroyed() && !isFinishing()) failure();};
+    @Override public void finish(){
+        if(youtube) setResult(RESULT_OK,new android.content.Intent()
+            .putExtra("ms",rendered? (long)getCurrentPosition():-1L)
+            .putExtra("retry",failed && !pip && !rendered));
+        super.finish();
+    }
     private Button fit, rate;
     private int rateIndex=1;
     private final float[] rates={.75f,1f,1.25f,1.5f,2f};
@@ -38,6 +45,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         super.onCreate(state);
         String url=getIntent().getStringExtra("source");
         long downloadId=getIntent().getLongExtra("downloadId",-1);
+        youtube=getIntent().getBooleanExtra("youtube",false);
         Uri downloaded=null;
         if(downloadId>=0){
             try{
@@ -45,7 +53,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 downloaded=dm.getUriForDownloadedFile(downloadId);
                 if(downloaded==null || !"content".equals(downloaded.getScheme()))throw new IllegalStateException();
             }catch(RuntimeException unavailable){failure();return;}
-        }else if (!MediaPolicy.directStream(url)) { finish(); return; }
+        }else if (youtube ? !MediaPolicy.youtubeProgressive(url) : !MediaPolicy.directStream(url)) { finish(); return; }
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         root=new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -68,6 +76,8 @@ public final class NativePlayback extends Activity implements MediaController.Me
             button(row,"PiP",v->enterVideoPip());
         if (Shields.prefs(this).getBoolean("cast_controls",false))
             button(row,"Cast",v->{openingCast=true; refreshPip(); ScreenCast.show(this);});
+        button(row,"−10s",v->seekTo(getCurrentPosition()-10000));
+        button(row,"+10s",v->seekTo((int)Math.min(getDuration()>0?getDuration():Integer.MAX_VALUE,(long)getCurrentPosition()+10000)));
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
         ScaleGestureDetector pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             @Override public boolean onScale(ScaleGestureDetector d){
@@ -105,6 +115,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
             session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
             session.setActive(true);
             player.addVideoListener(new VideoListener(){
+                @Override public void onRenderedFirstFrame(){ rendered=true; root.removeCallbacks(startupTimeout); }
                 @Override public void onVideoSizeChanged(int width,int height,int rotation,float ratio){
                     if(width>0 && height>0 && ratio>0) {
                         aspect=width*ratio/height;
@@ -152,6 +163,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 ? new HlsMediaSource.Factory(http).createMediaSource(uri)
                 : new ProgressiveMediaSource.Factory(http).createMediaSource(uri);
             }
+            if(youtube) root.postDelayed(startupTimeout,12000);
             player.prepare(source);
             long pos=state!=null?state.getLong("pos"):getIntent().getLongExtra("position",0);
             if(pos>0 && !(source instanceof HlsMediaSource)) player.seekTo(pos);
@@ -256,7 +268,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         super.onStop();
     }
     @Override protected void onDestroy(){
-        if(root!=null) root.removeCallbacks(hide);
+        if(root!=null) { root.removeCallbacks(hide); root.removeCallbacks(startupTimeout); }
         if(controls!=null) controls.hide();
         if(session!=null){session.release();session=null;}
         if(player!=null){player.release();player=null;}

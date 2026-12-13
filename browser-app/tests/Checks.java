@@ -216,6 +216,14 @@ class Checks {
         check("https://www.youtube.com/watch?v=abcdefghijk&t=48s".equals(MediaPolicy.youtubeLink("https://m.youtube.com/watch?v=abcdefghijk&list=secret",48999)));
         check(MediaPolicy.youtubeLink("https://m.youtube.com.example.org/watch?v=abcdefghijk",123)==null);
         check(MediaPolicy.youtubeLink("https://m.youtube.com/watch?v=abcdefghijk&v=bbbbbbbbbbb",1000)==null);
+        String progressive="https://rr1---test.googlevideo.com/videoplayback?itag=";
+        check(MediaPolicy.youtubeProgressive(progressive+"18&mime=video%2Fmp4"));
+        check(MediaPolicy.youtubeProgressive(progressive+"22"));
+        for(String bad:new String[]{"137","140","18&itag=22","18&range=0-10","18&sq=1","18#bad","18&%69tag=22"})
+            check(!MediaPolicy.youtubeProgressive(progressive+bad));
+        for(String host:new String[]{"user@x.googlevideo.com","googlevideo.com.fake.com","a.googlevideo.com:8080","evilgooglevideo.com"})
+            check(!MediaPolicy.youtubeProgressive("https://"+host+"/videoplayback?itag=18"));
+        check(!MediaPolicy.directStream(progressive+"18"));
         check(Downloads.video("movie.MP4", null));
         check(Downloads.kind("song.M4A",null).equals("Audio"));
         check(Downloads.kind("x","video/mp4").equals("Videos"));
