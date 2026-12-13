@@ -17,3 +17,9 @@ For other public HTTPS links, Open in another browser displays supported install
 ## Scope
 
 The original direct ExoPlayer path still requires a compatible combined stream. The embedded player is an alternative for watch pages. A successful menu test or player launch alone is insufficient to claim a live video played. Samsung hardware, live ads and 4K require separate checks.
+
+## Build 45 validation
+
+The signed APK matched the 39 payload files from the clean build. 449 Java and ZIP checks, 250 media checks and 16 Shields checks passed. The [Android 15 test](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49098396223) verified native video playback, a visible caption, track menus, native PiP and simulated web playback recovery via Home and the PiP button. The standalone link dialog launched the embedded player for video M7lc1UVf-VE. YouTube returned a sign-in verification prompt when Play was tapped. No live YouTube playback or PiP success was measured. The run failed its final Back assertion, which searched the full activity dump including history.
+
+The [follow-up run](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49099028047) on the same signed APK passed. It verified the embedded player loaded, the Back button returned to the foreground BrowserActivity, and its menu was visible. This test did not play the YouTube video.
