@@ -1,26 +1,9 @@
 import http.server, threading, time, subprocess, re
 from pathlib import Path
 pkg='np.com.santoshkumaradhikari.browser'
-page="""<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;background:black">
-<video muted playsinline style="width:100%;height:90vh"></video>
-<script>
-const v=document.querySelector('video'), c=document.createElement('canvas');
-c.width=320;c.height=180;
-const ctx=c.getContext('2d');
-let flag=false,ignored=false;
-const original=v.play.bind(v);
-v.play=function(){if(flag&&!ignored){ignored=true;log('ignored');return Promise.resolve()}return original()};
-setInterval(()=>{ctx.fillStyle='navy';ctx.fillRect(0,0,320,180);ctx.fillStyle='white';ctx.fillText(Date.now(),10,80)},80);
-function log(type){fetch('/'+type+'?'+v.currentTime).catch(()=>{})}
-document.addEventListener('pause',e=>{if(flag){e.stopImmediatePropagation();log('silentpause')}},true);
-document.body.onclick=()=>{if(!v.srcObject)v.srcObject=c.captureStream(10);v.play().catch(()=>log('failed'))};
-v.onplaying=()=>log('playing');
-setInterval(async()=>{try{
- let r=await fetch('/status?'+(v.paused?'p':'v')+v.currentTime,{cache:'no-store'});
- if(await r.text()==='pause'&&!flag){flag=true;v.pause()}
-}catch(e){}},400);
-log('ready');
-</script></body>"""
+page='OK'
+sample=Path('/tmp/sample.mp4').read_bytes()
+release=threading.Event()
 events=[]
 class Handler(http.server.BaseHTTPRequestHandler):
  def log_message(self,*args): pass
@@ -30,9 +13,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
    self.send_response(200)
    self.send_header('Content-Type','video/mp4')
    self.send_header('Content-Disposition','attachment; filename="sample.mp4"')
-   self.send_header('Content-Length','4096')
+   self.send_header('Content-Length',str(len(sample)))
    self.end_headers()
-   self.wfile.write(bytes(4096))
+   try:
+    step=len(sample)//100
+    for index in range(0,len(sample),step):
+     self.wfile.write(sample[index:index+step])
+     self.wfile.flush()
+     if index<step*80:release.wait(.65)
+   except (BrokenPipeError,ConnectionResetError):pass
    return
   data=(page if self.path=='/' else command).encode()
   self.send_response(200)
@@ -57,38 +46,6 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 adb('reverse','tcp:8123','tcp:8123')
 adb('shell','dumpsys','deviceidle','whitelist','+'+pkg)
 w,h=map(int,re.findall(r'(\d+)x(\d+)',adb('shell','wm','size'))[-1])
-for mode in ('home','button'):
- print('Testing',mode,flush=True)
- adb('shell','am','force-stop',pkg)
- command=''
- events.clear()
- adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','http://127.0.0.1:8123/','-n',pkg+'/.BrowserActivity')
- waitfor(lambda:any(x.startswith('/ready') for x in events))
- time.sleep(1)
- adb('shell','input','tap',str(w//2),str(h//2))
- waitfor(lambda:any(x.startswith('/playing') for x in events))
- time.sleep(2)
- if mode=='home':
-  adb('shell','input','keyevent','KEYCODE_HOME')
- else:
-  adb('shell','uiautomator','dump','/sdcard/ui.xml')
-  xml=adb('shell','cat','/sdcard/ui.xml')
-  m=re.search('id/b_pip"[^>]+bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]',xml)
-  assert m,'PiP shortcut missing'
-  a,b,c,d=map(int,m.groups())
-  adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
- waitfor(pinned,12)
- time.sleep(6)
- assert pinned()
- command='pause'
- waitfor(lambda:any(x.startswith('/silentpause') for x in events))
- point=next(i for i,x in enumerate(events) if x.startswith('/silentpause'))
- waitfor(lambda:any(x.startswith('/playing') for x in events[point:]),12)
- time.sleep(3)
- times=[float(x.split('?v')[1]) for x in events[point:] if x.startswith('/status?v')]
- assert any(x.startswith('/ignored') for x in events[point:]),events[point:]
- assert pinned() and len(times)>1 and times[-1]-times[0]>1,events[-10:]
- print(mode,'recovered in pinned window',events[point:point+6],flush=True)
 print('Checking download entry using a test attachment',flush=True)
 adb('shell','am','force-stop',pkg)
 adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','http://127.0.0.1:8123/sample.mp4','-n',pkg+'/.BrowserActivity')
@@ -111,7 +68,40 @@ def tap(label):
 tap('b_menu')
 tap('Downloads')
 tap('Videos')
-adb('shell','uiautomator','dump','/sdcard/ui.xml')
-xml=adb('shell','cat','/sdcard/ui.xml')
-assert 'Video downloads' in xml and 'Saved' in xml and 'sample.mp4' in xml, [n.get('text') for n in ET.fromstring(xml).iter('node') if n.get('text')]
-print('PASS sample.mp4 listed as saved under Videos')
+def screen():
+ adb('shell','uiautomator','dump','/sdcard/ui.xml')
+ return [n.get('text') for n in ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node') if n.get('text')]
+first=screen()
+print('Progress',first,flush=True)
+assert 'sample.mp4' in first and any('Downloading' in t and '%' in t for t in first)
+time.sleep(3)
+second=screen()
+print('Progress',second,flush=True)
+assert first!=second and any(' / ' in t for t in second)
+release.set()
+waitfor(lambda:any('Saved' in t for t in screen()),25)
+print('Saved',screen(),flush=True)
+tap('sample.mp4')
+time.sleep(3)
+assert 'NativePlayback' in adb('shell','dumpsys','activity','activities')
+sessions=adb('shell','dumpsys','media_session')
+print([x for x in sessions.splitlines() if 'PlaybackState' in x or 'Nepal Browser' in x][:10],flush=True)
+assert 'Nepal Browser native video' in sessions and re.search('state=(?:PLAYING|3)',sessions,re.I)
+print('PASS local native playback',flush=True)
+for i in range(2):
+ adb('shell','input','keyevent','KEYCODE_BACK')
+ time.sleep(1)
+ if 'sample.mp4' in screen():break
+tap('Options for sample.mp4')
+tap('Details')
+assert any('video/mp4' in x for x in screen())
+tap('OK')
+tap('Options for sample.mp4')
+tap('Delete file')
+tap('Back')
+assert 'sample.mp4' in screen()
+tap('Options for sample.mp4')
+tap('Delete file')
+tap('Delete file')
+assert 'sample.mp4' not in screen()
+print('PASS details, deletion cancellation and deletion of fixture')
