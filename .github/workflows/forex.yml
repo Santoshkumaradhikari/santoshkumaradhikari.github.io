@@ -1,0 +1,39 @@
+name: Daily exchange rates (NRB)
+
+# Nepal Rastra Bank's rates for the Nepali Patro and the Radio Patro morning notification.
+# Runs at about 06:05, 09:05 and 12:05 Nepal time, because NRB publishes the day's rates in the morning.
+on:
+  schedule:
+    - cron: "20 0 * * *"
+    - cron: "20 3 * * *"
+    - cron: "20 6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/refresh-forex.py, .github/workflows/forex.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: forex
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get today's rates from Nepal Rastra Bank
+        run: python3 scripts/refresh-forex.py
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add patro/forex.json
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -m "Auto: NRB exchange rates ($(date -u +%Y-%m-%d))"
+          for i in 1 2 3; do git pull --rebase origin main && git push && break; sleep 10; done
