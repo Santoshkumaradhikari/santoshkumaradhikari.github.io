@@ -15,3 +15,10 @@ Open Menu → Downloads in a regular tab. The library lists this app's Android D
 ## Checks
 
 The regression suite covers classification, progress, unknown lengths, transfer estimates and error messages. Physical-device results may vary with Android version, media codecs and network conditions.
+
+The signed build passed 398 Java checks, 228 media checks and 16 Shields panel checks. A clean rebuild matched all 39 APK payload entries. All 41 archived APK hashes were checked.
+
+- [Android 15 transfer and playback test](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49049462817) observed 19%, 25% and Saved for a generated 3.1 MiB MP4. The in-app media session entered PLAYING. The test opened Details, backed out of deletion and then deleted the test file.
+- [Android 15 retry test](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49049359912) exercised HTTP 404, retry, a chunked response without a total size, filtering active items and cancellation.
+
+These were controlled emulator tests. They do not establish transfer speed accuracy on a mobile network or playback of every format.
