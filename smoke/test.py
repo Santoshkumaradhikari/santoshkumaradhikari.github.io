@@ -7,7 +7,9 @@ page="""<!doctype html><meta name=viewport content="width=device-width"><body st
 const v=document.querySelector('video'), c=document.createElement('canvas');
 c.width=320;c.height=180;
 const ctx=c.getContext('2d');
-let flag=false;
+let flag=false,ignored=false;
+const original=v.play.bind(v);
+v.play=function(){if(flag&&!ignored){ignored=true;log('ignored');return Promise.resolve()}return original()};
 setInterval(()=>{ctx.fillStyle='navy';ctx.fillRect(0,0,320,180);ctx.fillStyle='white';ctx.fillText(Date.now(),10,80)},80);
 function log(type){fetch('/'+type+'?'+v.currentTime).catch(()=>{})}
 document.addEventListener('pause',e=>{if(flag){e.stopImmediatePropagation();log('silentpause')}},true);
@@ -24,6 +26,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
  def log_message(self,*args): pass
  def do_GET(self):
   events.append(self.path)
+  if self.path=='/sample.mp4':
+   self.send_response(200)
+   self.send_header('Content-Type','video/mp4')
+   self.send_header('Content-Disposition','attachment; filename="sample.mp4"')
+   self.send_header('Content-Length','4096')
+   self.end_headers()
+   self.wfile.write(bytes(4096))
+   return
   data=(page if self.path=='/' else command).encode()
   self.send_response(200)
   self.send_header('Content-Type','text/html')
@@ -76,5 +86,32 @@ for mode in ('home','button'):
  waitfor(lambda:any(x.startswith('/playing') for x in events[point:]),12)
  time.sleep(3)
  times=[float(x.split('?v')[1]) for x in events[point:] if x.startswith('/status?v')]
+ assert any(x.startswith('/ignored') for x in events[point:]),events[point:]
  assert pinned() and len(times)>1 and times[-1]-times[0]>1,events[-10:]
  print(mode,'recovered in pinned window',events[point:point+6],flush=True)
+print('Checking download entry using a test attachment',flush=True)
+adb('shell','am','force-stop',pkg)
+adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','http://127.0.0.1:8123/sample.mp4','-n',pkg+'/.BrowserActivity')
+time.sleep(7)
+import xml.etree.ElementTree as ET
+def tap(label):
+ for n in range(3):
+  adb('shell','uiautomator','dump','/sdcard/ui.xml')
+  nodes=list(ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node'))
+  for node in nodes:
+   data=node.attrib
+   if data.get('resource-id','').endswith('/'+label) or label.lower() in [data.get(k,'').lower() for k in ('text','content-desc')]:
+    l,t,r,b=map(int,re.findall('[0-9]+',data['bounds']))
+    if r>l and b>t:
+     adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
+     time.sleep(1)
+     return
+  time.sleep(1)
+ raise AssertionError((label,[x.get('text') for x in nodes if x.get('text')][:30],events[-4:]))
+tap('b_menu')
+tap('Downloads')
+tap('Videos')
+adb('shell','uiautomator','dump','/sdcard/ui.xml')
+xml=adb('shell','cat','/sdcard/ui.xml')
+assert 'Video downloads' in xml and 'Saved' in xml and 'sample.mp4' in xml, [n.get('text') for n in ET.fromstring(xml).iter('node') if n.get('text')]
+print('PASS sample.mp4 listed as saved under Videos')
