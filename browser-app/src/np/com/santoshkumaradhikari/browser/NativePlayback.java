@@ -120,6 +120,16 @@ public final class NativePlayback extends Activity implements MediaController.Me
         tools.addView(row);
         root.addView(tools,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         button(row,"Back",v->finish());
+        button(row,"Tracks",v->{
+            if(player==null || pip || isFinishing()) return;
+            controls.hide();
+            tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Video tracks")
+                .setItems(new String[]{"Quality","Audio","Subtitles (CC)"},(d,i)->{
+                    if(i==0) tracks(C.TRACK_TYPE_VIDEO,"Quality");
+                    else if(i==1) tracks(C.TRACK_TYPE_AUDIO,"Audio");
+                    else tracks(C.TRACK_TYPE_TEXT,"Subtitles");
+                }).setNegativeButton("Cancel",null).show();
+        });
         fit=button(row,"Fit",v->{ crop=scale==1 && !crop; scale=1; size(); });
         rate=button(row,"1×",v->{
             if(player==null) return;
@@ -131,9 +141,6 @@ public final class NativePlayback extends Activity implements MediaController.Me
             button(row,"PiP",v->enterVideoPip());
         if (Shields.prefs(this).getBoolean("cast_controls",false))
             button(row,"Cast",v->{openingCast=true; refreshPip(); ScreenCast.show(this);});
-        button(row,"Quality",v->tracks(C.TRACK_TYPE_VIDEO,"Quality"));
-        button(row,"Audio",v->tracks(C.TRACK_TYPE_AUDIO,"Audio"));
-        button(row,"CC",v->tracks(C.TRACK_TYPE_TEXT,"Subtitles"));
         button(row,"−10s",v->seekTo(getCurrentPosition()-10000));
         button(row,"+10s",v->seekTo((int)Math.min(getDuration()>0?getDuration():Integer.MAX_VALUE,(long)getCurrentPosition()+10000)));
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
