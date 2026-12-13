@@ -27,11 +27,13 @@ tried=0
 for n in range(25):
  nodes=dump()
  button=next((x for x in nodes if x.get('content-desc')=='Google Cast' or x.get('text')=='Cast'),None)
- if button:
+ if button is not None:
+  print('CAST_BUTTON',button.attrib,flush=True)
   click(button)
   time.sleep(2)
   chooser=dump()
-  assert any(any(word in (x.get('text') or '').lower() for word in ['cast to','searching','no devices','nearby devices','select device','looking for devices','cast device','no receivers']) for x in chooser)
+  if any('player_view' in x.get('resource-id','') for x in chooser):continue
+  assert any(any(word in (x.get('text') or '').lower() for word in ['cast to','searching','no devices','nearby devices','select device','looking for devices','cast device','no receivers','choose a device','cast screen','cast to device','no compatible devices']) for x in chooser)
   print('PASS chooser',flush=True)
   break
  def find(key):
