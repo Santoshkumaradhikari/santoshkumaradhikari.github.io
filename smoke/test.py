@@ -13,7 +13,7 @@ def click(x):
  adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
 def dump():
  nodes=ui()
- print('SCREEN',[(n.get('text') or n.get('content-desc') or n.get('resource-id','').split('/')[-1])[:55] for n in nodes if n.get('text') or n.get('content-desc') or n.get('resource-id')][:25],flush=True)
+ print('SCREEN',[(n.get('text') or n.get('content-desc') or n.get('resource-id','').split('/')[-1])[:55] for n in nodes if n.get('text') or n.get('content-desc') or n.get('resource-id')][:40],flush=True)
  return nodes
 adb('reverse','tcp:8214','tcp:8214')
 print('STREAM_TEST',flush=True)
@@ -23,7 +23,8 @@ dump()
 url='cloudstreamplayer://'+quote('http://127.0.0.1:8214/sample.mp4',safe='')+'?name=Test'
 print(adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d',url,'-n',pkg+'/com.lagradost.cloudstream3.ui.account.AccountSelectActivity2'),flush=True)
 time.sleep(8)
-for n in range(7):
+tried=0
+for n in range(25):
  nodes=dump()
  button=next((x for x in nodes if x.get('content-desc')=='Google Cast' or x.get('text')=='Cast'),None)
  if button:
@@ -33,11 +34,18 @@ for n in range(7):
   assert any(any(word in (x.get('text') or '').lower() for word in ['cast to','searching','no devices','nearby devices','select device','looking for devices','cast device','no receivers']) for x in chooser)
   print('PASS chooser',flush=True)
   break
- skip=next((x for x in nodes if x.get('text','').lower() in ['skip','wait','next','done','ok','continue','start watching','allow','close']),None)
- if skip is not None:click(skip)
+ def find(key):
+  return next((x for x in nodes if x.get('resource-id','').endswith('/'+key) or x.get('text','').lower()==key),None)
+ hit=next((find(k) for k in ['skip_btt','wait','next_btt','allow','ok','skip','continue','close','start watching','only this time'] if find(k) is not None),None)
+ if hit is not None:click(hit)
+ elif tried%4==0:
+  print('REOPEN',adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d',url,'-n',pkg+'/com.lagradost.cloudstream3.ui.account.AccountSelectActivity2'),flush=True)
+  tried+=1
+  time.sleep(2)
  else:
+  tried+=1
   dims=adb('shell','wm','size')
   w,h=map(int,re.findall(r'(\d+)x(\d+)',dims)[-1])
-  adb('shell','input','tap',str(max(w,h)//2),str(min(w,h)//2))
+  adb('shell','input','tap',str(max(w,h)//3),str(min(w,h)//2))
  time.sleep(.35)
 else:raise AssertionError('Cast button not seen')
