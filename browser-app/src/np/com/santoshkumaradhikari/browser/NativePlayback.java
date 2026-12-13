@@ -37,7 +37,15 @@ public final class NativePlayback extends Activity implements MediaController.Me
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         String url=getIntent().getStringExtra("source");
-        if (!MediaPolicy.directStream(url)) { finish(); return; }
+        long downloadId=getIntent().getLongExtra("downloadId",-1);
+        Uri downloaded=null;
+        if(downloadId>=0){
+            try{
+                android.app.DownloadManager dm=(android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE);
+                downloaded=dm.getUriForDownloadedFile(downloadId);
+                if(downloaded==null || !"content".equals(downloaded.getScheme()))throw new IllegalStateException();
+            }catch(RuntimeException unavailable){failure();return;}
+        }else if (!MediaPolicy.directStream(url)) { finish(); return; }
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
         root=new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -118,6 +126,11 @@ public final class NativePlayback extends Activity implements MediaController.Me
                     if(status==Player.STATE_ENDED) reveal();
                 }
             });
+            MediaSource source;
+            if(downloaded!=null){
+                DataSource.Factory local=()->new ContentDataSource(getApplicationContext());
+                source=new ProgressiveMediaSource.Factory(local).createMediaSource(downloaded);
+            } else {
             Uri uri=Uri.parse(url);
             DefaultHttpDataSourceFactory upstream=new DefaultHttpDataSourceFactory("NepalBrowser/"+BrowserActivity.VERSION);
             String site=SiteDomains.canonical(uri.getHost());
@@ -136,9 +149,10 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 public void addTransferListener(TransferListener l){inner.addTransferListener(l);}
                 public void close()throws java.io.IOException{inner.close();}
             };
-            MediaSource source=uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".m3u8")
+            source=uri.getPath().toLowerCase(java.util.Locale.ROOT).endsWith(".m3u8")
                 ? new HlsMediaSource.Factory(http).createMediaSource(uri)
                 : new ProgressiveMediaSource.Factory(http).createMediaSource(uri);
+            }
             player.prepare(source);
             long pos=state!=null?state.getLong("pos"):getIntent().getLongExtra("position",0);
             if(pos>0 && !(source instanceof HlsMediaSource)) player.seekTo(pos);
@@ -160,7 +174,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private void failure(){
         if(failed || isFinishing()) return;
         failed=true;
-        Toast.makeText(this,"Native playback unavailable. Continue in the web player.",Toast.LENGTH_LONG).show();
+        Toast.makeText(this,getIntent().hasExtra("downloadId")?"Cannot play this file. Try Open with in Downloads.":"Native playback unavailable. Continue in the web player.",Toast.LENGTH_LONG).show();
         finish();
     }
 
@@ -195,7 +209,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         super.onPictureInPictureModeChanged(value,c);
         pip=value;
         if(pip) {controls.hide();hide.run();} else reveal();
-        size();
+        if(root!=null)size();
     }
     @Override protected void onSaveInstanceState(Bundle b){
         b.putLong("pos",getCurrentPosition()); b.putBoolean("play",isPlaying()); super.onSaveInstanceState(b);

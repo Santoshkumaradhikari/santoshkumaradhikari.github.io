@@ -214,6 +214,18 @@ class Checks {
         for(String[] list:Shields.LISTS) if(list[0].equals("braveregional")) regional=Shields.tier(list)==Shields.PRO;
         check(regional);
         check(Downloads.video("movie.MP4", null));
+        check(Downloads.kind("song.M4A",null).equals("Audio"));
+        check(Downloads.kind("x","video/mp4").equals("Videos"));
+        check(Downloads.kind("x","image/jpeg").equals("Images"));
+        check(Downloads.kind("notes.pdf",null).equals("Files"));
+        check(Downloads.percent(-1,100)==-1 && Downloads.percent(100,0)==-1);
+        check(Downloads.percent(12,10)==100);
+        check(Downloads.bytes(1048576).equals("1.0 MiB"));
+        check(Downloads.bytes(-1).equals("Size unknown"));
+        check(Downloads.eta(0,1800,20).contains("1m 30s"));
+        check(Downloads.eta(0,-1,20).isEmpty() && Downloads.eta(0,100,0).isEmpty());
+        check(Downloads.reason(16,404).equals("HTTP 404"));
+        check(Downloads.reason(4,2).equals("Waiting for network"));
         check(Downloads.video("file", "video/webm"));
         check(!Downloads.video("movie.mp4.exe","application/octet-stream"));
         check(Downloads.status(2,501,1000).equals("Downloading 50%"));

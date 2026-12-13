@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.22";
+    public static final String VERSION = "1.9.0-beta.23";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -3334,7 +3334,13 @@ public class BrowserActivity extends Activity {
             }
         }
         else if ("downloads".equals(a)) {
-            Downloads.show(this,false);
+            if(cur!=null && cur.priv){toast("Open a regular tab to see downloads");return;}
+            if(nativeOpen || inPip)return;
+            nativeOpen=true;
+            if(mediaTab!=null)mediaCmd("pause");
+            updatePip();
+            try { startActivityForResult(new Intent(this,DownloadLibrary.class),43); }
+            catch(RuntimeException e){nativeOpen=false;updatePip();toast("Downloads unavailable");}
         }
         else if ("exit".equals(a)) {
             saveSession();

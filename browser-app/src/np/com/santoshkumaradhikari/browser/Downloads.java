@@ -1,18 +1,24 @@
 package np.com.santoshkumaradhikari.browser;
 
-import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.content.Intent;
-import android.database.Cursor;
-import android.net.Uri;
-import java.util.ArrayList;
 import java.util.Locale;
 
-/** Read only this app's DownloadManager rows. Never persist URLs or grant a file path. */
+/** Transfer display policy. Unknown sizes must not show a fabricated percentage. */
 final class Downloads {
     static boolean video(String title, String type) {
         return (type != null && type.toLowerCase(Locale.ROOT).startsWith("video/"))
             || title.toLowerCase(Locale.ROOT).matches(".*[.](mp4|m4v|mkv|webm|mov|avi|3gp|mpeg|mpg|ogv|ts)");
+    }
+    static String kind(String title,String type) {
+        if(video(title,type)) return "Videos";
+        String t=type==null?"":type.toLowerCase(Locale.ROOT);
+        String s=title.toLowerCase(Locale.ROOT);
+        if(t.startsWith("audio/") || s.matches(".*[.](mp3|m4a|wav|ogg|flac|aac|opus)")) return "Audio";
+        if(t.startsWith("image/") || s.matches(".*[.](png|jpe?g|gif|webp|avif|heic)")) return "Images";
+        return "Files";
+    }
+    static int percent(long done,long total) {
+        return total<=0 || done<0 ? -1 : (int)Math.min(100,100.0*done/total);
     }
     static String status(int state, long done, long size) {
         switch (state) {
@@ -20,60 +26,42 @@ final class Downloads {
             case DownloadManager.STATUS_FAILED: return "Failed";
             case DownloadManager.STATUS_PAUSED: return "Waiting";
             case DownloadManager.STATUS_RUNNING:
-                return size > 0 && done >= 0 ? "Downloading " + Math.min(100L,(long)(100.0*done/size)) + "%" : "Downloading";
+                int p=percent(done,size);
+                return p<0?"Downloading":"Downloading "+p+"%";
             default: return "Queued";
         }
     }
-
-    static void show(BrowserActivity a, boolean videos) {
-        if (a.cur != null && a.cur.priv) { a.toast("Switch to a regular tab to see downloads"); return; }
-        DownloadManager manager=(DownloadManager)a.getSystemService(android.content.Context.DOWNLOAD_SERVICE);
-        ArrayList<String> rows=new ArrayList<>();
-        ArrayList<Long> ids=new ArrayList<>();
-        new Thread(() -> {
-            boolean failed=false;
-            try (Cursor c=manager.query(new DownloadManager.Query())) {
-                if(c==null) throw new IllegalStateException();
-                int id=c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID);
-                int title=c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE);
-                int mime=c.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE);
-                int state=c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS);
-                int done=c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR);
-                int size=c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES);
-                while(rows.size()<200 && c.moveToNext()) {
-                    String name=c.getString(title);
-                    if(name==null || name.isEmpty()) name="Untitled";
-                    boolean movie=video(name,c.getString(mime));
-                    if(videos && !movie) continue;
-                    int s=c.getInt(state);
-                    ids.add(s==DownloadManager.STATUS_SUCCESSFUL ? c.getLong(id) : -1L);
-                    rows.add((movie?"Video · ":"")+status(s,c.getLong(done),c.getLong(size))+" · "+name);
-                }
-            } catch (RuntimeException e) { failed=true; }
-            final boolean error=failed;
-            a.runOnUiThread(() -> {
-                if (a.isFinishing() || a.isDestroyed() || !a.visibleNow || a.inPip || (a.cur!=null && a.cur.priv)) return;
-                AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(videos?"Video downloads":"Browser downloads")
-                    .setNegativeButton(videos?"All files":"Videos",(d,i)->show(a,!videos))
-                    .setNeutralButton("Refresh",(d,i)->show(a,videos))
-                    .setPositiveButton("Android files",(d,i)->{
-                        try { a.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
-                        catch(RuntimeException e) { a.toast("No downloads app found"); }
-                    });
-                if(error || rows.isEmpty()) b.setMessage(error?"Unable to read Android downloads.":"No matching downloads yet.");
-                else b.setItems(rows.toArray(new String[0]),(d,i)->{
-                    long key=ids.get(i);
-                    if(key<0) { a.toast("Only saved downloads can be opened"); return; }
-                    try {
-                        Uri uri=manager.getUriForDownloadedFile(key);
-                        if(uri==null || !"content".equals(uri.getScheme())) throw new IllegalStateException();
-                        String type=manager.getMimeTypeForDownloadedFile(key);
-                        a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,type==null?"*/*":type)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                    } catch (RuntimeException e) { a.toast("File unavailable or no compatible app"); }
-                });
-                b.show();
-            });
-        },"BrowserDownloads").start();
+    static String bytes(long n) {
+        if(n<0) return "Size unknown";
+        if(n<1024) return n+" B";
+        double value=n;
+        int i=0;
+        String[] units={"B","KiB","MiB","GiB","TiB","PiB","EiB"};
+        while(value>=1024 && i<units.length-1){value/=1024;i++;}
+        return String.format(Locale.ROOT,"%.1f %s",value,units[i]);
+    }
+    static String eta(long done,long total,long rate) {
+        if(rate<=0 || done<0 || total<=done) return "";
+        long sec=(long)Math.ceil((total-done)/(double)rate);
+        return " · ~"+(sec<60?sec+"s":sec<3600?sec/60+"m "+sec%60+"s":sec/3600+"h "+sec%3600/60+"m")+" left";
+    }
+    static String reason(int state,int code) {
+        if(state==DownloadManager.STATUS_PAUSED) {
+            switch(code) {
+                case DownloadManager.PAUSED_QUEUED_FOR_WIFI: return "Waiting for Wi-Fi";
+                case DownloadManager.PAUSED_WAITING_FOR_NETWORK: return "Waiting for network";
+                case DownloadManager.PAUSED_WAITING_TO_RETRY: return "Android will retry";
+                default:return "Waiting";
+            }
+        }
+        if(state!=DownloadManager.STATUS_FAILED) return "";
+        if(code>=400 && code<=599) return "HTTP "+code;
+        switch(code){
+            case DownloadManager.ERROR_INSUFFICIENT_SPACE: return "Storage full";
+            case DownloadManager.ERROR_FILE_ALREADY_EXISTS: return "Name already in use";
+            case DownloadManager.ERROR_DEVICE_NOT_FOUND: return "Storage unavailable";
+            case DownloadManager.ERROR_CANNOT_RESUME: return "Server cannot resume";
+            default:return "Download failed";
+        }
     }
 }
