@@ -20,9 +20,14 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sdkmanager 'system-images;android-35;google_apis;x86_64' 'emulator'
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n nb -k 'system-images;android-35;google_apis;x86_64' -d pixel_6
-          emulator -avd nb -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
-          timeout 240 adb wait-for-device || { tail -25 /tmp/emulator.log; exit 1; }
+          emulator -list-avds
+          test -f "$ANDROID_AVD_HOME/nb.ini" || { find "$HOME" -name nb.ini; exit 1; }
+          adb start-server
+          emulator -avd nb -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > /tmp/emulator.log 2>&1 &
+          timeout 100 adb wait-for-device || { tail -25 /tmp/emulator.log; exit 1; }
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1;do sleep 3;done'
           adb shell input keyevent 82
           adb install -g smoke/test.apk
