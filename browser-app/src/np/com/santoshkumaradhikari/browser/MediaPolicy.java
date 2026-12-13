@@ -9,6 +9,25 @@ final class MediaPolicy {
         return "https://www.youtube.com/watch?v="+id+(ms>=1000 && ms<=Integer.MAX_VALUE ? "&t="+ms/1000+"s" : "");
     }
 
+    static String watchInput(String raw){
+        if(raw==null || raw.length()>4096)return null;
+        String value=raw.trim();
+        if(value.matches("[a-zA-Z0-9_-]{11}"))return "https://www.youtube.com/watch?v="+value;
+        if(SponsorSegments.video(value)!=null)return youtubeLink(value,startTime(value,""));
+        try{
+            URI u=URI.create(value);
+            if(!"https".equals(u.getScheme()) || u.getRawUserInfo()!=null || u.getPort()!=-1)return null;
+            String host=u.getHost(),path=u.getRawPath();
+            if(path==null)return null;
+            if("youtu.be".equals(host) && path.matches("/[a-zA-Z0-9_-]{11}"))path=path.substring(1);
+            else if(("youtube.com".equals(host)||"www.youtube.com".equals(host)||"m.youtube.com".equals(host))
+                    && path.matches("/(shorts|live|embed)/[a-zA-Z0-9_-]{11}"))path=path.substring(path.lastIndexOf('/')+1);
+            else return null;
+            String address="https://www.youtube.com/watch?v="+path+(u.getRawQuery()==null?"":"&"+u.getRawQuery());
+            return youtubeLink(address,startTime(address,""));
+        }catch(IllegalArgumentException bad){return null;}
+    }
+
     static long startTime(String address,String info){
         if(SponsorSegments.video(address)==null) return 0;
         if(info!=null && info.matches("(active|paused|protected|browser),[0-9]{1,10}")){

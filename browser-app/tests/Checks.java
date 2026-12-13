@@ -227,6 +227,15 @@ class Checks {
         check(TrackLabel.describe(3840,2160,15000000,null,null,-1,1).equals("3840 × 2160 · 15000 kbps"));
         check(TrackLabel.describe(-1,-1,-1,"ne","Nepali",2,1).equals("ne · Nepali · 2 ch"));
         check(TrackLabel.describe(-1,-1,-1,"und",null,-1,3).equals("Track 3"));
+        String cleanWatch="https://www.youtube.com/watch?v=abcdefghijk";
+        check(cleanWatch.equals(MediaPolicy.watchInput("abcdefghijk")));
+        check((cleanWatch+"&t=120s").equals(MediaPolicy.watchInput("https://youtu.be/abcdefghijk?si=tracking&t=120")));
+        check(cleanWatch.equals(MediaPolicy.watchInput("https://youtube.com/shorts/abcdefghijk")));
+        check(cleanWatch.equals(MediaPolicy.watchInput("https://m.youtube.com/watch?v=abcdefghijk&list=private")));
+        for(String badLink:new String[]{null,"http://youtu.be/abcdefghijk","https://youtu.be/abcdefghijk?v=abcdefghijk",
+             "https://www.youtube.com@evil.example/watch?v=abcdefghijk","https://youtu.be.evil.example/abcdefghijk",
+             "https://www.youtube.com/watch?v=<script>","https://youtu.be/abcdefghijk/next"})
+            check(MediaPolicy.watchInput(badLink)==null);
         String watchTest="https://m.youtube.com/watch?v=abcdefghijk&t=45s";
         check(MediaPolicy.startTime(watchTest,"browser,12999")==12999);
         check(MediaPolicy.startTime(watchTest,"ad,30000")==45000);

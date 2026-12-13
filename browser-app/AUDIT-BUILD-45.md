@@ -1,8 +1,10 @@
 # Nepal Browser 1.9.0 Beta 27 • build 45
 
-APK SHA-256 `e64a24436079349e9d277c9234310a055efe82175884cfb60f7dba5fc73eec49`
+APK SHA-256 `0484fa7710fc9713e3b016bdec4aafe64e08959d54b69bea7116e1302a300681`
 
 ## Watch-page alternatives
+
+Choose Menu → Play a YouTube link from any regular tab for the embedded player. Enter an HTTPS watch, Shorts, live, embed or youtu.be link, or the 11-character video ID. A numeric start time is kept where available. No clipboard is read automatically.
 
 Use Menu → YouTube player options on a regular HTTPS YouTube watch page. Try the separate YouTube in-app player, the installed YouTube application, a supported installed browser or the existing experimental ExoPlayer path. The original tab remains available. The chooser can be used even if the watch page never begins playback.
 

@@ -3204,6 +3204,35 @@ public class BrowserActivity extends Activity {
             !t.priv && !t.home && doc!=null && doc.equals(t.mediaId) && address!=null && address.equals(t.web.getUrl());
     }
 
+    void launchEmbed(Tab t,String target){
+        if(t==null || t!=cur || t.priv || nativeOpen || inPip || isFinishing() || isDestroyed() ||
+                SponsorSegments.video(target)==null)return;
+        if(!on("js",true) || t.scriptsOff){toast("Enable JavaScript to use this player");return;}
+        nativeOpen=true; updatePip();
+        if(mediaTab!=null)mediaCmd("stop");
+        try{startActivityForResult(new Intent(this,WatchPlayer.class).putExtra("watch",target)
+            .putExtra("start",MediaPolicy.startTime(target,"")/1000).putExtra("pip",on("pip",true)),43);}
+        catch(RuntimeException e){nativeOpen=false;updatePip();toast("Player unavailable");}
+    }
+    void pasteWatch(){
+        Tab t=cur;
+        if(t==null || t.priv || nativeOpen || inPip)return;
+        if(t.home)showPanel("home");else hidePanel();
+        EditText entry=new EditText(this);
+        entry.setHint("YouTube link or 11-character video ID");
+        entry.setSingleLine(true);entry.setSaveEnabled(false);
+        entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        if(Build.VERSION.SDK_INT>=26)entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle("YouTube video link")
+            .setMessage("The embedded player sends the video ID and start time to YouTube. Browser filters do not apply. Ads or sign-in may be required.")
+            .setView(entry).setNegativeButton("Cancel",null).setPositiveButton("Open player",null).create();
+        dlg.show();
+        dlg.getButton(-1).setOnClickListener(v->{
+            String target=MediaPolicy.watchInput(entry.getText().toString());
+            if(target==null){entry.setError("Enter a valid HTTPS YouTube link or video ID");return;}
+            dlg.dismiss();launchEmbed(t,target);
+        });
+    }
     void playbackOptions(boolean watch,String reason){
         Tab t=cur;
         if(t==null || t.priv || t.home || inPip || nativeOpen)return;
@@ -3236,11 +3265,7 @@ public class BrowserActivity extends Activity {
                             .setMessage("Loads the video ID and starting time from YouTube in a separate WebView. Browser filters and extensions do not run there. YouTube may show ads. Back returns to this page.")
                             .setNegativeButton("Cancel",null).setPositiveButton("Open player",(d,w)->{
                                 if(!samePage(t,doc,address))return;
-                                nativeOpen=true; updatePip();
-                                if(mediaTab!=null)mediaCmd("stop");
-                                try{startActivityForResult(new Intent(this,WatchPlayer.class).putExtra("watch",target)
-                                    .putExtra("start",ms/1000).putExtra("pip",on("pip",true)),43);}
-                                catch(RuntimeException e){nativeOpen=false;updatePip();toast("Player unavailable");}
+                                launchEmbed(t,target);
                             }).show();
                     }else if(index==1)launchReader(t,target,"com.google.android.youtube",false);
                     else if(index==2)otherBrowser(t,doc,address,target);
@@ -3432,6 +3457,7 @@ public class BrowserActivity extends Activity {
         }
         if ("playhere".equals(a)) { playerHandoff(); return; }
         if ("webtracks".equals(a)) { webTrackMenu(); return; }
+        if ("pastewatch".equals(a)) { pasteWatch(); return; }
         if ("ytplayer".equals(a)) { playbackOptions(true,null); return; }
         if ("otherbrowser".equals(a)) { playbackOptions(false,null); return; }
         if ("nativevideo".equals(a)) {
