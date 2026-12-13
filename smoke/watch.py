@@ -6,7 +6,7 @@ def elements():
  return list(ET.fromstring(adb('cat','/sdcard/ui.xml')).iter('node'))
 def tap(key):
  for n in elements():
-  if n.get('resource-id','').endswith('/'+key) or n.get('text')==key:
+  if n.get('resource-id','').endswith('/'+key) or n.get('text','').lower()==key.lower():
    l,t,r,b=map(int,re.findall('[0-9]+',n.get('bounds')))
    adb('input','tap',str((l+r)//2),str((t+b)//2))
    time.sleep(2)
@@ -16,12 +16,32 @@ adb('am','force-stop',pkg)
 adb('am','start','-W','-a','android.intent.action.VIEW','-d','https://m.youtube.com/watch?v=M7lc1UVf-VE','-n',pkg+'/.BrowserActivity')
 time.sleep(14)
 print('WATCH page',[(x.get('text') or x.get('content-desc'))[:55] for x in elements() if x.get('text') or x.get('content-desc')][:12])
-if not tap('Play'):
- w,h=map(int,re.findall(r'(\d+)x(\d+)',adb('wm','size'))[-1])
- adb('input','tap',str(w//2),str(h//5))
-time.sleep(6)
-if tap('b_menu') and tap('Try native YouTube playback (experimental)'):
- time.sleep(13)
- print('WATCH native activity', 'NativePlayback' in adb('dumpsys','activity','activities'))
- print('WATCH native session', 'Nepal Browser native video' in adb('dumpsys','media_session'))
-else:print('WATCH eligible menu item unavailable')
+def texts():
+ return [x.get('text') for x in elements() if x.get('text')]
+def choose(name):
+ for attempt in range(3):
+  if tap(name): return
+ raise AssertionError((name,texts()[:18]))
+w,h=map(int,re.findall(r'(\d+)x(\d+)',adb('wm','size'))[-1])
+choose('b_menu')
+choose('YouTube player options')
+print('WATCH choices',texts()[:12],flush=True)
+choose('YouTube in-app player')
+choose('OPEN PLAYER')
+time.sleep(12)
+assert 'WatchPlayer' in adb('dumpsys','activity','activities')
+print('WATCH embedded',texts()[:10],flush=True)
+if not tap('Play'): adb('input','tap',str(w//2),str(h//2))
+time.sleep(7)
+states=texts()
+print('WATCH state',states[:12],flush=True)
+if 'Playing' in states:
+ choose('PIP')
+ time.sleep(5)
+ lines=adb('dumpsys','activity','activities').splitlines()
+ print('WATCH pinned',any('mode=pinned' in line and pkg in line for line in lines),flush=True)
+else:
+ choose('BACK')
+ time.sleep(2)
+ assert 'WatchPlayer' not in adb('dumpsys','activity','activities')
+ print('PASS return to original watch page',flush=True)
