@@ -18,7 +18,7 @@ function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){re
 function bytes(h){var a=new Uint8Array(h.length/2);for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
 function check(p){return crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]).then(function(k){return crypto.subtle.deriveBits({name:"PBKDF2",salt:bytes(S),iterations:150000,hash:"SHA-256"},k,256)}).then(function(b){return hex(b)===H})}
 function build(){if(document.getElementById("pinGate"))return;var g=document.createElement("div");g.id="pinGate";
-g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/patro/">Nepali Patro</a> · <a href="/investors-canon/">The Investor\'s Canon</a></p></form>';
+g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/investors-canon/">The Investor\'s Canon</a></p></form>';
 document.body.appendChild(g);var f=g.querySelector("form"),i=g.querySelector("input"),m=g.querySelector(".m"),tries=0,until=0;i.focus();
 f.addEventListener("submit",function(e){e.preventDefault();var now=Date.now();if(now<until){m.textContent="Too many tries. Wait "+Math.ceil((until-now)/1000)+" seconds.";return}
 var p=i.value.trim();i.value="";if(!/^[0-9]{4,8}$/.test(p)){m.textContent="The PIN is 4 to 8 digits.";return}m.textContent="Checking…";
@@ -63,10 +63,6 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
       <a href="/investors-canon/first-purchase.html">First Purchase</a>
       <a href="/research/">Research</a>
       <a href="/investors-canon/explore.html" class="nav-explore">Explore</a>
-      <a href="/radio/">Radio</a>
-      <a href="/patro/">Nepali Patro</a>
-      <a href="/stream/">Nepal Stream</a>
-      <a href="/browser/">Nepal Browser</a>
       <a href="/#contact">Contact</a>
     </nav>
 
