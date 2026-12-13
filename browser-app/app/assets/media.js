@@ -319,7 +319,9 @@
       'ytm-in-feed-ad-layout-renderer,ytm-promoted-sparkles-web-renderer,ytm-action-companion-ad-renderer,'+
       'ytm-search-ad-renderer,ytd-search-ad-renderer,ytm-companion-ad-renderer,ytm-ad-slot-renderer-view-model,'+
       'ytm-promoted-sparkles-text-search-renderer,ytd-ad-slot-renderer,ytm-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,'+
-      'ytm-promoted-sparkles-web-renderer,ytd-in-feed-ad-layout-renderer,ytm-in-feed-ad-layout-renderer,'+
+      'ytd-in-feed-ad-layout-renderer,ytd-ad-slot-renderer-view-model,'+
+      'ytm-promoted-video-renderer-view-model,ytm-promoted-sparkles-web-renderer-view-model,'+
+      'ytd-player-legacy-desktop-watch-ads-renderer,#player-ads,#panels ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],ytd-statement-banner-ad-renderer,ytm-statement-banner-ad-renderer,'+
       'ytd-display-ad-renderer,ytm-display-ad-renderer,ytd-companion-slot-renderer,'+
       'ytm-companion-ad-renderer,ytd-banner-promo-renderer,#masthead-ad,'+
       'ytd-promoted-video-renderer,ytm-promoted-video-renderer,ytd-promoted-sparkles-text-search-renderer,'+
@@ -504,6 +506,7 @@
     if (on && !pipRequested) lastInput = 0;
     if (!on) triedPlayer = null;
     preparing = false;
+    if (!on) triedPlayer = null;
     pipRequested = on;
     var m = on && best();
     if (pinned && m === pinned && intact()) {
@@ -578,7 +581,9 @@
     if (muteAds) syncAd(m);
     if (nativeFull && !pinned && youtube() && cinema !== m) fullscreenVideo(m);
     if (!pinned && sizeRequested && fit !== 'fit' && video(m) && (m !== sized || !m.classList.contains('__nbfit'))) refreshSize();
-    if (m && active(m)) { deliberate = false; triedPlayer = null; }
+    // A transient playing event followed by another pause must not keep
+    // sending every retry to the same unresponsive site API.
+    if (m && active(m)) deliberate = false;
     background(enabledByUser);
     var state = [m?1:0,m && active(m)?1:0,video(m)?1:0,m && m.videoWidth || 0,m && m.videoHeight || 0,
       m && m.ended?1:0,source(m)?1:0,m && m.playbackRate || 1].join(',') + (m && adMedia===m ? (deliberate ? ',1,1' : ',0,1') : deliberate ? ',1' : '');

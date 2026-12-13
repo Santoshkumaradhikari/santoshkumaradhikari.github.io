@@ -61,6 +61,7 @@ public final class Shields {
             {"urlhaus", "Online Malicious URL Blocklist (URLhaus)", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-ag-online.txt", "malware-filter project, data from abuse.ch URLhaus", "abp", "xp"},
             {"bravefp", "Brave – first-party ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt", "MPL-2.0", "abp", "xp"},
             {"braveunbreak", "Brave – Unbreak", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", "MPL-2.0", "abp", "xp"},
+            {"braveregional", "Brave – regional ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt", "MPL-2.0", "abp", "pro"},
             {"bravecname", "Brave – first-party tracker aliases", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt", "MPL-2.0", "abp", "pro"},
             {"trackerdb", "Ghostery TrackerDB", "https://github.com/ghostery/trackerdb/releases/latest/download/trackerdb.txt", "CC BY-NC-SA 4.0", "trackerdb", "pro"},
     };

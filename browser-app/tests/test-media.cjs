@@ -213,7 +213,7 @@ v.paused=false;v.seeking=false;api.pip(false);
 ctx.window.location.protocol='https:';ctx.window.location.search='?v=abcdefghijk';
 api.cards(true);check(styles.__nbAdCards.textContent.includes('ytm-ad-slot-renderer'));
 check(styles.__nbAdCards.textContent.includes('ytp-ad-image-overlay') && !styles.__nbAdCards.textContent.includes('skip-button'));
-check(styles.__nbAdCards.textContent.includes('ytm-search-ad-renderer'));api.cards(false);check(!styles.__nbAdCards.textContent);
+check(styles.__nbAdCards.textContent.includes('#player-ads'));check(styles.__nbAdCards.textContent.includes('ytm-search-ad-renderer'));api.cards(false);check(!styles.__nbAdCards.textContent);
 v.duration=60;v.currentTime=5;v.seekable={length:1,start:()=>0,end:()=>60};
 const tick=()=>events.timeupdate({target:v});
 let clicks=0;

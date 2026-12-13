@@ -11,11 +11,16 @@ final class PipPlayback<T> {
     private int slot;
 
     // Android may move the floating window without any app layout callback.
-    // Allow one attempt per observed playing -> paused edge outside the entry window.
+    // A player API may do nothing without rejecting. Keep a short fallback window
+    // for the same pause, without resetting the session-wide rolling budget.
+    private long retryAfter, retryUntil;
     void interrupted(T tab) { unexpectedPause = wants(tab); }
 
     boolean tryRecover(T tab, long now) {
-        if (!wants(tab) || (!recent(now) && !unexpectedPause)) return false;
+        if (!wants(tab)) return false;
+        if (!unexpectedPause && !recent(now) && (now < retryAfter || now >= retryUntil)) return false;
+        if (unexpectedPause) retryUntil = now + 3200;
+        retryAfter = now + 700;
         unexpectedPause = false;
         return tryResume(tab,now);
     }
@@ -46,7 +51,7 @@ final class PipPlayback<T> {
 
     void enter(T tab, boolean playing, long now) {
         if (tab == owner) {
-            if (playing && !explicitlyPaused) wanted = true;
+            if (playing && !explicitlyPaused) { wanted = true; retryUntil = 0; unexpectedPause = false; }
             return;
         }
         // A new PiP session gets its own budget. Resizes and repeated reports do not reset it.
@@ -60,6 +65,7 @@ final class PipPlayback<T> {
 
     void command(boolean play) {
         unexpectedPause = false;
+        retryUntil = 0;
         candidate = null;
         explicitlyPaused = !play;
         wanted = play && owner != null;
@@ -68,6 +74,7 @@ final class PipPlayback<T> {
     void clear() {
         unexpectedPause = false;
         candidate = null;
+        retryUntil = 0;
         owner = null;
         explicitlyPaused = false;
         wanted = false;
