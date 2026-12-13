@@ -13,3 +13,7 @@ The native activity seeks to the requested position. If startup fails before a f
 ## Validation limits
 
 Tests cover candidate URL parsing, invalid hosts, duplicate identifiers, blocked partial streams, media changes and paused state restoration. Simulated media and local Android playback tests do not establish live YouTube support. Verify a real watch page, a protected title, changing the video, turning off PiP and playback on a physical phone separately.
+
+## Build 43 results
+
+415 Java and ZIP checks, 240 media checks and 16 Shields panel checks passed. The clean rebuild matched 39 APK payload entries. On Android 15, local native PiP and simulated web interruption recovery through Home and the PiP button passed. The public YouTube watch probe reached the URL but could not select the experimental menu item. Live native YouTube playback remains unverified. See [Android run](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49074541082).
