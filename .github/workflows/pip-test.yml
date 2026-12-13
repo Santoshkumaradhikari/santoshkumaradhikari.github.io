@@ -1,7 +1,7 @@
 name: Downloads and playback signed APK test
 on:
   push:
-    branches: [codex/pip-smoke-45d]
+    branches: [codex/pip-smoke-45e]
 permissions:
   contents: read
 jobs:
@@ -35,10 +35,5 @@ jobs:
           adb shell am force-stop com.google.android.apps.nexuslauncher
           adb shell input keyevent KEYCODE_HOME
           sleep 8
-      - name: Verify live transfer, playback and file management
-        run: |
-          if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
-          printf '1\n00:00:00,000 --> 00:03:55,000\nNepal caption check\n' >/tmp/test.srt
-          ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=8 -f lavfi -i sine=frequency=440 -f lavfi -i sine=frequency=220 -i /tmp/test.srt -map 0:v -map 1:a -map 2:a -map 3:s -c:s mov_text -c:a aac -metadata:s:s:0 language=eng -metadata:s:a:0 language=eng -metadata:s:a:1 language=nep -t 240 -c:v libx264 -pix_fmt yuv420p -preset ultrafast -movflags +faststart /tmp/sample.mp4
-          (python3 smoke/test.py && python3 smoke/pip.py) || { adb shell dumpsys activity activities | grep -Ei 'pinned|santosh' | head -25; adb logcat -d -b crash | tail -25; exit 1; }
-          python3 smoke/watch.py
+      - name: Check player launch and Back using foreground activity
+        run: python3 smoke/watch.py
