@@ -213,6 +213,9 @@ class Checks {
         boolean regional=false;
         for(String[] list:Shields.LISTS) if(list[0].equals("braveregional")) regional=Shields.tier(list)==Shields.PRO;
         check(regional);
+        check("https://www.youtube.com/watch?v=abcdefghijk&t=48s".equals(MediaPolicy.youtubeLink("https://m.youtube.com/watch?v=abcdefghijk&list=secret",48999)));
+        check(MediaPolicy.youtubeLink("https://m.youtube.com.example.org/watch?v=abcdefghijk",123)==null);
+        check(MediaPolicy.youtubeLink("https://m.youtube.com/watch?v=abcdefghijk&v=bbbbbbbbbbb",1000)==null);
         check(Downloads.video("movie.MP4", null));
         check(Downloads.kind("song.M4A",null).equals("Audio"));
         check(Downloads.kind("x","video/mp4").equals("Videos"));

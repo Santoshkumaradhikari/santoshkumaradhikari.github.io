@@ -124,6 +124,18 @@ api.pause();api.probePip();api.resumePip();check(v.paused);
 api.pip(false);
 const afterExit=states.length;
 v.paused=false;api.probePip();check(states.length===afterExit);
+// Mobile YouTube without the desktop controller. Never restart ended content.
+let mobileCalls=0;
+const mobile={querySelectorAll:()=>[v],playVideo(){mobileCalls++},getPlayerState:()=>0};
+v.closest=sel=>(sel==='ytm-player'||sel.startsWith('#movie_player,'))?mobile:null;
+api.enterPip();v.paused=true;api.resumePip();check(v.paused && mobileCalls===0);
+mobile.getPlayerState=()=>2;
+api.resumePip();check(mobileCalls===1 && v.paused);
+api.resumePip();check(!v.paused && mobileCalls===1);
+api.pip(false);
+mobile.querySelectorAll=()=>[v,{}];
+api.enterPip();v.paused=true;api.resumePip();check(!v.paused && mobileCalls===1);
+api.pip(false);
 delete v.closest;delete ctx.window.location;
 events.play();timer();
 nodes = [v];

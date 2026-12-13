@@ -180,6 +180,8 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="extensions">Site styles · MV3 CSS</button>
     <button data-act="cast" id="mCast" hidden>Chromecast · Start or stop mirroring</button>
     <button data-act="restorevideo" id="mRestore" hidden>Restore picture and sound</button>
+    <button data-act="playhere" id="mPlayHere">Play direct video in native player</button>
+    <button data-act="openyoutube" id="mYouTube">Continue in YouTube app</button>
     <button data-act="nativevideo" id="mNative">Native video player</button>
     <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
     <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
@@ -468,6 +470,8 @@ function paintMenu(){
   paintFit((S.set || {}).fit);
   $("mSpeed").hidden = !S.video; $("speedTxt").textContent = (S.set || {}).speed || "1×";
   $("mCast").hidden = !!S.priv || !(S.set || {}).cast_controls;
+  $("mPlayHere").hidden = !S.video || !!S.priv || !!S.youtubeWatch;
+  $("mYouTube").hidden = !S.video || !!S.priv || !S.youtubeWatch;
   $("mNative").hidden = !!S.priv;
   $("mRestore").hidden=!S.video;
   $("mPip").disabled = !S.video;

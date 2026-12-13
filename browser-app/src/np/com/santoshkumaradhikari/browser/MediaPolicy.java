@@ -3,6 +3,12 @@ package np.com.santoshkumaradhikari.browser;
 import java.net.URI;
 
 final class MediaPolicy {
+    static String youtubeLink(String address,long ms) {
+        String id=SponsorSegments.video(address);
+        if(id==null) return null;
+        return "https://www.youtube.com/watch?v="+id+(ms>=1000 && ms<=Integer.MAX_VALUE ? "&t="+ms/1000+"s" : "");
+    }
+
     static boolean autoPip(boolean page, boolean current, boolean playing, boolean video) {
         return page && current && playing && video;
     }

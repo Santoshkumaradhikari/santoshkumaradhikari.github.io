@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.23";
+    public static final String VERSION = "1.9.0-beta.24";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -2210,6 +2210,8 @@ public class BrowserActivity extends Activity {
         }
         if (on("cast_controls",false) && cur != null && !cur.priv)
             fullBar.addView(pill("Cast", "Screen casting controls", v -> doAction("cast")));
+        if(cur!=null && !cur.priv && cur.host!=null && !noDownloadSite(cur.host))
+            fullBar.addView(pill("Player","Play direct video in native player",v->doAction("playhere")));
         dlFullBtn = pill("⬇ Save", "Download video", new View.OnClickListener() { public void onClick(View v) { saveVideo(fullTab); } });
         dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
         fullBar.addView(dlFullBtn);
@@ -2755,6 +2757,7 @@ public class BrowserActivity extends Activity {
         if (t != null) {
             b.append(",\"priv\":").append(t.priv).append(",\"home\":").append(t.home);
             b.append(",\"url\":").append(Store.q(t.home ? "" : t.url)).append(",\"title\":").append(Store.q(t.title));
+            b.append(",\"youtubeWatch\":").append(!t.home && !t.priv && SponsorSegments.video(t.url)!=null);
             b.append(",\"host\":").append(Store.q(t.home ? "" : Shields.site(t.host)));
             b.append(",\"scriptsOff\":").append(t.scriptsOff).append(",\"extraCookieBlock\":").append(t.extraCookieBlock);
             b.append(",\"pausedHere\":").append(t.paused()).append(",\"why\":").append(Store.q(t.report()));
@@ -3159,6 +3162,41 @@ public class BrowserActivity extends Activity {
         });
     }
 
+    void playerHandoff(boolean youtube) {
+        Tab t=cur;
+        if(t==null || t.priv || t.home || nativeOpen || inPip || t.host==null) return;
+        String doc=t.mediaId, address=t.web.getUrl();
+        if(doc==null || address==null || (youtube ? SponsorSegments.video(address)==null : noDownloadSite(t.host))) return;
+        hidePanel();
+        t.web.evaluateJavascript("(function(){var x=window.__nbMedia,m=x&&x.best();"+
+            "if(!m||m.ended||m.error||m.closest('.ad-showing,.ad-interrupting'))return '';"+
+            "return JSON.stringify(["+(youtube?"''":"x.direct()")+",Math.floor(m.currentTime*1000)])})()",value->{
+            if(isDestroyed() || isFinishing() || t!=cur || t.priv || inPip || nativeOpen ||
+                !doc.equals(t.mediaId) || !address.equals(t.web.getUrl())) return;
+            try {
+                org.json.JSONArray data=new org.json.JSONArray(Extras.unjson(value));
+                long ms=data.getLong(1);
+                if(ms<0) return;
+                if(!youtube){
+                    String src=data.getString(0);
+                    if(MediaPolicy.directStream(src)) startNative(src,ms);
+                    else toast("This video needs the web player");
+                    return;
+                }
+                String target=MediaPolicy.youtubeLink(address,ms);
+                if(target==null) return;
+                openingCast=true; updatePip();
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(target)).setPackage("com.google.android.youtube"));
+                    if(mediaTab==t) mediaCmd("pause");
+                } catch(RuntimeException missing){
+                    openingCast=false; updatePip();
+                    toast("YouTube app unavailable. Continuing in browser.");
+                }
+            } catch(Exception e){toast("Start the video first");}
+        });
+    }
+
     void startNative(String source,long ms) {
         if (nativeOpen || inPip || cur==null || cur.priv || !MediaPolicy.directStream(source)) return;
         nativeOpen=true;
@@ -3239,6 +3277,8 @@ public class BrowserActivity extends Activity {
                     else if("pickbox".equals(a)) toast("Tap an element to hide it. Cancel by waiting 15 seconds."); });
             return;
         }
+        if ("playhere".equals(a)) { playerHandoff(false); return; }
+        if ("openyoutube".equals(a)) { playerHandoff(true); return; }
         if ("nativevideo".equals(a)) {
             Tab owner=cur;
             if (owner==null || owner.priv || inPip) return;

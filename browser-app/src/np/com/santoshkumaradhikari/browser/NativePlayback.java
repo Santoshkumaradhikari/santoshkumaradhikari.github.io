@@ -65,12 +65,9 @@ public final class NativePlayback extends Activity implements MediaController.Me
             rate.setText(rates[rateIndex]+"×");
         });
         if(Build.VERSION.SDK_INT>=26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-            button(row,"PiP",v->{
-                try { controls.hide(); enterPictureInPictureMode(new PictureInPictureParams.Builder().build()); }
-                catch(RuntimeException unavailable){ reveal(); }
-            });
+            button(row,"PiP",v->enterVideoPip());
         if (Shields.prefs(this).getBoolean("cast_controls",false))
-            button(row,"Cast",v->ScreenCast.show(this));
+            button(row,"Cast",v->{openingCast=true; refreshPip(); ScreenCast.show(this);});
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
         ScaleGestureDetector pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             @Override public boolean onScale(ScaleGestureDetector d){
@@ -112,6 +109,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
                     if(width>0 && height>0 && ratio>0) {
                         aspect=width*ratio/height;
                         if(rotation==90 || rotation==270) aspect=1/aspect;
+                        hasVideo=true; refreshPip();
                         size();
                     }
                 }
@@ -123,6 +121,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 @Override public void onPlayerStateChanged(boolean play,int status){
                     screen.setKeepScreenOn(play && status!=Player.STATE_ENDED && status!=Player.STATE_IDLE);
                     publish();
+                    refreshPip();
                     if(status==Player.STATE_ENDED) reveal();
                 }
             });
@@ -213,6 +212,38 @@ public final class NativePlayback extends Activity implements MediaController.Me
     }
     @Override protected void onSaveInstanceState(Bundle b){
         b.putLong("pos",getCurrentPosition()); b.putBoolean("play",isPlaying()); super.onSaveInstanceState(b);
+    }
+    private boolean hasVideo, openingCast;
+    private boolean autoVideoPip(){
+        return player!=null && !openingCast && !failed && !isFinishing() && !isDestroyed()
+            && MediaPolicy.autoPip(Shields.prefs(this).getBoolean("pip",true),
+                player.getPlaybackState()==Player.STATE_READY || player.getPlaybackState()==Player.STATE_BUFFERING,
+                player.getPlayWhenReady(),hasVideo);
+    }
+    private PictureInPictureParams videoParams(){
+        PictureInPictureParams.Builder b=new PictureInPictureParams.Builder();
+        if(hasVideo) b.setAspectRatio(new android.util.Rational(Math.max(42,Math.min(238,Math.round(aspect*100))),100));
+        if(Build.VERSION.SDK_INT>=31) b.setAutoEnterEnabled(autoVideoPip()).setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+    private void refreshPip(){
+        if(Build.VERSION.SDK_INT>=26 && !isDestroyed() && !isFinishing()
+                && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            try { setPictureInPictureParams(videoParams()); } catch(RuntimeException ignored){}
+    }
+    private void enterVideoPip(){
+        if(Build.VERSION.SDK_INT<26 || pip || !hasVideo || failed || isFinishing()) return;
+        try { controls.hide(); if(enterPictureInPictureMode(videoParams())) return; }
+        catch(RuntimeException ignored){}
+        reveal();
+    }
+    @Override protected void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(Build.VERSION.SDK_INT>=26 && Build.VERSION.SDK_INT<31 && autoVideoPip()) enterVideoPip();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        openingCast=false; refreshPip();
     }
     @Override protected void onStart(){
         super.onStart();

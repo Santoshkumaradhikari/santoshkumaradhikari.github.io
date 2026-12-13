@@ -504,7 +504,6 @@
   }
   function pip(on) {
     if (on && !pipRequested) lastInput = 0;
-    if (!on) triedPlayer = null;
     preparing = false;
     if (!on) triedPlayer = null;
     pipRequested = on;
@@ -554,6 +553,16 @@
         && !pinned.error && last.indexOf('1,1,1,')===0 && intact()) return;
     send();
   }
+  function youtubeController(m) {
+    var roots = ['#movie_player','#player-container-id','ytm-player'];
+    for (var i=0; i<roots.length; i++) {
+      var box=m.closest(roots[i]);
+      if (!box || typeof box.playVideo!=='function' || !box.querySelectorAll) continue;
+      var videos=box.querySelectorAll('video');
+      if (videos.length===1 && videos[0]===m) return box;
+    }
+    return null;
+  }
   function resumePip() {
     if (deliberate || !pipRequested || !pinned || best() !== pinned) return;
     // Use the same muted-preview policy as successor(). Audible competitors win.
@@ -564,11 +573,15 @@
     // Let YouTube update its own playback state on single-video watch players.
     // Fall back to HTML media on subsequent attempts or unsupported players.
     if (youtube() && mainPlayer(pinned) && !pinned.closest(adSelector) && triedPlayer !== pinned) {
-      var player = pinned.closest('#movie_player');
-      if (player && typeof player.playVideo === 'function' && player.querySelectorAll &&
-          player.querySelectorAll('video').length === 1) {
-        triedPlayer = pinned;
-        try { player.playVideo(); return; } catch (ignored) {}
+      var player = youtubeController(pinned);
+      if (player) {
+        try {
+          if (typeof player.getPlayerState==='function' && player.getPlayerState()===0) return;
+          triedPlayer = pinned;
+          var result=player.playVideo();
+          if (result && result.catch) result.catch(schedule);
+          return;
+        } catch (ignored) {}
       }
     }
     play();
@@ -606,6 +619,7 @@
       if ((event==='emptied' || event==='error' || event==='ended') && e && e.target===adMedia)
         releaseAd();
       if (event==='playing' || event==='loadeddata' || event==='canplay') onReady(event,e);
+      if (event==='playing' && e && e.target===pinned) triedPlayer=null;
       if (event === 'pause' && e && e.target === (pinned || best()) && Date.now()-lastInput < 750)
         deliberate = true;
       schedule();
@@ -626,8 +640,10 @@
     var m = best();
     if (m && (m.paused || m.ended)) {
       if (m.ended && isFinite(m.duration)) m.currentTime = 0;
-      var promise = m.play();
-      if (promise && promise.catch) promise.catch(schedule);
+      try {
+        var promise = m.play();
+        if (promise && promise.catch) promise.catch(schedule);
+      } catch (ignored) { schedule(); }
     }
   }
   function pause() { var m = best(); deliberate = true; if (m && !m.paused) m.pause(); }
