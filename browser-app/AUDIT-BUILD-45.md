@@ -1,6 +1,6 @@
 # Nepal Browser 1.9.0 Beta 27 • build 45
 
-APK SHA-256 `0484fa7710fc9713e3b016bdec4aafe64e08959d54b69bea7116e1302a300681`
+APK SHA-256 `a3574f0859914fc9b368901b00e93225b47a1b96d7d89ff4405757d5a623df06`
 
 ## Watch-page alternatives
 
