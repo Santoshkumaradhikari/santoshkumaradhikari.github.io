@@ -1,0 +1,31 @@
+name: PiP signed APK smoke test
+on:
+  push:
+    branches: [codex/pip-smoke-39]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          sparse-checkout: smoke
+          persist-credentials: false
+      - name: Start temporary API 35 device
+        run: |
+          set -eu
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager 'system-images;android-35;google_apis;x86_64' 'emulator'
+          echo no | avdmanager create avd -n nb -k 'system-images;android-35;google_apis;x86_64' -d pixel_6
+          emulator -avd nb -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 240 adb wait-for-device || { tail -25 /tmp/emulator.log; exit 1; }
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1;do sleep 3;done'
+          adb shell input keyevent 82
+          adb install -g smoke/test.apk
+      - name: Test Home and PiP button after a silent pause
+        run: |
+          python3 smoke/test.py || { adb shell dumpsys activity activities | grep -Ei 'pinned|santosh' | head -25; adb logcat -d -b crash | tail -25; exit 1; }
