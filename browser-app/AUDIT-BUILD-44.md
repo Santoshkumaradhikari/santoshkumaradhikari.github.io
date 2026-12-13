@@ -19,3 +19,11 @@ One simple Manifest V3 CSS content script can target up to 16 exact HTTPS hosts.
 ## Samsung verification still needed
 
 On the Galaxy S24 Ultra enable picture-in-picture for Nepal Browser in Android settings. Play the same YouTube video for 30 seconds, press Home, move and resize the PiP window, then confirm that playback advances for another 30 seconds. Pause manually and check that it stays paused. Repeat with the browser PiP button, then with a downloaded video. Record the Android and WebView versions and which step failed if the results differ.
+
+## Results for build 44
+
+423 Java and ZIP checks, 245 media checks and 16 panel checks passed. The rebuilt APK matched all 39 payload entries. All 44 archived checksums matched the files.
+
+The [Android 15 emulator run](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/49082832592) opened all three menus by long press, selected a text track and verified the caption on screen. It selected the second of two language-tagged test tones and the 320 × 180 video track. Playback continued in native PiP. The simulated web video resumed after an interruption via Home and via the PiP button.
+
+The public YouTube probe did not start a native activity or media session. The emulator test does not establish live YouTube PiP recovery, 4K playback, real-world DASH compatibility, an ad removal rate or Samsung-specific behaviour.
