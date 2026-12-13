@@ -1,7 +1,7 @@
 name: Downloads and playback signed APK test
 on:
   push:
-    branches: [codex/pip-smoke-42]
+    branches: [codex/pip-smoke-42b]
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,10 @@ jobs:
           timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1;do sleep 3;done'
           adb shell input keyevent 82
           adb install -g smoke/test.apk
+          sleep 25
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb shell input keyevent KEYCODE_HOME
+          sleep 8
       - name: Verify live transfer, playback and file management
         run: |
           if ! command -v ffmpeg; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi

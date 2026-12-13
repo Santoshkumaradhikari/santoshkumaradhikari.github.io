@@ -57,7 +57,7 @@ def tap(label):
   nodes=list(ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node'))
   if any("Launcher isn't responding" in x.get('text','') for x in nodes):
    for x in nodes:
-    if x.get('text')=='Wait':
+    if x.get('text')=='Close app':
      l,t,r,b=map(int,re.findall('[0-9]+',x.get('bounds')))
      adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
    time.sleep(2)
@@ -76,8 +76,17 @@ tap('b_menu')
 tap('Downloads')
 tap('Videos')
 def screen():
- adb('shell','uiautomator','dump','/sdcard/ui.xml')
- return [n.get('text') for n in ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node') if n.get('text')]
+ for attempt in range(5):
+  adb('shell','uiautomator','dump','/sdcard/ui.xml')
+  nodes=list(ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node'))
+  texts=[n.get('text') for n in nodes if n.get('text')]
+  if not any("Launcher isn't responding" in x for x in texts): return texts
+  for x in nodes:
+   if x.get('text')=='Close app':
+    l,t,r,b=map(int,re.findall('[0-9]+',x.get('bounds')))
+    adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
+  time.sleep(2)
+ raise AssertionError(texts)
 first=screen()
 print('Progress',first,flush=True)
 assert 'sample.mp4' in first and any('Downloading' in t and '%' in t for t in first)
