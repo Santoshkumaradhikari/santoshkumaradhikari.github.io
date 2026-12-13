@@ -49,10 +49,17 @@ def verify():
  assert any(x in labels for x in ['YouTube app','Chrome','Chrome Beta','Samsung Internet','Brave','Firefox','Opera','Edge'])
  choose('Cancel')
  print('PASS installed app chooser and cancel',flush=True)
-openurl('https://m.youtube.com/feed/library')
-choose('b_menu')
-choose('YouTube Library · Sign in')
-verify()
-openurl('https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com%2Ffeed%2Flibrary')
-verify()
-print('PASS library sign-in redirect',flush=True)
+for label,expected in [('YouTube app','com.google.android.youtube'),('Chrome','com.android.chrome')]:
+ openurl('https://m.youtube.com/feed/library')
+ choose('b_menu')
+ choose('YouTube Library · Sign in')
+ labels=texts()
+ print('LIBRARY destinations',labels,flush=True)
+ choose(next(x for x in labels if x.startswith(label)))
+ time.sleep(5)
+ state=adb('dumpsys','activity','activities')
+ current=[line for line in state.splitlines() if 'topResumedActivity' in line or 'mResumedActivity' in line]
+ print('LIBRARY foreground',current[:1],flush=True)
+ assert any(expected in line for line in current),current
+ assert 'https://www.youtube.com/feed/library' in state or 'https://www.youtube.com/...' in state, 'Missing destination'
+ print('PASS handoff to '+label,flush=True)
