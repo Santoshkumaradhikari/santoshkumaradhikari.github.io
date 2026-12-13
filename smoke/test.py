@@ -105,20 +105,28 @@ print([x for x in sessions.splitlines() if 'PlaybackState' in x or 'Nepal Browse
 assert 'Nepal Browser native video' in sessions and re.search('state=(?:PLAYING|3)',sessions,re.I)
 print('PASS local native playback',flush=True)
 for control,expected in [('Subtitles (CC)','eng'),('Audio','nep'),('Quality','320 × 180')]:
- time.sleep(4)
- adb('shell','input','tap',str(w//2),str(h//2))
- density=int(re.findall(r'(\d+)',adb('shell','wm','density'))[-1])/160
- time.sleep(.25)
- adb('shell','input','tap',str(int(126*density)),str(int(25*density)))
- time.sleep(.6)
- names=screen()
- print('TRACK menu',names,flush=True)
- if 'Quality' not in names:
-  time.sleep(4)
+ for attempt in range(5):
   adb('shell','input','tap',str(w//2),str(h//2))
-  time.sleep(.3)
-  adb('shell','input','tap',str(int(125*density)),str(int(43*density)))
- time.sleep(.5)
+  time.sleep(.2)
+  adb('shell','uiautomator','dump','/sdcard/ui.xml')
+  nodes=list(ET.fromstring(adb('shell','cat','/sdcard/ui.xml')).iter('node'))
+  print('TRACK nodes',[(n.get('text'),n.get('bounds')) for n in nodes if n.get('text') or n.get('clickable')=='true'][:10],flush=True)
+  x=next((x for x in nodes if x.get('text')=='Tracks'),None)
+  if x is None: continue
+  l,t,r,b=map(int,re.findall('[0-9]+',x.get('bounds')))
+  tx,ty=str((l+r)//2),str((t+b)//2)
+  adb('shell','input','tap',tx,ty)
+  time.sleep(.4)
+  if 'Subtitles (CC)' in screen():break
+  adb('shell','input','tap',str(w//2),str(h//2))
+  time.sleep(.35)
+  adb('shell','input','tap',tx,ty)
+  time.sleep(.55)
+  if 'Subtitles (CC)' in screen():break
+  adb('shell','input','tap',tx,ty)
+  time.sleep(.4)
+  if 'Subtitles (CC)' in screen():break
+ else:raise AssertionError('no track selector')
  tap(control)
  choices=screen()
  print('TRACK',control,choices[:12],flush=True)
@@ -127,7 +135,7 @@ for control,expected in [('Subtitles (CC)','eng'),('Audio','nep'),('Quality','32
  assert matches, choices
  tap(matches[0])
  if control=='Subtitles (CC)':
-  time.sleep(4)
+  time.sleep(5)
   assert 'Nepal caption check' in screen(),screen()
   print('PASS caption rendered',flush=True)
 adb('shell','input','keyevent','KEYCODE_HOME')
