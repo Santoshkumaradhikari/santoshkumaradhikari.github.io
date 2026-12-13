@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.27";
+    public static final String VERSION = "1.9.0-beta.28";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -1416,14 +1416,14 @@ public class BrowserActivity extends Activity {
     }
 
     // ---------- Google sign-in ----------
-    // Google does not allow signing in to a Google account inside apps that show web pages with Android's
-    // web view (this browser is one), to protect accounts from fake sign-in pages. Nepal Browser does not try to
-    // get around that check. Instead it offers the two ways Google supports: the YouTube app, or a secure browser tab.
+    // Account sessions belong to the selected external browser or app.
+    private android.app.AlertDialog accountDialog;
+    private static final String[] BROWSER_NAMES={"Chrome","Brave","Firefox","Edge","Samsung Internet","Opera","Chrome Beta"};
+    static final String[] BROWSERS={"com.android.chrome","com.brave.browser","org.mozilla.firefox","com.microsoft.emmx",
+            "com.sec.android.app.sbrowser","com.opera.browser","com.chrome.beta"};
 
     static final java.util.regex.Pattern SIGN_IN = java.util.regex.Pattern.compile(
             "(?i)^/(ServiceLogin|ServiceLoginAuth|signin|v3/signin|AccountChooser|InteractiveLogin|AddSession|o/oauth2|lifecycle/steps/signup|signup)");
-    long signInShown = 0;
-
     static boolean googleSignIn(String u) {
         if (u == null || !u.startsWith("http")) return false;
         try {
@@ -1433,60 +1433,81 @@ public class BrowserActivity extends Activity {
         } catch (Exception e) { return false; }
     }
 
-    void signInHelp(final Tab t, final String u) {
-        long now = System.currentTimeMillis();
-        if (now - signInShown < 2500) return;
-        signInShown = now;
-        String back = null;
-        try { back = Uri.parse(u).getQueryParameter("continue"); } catch (Exception ignored) { }
-        if (back == null && t.url != null && t.url.startsWith("http") && !googleSignIn(t.url)) back = t.url;
-        boolean yt = false;
-        try { String bh = back == null ? null : Uri.parse(back).getHost(); yt = bh != null && (bh.equals("youtube.com") || bh.endsWith(".youtube.com") || bh.equals("youtu.be")); } catch (Exception ignored) { }
-        final String target = back;
-        final boolean isYt = yt;
-        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
-                .setTitle("Sign in to Google · गुगल साइन इन")
-                .setMessage("Google does not let anyone sign in to a Google or YouTube account inside browsers built on Android's web view, "
-                        + "like Nepal Browser. It does this to protect accounts from fake sign-in pages, and Nepal Browser cannot change it.\n\n"
-                        + (isYt ? "To use your YouTube account, open the YouTube app (it uses the account on your phone), or sign in in a secure browser tab.\n\n"
-                                : "Sign in in a secure browser tab instead. The site opens there, signed in.\n\n")
-                        + "गुगलले यस्तो ब्राउजरभित्र साइन इन गर्न दिँदैन। YouTube एप वा सुरक्षित ब्राउजर ट्याब प्रयोग गर्नुहोस्।")
-                .setNeutralButton("Secure tab", new android.content.DialogInterface.OnClickListener() {
-                    public void onClick(android.content.DialogInterface d, int w) { secureTab(u); }
-                })
-                .setNegativeButton("Cancel", null);
-        if (isYt) b.setPositiveButton("YouTube app", new android.content.DialogInterface.OnClickListener() {
-            public void onClick(android.content.DialogInterface d, int w) { youtubeApp(target, u); }
-        });
-        try { b.show(); } catch (Exception e) { secureTab(u); }
+    void signInHelp(Tab tab,String login){
+        if(tab!=cur || tab==null || isFinishing() || isDestroyed() || inPip)return;
+        String destination=AccountRoute.destination(login,tab.url);
+        if(destination==null){toast("Use a valid HTTPS Google sign-in link");return;}
+        accountChooser(tab,destination);
     }
 
-    /** Opens the page in the YouTube app; if it is not installed, in a secure browser tab. */
-    void youtubeApp(String yt, String signIn) {
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(yt != null ? yt : "https://www.youtube.com/"));
-            i.setPackage("com.google.android.youtube");
-            startActivity(i);
-        } catch (Exception e) { secureTab(signIn); }
-    }
-
-    static final String[] BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "com.microsoft.emmx",
-            "com.sec.android.app.sbrowser", "com.opera.browser", "com.chrome.beta"};
-
-    /** Opens a page in a "Custom Tab" of the phone's full browser (Chrome, Brave, Firefox, Edge, Samsung, Opera), where Google allows sign-in. */
-    void secureTab(String u) {
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
-        android.os.Bundle extras = new android.os.Bundle();
-        extras.putBinder("android.support.customtabs.extra.SESSION", null);      // asks for a Custom Tab
-        i.putExtras(extras);
-        i.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xffc8102e);
-        for (String pkg : BROWSERS) {
-            try { i.setPackage(pkg); startActivity(i); return; } catch (Exception ignored) { }
+    void accountChooser(Tab tab,String destination){
+        if(tab==null || tab!=cur || inPip || nativeOpen || isFinishing() || isDestroyed())return;
+        if(accountDialog!=null && accountDialog.isShowing())return;
+        boolean youtube=AccountRoute.youtube(destination)!=null;
+        if(!youtube && !AccountRoute.google(destination))return;
+        boolean library=AccountRoute.LIBRARY.equals(destination);
+        String last=tab.priv?"":prefs().getString(youtube?"yt_account_app":"google_account_app","");
+        java.util.ArrayList<String> labels=new java.util.ArrayList<>(),packages=new java.util.ArrayList<>();
+        for(int n=youtube?-1:0;n<BROWSERS.length;n++){
+            String pkg=n<0?AccountRoute.YOUTUBE:BROWSERS[n];
+            Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(destination)).setPackage(pkg);
+            if(i.resolveActivity(getPackageManager())==null)continue;
+            boolean recent=pkg.equals(last);
+            int at=recent?0:packages.size();
+            labels.add(at,(n<0?"YouTube app":BROWSER_NAMES[n])+(recent?" · Last used":""));
+            packages.add(at,pkg);
         }
-        try {
-            Intent plain = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
-            startActivity(Intent.createChooser(plain, "Open with a browser"));
-        } catch (Exception e) { toast("Install Chrome or another full browser to sign in to Google"); }
+        String title=library?"Open YouTube Library":youtube?"Continue on YouTube":"Sign in to Google";
+        if(packages.isEmpty()){
+            new android.app.AlertDialog.Builder(this).setTitle(title)
+                .setMessage(youtube?"Enable YouTube, Chrome or another supported browser on this phone, then try again.":"Enable Chrome or another supported browser on this phone, then try again.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        android.widget.LinearLayout list=new android.widget.LinearLayout(this);
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        list.setPadding(pad,0,pad,0);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.addView(list);
+        String note=tab.priv?"This opens outside private browsing. The selected app can save your activity.":
+            "Choose where to sign in. Your account stays in that app. Nepal Browser stays signed out.";
+        android.widget.TextView help=new android.widget.TextView(this);
+        help.setText(note+"\nसाइन इन छानेको एपमै रहन्छ।");
+        help.setTextSize(15);help.setPadding(0,pad/2,0,pad/2);
+        list.addView(help);
+        android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle(title)
+            .setView(scroll).setNegativeButton("Cancel",null).create();
+        for(int n=0;n<packages.size();n++){
+            final String pkg=packages.get(n);
+            android.widget.Button choice=new android.widget.Button(this);
+            choice.setAllCaps(false);
+            choice.setText(labels.get(n));
+            choice.setOnClickListener(v->{
+                if(cur!=tab || inPip || isFinishing() || isDestroyed()){dlg.dismiss();return;}
+                Intent request=new Intent(Intent.ACTION_VIEW,Uri.parse(destination)).setPackage(pkg);
+                if(!AccountRoute.YOUTUBE.equals(pkg)){
+                    Bundle extra=new Bundle();
+                    extra.putBinder("android.support.customtabs.extra.SESSION",null);
+                    request.putExtras(extra);
+                    request.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR",0xffc8102e);
+                }
+                openingCast=true;updatePip();
+                try{
+                    startActivity(request);
+                    dlg.dismiss();
+                    if(!tab.priv)prefs().edit().putString(youtube?"yt_account_app":"google_account_app",pkg).apply();
+                    if(mediaTab==tab && mediaPlaying)mediaCmd("pause");
+                }catch(RuntimeException unavailable){
+                    openingCast=false;updatePip();
+                    toast("Could not open this app. Choose another.");
+                }
+            });
+            list.addView(choice);
+        }
+        accountDialog=dlg;
+        dlg.setOnDismissListener(d->{if(accountDialog==dlg)accountDialog=null;});
+        dlg.show();
     }
 
     void openOutside(String u) {
@@ -3275,7 +3296,7 @@ public class BrowserActivity extends Activity {
     }
     void otherBrowser(Tab t,String doc,String address,String target){
         if(!samePage(t,doc,address) || !MediaPolicy.shareable(target))return;
-        String[] names={"Chrome","Brave","Firefox","Edge","Samsung Internet","Opera","Chrome Beta"};
+        String[] names=BROWSER_NAMES;
         java.util.ArrayList<String> labels=new java.util.ArrayList<>(),packages=new java.util.ArrayList<>();
         for(int i=0;i<BROWSERS.length;i++){
             Intent action=new Intent(Intent.ACTION_VIEW,Uri.parse(target)).setPackage(BROWSERS[i]);
@@ -3457,6 +3478,11 @@ public class BrowserActivity extends Activity {
         }
         if ("playhere".equals(a)) { playerHandoff(); return; }
         if ("webtracks".equals(a)) { webTrackMenu(); return; }
+        if ("ytlibrary".equals(a)) {
+            Tab tab=cur;
+            if(tab!=null && !tab.priv){hidePanel();accountChooser(tab,AccountRoute.LIBRARY);}
+            return;
+        }
         if ("pastewatch".equals(a)) { pasteWatch(); return; }
         if ("ytplayer".equals(a)) { playbackOptions(true,null); return; }
         if ("otherbrowser".equals(a)) { playbackOptions(false,null); return; }

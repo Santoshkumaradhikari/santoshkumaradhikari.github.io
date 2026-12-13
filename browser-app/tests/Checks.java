@@ -246,6 +246,21 @@ class Checks {
         check(MediaPolicy.shareable(watchTest));
         for(String link:new String[]{"http://example.org/","https://user@example.org/","https://127.0.0.1","https://site.local","https://192.168.1.1","https://localhost","javascript:void(0)",null})
             check(!MediaPolicy.shareable(link));
+        String loginRoute="https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com%2Ffeed%2Flibrary";
+        check(AccountRoute.LIBRARY.equals(AccountRoute.destination(loginRoute,null)));
+        check(AccountRoute.LIBRARY.equals(AccountRoute.destination(loginRoute,"https://m.youtube.com/feed/library?tracking=123")));
+        check("https://www.youtube.com/feed/history".equals(AccountRoute.destination(loginRoute,"https://m.youtube.com/feed/history")));
+        check("https://www.youtube.com/watch?v=abcdefghijk".equals(AccountRoute.destination(loginRoute,"https://youtu.be/abcdefghijk?si=test")));
+        String consentRoute="https://accounts.google.com/o/oauth2/v2/auth?state=opaque";
+        check(consentRoute.equals(AccountRoute.destination(consentRoute,AccountRoute.LIBRARY)));
+        String genericRoute="https://accounts.google.com/signin?continue=https%3A%2F%2Fyoutube.com.example.com";
+        check(genericRoute.equals(AccountRoute.destination(genericRoute,null)));
+        for(String invalid:new String[]{null,"http://accounts.google.com/signin","https://accounts.google.com.example.org/signin",
+            "https://user@accounts.google.com/signin","https://accounts.google.com:999/signin"})
+            check(AccountRoute.destination(invalid,AccountRoute.LIBRARY)==null);
+        for(String invalid:new String[]{"https://youtube.com.evil.org/feed/library","https://www.youtube.com/redirect?q=foo",
+            "https://youtube.com@evil.org/feed/library","http://youtube.com/feed/library","https://m.youtube.com:9000/feed/library"})
+            check(AccountRoute.youtube(invalid)==null);
         check(Downloads.video("movie.MP4", null));
         check(Downloads.kind("song.M4A",null).equals("Audio"));
         check(Downloads.kind("x","video/mp4").equals("Videos"));
