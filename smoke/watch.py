@@ -2,8 +2,15 @@ import subprocess,time,re,xml.etree.ElementTree as ET
 pkg="np.com.santoshkumaradhikari.browser"
 def adb(*args):return subprocess.check_output(['adb','shell',*args],text=True,timeout=25)
 def elements():
- adb('uiautomator','dump','/sdcard/ui.xml')
- return list(ET.fromstring(adb('cat','/sdcard/ui.xml')).iter('node'))
+ for attempt in range(5):
+  try:
+   adb('rm','-f','/sdcard/ui.xml')
+   adb('uiautomator','dump','/sdcard/ui.xml')
+   nodes=list(ET.fromstring(adb('cat','/sdcard/ui.xml')).iter('node'))
+   if nodes:return nodes
+  except (ET.ParseError,subprocess.SubprocessError):pass
+  time.sleep(2)
+ raise AssertionError('UI not available')
 def tap(key):
  for n in elements():
   if n.get('resource-id','').endswith('/'+key) or n.get('text','').lower()==key.lower():
