@@ -38,8 +38,26 @@ jobs:
         run: |
           python3 browser-app/gecko-preview/tools/make-panel.py
           git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html
-      - name: Build debug preview APK
+      - name: Check the shared code matches the release
         run: |
+          python3 browser-app/gecko-preview/tools/sync-shared.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main
+      - name: Check the page tools extension scripts parse
+        run: |
+          for f in browser-app/gecko-preview/app/src/main/assets/nbext/*.js; do node --check "$f"; done
+          python3 -m json.tool browser-app/gecko-preview/app/src/main/assets/nbext/manifest.json > /dev/null
+      - name: Build preview APK
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          # With the GECKO_PREVIEW_* secrets the preview is signed with one stable key, so later previews install
+          # over it and keep its data. Without them Gradle signs with this runner's temporary debug key.
+          if [ -n "$PREVIEW_KEYSTORE_B64" ]; then
+            echo "$PREVIEW_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/preview.jks"
+            export PREVIEW_KEYSTORE="$RUNNER_TEMP/preview.jks"
+          fi
           gradle -p browser-app/gecko-preview --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
@@ -60,7 +78,7 @@ jobs:
           cp "$APK" "$RUNNER_TEMP/nepal-browser-geckoview-preview.apk"
           sha256sum "$OUT" | tee "$RUNNER_TEMP/SHA256.txt"
           TAG="nepal-browser-gecko-preview-v$VERSION"
-          NOTES="Experimental GeckoView preview $VERSION (ARM64). Same look and layout as Nepal Browser 1.9.0-beta.28 (build 46): new-tab page with Nepali date, bottom-sheet menu, Shields sheet, tab grid, settings and Downloads screen. Web pages use Mozilla GeckoView. Shields Off/Standard/Aggressive use Gecko Enhanced Tracking Protection; the downloadable filter-list levels, YouTube tools, offline pages, reader, listen and background play are not in this preview yet. Installs alongside the WebView app. Signed with a CI debug key: uninstall an older preview before installing. Not verified on physical devices."
+          NOTES="Experimental GeckoView preview $VERSION (ARM64). Same look, layout and features as Nepal Browser 1.9.0-beta.28 (build 46), with web pages in Mozilla GeckoView: all seven Shields levels with the downloadable filter lists and element hiding, YouTube and Netflix tools, SponsorBlock, background play with the media notification, video speed, size and gestures, native player, cast, offline pages, reader, listen, site styles, signed update check and crash report. Installs alongside the WebView app. Changes and limits: https://santoshkumaradhikari.com.np/browser/#gecko-preview. Not verified on physical devices."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$OUT" "$RUNNER_TEMP/nepal-browser-geckoview-preview.apk" "$RUNNER_TEMP/SHA256.txt" --repo "$GITHUB_REPOSITORY" --clobber
           else

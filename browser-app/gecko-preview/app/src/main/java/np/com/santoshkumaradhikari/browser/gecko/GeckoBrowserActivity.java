@@ -30,6 +30,7 @@ import android.util.Rational;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -61,8 +62,12 @@ import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.MediaSession;
 import org.mozilla.geckoview.PictureInPictureController;
 import org.mozilla.geckoview.StorageController;
+import org.mozilla.geckoview.WebExtension;
 import org.mozilla.geckoview.WebResponse;
 
+import android.speech.tts.TextToSpeech;
+
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -79,32 +84,77 @@ import java.util.concurrent.atomic.AtomicLong;
  * GeckoView preview of Nepal Browser. Browser chrome, menu, tabs, Shields sheet, settings, new-tab page,
  * suggestions, long-press menu and find bar are the same local page as the WebView release
  * (assets/ui/panel.html, adapted by tools/make-panel.py) so the two editions look the same.
- * Web pages render in Mozilla GeckoView. Features GeckoView cannot yet provide are hidden, not faked.
+ * Web pages render in Mozilla GeckoView. A built-in web extension (assets/nbext) gives the release's Shields engine,
+ * media.js video tools, reader, listen and offline saving the same reach into pages that WebView gives them.
  */
 public final class GeckoBrowserActivity extends Activity {
-    static final String VERSION = "0.2.0 · GeckoView preview";
+    static final String VERSION = "0.3.0-gecko-preview";
+    static volatile GeckoBrowserActivity inst;   // for the media notification's buttons (MediaService)
     private static final String PANEL = "file:///android_asset/ui/panel.html";
-    private static final String RELEASES = "https://santoshkumaradhikari.com.np/browser/#gecko-versions";
-    private static final int REQ_PERMS = 721, REQ_VOICE = 722, REQ_FILE = 723;
+    private static final String EXT_ID = "page-tools@nepal-browser.santoshkumaradhikari.com.np";
+    private static final String EXT_URL = "resource://android/assets/nbext/";
+    private static final int REQ_PERMS = 721, REQ_VOICE = 722, REQ_FILE = 723, REQ_PLAYER = 43;
+    static final float[] SPEEDS = {1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f};
+    static final String[] NO_DOWNLOAD = {"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "netflix.com", "primevideo.com",
+            "amazon.com", "hotstar.com", "disneyplus.com", "jiocinema.com", "jiohotstar.com", "sonyliv.com", "zee5.com", "spotify.com",
+            "tv.apple.com", "hulu.com", "max.com", "hbomax.com", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "twitter.com",
+            "x.com", "twitch.tv", "kick.com", "dailymotion.com", "vimeo.com", "soundcloud.com"};
+    static final String[] FIT = {"fit", "width", "height", "crop", "stretch", "zoom", "zoom2"};
+    static final String[] FIT_NAME = {"Fit", "Width", "Height", "Crop", "Stretch", "Zoom 125%", "Zoom 150%"};
+    static final String[] FIT_TIP = {"Fit: the whole picture, with black bars", "Fit width, preserve proportions", "Fit height, preserve proportions", "Crop: fills the screen, edges are cut",
+            "Stretch: fills the screen, the picture is stretched", "Zoom 125%", "Zoom 150%"};
+    static final String[] BROWSER_NAMES = {"Chrome", "Brave", "Firefox", "Edge", "Samsung Internet", "Opera", "Chrome Beta"};
+    static final String[] BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "com.microsoft.emmx",
+            "com.sec.android.app.sbrowser", "com.opera.browser", "com.chrome.beta"};
+    static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.gecko.PIP_BUTTON";
 
-    /** One browser tab: a Gecko session plus the state the shared panel reads. */
-    private final class Tab {
+    /** One browser tab: a Gecko session plus the state the shared panel reads (same fields as the release's Tab). */
+    final class Tab {
         GeckoSession session;
         GeckoView view;
         String title = "New tab", url = "", host, pending;
-        boolean home = true, priv, canBack, canFwd, desktop, scriptsOff, attached, mediaActive, playing;
+        boolean home = true, priv, canBack, canFwd, desktop, scriptsOff, attached, mediaActive, playing, extraCookieBlock, errorPage;
         final AtomicLong blocked = new AtomicLong();
-        final LinkedHashSet<String> reasons = new LinkedHashSet<>();
-        String report() {
-            if (reasons.isEmpty()) return "";
-            StringBuilder b = new StringBuilder();
-            for (String r : reasons) b.append(r).append('\n');
-            return b.toString().trim();
+        final java.util.concurrent.atomic.AtomicInteger trackerHits = new java.util.concurrent.atomic.AtomicInteger();
+        // From the page tools extension: the port to this tab's page, the page's id, and the extension's tab number.
+        WebExtension.Port port;
+        String doc = "";
+        int extTab = -1;
+        boolean pageReady;
+        volatile String pausedHost;
+        volatile long pauseUntil;
+        String sponsorId;
+        int sponsorGeneration;
+        String offlineFile;              // showing a page saved for offline reading
+        MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
+        boolean paused() {
+            return host != null && host.equals(pausedHost) && android.os.SystemClock.elapsedRealtime() < pauseUntil;
+        }
+        // Never retain full addresses, query strings, or private activity (same as the release).
+        private final java.util.ArrayDeque<String> recent = new java.util.ArrayDeque<>();
+        synchronized void record(String name, int reason) {
+            if (priv || name == null || reason <= 0 || reason >= Shields.reasons.length || name.length() > 253) return;
+            String item = Shields.reasons[reason] + " · " + name;
+            recent.remove(item);
+            recent.addFirst(item);
+            if (recent.size() > 20) recent.removeLast();
+        }
+        synchronized void recordGecko(String item) {
+            if (priv || item == null) return;
+            recent.remove(item);
+            recent.addFirst(item);
+            if (recent.size() > 20) recent.removeLast();
+        }
+        synchronized void resetReport() { recent.clear(); blocked.set(0); trackerHits.set(0); }
+        synchronized String report() {
+            if (priv) return "Host logging is off in private tabs.";
+            return android.text.TextUtils.join("\n", recent);
         }
     }
 
+    private static GeckoRuntime sharedRuntime;
     private GeckoRuntime runtime;
-    private final List<Tab> tabs = new ArrayList<>();
+    final List<Tab> tabs = new ArrayList<>();
     private Tab cur;
     private final List<String[]> closed = new ArrayList<>();
 
@@ -135,25 +185,103 @@ public final class GeckoBrowserActivity extends Activity {
     private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
     private GeckoSession.PromptDelegate.FilePrompt filePrompt;
 
+    // Page tools extension
+    private WebExtension ext;
+    private WebExtension.Port bgPort;
+    private final java.util.Map<Integer, Tab> extTabs = new java.util.HashMap<>();
+    private final java.util.Map<Integer, List<int[]>> earlyBlocks = new java.util.HashMap<>();
+    private final java.util.Map<String, java.util.function.Consumer<Object>> waiting = new java.util.HashMap<>();
+    private long nextCall = 1;
+    final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService segmentWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    StyleExtensions extensions;
+    private GeckoUpdate updates;
+
+    // Media on the page (reported by the release's media.js), as in the release
+    private Tab mediaTab;
+    private boolean mediaPlaying, mediaVideo, mediaDownloadable, adMasked;
+    private int mediaW = 16, mediaH = 9;
+    private float speed = 1f, videoZoom = 1f;
+    private String videoFit = "fit";
+    boolean openingCast, nativeOpen;
+    private boolean visibleNow, askedNotif, askedBattery, safeStart, exiting;
+    private TextToSpeech tts;
+    private boolean ttsReady;
+    private String pendingSpeech;
+    private android.content.BroadcastReceiver pipRx;
+
+    // Full-screen video tools (speed, PiP, cast, player, save, restore, size; brightness and volume swipes; pinch)
+    private TouchFrame stage;
+    private View toolsOverlay;
+    private LinearLayout fullBar;
+    private TextView fitBtn, speedBtn, dlFullBtn, gestureTip, dlFab;
+    private int previousOrientation = -1;
+    private Tab fullTab;
+    private boolean siteFullscreen;
+
     // ================= lifecycle =================
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("nepal_gecko_browser", MODE_PRIVATE);
-        level = Math.max(0, Math.min(2, prefs.getInt("level", 1)));
+        inst = this;
+        CrashLog.install(getApplicationContext());
+        safeStart = CrashLog.starting(this);      // the last start did not finish: skip optional start-up work
+        prefs = Shields.prefs(this);
+        migratePrefs();
+        Shields.bootstrap(this);
+        level = Shields.level(this);
+        videoFit = prefs.getString("video_fit", "fit");
+        videoZoom = VideoSize.factor(videoFit);
         statBlocked = prefs.getLong("stat_blocked", 0); statPopups = prefs.getLong("stat_popups", 0);
         statHttps = prefs.getLong("stat_https", 0); statParams = prefs.getLong("stat_params", 0);
-        runtime = GeckoRuntime.create(this, new GeckoRuntimeSettings.Builder()
+        extensions = new StyleExtensions(this);
+        updates = new GeckoUpdate();
+        try { Shields.manual = Shields.parseManual(prefs.getString("manual_hosts", "")); } catch (Exception ignored) { }
+        // One engine per app process: Android can recreate this screen (for example when the menu's WebView adds
+        // its resources), and GeckoView refuses a second runtime.
+        if (sharedRuntime == null) sharedRuntime = GeckoRuntime.create(getApplicationContext(), new GeckoRuntimeSettings.Builder()
                 .contentBlocking(new ContentBlocking.Settings.Builder().build())
                 .automaticFontSizeAdjustment(false)
                 .globalPrivacyControlEnabled(on("gpc", true))
+                .consoleOutput(false)
                 .build());
+        runtime = sharedRuntime;
         applyRuntime();
         buildChrome();
         makePanel();
         refreshToday();
-        String launch = getIntent() == null ? null : getIntent().getDataString();
+        installExtension();
+        try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
+        // A recreated screen (state != null) has already opened its launch link.
+        String launch = state != null || getIntent() == null ? null : getIntent().getDataString();
         if (!restoreSession() || launch != null) newTab(launch, false);
+        offerCrashReport();
+        new Thread(() -> {
+            try {
+                Shields.load(this);
+                // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
+                if (!safeStart && Shields.level(this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(this, true, null);
+            } catch (Throwable e) { problem("loading block lists", e); }
+            ui(() -> { pushConfig(); notifyPanel(); });
+        }, "shields").start();
+        ui.postDelayed(() -> CrashLog.started(this), 2000);
+    }
+
+    /** 0.2.0 kept settings in its own file; the release's Shields engine reads "nb". Copy them once. */
+    private void migratePrefs() {
+        if (prefs.getBoolean("gecko_migrated", false)) return;
+        SharedPreferences old = getSharedPreferences("nepal_gecko_browser", MODE_PRIVATE);
+        SharedPreferences.Editor e = prefs.edit();
+        for (java.util.Map.Entry<String, ?> x : old.getAll().entrySet()) {
+            Object v = x.getValue();
+            if (prefs.contains(x.getKey()) || "shields_off".equals(x.getKey())) continue;
+            if (v instanceof Boolean) e.putBoolean(x.getKey(), (Boolean) v);
+            else if (v instanceof Integer) e.putInt(x.getKey(), (Integer) v);
+            else if (v instanceof Long) e.putLong(x.getKey(), (Long) v);
+            else if (v instanceof String) e.putString(x.getKey(), (String) v);
+        }
+        e.putBoolean("gecko_migrated", true).apply();
+        for (String h : old.getStringSet("shields_off", new java.util.HashSet<>())) Shields.setSite(this, h, false);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -162,28 +290,55 @@ public final class GeckoBrowserActivity extends Activity {
         if (data != null) newTab(data, false);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        visibleNow = true;
+        openingCast = false;
+        updatePip();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        visibleNow = true;
         if (cur != null) cur.session.setActive(true);
         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
     }
 
     @Override protected void onPause() {
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
-        if (cur != null && !pip) cur.session.setActive(false);
+        // Background play: a playing tab stays active so Gecko keeps decoding its sound.
+        boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && on("bg_play", true);
+        if (cur != null && !pip && !keepPlaying) cur.session.setActive(false);
         saveSession(); saveStats();
         super.onPause();
     }
 
+    @Override protected void onStop() {
+        visibleNow = false;
+        if (mediaTab != null && mediaPlaying && !on("bg_play", true) && !inPip) mediaCmd("pause");
+        if (mediaTab != null && mediaPlaying && on("bg_play", true)) {
+            String site = mediaTab.priv || mediaTab.host == null ? "" : Shields.site(mediaTab.host);
+            MediaService.update(this, mediaTab.priv ? "Private playback" : mediaTab.title, site, true, true);
+        }
+        super.onStop();
+    }
+
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (cur == null || !cur.playing || !on("pip", true) || (cur.priv && !on("private_pip", false))) return;
+        if (cur == null || !(cur.playing || (cur == mediaTab && mediaPlaying && mediaVideo)) || !on("pip", true) || (cur.priv && !on("private_pip", false))) return;
+        if (nativeOpen || openingCast || fileResult != null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try { cur.session.getSessionPictureInPicture().request(); } catch (Throwable ignored) { }
         }
     }
 
     @Override protected void onDestroy() {
+        if (inst == this) inst = null;
+        exiting = true;
+        MediaService.stop(this);
+        if (pipRx != null) try { unregisterReceiver(pipRx); } catch (Exception ignored) { }
+        if (tts != null) try { tts.shutdown(); } catch (Exception ignored) { }
+        segmentWorker.shutdownNow();
         for (Tab t : tabs) closeSession(t);
         if (pipView != null) pipView.releaseSession();
         if (pipSession != null && pipSession.isOpen()) pipSession.close();
@@ -194,6 +349,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (fullscreen && cur != null) { cur.session.exitFullScreen(); return; }
+        if (cur != null && cur.offlineFile != null && !cur.canBack) { goHome(cur); return; }
         if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
         if (url.hasFocus()) { hideKeyboard(); return; }
         if (cur == null) { moveTaskToBack(true); return; }
@@ -213,6 +369,17 @@ public final class GeckoBrowserActivity extends Activity {
     private void buildChrome() {
         setContentView(R.layout.main);
         main = findViewById(R.id.main);
+        // Android 15 draws apps under the status and navigation bars: keep the browser between them (and above the
+        // keyboard). In full screen the bars are hidden, so the insets are zero and the video fills the screen.
+        View root = (View) main.getParent();
+        root.setBackgroundColor(getColor(R.color.bar));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            if (fullscreen || inPip) v.setPadding(0, 0, 0, 0);
+            else v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return WindowInsets.CONSUMED;
+        });
         bar = findViewById(R.id.bar);
         url = findViewById(R.id.url);
         tabsBtn = findViewById(R.id.b_tabs);
@@ -222,6 +389,8 @@ public final class GeckoBrowserActivity extends Activity {
         menuBtn = findViewById(R.id.b_menu);
         progress = findViewById(R.id.progress);
         content = findViewById(R.id.content);
+        stage = new TouchFrame(this);
+        content.addView(stage, 0, new FrameLayout.LayoutParams(-1, -1));
 
         shieldBtn.setOnClickListener(v -> showPanel("shields"));
         tabsBtn.setOnClickListener(v -> showPanel("tabs"));
@@ -410,29 +579,37 @@ public final class GeckoBrowserActivity extends Activity {
                 .allowJavascript(on("js", true))
                 .build());
         delegates(t);
+        if (ext != null) attachExtension(t);
         if (open) t.session.open(runtime);
         return t;
     }
 
     private void select(Tab t) {
         if (t == null) return;
-        if (cur != null && cur != t) cur.session.setActive(false);
+        // Sleeping tabs (release setting): other tabs stop running, except one that is playing.
+        if (cur != null && cur != t && (on("sleep_tabs", true) && !(cur == mediaTab && mediaPlaying))) cur.session.setActive(false);
+        if (cur != null && cur != t) cur.session.setFocused(false);
+        boolean cookieRule = (cur != null && cur.extraCookieBlock) || t.extraCookieBlock;
         cur = t;
-        for (int i = content.getChildCount() - 1; i >= 0; i--) {
-            View v = content.getChildAt(i);
-            if (v instanceof GeckoView) content.removeViewAt(i);
+        if (cookieRule) applyRuntime();
+        for (int i = stage.getChildCount() - 1; i >= 0; i--) {
+            View v = stage.getChildAt(i);
+            if (v instanceof GeckoView) stage.removeViewAt(i);
         }
         if (t.view == null) t.view = new GeckoView(this);
         if (!t.attached) { t.view.setSession(t.session); t.attached = true; }
         if (t.view.getParent() != null) ((ViewGroup) t.view.getParent()).removeView(t.view);
-        content.addView(t.view, 0, new FrameLayout.LayoutParams(-1, -1));
+        stage.addView(t.view, 0, new FrameLayout.LayoutParams(-1, -1));
         t.session.setActive(true);
         if (t.pending != null) { String p = t.pending; t.pending = null; load(t, p); }
+        t.session.setFocused(true);
         updateBar();
         if (t.home) showPanel("home");
         else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); }
         secureWindow();
         updateScreenOn();
+        updatePip();
+        updateDlFab();
         saveSession();
     }
 
@@ -444,7 +621,9 @@ public final class GeckoBrowserActivity extends Activity {
             while (closed.size() > 10) closed.remove(closed.size() - 1);
         }
         tabs.remove(i);
-        if (t.view != null) content.removeView(t.view);
+        if (t == mediaTab) mediaGone(t);
+        if (t.extTab >= 0) extTabs.remove(t.extTab);
+        if (t.view != null) stage.removeView(t.view);
         closeSession(t);
         if (tabs.isEmpty()) { cur = null; newTab(null, false); }
         else if (t == cur) { cur = null; select(tabs.get(Math.max(0, i - 1))); }
@@ -459,6 +638,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
+        if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = false;
         t.url = u;
         t.host = host(u);
@@ -468,6 +648,8 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void goHome(Tab t) {
+        if (t == mediaTab) mediaGone(t);
+        if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = true; t.title = "New tab"; t.url = ""; t.host = null;
         t.session.loadUri("about:blank");
         if (t == cur) { updateBar(); showPanel("home"); }
@@ -515,7 +697,13 @@ public final class GeckoBrowserActivity extends Activity {
     private void delegates(Tab t) {
         t.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override public void onPageStart(GeckoSession s, String u) {
-                t.blocked.set(0); t.reasons.clear();
+                if (savedCopy(u) && t.offlineFile != null) return;
+                t.resetReport();
+                String h = host(u);
+                if (h == null || !h.equals(t.pausedHost)) t.pausedHost = null;
+                t.pageReady = false;
+                t.errorPage = false;
+                if (t == mediaTab) mediaGone(t);
                 if (t == cur) { progress.setVisibility(View.VISIBLE); progress.setProgress(5); updateBar(); }
             }
             @Override public void onProgressChange(GeckoSession s, int value) {
@@ -525,7 +713,9 @@ public final class GeckoBrowserActivity extends Activity {
             }
             @Override public void onPageStop(GeckoSession s, boolean success) {
                 if (t == cur) progress.setVisibility(View.GONE);
+                if (t.offlineFile != null) return;
                 if (!t.priv && !t.home && on("save_history", true)) record("history", t.title, t.url, 2000);
+                if (success && !t.home && t.url.startsWith("http")) afterPage(t);
             }
         });
         t.session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
@@ -533,6 +723,15 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onCanGoForward(GeckoSession s, boolean v) { t.canFwd = v; }
             @Override public void onLocationChange(GeckoSession s, String u, List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
                 if (u == null || u.equals("about:blank")) { if (t == cur) updateBar(); return; }
+                if (savedCopy(u) && t.offlineFile != null) {
+                    t.home = false; t.url = t.offlineFile; t.host = null;
+                    if (t == cur) { updateBar(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
+                    return;
+                }
+                if (t.offlineFile != null) {           // left the saved page: scripts back on
+                    t.offlineFile = null;
+                    t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff);
+                }
                 t.home = false;
                 t.url = u;
                 String h = host(u);
@@ -547,11 +746,14 @@ public final class GeckoBrowserActivity extends Activity {
                 Uri uri = Uri.parse(r.uri);
                 String h = uri.getHost();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-                if (h != null && (h.equalsIgnoreCase("accounts.google.com") || h.endsWith(".accounts.google.com"))) {
-                    try { new CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(GeckoBrowserActivity.this, uri); }
-                    catch (Exception e) { toast("Open a supported browser to continue sign-in"); }
+                // Google sign-in pages (as the release): ask which app should hold the account. Google's other
+                // background requests (cookie checks and the like) stay in the page.
+                if (googleSignIn(r.uri)) {
+                    Tab owner = tabFor(s);
+                    ui.post(() -> signInHelp(owner, r.uri));
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
+                if (savedCopy(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                 if (!(scheme.equals("http") || scheme.equals("https") || scheme.equals("about") || scheme.equals("data")
                         || scheme.equals("blob") || scheme.equals("moz-extension") || scheme.equals("resource"))) {
                     openOutside(r.uri);
@@ -571,6 +773,11 @@ public final class GeckoBrowserActivity extends Activity {
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW);
             }
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String u) {
+                if (protectedPage(t) && on("strict_windows", false)) {
+                    if (!t.priv) statPopups++;
+                    ui.post(() -> toast("Pop-up blocked"));
+                    return GeckoResult.fromValue(null);
+                }
                 Tab child = makeTab(t.priv, false);
                 child.home = false; child.url = u; child.host = host(u);
                 tabs.add(tabs.indexOf(t) + 1, child);
@@ -596,17 +803,15 @@ public final class GeckoBrowserActivity extends Activity {
                 panel.setVisibility(View.VISIBLE);
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.ctx(" + q(ctxLink == null ? "" : ctxLink) + "," + q(ctxImage == null ? "" : ctxImage) + ")", null);
             }
-            @Override public void onCrash(GeckoSession s) { recover(t); }
-            @Override public void onKill(GeckoSession s) { recover(t); }
+            @Override public void onCrash(GeckoSession s) { CrashLog.note(GeckoBrowserActivity.this, "web engine crashed; tabs: " + tabs.size()); recover(t); }
+            @Override public void onKill(GeckoSession s) { CrashLog.note(GeckoBrowserActivity.this, "web engine was closed by Android to free memory; tabs: " + tabs.size()); recover(t); }
         });
         t.session.setContentBlockingDelegate(new ContentBlocking.Delegate() {
             @Override public void onContentBlocked(GeckoSession s, ContentBlocking.BlockEvent e) {
                 long n = t.blocked.incrementAndGet();
-                statBlocked++;
+                if (!t.priv) statBlocked++;
                 String h = host(e.uri);
-                synchronized (t.reasons) {
-                    if (h != null && t.reasons.size() < 20) t.reasons.add(h + " · " + category(e));
-                }
+                if (h != null) t.recordGecko("Gecko " + category(e) + " · " + h);
                 if (t == cur) ui.post(() -> {
                     count.setText(n > 99 ? "99+" : String.valueOf(n));
                     count.setVisibility(View.VISIBLE);
@@ -615,8 +820,8 @@ public final class GeckoBrowserActivity extends Activity {
             }
         });
         t.session.setMediaSessionDelegate(new MediaSession.Delegate() {
-            @Override public void onActivated(GeckoSession s, MediaSession m) { t.mediaActive = true; if (t == cur) updateBar(); }
-            @Override public void onDeactivated(GeckoSession s, MediaSession m) { t.mediaActive = false; t.playing = false; updateScreenOn(); if (t == cur) updateBar(); }
+            @Override public void onActivated(GeckoSession s, MediaSession m) { t.mediaActive = true; t.gmedia = m; if (t == cur) updateBar(); }
+            @Override public void onDeactivated(GeckoSession s, MediaSession m) { t.mediaActive = false; t.playing = false; t.gmedia = null; updateScreenOn(); if (t == cur) updateBar(); }
             @Override public void onPlay(GeckoSession s, MediaSession m) { t.playing = true; t.mediaActive = true; updateScreenOn(); if (t == cur) updateBar(); }
             @Override public void onPause(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); }
             @Override public void onStop(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); }
@@ -637,7 +842,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (i < 0) return;
         Tab n = makeTab(t.priv, true);
         tabs.set(i, n);
-        if (t.view != null) content.removeView(t.view);
+        if (t.view != null) stage.removeView(t.view);
         if (u != null) { n.home = false; n.url = u; n.host = host(u); n.pending = u; }
         if (wasCur) { cur = null; select(n); toast("The page stopped. It was reloaded."); }
     }
@@ -799,6 +1004,9 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_PLAYER) { nativeOpen = false; returnYoutube(data); updatePip(); return; }
+        if (req == GeckoUpdate.SAVE) { updates.save(this, res == RESULT_OK && data != null ? data.getData() : null); return; }
+        if (req == StyleExtensions.PICK) { if (res == RESULT_OK && data != null) extensions.load(data.getData()); return; }
         if (req == REQ_FILE && fileResult != null) {
             GeckoResult<GeckoSession.PromptDelegate.PromptResponse> r = fileResult;
             GeckoSession.PromptDelegate.FilePrompt p = filePrompt;
@@ -832,11 +1040,13 @@ public final class GeckoBrowserActivity extends Activity {
 
     // ================= settings → Gecko =================
 
-    private boolean on(String key, boolean def) { return prefs.getBoolean(key, def); }
+    boolean on(String key, boolean def) { return prefs.getBoolean(key, def); }
 
     private void applyRuntime() {
         GeckoRuntimeSettings s = runtime.getSettings();
         ContentBlocking.Settings cb = s.getContentBlocking();
+        // Gecko's own tracking protection runs under the release's Shields levels: default lists from Standard,
+        // strict lists from Aggressive up. The release's lists and rules are applied by the page tools extension.
         if (level <= 0) {
             cb.setEnhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.NONE);
             cb.setAntiTracking(ContentBlocking.AntiTracking.NONE);
@@ -851,7 +1061,8 @@ public final class GeckoBrowserActivity extends Activity {
             cb.setAntiTracking(ContentBlocking.AntiTracking.STRICT | ContentBlocking.AntiTracking.STP);
             cb.setStrictSocialTrackingProtection(true);
         }
-        int cookies = on("block_3p", true) ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+        boolean tabBlock = cur != null && cur.extraCookieBlock;
+        int cookies = on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
                 : level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS : ContentBlocking.CookieBehavior.ACCEPT_ALL;
         cb.setCookieBehavior(cookies);
         cb.setCookieBehaviorPrivateMode(on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
@@ -867,15 +1078,16 @@ public final class GeckoBrowserActivity extends Activity {
         s.setForceUserScalableEnabled(on("zoom_all", false));
     }
 
+    /** Same rule as the release: Shields are on for a site unless the level is Off or the site was switched off. */
     private boolean siteOn(String h) {
-        if (h == null) return true;
-        return !prefs.getStringSet("shields_off", new java.util.HashSet<>()).contains(base(h));
+        return h == null || Shields.onFor(this, h);
     }
 
-    private void setSite(String h, boolean onNow) {
-        java.util.Set<String> off = new java.util.HashSet<>(prefs.getStringSet("shields_off", new java.util.HashSet<>()));
-        if (onNow) off.remove(base(h)); else off.add(base(h));
-        prefs.edit().putStringSet("shields_off", off).apply();
+    private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); }
+
+    /** Shields protect this page (the release's protectedPage). */
+    boolean protectedPage(Tab t) {
+        return level > 0 && t != null && t.host != null && !t.paused() && Shields.onFor(this, t.host);
     }
 
     private void updateScreenOn() {
@@ -970,6 +1182,8 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void burn() {
         content.removeAllViews();
+        stage.removeAllViews();
+        content.addView(stage, new FrameLayout.LayoutParams(-1, -1));
         for (Tab t : tabs) closeSession(t);
         tabs.clear(); cur = null; closed.clear();
         content.addView(panel, new FrameLayout.LayoutParams(-1, -1));
@@ -1126,7 +1340,9 @@ public final class GeckoBrowserActivity extends Activity {
             content.addView(pipView, new FrameLayout.LayoutParams(-1, -1));
             pipView.bringToFront();
             bar.setVisibility(View.GONE); progress.setVisibility(View.GONE);
-            enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build());
+            inPip = true;
+            enterPictureInPictureMode(pipParams());
+            if (owner == mediaTab) page(owner, "background", null, true);
         } catch (Exception e) { closePip(true); toast("Picture-in-picture could not start"); }
     }
 
@@ -1148,6 +1364,9 @@ public final class GeckoBrowserActivity extends Activity {
         super.onPictureInPictureModeChanged(active, config);
         inPip = active;
         if (!active && pipOwner != null) closePip(true);
+        if (!active && mediaTab != null) page(mediaTab, "background", null, on("bg_play", true));
+        for (Tab t : tabs) youtubeTools(t);
+        updatePip();
     }
 
     private void setFullscreen(boolean active) {
@@ -1156,15 +1375,32 @@ public final class GeckoBrowserActivity extends Activity {
         View decor = getWindow().getDecorView();
         if (active) {
             hidePanel();
+            fullTab = cur;
+            siteFullscreen = on("site_fullscreen", false);
+            previousOrientation = getRequestedOrientation();
+            if (!siteFullscreen) { addFullscreenTools(); applyFitSoon(cur); }
+            // A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright
+            if (!inPip && on("auto_rotate", true) && cur == mediaTab && mediaW > mediaH && mediaH > 0)
+                try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); } catch (Throwable ignored) { }
+            updateDlFab();
             priorSystemUi = decor.getSystemUiVisibility();
             bar.setVisibility(View.GONE); progress.setVisibility(View.GONE);
             decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         } else {
+            removeFullscreenTools();
+            if (!inPip) try { setRequestedOrientation(previousOrientation); } catch (Throwable ignored) { }
+            resetBrightness();
+            if ("custom".equals(videoFit)) { videoFit = prefs.getString("video_fit", "fit"); videoZoom = VideoSize.factor(videoFit); }
+            if (fullTab != null) resetSize(fullTab);
+            fullTab = null;
+            siteFullscreen = false;
             decor.setSystemUiVisibility(priorSystemUi);
             bar.setVisibility(View.VISIBLE);
             updateBar();
+            updatePip();
+            updateDlFab();
         }
     }
 
@@ -1177,6 +1413,7 @@ public final class GeckoBrowserActivity extends Activity {
             case "back": hidePanel(); if (t != null && t.canBack) t.session.goBack(); break;
             case "forward": hidePanel(); if (t != null && t.canFwd) t.session.goForward(); break;
             case "reload": hidePanel(); if (t != null && !t.home) t.session.reload(); break;
+            case "home": if (t != null) goHome(t); break;
             case "bookmark":
                 if (t == null || t.home) return;
                 if (has("bookmarks", t.url)) { removeRow("bookmarks", t.url); toast("Bookmark removed"); }
@@ -1188,9 +1425,10 @@ public final class GeckoBrowserActivity extends Activity {
                 try { startActivity(Intent.createChooser(i, "Share page")); } catch (Exception ignored) { }
                 break;
             case "translate":
-                if (t == null || t.home) return;
+                if (t == null || t.home || !t.url.startsWith("http")) return;
                 hidePanel();
-                load(t, "https://translate.google.com/translate?sl=auto&tl=" + Locale.getDefault().getLanguage() + "&u=" + Uri.encode(t.url));
+                String tu = Extras.translateUrl(t.url, t.title);
+                if (tu != null) go(tu);
                 break;
             case "print": savePdf(); break;
             case "desktop":
@@ -1199,7 +1437,10 @@ public final class GeckoBrowserActivity extends Activity {
                 t.session.getSettings().setUserAgentMode(t.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
                 t.session.getSettings().setViewportMode(t.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
                 hidePanel();
-                if (!t.home) t.session.reload();
+                if (!t.home) {
+                    String target = NavigationPolicy.watchAddress(t.url, t.desktop);
+                    if (target != null && !target.equals(t.url)) load(t, target); else t.session.reload();
+                }
                 break;
             case "quickadd":
                 if (t == null || t.home) return;
@@ -1209,34 +1450,96 @@ public final class GeckoBrowserActivity extends Activity {
             case "homescreen": hidePanel(); addToHome(); break;
             case "downloads":
                 if (t != null && t.priv) { toast("Open a regular tab to see downloads"); return; }
+                if (mediaTab != null && mediaPlaying) mediaCmd("pause");
                 startActivity(new Intent(this, DownloadLibrary.class)); break;
             case "voice":
                 try {
                     startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH), REQ_VOICE);
-                } catch (Exception e) { toast("Voice search is not available on this phone"); }
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a website or what to search"), REQ_VOICE);
+                } catch (Exception e) { toast("No voice input app on this phone"); }
                 break;
             case "privatedns":
                 try { startActivity(new Intent("android.settings.WIRELESS_SETTINGS")); } catch (Exception e) { toast("Open Settings → Network & internet → Private DNS"); }
                 break;
-            case "otherbrowser":
-                if (t == null || t.home) return;
-                try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(t.url)), "Open in another browser")); } catch (Exception ignored) { }
+            case "otherbrowser": playbackOptions(false, null); break;
+            case "ytplayer": playbackOptions(true, null); break;
+            case "pastewatch": pasteWatch(); break;
+            case "ytlibrary":
+                if (t != null && !t.priv) { hidePanel(); accountChooser(t, AccountRoute.LIBRARY); }
                 break;
-            case "pip": hidePanel(); requestPip(); break;
+            case "pip":
+                hidePanel();
+                if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature("android.software.picture_in_picture")) { toast("This device does not support floating video"); return; }
+                if (t == null || !(t.mediaActive || (t == mediaTab && mediaVideo))) { toast("Play a video first, then tap Floating video"); return; }
+                requestPip();
+                break;
             case "tabscripts":
                 if (t == null || t.home) return;
                 if (!on("js", true)) { toast("JavaScript is off globally"); return; }
                 t.scriptsOff = !t.scriptsOff;
+                if (t.scriptsOff && t == mediaTab) mediaGone(t);
                 t.session.getSettings().setAllowJavascript(!t.scriptsOff);
                 hidePanel(); t.session.reload(); break;
-            case "checkupdate": newTab(RELEASES, false); break;
+            case "tabcookies":
+                if (t == null || t.home) return;
+                if (on("block_3p", true)) { toast("Cross-site cookies are already blocked globally"); return; }
+                // Gecko has one cookie rule per browser: this tab's choice is applied while it is the current tab.
+                t.extraCookieBlock = !t.extraCookieBlock;
+                applyRuntime();
+                hidePanel(); t.session.reload(); break;
+            case "edithosts": if (t != null && !t.priv) editHosts(); break;
+            case "pausesite": pauseSite(); break;
+            case "restorevideo": case "pickbox": case "undobox": case "undosponsor": {
+                if (t == null || t.home) return;
+                hidePanel();
+                String method = "restorevideo".equals(a) ? "restoreVideo" : "pickbox".equals(a) ? "pickBox" : "undobox".equals(a) ? "undoBox" : "undoSponsor";
+                page(t, "has", r -> {
+                    if (!Boolean.TRUE.equals(r)) toast("No matching action on this page");
+                    else if ("pickbox".equals(a)) toast("Tap an element to hide it. Cancel by waiting 15 seconds.");
+                }, method);
+                break;
+            }
+            case "playhere": playerHandoff(); break;
+            case "webtracks": webTrackMenu(); break;
+            case "nativevideo": {
+                Tab owner = cur;
+                if (owner == null || owner.priv || inPip) return;
+                String doc = owner.doc;
+                hidePanel();
+                if (owner.home || owner.host == null || noDownloadSite(owner.host) || !on("js", true)) nativeDialog(owner, "", doc);
+                else page(owner, "direct", v -> nativeDialog(owner, v instanceof String ? (String) v : "", doc));
+                break;
+            }
+            case "checkupdate": updates.check(this); break;
+            case "extensions": hidePanel(); extensions.manage(); break;
+            case "cast":
+                if (t == null || t.priv || inPip || !on("cast_controls", false)) return;
+                hidePanel();
+                ScreenCast.show(this);
+                break;
+            case "videofit": hidePanel(); cycleFit(); break;
+            case "speed": hidePanel(); cycleSpeed(); break;
+            case "dlvideo":
+                hidePanel();
+                if (t != null && t == mediaTab && mediaVideo) saveVideo(t);
+                else toast("Play a video first, then tap Download video");
+                break;
+            case "reader":
+                hidePanel();
+                if (t == null || t.home) return;
+                exec(t, Extras.READER_JS, v -> { if ("none".equals(v)) toast("No article found on this page for reader view"); });
+                break;
+            case "listen": hidePanel(); readAloud(); break;
+            case "offline": hidePanel(); saveOffline(); break;
             case "exit":
                 saveSession(); saveStats();
+                exiting = true;
+                MediaService.stop(this);
                 if (on("clear_on_exit", false)) clearData(true, true, true);
                 finishAndRemoveTask();
                 break;
-            default: toast("Not available in the GeckoView preview yet");
+            default: break;
         }
     }
 
@@ -1281,35 +1584,49 @@ public final class GeckoBrowserActivity extends Activity {
         if (t != null) {
             b.append(",\"priv\":").append(t.priv).append(",\"home\":").append(t.home);
             b.append(",\"url\":").append(q(t.home ? "" : t.url)).append(",\"title\":").append(q(t.title));
-            b.append(",\"youtubeWatch\":false");
-            b.append(",\"host\":").append(q(t.home || t.host == null ? "" : base(t.host)));
-            b.append(",\"scriptsOff\":").append(t.scriptsOff).append(",\"extraCookieBlock\":false,\"pausedHere\":false");
-            String why; synchronized (t.reasons) { why = t.report(); }
-            b.append(",\"why\":").append(q(why));
+            b.append(",\"youtubeWatch\":").append(!t.home && !t.priv && SponsorSegments.video(t.url) != null);
+            b.append(",\"host\":").append(q(t.home || t.host == null ? "" : Shields.site(t.host)));
+            b.append(",\"scriptsOff\":").append(t.scriptsOff).append(",\"extraCookieBlock\":").append(t.extraCookieBlock);
+            b.append(",\"pausedHere\":").append(t.paused()).append(",\"why\":").append(q(t.report()));
             b.append(",\"blocked\":").append(t.blocked.get());
             b.append(",\"siteOn\":").append(siteOn(t.host));
             b.append(",\"desktop\":").append(t.desktop).append(",\"canBack\":").append(t.canBack).append(",\"canFwd\":").append(t.canFwd);
             b.append(",\"bookmarked\":").append(!t.home && has("bookmarks", t.url));
             b.append(",\"secure\":").append(t.url.startsWith("https://"));
-            b.append(",\"video\":").append(t.mediaActive && !t.home);
-            b.append(",\"inQuick\":").append(!t.home && has("quick", t.url));
         }
         b.append(",\"stats\":{\"blocked\":").append(statBlocked).append(",\"popups\":").append(statPopups)
                 .append(",\"https\":").append(statHttps).append(",\"params\":").append(statParams).append('}');
         b.append(",\"level\":").append(level);
-        b.append(",\"trackerHits\":0,\"trackerCount\":0");
-        b.append(",\"lists\":{\"builtin\":0,\"total\":0,\"rules\":0,\"hide\":0,\"busy\":false,\"items\":[]}");
+        Filters fl = Filters.cur;
+        b.append(",\"trackerHits\":").append(t == null || t.home ? 0 : t.trackerHits.get());
+        b.append(",\"trackerCount\":").append(Shields.trackers.length);
+        b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"total\":").append(Shields.count())
+                .append(",\"rules\":").append(fl.network).append(",\"hide\":").append(fl.cosmetic).append(",\"busy\":").append(Shields.busy)
+                .append(",\"items\":[");
+        for (int i = 0; i < Shields.LISTS.length; i++) {
+            String[] l = Shields.LISTS[i];
+            b.append(i > 0 ? "," : "").append("{\"id\":").append(q(l[0])).append(",\"name\":").append(q(l[1])).append(",\"lic\":").append(q(l[3]))
+                    .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"previous\":").append(Shields.previous(this, l[0]).exists())
+                    .append(",\"held\":").append(prefs.getBoolean("hold_" + l[0], false)).append(",\"size\":").append(Shields.size(l[0]))
+                    .append(",\"err\":").append(q(prefs.getString("err_" + l[0], ""))).append(",\"longLines\":").append(prefs.getInt("long_" + l[0], 0))
+                    .append(",\"at\":").append(prefs.getLong("at_" + l[0], 0)).append('}');
+        }
+        b.append("]}");
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
         boolean hist = on("save_history", true);
-        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, false, true,
-                false, false, false, false, false, hist, hist, false, false, false, false, false, false, false, false, false, false, false};
+        // Same defaults as the release
+        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
+                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
-                .append(",\"fit\":\"fit\",\"speed\":\"1×\"}");
-        b.append(",\"canSave\":false,\"noSaveSite\":false,\"speaking\":false");
+                .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
+        b.append(",\"video\":").append(t != null && t == mediaTab && mediaVideo).append(",\"canSave\":").append(canSaveVideo(t))
+                .append(",\"noSaveSite\":").append(t != null && t == mediaTab && mediaVideo && noDownloadSite(t.host));
+        b.append(",\"speaking\":").append(tts != null && tts.isSpeaking());
+        b.append(",\"inQuick\":").append(t != null && !t.home && has("quick", t.url));
         b.append(",\"today\":").append(q(todayText));
         return b.append('}').toString();
     }
@@ -1355,14 +1672,33 @@ public final class GeckoBrowserActivity extends Activity {
                 return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
             } catch (Throwable e) { return true; }
         }
-        @JavascriptInterface public void openBattery() { }
-        @JavascriptInterface public void openAppBattery() { }
+        @JavascriptInterface public void openBattery() {
+            run(() -> {
+                try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName()))); }
+                catch (Exception e) {
+                    try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
+                    catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser Gecko Preview → Battery → Unrestricted"); }
+                }
+            });
+        }
+        /** Battery saver back on: Android lets only you do this, in the app's own settings page (Battery → Optimised). */
+        @JavascriptInterface public void openAppBattery() {
+            run(() -> {
+                try {
+                    startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName())));
+                    toast("Tap Battery, then choose Optimised · Battery थिचेर Optimised छान्नुहोस्");
+                } catch (Exception e) {
+                    try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
+                    catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser Gecko Preview → Battery → Optimised"); }
+                }
+            });
+        }
         @JavascriptInterface public String state() { return onUi(GeckoBrowserActivity.this::stateJson, "{}"); }
         @JavascriptInterface public String tabs() { return onUi(GeckoBrowserActivity.this::tabsJson, "[]"); }
         @JavascriptInterface public String bookmarks() { return onUi(() -> rows("bookmarks").toString(), "[]"); }
         @JavascriptInterface public String history() { return onUi(() -> rows("history").toString(), "[]"); }
         @JavascriptInterface public String quick() { return onUi(() -> rows("quick").toString(), "[]"); }
-        @JavascriptInterface public String offline() { return "[]"; }
+        @JavascriptInterface public String offline() { return Store.rows(Store.load(GeckoBrowserActivity.this, "offline.txt")); }
         @JavascriptInterface public String closed() { return onUi(GeckoBrowserActivity.this::closedJson, "[]"); }
         @JavascriptInterface public void go(String s) { run(() -> GeckoBrowserActivity.this.go(s)); }
         @JavascriptInterface public void newTab(boolean priv) { run(() -> GeckoBrowserActivity.this.newTab(null, priv)); }
@@ -1381,17 +1717,40 @@ public final class GeckoBrowserActivity extends Activity {
                 if (!on("recent_tabs", on("save_history", true))) closed.clear();
                 if (!on("restore_tabs", on("save_history", true))) prefs.edit().remove("session").apply();
                 applyRuntime();
-                if ("js".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) t.session.getSettings().setAllowJavascript(v && !t.scriptsOff);
+                if ("js".equals(key)) {
+                    if (!v && mediaTab != null) mediaGone(mediaTab);
+                    for (Tab t : GeckoBrowserActivity.this.tabs) if (t.offlineFile == null) t.session.getSettings().setAllowJavascript(v && !t.scriptsOff);
+                }
+                if ("netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                    for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
+                if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
+                if ("no_images".equals(key)) pushConfig();
                 if ("bar_bottom".equals(key)) placeBar();
+                if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
+                if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
+                if ("dl_button".equals(key)) updateDlFab();
+                if ("zoom_all".equals(key) || "yt_page_zoom".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageZoom(t);
+                if ("cosmetic".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageStyles(t);
+                if ("bg_play".equals(key)) {
+                    for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "background", null, v || (inPip && t == mediaTab));
+                    if (!v) {
+                        if (mediaTab != null && mediaTab != cur && mediaPlaying) mediaCmd("pause");
+                        MediaService.stop(GeckoBrowserActivity.this);
+                    }
+                }
             });
         }
-        @JavascriptInterface public void videoFit(String mode) { }
+        @JavascriptInterface public void videoFit(String mode) { run(() -> setFit(mode)); }
         @JavascriptInterface public void setEngine(String e) { prefs.edit().putString("engine", e).apply(); }
         @JavascriptInterface public void siteShields(boolean onNow) {
             run(() -> {
                 if (cur == null || cur.host == null) return;
+                cur.pausedHost = null;
                 setSite(cur.host, onNow);
+                for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
+                cur.resetReport();
+                pushConfig();
                 for (Tab t : GeckoBrowserActivity.this.tabs) if (t.host != null) t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host));
                 cur.session.reload();
                 updateBar();
@@ -1403,25 +1762,54 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void resetStats() { run(() -> { statBlocked = statPopups = statHttps = statParams = 0; saveStats(); notifyPanel(); }); }
         @JavascriptInterface public void ctx(String what, boolean image) { run(() -> ctxDo(what, image ? ctxImage : ctxLink)); }
         @JavascriptInterface public void quickRemove(String u) { run(() -> removeRow("quick", u)); }
-        @JavascriptInterface public void offlineRemove(String u) { }
-        @JavascriptInterface public void openOffline(String u) { }
+        @JavascriptInterface public void offlineRemove(String u) {
+            Store.remove(GeckoBrowserActivity.this, "offline.txt", u);
+            File f = offlineArchive(u);
+            if (f != null) f.delete();
+        }
+        @JavascriptInterface public void openOffline(String u) { run(() -> GeckoBrowserActivity.this.openOffline(u)); }
         @JavascriptInterface public void reopen(int i) {
             run(() -> { if (i < 0 || i >= closed.size()) return; String[] c = closed.remove(i); GeckoBrowserActivity.this.newTab(c[0], false); });
         }
         @JavascriptInterface public void setZoom(int z) { run(() -> { prefs.edit().putInt("text_zoom", Math.max(50, Math.min(200, z))).apply(); applyRuntime(); }); }
         @JavascriptInterface public void setLevel(int lv) {
             run(() -> {
-                level = Math.max(0, Math.min(2, lv));
+                int old = level;
+                level = Math.max(0, Math.min(Shields.PRO, lv));
                 prefs.edit().putInt("level", level).apply();
                 applyRuntime();
-                for (Tab t : GeckoBrowserActivity.this.tabs) t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host));
-                if (cur != null && !cur.home) cur.session.reload();
+                pushConfig();
+                for (Tab t : GeckoBrowserActivity.this.tabs) { t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host)); youtubeTools(t); }
+                if (level >= Shields.MAXIMUM) getAllLists(old != level && Math.max(old, level) >= Shields.EXTREME);
+                else if (old >= Shields.EXTREME && old != level) new Thread(() -> {
+                    try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
+                }).start();
+                if (cur != null && !cur.home) { cur.resetReport(); if (cur != mediaTab && cur != fullTab) cur.session.reload(); }
                 updateBar();
             });
         }
-        @JavascriptInterface public void downloadList(String id) { }
-        @JavascriptInterface public void rollback(String id) { }
-        @JavascriptInterface public void removeList(String id) { }
+        @JavascriptInterface public void downloadList(String id) {
+            new Thread(() -> {
+                final int n = Shields.download(GeckoBrowserActivity.this, id);
+                ui(() -> { if (panelReady) panel.evaluateJavascript("window.UI&&UI.listDone(" + q(id) + "," + n + ")", null); });
+            }).start();
+        }
+        @JavascriptInterface public void rollback(String id) {
+            if (Shields.list(id) == null) return;
+            ui(() -> new AlertDialog.Builder(GeckoBrowserActivity.this)
+                    .setTitle("Restore previous filter list?")
+                    .setMessage("This replaces the current list with the previous download and pauses automatic updates for this list. Tap Update to resume.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Restore", (d, w) -> new Thread(() -> {
+                        boolean ok = Shields.undo(GeckoBrowserActivity.this, id);
+                        ui(() -> { if (!isDestroyed()) { toast(ok ? "Previous list restored" : "No backup available or update in progress"); notifyPanel(); } });
+                    }).start()).show());
+        }
+        @JavascriptInterface public void removeList(String id) {
+            new Thread(() -> {
+                final boolean removed = Shields.remove(GeckoBrowserActivity.this, id);
+                ui(() -> { if (!removed) toast("Could not remove list. Wait for updates and retry."); notifyPanel(); });
+            }).start();
+        }
         @JavascriptInterface public void burn() { run(GeckoBrowserActivity.this::burn); }
         @JavascriptInterface public void find(String s) {
             run(() -> { if (cur == null || cur.home) return; if (s == null || s.isEmpty()) cur.session.getFinder().clear(); else cur.session.getFinder().find(s, 0); });
@@ -1430,6 +1818,1404 @@ public final class GeckoBrowserActivity extends Activity {
             run(() -> { if (cur != null && !cur.home) cur.session.getFinder().find(null, fwd ? 0 : GeckoSession.FINDER_FIND_BACKWARDS); });
         }
         @JavascriptInterface public void findClear() { run(() -> { if (cur != null) cur.session.getFinder().clear(); }); }
+    }
+
+    // ================= page tools extension (Gecko's way into pages) =================
+
+    private void installExtension() {
+        runtime.getWebExtensionController().ensureBuiltIn(EXT_URL, EXT_ID).accept(e -> {
+            if (e == null) return;
+            runtime.getWebExtensionController().setAllowedInPrivateBrowsing(e, true).accept(
+                    x -> extensionReady(x != null ? x : e), err -> extensionReady(e));
+        }, err -> problem("page tools extension", err));
+    }
+
+    private void extensionReady(WebExtension e) {
+        ext = e;
+        e.setMessageDelegate(backgroundDelegate, "browser");
+        for (Tab t : tabs) attachExtension(t);
+    }
+
+    private final WebExtension.MessageDelegate backgroundDelegate = new WebExtension.MessageDelegate() {
+        @Override public GeckoResult<Object> onMessage(String app, Object message, WebExtension.MessageSender sender) {
+            if (!(message instanceof JSONObject)) return null;
+            JSONObject m = (JSONObject) message;
+            if ("decide".equals(m.optString("type"))) return GeckoResult.fromValue(decide(m));
+            return null;
+        }
+        @Override public void onConnect(WebExtension.Port port) {
+            bgPort = port;
+            port.setDelegate(new WebExtension.PortDelegate() {
+                @Override public void onPortMessage(Object message, WebExtension.Port p) { onBackgroundMessage(message); }
+                @Override public void onDisconnect(WebExtension.Port p) { if (bgPort == p) bgPort = null; }
+            });
+            pushConfig();
+        }
+    };
+
+    private void attachExtension(Tab t) {
+        if (ext == null) return;
+        t.session.getWebExtensionController().setMessageDelegate(ext, new WebExtension.MessageDelegate() {
+            // offline.html (the extension's page for saved pages) runs inside this tab
+            @Override public GeckoResult<Object> onMessage(String app, Object message, WebExtension.MessageSender sender) {
+                if (!(message instanceof JSONObject) || !sender.isTopLevel()) return null;
+                JSONObject m = (JSONObject) message;
+                if ("offline".equals(m.optString("type")) && t.offlineFile != null) return savedPage(m.optString("id"), m.optInt("from", 0));
+                return null;
+            }
+            @Override public void onConnect(WebExtension.Port port) {
+                port.setDelegate(new WebExtension.PortDelegate() {
+                    @Override public void onPortMessage(Object message, WebExtension.Port p) {
+                        try { onPageMessage(t, p, message); } catch (Throwable e) { problem("page message", e); }
+                    }
+                    @Override public void onDisconnect(WebExtension.Port p) { if (t.port == p) { t.port = null; t.pageReady = false; } }
+                });
+            }
+        }, "browser");
+    }
+
+    /** The background page asks about one request: the release's Shields.decide, as in shouldInterceptRequest. */
+    private int decide(JSONObject m) {
+        try {
+            if (!Shields.loaded || level == 0) return 0;
+            Tab t = extTabs.get(m.optInt("tabId", -1));
+            if (t != null && t.paused()) return 0;
+            String url = m.optString("url");
+            String page = host(m.optString("page")), h = host(url);
+            if (page == null || h == null || !Shields.onFor(this, page)) return 0;
+            h = SiteDomains.canonical(h);
+            page = SiteDomains.canonical(page);
+            if (h.isEmpty() || page.isEmpty()) return 0;
+            String kind = m.optString("kind");
+            int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
+            return Shields.decide(level, page, h, url, k);
+        } catch (Throwable e) { return 0; }
+    }
+
+    private void onBackgroundMessage(Object message) {
+        if (!(message instanceof JSONObject)) return;
+        JSONObject m = (JSONObject) message;
+        String type = m.optString("type");
+        if ("blocked".equals(type)) {
+            int tabId = m.optInt("tabId", -1);
+            int reason = m.optInt("reason", 0);
+            String h = m.optString("host");
+            Tab t = extTabs.get(tabId);
+            if (t != null) { countBlock(t, h, reason); return; }
+            List<int[]> early = earlyBlocks.get(tabId);
+            if (early == null) { if (earlyBlocks.size() > 50) earlyBlocks.clear(); earlyBlocks.put(tabId, early = new ArrayList<>()); }
+            if (early.size() < 300) { early.add(new int[]{reason}); earlyHosts.put(tabId + ":" + early.size(), h); }
+        } else if ("ready".equals(type)) pushConfig();
+        else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", m.optString("text"));
+    }
+    private final java.util.Map<String, String> earlyHosts = new java.util.HashMap<>();
+
+    private void countBlock(Tab t, String host, int reason) {
+        if (reason <= 0) return;
+        String h = host == null ? "" : SiteDomains.canonical(host);
+        t.record(h, reason);
+        if (reason == 2) t.trackerHits.incrementAndGet();
+        long n = t.blocked.incrementAndGet();
+        if (!t.priv) statBlocked++;
+        if (t == cur && !countQueued) {
+            countQueued = true;
+            ui.postDelayed(() -> {
+                countQueued = false;
+                if (cur == null) return;
+                long b = cur.blocked.get();
+                count.setText(b > 99 ? "99+" : String.valueOf(b));
+                count.setVisibility(b > 0 ? View.VISIBLE : View.GONE);
+                if ("shields".equals(panelMode)) notifyPanel();
+            }, 300);
+        }
+    }
+    private boolean countQueued;
+
+    private void onPageMessage(Tab t, WebExtension.Port p, Object message) {
+        if (!(message instanceof JSONObject) || !tabs.contains(t)) return;
+        JSONObject m = (JSONObject) message;
+        String type = m.optString("type");
+        switch (type) {
+            case "hello":
+                t.port = p;
+                t.doc = m.optString("doc");
+                t.pageReady = false;
+                if (t.home) return;
+                pageStyles(t);
+                hideAds(t);
+                break;
+            case "tab": {
+                if (p != t.port) return;
+                int id = m.optInt("tabId", -1);
+                if (id < 0) return;
+                if (t.extTab >= 0 && t.extTab != id) extTabs.remove(t.extTab);
+                t.extTab = id;
+                extTabs.put(id, t);
+                List<int[]> early = earlyBlocks.remove(id);
+                if (early != null) for (int i = 0; i < early.size(); i++) countBlock(t, earlyHosts.remove(id + ":" + (i + 1)), early.get(i)[0]);
+                break;
+            }
+            case "ready":
+                if (p != t.port) return;
+                t.pageReady = true;
+                injectMedia(t);
+                break;
+            case "media":
+                if (p != t.port || !t.doc.equals(m.optString("doc"))) return;
+                if (!on("js", true) || t.scriptsOff) return;
+                onMedia(t, m.optString("s"), m.optString("title"));
+                break;
+            case "reply": {
+                java.util.function.Consumer<Object> cb = waiting.remove(m.optString("id"));
+                Object v = m.opt("value");
+                if (cb != null) cb.accept(v == JSONObject.NULL ? null : v);
+                break;
+            }
+            default: break;
+        }
+    }
+
+    /** Sends one request to a tab's page; the answer (or null after the time limit) goes to cb on the UI thread. */
+    private void call(Tab t, JSONObject msg, java.util.function.Consumer<Object> cb, long timeoutMs) {
+        if (t == null || t.port == null || t.home) { if (cb != null) cb.accept(null); return; }
+        String id = "c" + (nextCall++);
+        try { msg.put("id", id); } catch (Exception ignored) { }
+        if (cb != null) {
+            waiting.put(id, cb);
+            ui.postDelayed(() -> { java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }, timeoutMs);
+        }
+        try { t.port.postMessage(msg); } catch (Throwable e) { java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }
+    }
+
+    /** window.__nbMedia.method(args) in the page (what the release runs with evaluateJavascript). */
+    void page(Tab t, String method, java.util.function.Consumer<Object> cb, Object... args) {
+        if (t == null || t.scriptsOff || !on("js", true) || t.offlineFile != null) { if (cb != null) cb.accept(null); return; }
+        try {
+            JSONArray a = new JSONArray();
+            if (args != null) for (Object x : args) a.put(x instanceof Float ? (double) (Float) x : x);
+            call(t, new JSONObject().put("op", "page").put("method", method).put("args", a), cb, 4000);
+        } catch (Exception e) { if (cb != null) cb.accept(null); }
+    }
+
+    /** One of the release's page scripts (reader, listen text, cookie notices, element hiding, zoom, site styles). */
+    void exec(Tab t, String code, java.util.function.Consumer<Object> cb) {
+        try { call(t, new JSONObject().put("op", "exec").put("code", code), cb, 8000); }
+        catch (Exception e) { if (cb != null) cb.accept(null); }
+    }
+
+    private void insertCss(Tab t, String css) {
+        try { call(t, new JSONObject().put("op", "css").put("css", css), null, 4000); } catch (Exception ignored) { }
+    }
+
+    /** What the background page needs to decide alone (no request goes to the app when Shields are off). */
+    private void pushConfig() {
+        if (bgPort == null) return;
+        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))); }
+        catch (Exception ignored) { }
+    }
+
+    /** The release's onPageFinished styles: ad boxes (Aggressive up, or the setting) and cookie notices. */
+    private void pageStyles(Tab t) {
+        if (!protectedPage(t)) return;
+        String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 ? Shields.COOKIE_CSS : "");
+        if (css.length() > 0) insertCss(t, css);
+    }
+
+    /** Maximum and higher: element-hiding rules of the downloaded lists (the release's hideAds). */
+    private void hideAds(Tab t) {
+        try {
+            if (level < Shields.MAXIMUM || !protectedPage(t)) return;
+            Filters f = Filters.cur;
+            String h = t.host.toLowerCase(Locale.ROOT);
+            if (f.isEmpty() || f.pageAllowed(h)) return;
+            String js = f.hideScript(h, !lowMemoryPhone() || level >= Shields.EXTREME);
+            if (js != null) exec(t, js, null);
+        } catch (Throwable e) { problem("ad-box hiding", e); }
+    }
+
+    private void afterPage(Tab t) {
+        if (protectedPage(t) && level >= 2) ui.postDelayed(() -> { if (tabs.contains(t) && !t.home) exec(t, Shields.COOKIE_JS, null); }, 1200);
+        extensions.apply(t, t.url);
+        pageZoom(t);
+    }
+
+    private void pageZoom(Tab t) {
+        if (on("zoom_all", false) && NavigationPolicy.pageZoom(t.host, on("yt_page_zoom", false))) exec(t, Extras.ZOOM_JS, null);
+    }
+
+    /** Called by StyleExtensions (site styles) with the release's own style script for this site. */
+    void siteStyle(Tab tab, String host, String css, String script, Object unused) {
+        if (tab.priv || tab.home || !host.equals(tab.host)) return;
+        exec(tab, script, null);
+    }
+
+    void ui(Runnable r) {
+        ui.post(() -> { try { r.run(); } catch (Throwable e) { problem("screen action", e); } });
+    }
+
+    void problem(String where, Throwable e) {
+        try {
+            java.io.StringWriter w = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(w));
+            String st = w.toString();
+            CrashLog.note(this, where + ": " + (st.length() > 3000 ? st.substring(0, 3000) : st));
+        } catch (Throwable ignored) { }
+    }
+
+    // ================= media on pages (release media.js) and background play =================
+
+    static boolean videoToolsHost(String h) {
+        String host = Shields.site(h);
+        return host.equals("youtube.com") || host.equals("m.youtube.com") ||
+                host.equals("music.youtube.com") || host.equals("youtube-nocookie.com") || host.equals("netflix.com");
+    }
+
+    private void injectMedia(Tab t) {
+        if (t.home || t.scriptsOff || !tabs.contains(t)) return;
+        page(t, "background", null, on("bg_play", true) || (inPip && t == mediaTab));
+        page(t, "youtubeHeader", null, on("yt_header", true));
+        youtubeTools(t);
+    }
+
+    private String eligibleVideo(Tab t) {
+        if (t.priv || t.home || !on("js", true) || !on("yt_sponsors", false) || !protectedPage(t)) return null;
+        return SponsorSegments.video(t.url);
+    }
+
+    private void youtubeTools(Tab t) {
+        if (t == null || t.home || t.pending != null || exiting || isDestroyed() || !tabs.contains(t) || t.host == null) return;
+        String host = Shields.site(t.host);
+        if (t.sponsorId == null && !videoToolsHost(host)) return;
+        boolean shields = protectedPage(t);
+        boolean cards = shields && on("yt_cards", true);
+        boolean skip = shields && t == cur && (hasWindowFocus() || inPip) && on("yt_skip", true);
+        boolean mute = shields && (host.equals("netflix.com") ? on("netflix_mute", true) : on("yt_mute", true));
+        page(t, "cards", null, cards, skip, mute);
+        String id = eligibleVideo(t);
+        if (id != null && id.equals(t.sponsorId)) return;
+        t.sponsorId = null;
+        int generation = ++t.sponsorGeneration;
+        page(t, "sponsors", null, "", new JSONArray());
+        if (id == null || t != cur || t != mediaTab || !mediaPlaying || !mediaVideo || segmentWorker.isShutdown()) return;
+        t.sponsorId = id;
+        String document = t.doc;
+        segmentWorker.execute(() -> {
+            if (!on("yt_sponsors", false) || generation != t.sponsorGeneration) return;
+            String ranges = SponsorSegments.fetch(id);
+            ui(() -> {
+                if (isDestroyed() || exiting || !tabs.contains(t) || generation != t.sponsorGeneration
+                        || !document.equals(t.doc) || !id.equals(eligibleVideo(t))) return;
+                try { page(t, "sponsors", null, id, new JSONArray(ranges)); } catch (Exception ignored) { }
+            });
+        });
+    }
+
+    /** s = "has,playing,isVideo,width,height[,ended,canSave,speed,userPaused,adMasked,pending]" from media.js */
+    private void onMedia(Tab t, String s, String title) {
+        if (!tabs.contains(t) || s == null || s.length() > 100 || t.home) return;
+        String[] p = s.split(",");
+        if (p.length < 5) return;
+        boolean has = "1".equals(p[0]), playing = "1".equals(p[1]), video = "1".equals(p[2]);
+        boolean ended = p.length > 5 && "1".equals(p[5]);
+        boolean canSave = p.length > 6 && "1".equals(p[6]);
+        if (nativeOpen && playing) { page(t, "pause", null); return; }
+        boolean wasPlaying = t == mediaTab && mediaPlaying;
+        int w = 0, h = 0;
+        try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
+        if (!has) { if (t == mediaTab) mediaGone(t); return; }
+        if ((t != cur || (!visibleNow && !inPip)) && playing && !on("bg_play", true)) { page(t, "pause", null); return; }
+        if (t != cur && t != mediaTab && !playing) return;
+        if (mediaTab != null && mediaTab != t) {
+            if (!playing) return;                               // another tab's paused video does not take over
+            page(mediaTab, "pause", null);                      // one thing plays at a time
+        }
+        speed = MediaPolicy.speed(p.length > 7 ? p[7] : "1");
+        if (speedBtn != null && fullTab == t) speedBtn.setText(speedName());
+        mediaTab = t;
+        mediaPlaying = playing;
+        mediaVideo = video;
+        t.playing = playing;
+        adMasked = video && p.length > 9 && "1".equals(p[9]) && t.host != null && videoToolsHost(t.host);
+        if (playing && video && t == cur && !t.priv && on("yt_sponsors", false)) youtubeTools(t);
+        mediaDownloadable = canSave && video;
+        mediaW = w > 0 && h > 0 ? w : 16;
+        mediaH = w > 0 && h > 0 ? h : 9;
+        if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
+        boolean bg = on("bg_play", true);
+        if (bg) {
+            if (playing && !inPip && visibleNow) {
+                askNotifications();
+                if (video) offerBattery();
+            }
+            String site = t.priv || t.host == null ? "" : Shields.site(t.host);
+            MediaService.update(this, t.priv ? "Private playback" : title == null || title.length() == 0 ? site : title, site, playing,
+                    (visibleNow || batteryFreeNow()) && !isFinishing());
+        }
+        if (wasPlaying && !playing && ended) MediaService.update(this, MediaService.title, MediaService.site, false, false);
+        updatePip();
+        updateScreenOn();
+        updateDlFab();
+        if ("menu".equals(panelMode)) notifyPanel();
+    }
+
+    /** The page with the video was closed or left. */
+    private void mediaGone(Tab t) {
+        if (t != mediaTab) return;
+        mediaTab = null;
+        speed = 1f;
+        mediaW = 16; mediaH = 9;
+        mediaPlaying = mediaVideo = mediaDownloadable = adMasked = false;
+        t.playing = false;
+        if (dlFullBtn != null) dlFullBtn.setVisibility(View.GONE);
+        if (speedBtn != null) speedBtn.setText(speedName());
+        // Away from the screen (for example the next episode loads with the screen off): keep the notification, paused.
+        if (!visibleNow && on("bg_play", true) && !isFinishing() && MediaService.inst != null)
+            MediaService.update(this, MediaService.title, MediaService.site, false, false);
+        else MediaService.stop(this);
+        updatePip();
+        updateScreenOn();
+        updateDlFab();
+        if ("menu".equals(panelMode)) notifyPanel();
+    }
+
+    /** A button in the notification, lock screen, headphones or floating window. */
+    void mediaCmd(final String cmd) {
+        ui(() -> {
+            Tab t = mediaTab;
+            if (t == null) {
+                // A page whose script is off: Gecko's own media controls.
+                Tab g = cur;
+                if (g != null && g.gmedia != null) {
+                    if ("pause".equals(cmd) || "stop".equals(cmd)) g.gmedia.pause(); else if ("play".equals(cmd)) g.gmedia.play();
+                    else if ("back".equals(cmd)) g.gmedia.seekBackward(); else if ("fwd".equals(cmd)) g.gmedia.seekForward();
+                }
+                if ("stop".equals(cmd)) MediaService.stop(this);
+                return;
+            }
+            if ("play".equals(cmd)) page(t, "play", null);
+            else if ("pause".equals(cmd) || "stop".equals(cmd)) page(t, "pause", null);
+            else if ("back".equals(cmd)) page(t, "seek", null, -10);
+            else if ("fwd".equals(cmd)) page(t, "seek", null, 10);
+            else page(t, "toggle", null);
+            if ("stop".equals(cmd)) MediaService.stop(this);
+        });
+    }
+
+    /** Android 13+: the media notification needs permission; asked once, the first time something plays. */
+    private void askNotifications() {
+        if (askedNotif || Build.VERSION.SDK_INT < 33) return;
+        askedNotif = true;
+        if (prefs.getBoolean("asked_notif", false)) return;
+        try {
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+                prefs.edit().putBoolean("asked_notif", true).apply();
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 31);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private boolean batteryFreeNow() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable e) { return false; }
+    }
+
+    private void offerBattery() {
+        if (askedBattery || prefs.getBoolean("asked_battery", false)) return;
+        askedBattery = true;
+        ui.postDelayed(() -> {
+            try {
+                if (!visibleNow || inPip || !mediaPlaying || batteryFreeNow() || isFinishing()) return;
+                prefs.edit().putBoolean("asked_battery", true).apply();
+                new AlertDialog.Builder(this)
+                        .setTitle("Keep videos playing with the screen off?")
+                        .setMessage("This phone may stop Nepal Browser a few minutes after the screen turns off, to save battery. "
+                                + "Turn the battery saver off for Nepal Browser, and videos and music keep playing.\n\n"
+                                + "स्क्रिन बन्द हुँदा पनि भिडियो बजिरहन ब्याट्री बचत बन्द गर्नुहोस्।\n\nYou can change this later in Settings → Battery saver.")
+                        .setPositiveButton("Turn off saver", (d, w) -> {
+                            try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName()))); }
+                            catch (Exception e) { try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); } catch (Exception ignored) { } }
+                        })
+                        .setNegativeButton("Not now", null)
+                        .show();
+            } catch (Throwable e) { problem("battery tip", e); }
+        }, 5000);
+    }
+
+    private boolean unmetered() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return cm != null && !cm.isActiveNetworkMetered();
+        } catch (Exception e) { return false; }
+    }
+
+    private boolean lowMemoryPhone() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            return am != null && (am.isLowRamDevice() || am.getMemoryClass() < 160);
+        } catch (Throwable e) { return false; }
+    }
+
+    // ================= floating video buttons =================
+
+    private PictureInPictureParams pipParams() {
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+        int w = mediaW, h = mediaH;
+        if (w <= 0 || h <= 0) { w = 16; h = 9; }
+        double r = (double) w / h;
+        if (r > 2.39) { w = 239; h = 100; } else if (r < 1 / 2.39) { w = 100; h = 239; }
+        b.setAspectRatio(new Rational(w, h));
+        ArrayList<android.app.RemoteAction> acts = new ArrayList<>();
+        if (mediaTab != null && mediaVideo) {
+            acts.add(pipButton("ic_back10", "Back 10 seconds", "back", 51));
+            acts.add(pipButton(mediaPlaying ? "ic_pause" : "ic_play", mediaPlaying ? "Pause" : "Play", mediaPlaying ? "pause" : "play", 52));
+            if (adMasked) acts.add(pipButton("ic_restore", "Restore picture and sound", "restore", 54));
+            else acts.add(pipButton("ic_fwd10", "Forward 10 seconds", "fwd", 53));
+        }
+        b.setActions(acts);
+        if (Build.VERSION.SDK_INT >= 31) b.setSeamlessResizeEnabled(true);
+        return b.build();
+    }
+
+    private android.app.RemoteAction pipButton(String icon, String label, String cmd, int code) {
+        Intent i = new Intent(PIP_ACTION).setPackage(getPackageName()).putExtra("cmd", cmd);
+        android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, code, i,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        return new android.app.RemoteAction(Icon.createWithResource(this, Res.id(this, "drawable", icon)), label, label, pi);
+    }
+
+    void updatePip() {
+        if (pipBtn != null && cur != null)
+            pipBtn.setVisibility(!cur.home && !inPip && (cur.mediaActive || (cur == mediaTab && mediaVideo)) ? View.VISIBLE : View.GONE);
+        if (inPip) try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
+    }
+
+    private void registerPipButtons() {
+        pipRx = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                String cmd = i == null ? null : i.getStringExtra("cmd");
+                if (cmd == null || !inPip || mediaTab == null) return;
+                if ("restore".equals(cmd)) { if (adMasked) page(mediaTab, "restoreVideo", null); }
+                else if ("play".equals(cmd) || "pause".equals(cmd) || "back".equals(cmd) || "fwd".equals(cmd)) mediaCmd(cmd);
+            }
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter(PIP_ACTION);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipRx, f, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(pipRx, f);
+    }
+
+    // ================= full-screen video tools =================
+
+    static boolean noDownloadSite(String host) {
+        if (host == null) return true;
+        String h = host.toLowerCase(Locale.ROOT);
+        for (String d : NO_DOWNLOAD) if (h.equals(d) || h.endsWith("." + d)) return true;
+        return false;
+    }
+
+    private boolean canSaveVideo(Tab t) {
+        return t != null && t == mediaTab && mediaDownloadable && !t.priv && !noDownloadSite(t.host) && on("dl_button", true);
+    }
+
+    /** Round download button over the page (bottom right), like the release. */
+    private void updateDlFab() {
+        try {
+            boolean show = cur != null && !cur.home && canSaveVideo(cur) && !fullscreen && !inPip;
+            if (show && dlFab == null) {
+                float d = getResources().getDisplayMetrics().density;
+                dlFab = new TextView(this);
+                dlFab.setText("⬇");
+                dlFab.setTextSize(22);
+                dlFab.setTextColor(0xFFFFFFFF);
+                dlFab.setGravity(Gravity.CENTER);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(0xFFC8102E);
+                bg.setCornerRadius(28 * d);
+                dlFab.setBackground(bg);
+                dlFab.setContentDescription("Download video");
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams((int) (56 * d), (int) (56 * d), Gravity.BOTTOM | Gravity.RIGHT);
+                lp.rightMargin = (int) (18 * d);
+                lp.bottomMargin = (int) (22 * d);
+                dlFab.setLayoutParams(lp);
+                dlFab.setOnClickListener(v -> saveVideo(cur));
+                content.addView(dlFab);
+            }
+            if (dlFab != null) {
+                dlFab.setVisibility(show && panel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+                if (show) dlFab.bringToFront();
+            }
+        } catch (Throwable e) { problem("download button", e); }
+    }
+
+    /** Asks the page for the video file's address, then saves it (after you confirm). */
+    private void saveVideo(final Tab t) {
+        if (t == null) return;
+        final String pageUrl = t.url;
+        if (t.priv) { toast("Videos are not saved from private tabs"); return; }
+        if (noDownloadSite(t.host)) { toast("This site does not allow saving its videos. Use the site's own app if it offers downloads."); return; }
+        page(t, "src", v -> {
+            final String u = v instanceof String ? (String) v : "";
+            if (t != cur || !canSaveVideo(t) || !pageUrl.equals(t.url) || !MediaPolicy.videoUrl(u) || noDownloadSite(Uri.parse(u).getHost())) {
+                toast("No supported direct video file on this page");
+                return;
+            }
+            String name = android.webkit.URLUtil.guessFileName(u, null, null);
+            new AlertDialog.Builder(this)
+                    .setTitle("Download video? · भिडियो डाउनलोड")
+                    .setMessage(name + "\n\nSaved in Downloads. Please save only videos you have the right to keep (for example your own, "
+                            + "free or Creative Commons videos). · आफूलाई अधिकार भएका भिडियो मात्र राख्नुहोस्।")
+                    .setPositiveButton("Download", (d, w) -> { if (cur == t && canSaveVideo(t) && pageUrl.equals(t.url)) downloadUrl(u, pageUrl, name); })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+    }
+
+    private void downloadUrl(String src, String referer, String fileName) {
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(src).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NepalBrowserGecko/" + VERSION);
+                String ref = MediaPolicy.referrer(referer, src);
+                if (ref != null) c.setRequestProperty("Referer", ref);
+                if (c.getResponseCode() / 100 != 2) throw new IllegalStateException();
+                InputStream in = c.getInputStream();
+                String type = c.getContentType();
+                long len = c.getContentLengthLong();
+                ui.post(() -> writeDownload(in, safeName(fileName), type, len));
+            } catch (Throwable e) { ui.post(() -> toast("Download failed")); }
+        }, "gecko-video").start();
+    }
+
+    private String speedName() {
+        String s = speed == (int) speed ? String.valueOf((int) speed) : String.valueOf(speed);
+        return s + "×";
+    }
+
+    /** 1x → 1.25x → 1.5x → 2x → 0.5x → 0.75x → 1x */
+    private void cycleSpeed() {
+        int i = 0;
+        for (int k = 0; k < SPEEDS.length; k++) if (Math.abs(SPEEDS[k] - speed) < 0.01f) i = k;
+        final float requested = SPEEDS[(i + 1) % SPEEDS.length];
+        final Tab t = fullTab != null ? fullTab : cur;
+        if (t == null || t != mediaTab) { toast("Speed control unavailable for this player"); return; }
+        page(t, "rate", result -> {
+            if (t != mediaTab || t != cur) return;
+            if (result == null || !MediaPolicy.confirmed(String.valueOf(result), requested)) { toast("This player did not confirm the speed"); return; }
+            speed = requested;
+            if (speedBtn != null) speedBtn.setText(speedName());
+            toast("Speed " + speedName());
+            showFitButton();
+        }, requested);
+    }
+
+    private int fitIndex() { for (int i = 0; i < FIT.length; i++) if (FIT[i].equals(videoFit)) return i; return 0; }
+    private String fitName() { return "custom".equals(videoFit) ? Math.round(videoZoom * 100) + "%" : FIT_NAME[fitIndex()]; }
+
+    private void setFit(String mode) {
+        boolean ok = false;
+        for (String f : FIT) if (f.equals(mode)) ok = true;
+        videoFit = ok ? mode : "fit";
+        videoZoom = VideoSize.factor(videoFit);
+        prefs.edit().putString("video_fit", videoFit).apply();
+        applyFit(fullTab != null ? fullTab : cur);
+        if (fitBtn != null) { fitBtn.setText("⤢ " + fitName()); showFitButton(); }
+        updateDlFab();
+    }
+
+    /** Fit → Width → Height → Crop → Stretch → Zoom 125% → Zoom 150% → Fit */
+    private void cycleFit() {
+        setFit("custom".equals(videoFit) ? "fit" : FIT[(fitIndex() + 1) % FIT.length]);
+        if (fullTab == null) toast(FIT_TIP[fitIndex()]);
+    }
+
+    private void applyFit(Tab t) {
+        if (siteFullscreen || t == null || t.home || !tabs.contains(t)) return;
+        page(t, "fitNow", null, videoFit, (double) videoZoom, t == fullTab);
+    }
+
+    private void applyFitSoon(Tab t) {
+        if (t == null || t != fullTab || siteFullscreen || inPip) return;
+        String doc = t.doc;
+        Runnable resize = () -> { if (fullTab == t && doc.equals(t.doc) && !inPip && !isDestroyed()) applyFit(t); };
+        ui.post(resize);
+        ui.postDelayed(resize, 350);
+    }
+
+    private void resetSize(Tab t) { if (t != null && tabs.contains(t) && !t.home) page(t, "resetSize", null); }
+
+    private boolean zoomQueued;
+    void pinchVideo(float factor) {
+        if (!VideoSize.validStep(factor) || siteFullscreen) return;
+        videoZoom = VideoSize.limit(videoZoom * factor);
+        videoFit = "custom";
+        gestureTip(fitName());
+        if (fitBtn != null) fitBtn.setText("⤢ " + fitName());
+        if (!zoomQueued) {
+            zoomQueued = true;
+            content.postOnAnimation(() -> { zoomQueued = false; if (fullTab != null && !inPip) applyFit(fullTab); });
+        }
+    }
+
+    private TextView pill(String text, String desc, View.OnClickListener click) {
+        float d = getResources().getDisplayMetrics().density;
+        TextView b = new TextView(this);
+        b.setTextColor(0xFFFFFFFF);
+        b.setTextSize(14);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setPadding((int) (15 * d), (int) (9 * d), (int) (15 * d), (int) (9 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0x99000000);
+        bg.setCornerRadius(22 * d);
+        bg.setStroke((int) (1 * d), 0x66FFFFFF);
+        b.setBackground(bg);
+        b.setContentDescription(desc);
+        b.setText(text);
+        b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = (int) (8 * d);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** The buttons over a full-screen video, as in the release: speed, PiP, cast, player, save, restore, size. */
+    private void addFullscreenTools() {
+        float d = getResources().getDisplayMetrics().density;
+        fullBar = new LinearLayout(this);
+        fullBar.setOrientation(LinearLayout.HORIZONTAL);
+        speedBtn = pill(speedName(), "Playback speed", v -> cycleSpeed());
+        fullBar.addView(speedBtn);
+        if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
+        if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("Cast", "Screen casting controls", v -> doAction("cast")));
+        if (cur != null && !cur.priv && cur.host != null && !noDownloadSite(cur.host))
+            fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
+        dlFullBtn = pill("⬇ Save", "Download video", v -> saveVideo(fullTab));
+        dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
+        fullBar.addView(dlFullBtn);
+        if (cur != null && cur.host != null && videoToolsHost(cur.host))
+            fullBar.addView(pill("Restore", "Restore video and previous sound", v -> doAction("restorevideo")));
+        fitBtn = pill("⤢ " + fitName(), "Video size", v -> cycleFit());
+        fitBtn.setOnLongClickListener(v -> { setFit("fit"); return true; });
+        fullBar.addView(fitBtn);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = (int) (64 * d);
+        lp.leftMargin = lp.rightMargin = (int) (12 * d);
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+        scroll.setLayoutParams(lp);
+        scroll.addView(fullBar);
+        toolsOverlay = scroll;
+        content.addView(toolsOverlay);
+        gestureTip = new TextView(this);
+        gestureTip.setTextColor(0xFFFFFFFF);
+        gestureTip.setTextSize(18);
+        gestureTip.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        gestureTip.setPadding((int) (20 * d), (int) (12 * d), (int) (20 * d), (int) (12 * d));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xAA000000);
+        bg.setCornerRadius(16 * d);
+        gestureTip.setBackground(bg);
+        gestureTip.setVisibility(View.GONE);
+        gestureTip.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        content.addView(gestureTip);
+        showFitButton();
+    }
+
+    private void removeFullscreenTools() {
+        if (fullBar != null) fullBar.removeCallbacks(hideFit);
+        if (toolsOverlay != null) content.removeView(toolsOverlay);
+        if (gestureTip != null) content.removeView(gestureTip);
+        toolsOverlay = null; fullBar = null; fitBtn = speedBtn = dlFullBtn = gestureTip = null;
+    }
+
+    private final Runnable hideFit = () -> { if (toolsOverlay != null) toolsOverlay.setVisibility(View.GONE); };
+
+    void showFitButton() {
+        if (fullBar == null || toolsOverlay == null || inPip) return;
+        toolsOverlay.setVisibility(View.VISIBLE);
+        toolsOverlay.bringToFront();
+        fullBar.removeCallbacks(hideFit);
+        fullBar.postDelayed(hideFit, 2200);
+    }
+
+    float brightness() {
+        try {
+            float v = getWindow().getAttributes().screenBrightness;
+            if (v >= 0) return v;
+            return android.provider.Settings.System.getInt(getContentResolver(), "screen_brightness", 128) / 255f;
+        } catch (Throwable e) { return 0.5f; }
+    }
+
+    void setBrightness(float v) {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = Math.max(0.02f, v);
+        getWindow().setAttributes(lp);
+        gestureTip("☀ Brightness " + Math.round(v * 100) + "%");
+    }
+
+    private void resetBrightness() {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if (lp.screenBrightness < 0) return;
+        lp.screenBrightness = -1f;
+        getWindow().setAttributes(lp);
+    }
+
+    float volume() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            int max = am.getStreamMaxVolume(3);
+            return max <= 0 ? 0 : am.getStreamVolume(3) / (float) max;
+        } catch (Throwable e) { return 0.5f; }
+    }
+
+    void setVolume(float v) {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            int max = am.getStreamMaxVolume(3);
+            int n = Math.round(v * max);
+            if (n != am.getStreamVolume(3)) am.setStreamVolume(3, n, 0);
+            gestureTip("🔊 Volume " + n + " / " + max);
+        } catch (Throwable e) { problem("volume", e); }
+    }
+
+    private void gestureTip(String text) {
+        if (gestureTip == null) return;
+        gestureTip.setText(text);
+        gestureTip.setVisibility(View.VISIBLE);
+        gestureTip.bringToFront();
+    }
+
+    void hideGestureTip() { if (gestureTip != null) gestureTip.postDelayed(() -> { if (gestureTip != null) gestureTip.setVisibility(View.GONE); }, 600); }
+
+    boolean fullTools() { return fullscreen && !siteFullscreen && !inPip; }
+
+    /**
+     * Holds the pages. In full screen (release behaviour): a touch shows the buttons, a slow up/down swipe on the
+     * left side sets the brightness, on the right side the volume, and two fingers resize the video.
+     */
+    static final class TouchFrame extends FrameLayout {
+        float x0, y0, start;
+        int mode = 0;                   // 0 not yet decided, 1 brightness, 2 volume, -1 left to the page
+        boolean pinching;
+        final android.view.ScaleGestureDetector detector;
+        TouchFrame(Context c) {
+            super(c);
+            detector = new android.view.ScaleGestureDetector(c, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScale(android.view.ScaleGestureDetector g) {
+                    GeckoBrowserActivity b = (GeckoBrowserActivity) getContext();
+                    if (pinching && b.fullTools()) b.pinchVideo(g.getScaleFactor());
+                    return true;
+                }
+            });
+            detector.setQuickScaleEnabled(false);
+        }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            GeckoBrowserActivity owner = (GeckoBrowserActivity) getContext();
+            if (!owner.fullTools()) { pinching = false; return super.dispatchTouchEvent(e); }
+            owner.showFitButton();
+            int action = e.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) pinching = false;
+            if (!pinching && e.getPointerCount() >= 2 && owner.on("pinch_video", true)) {
+                android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
+                cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                mode = -1;
+                pinching = true;
+            }
+            if (pinching || action == android.view.MotionEvent.ACTION_DOWN) detector.onTouchEvent(e);
+            if (pinching) {
+                if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    pinching = false;
+                    if (action == android.view.MotionEvent.ACTION_UP && Math.abs(owner.videoZoom - 1f) < .04f && "custom".equals(owner.videoFit)) owner.setFit("fit");
+                    owner.hideGestureTip();
+                }
+                return true;
+            }
+            return super.dispatchTouchEvent(e);
+        }
+        @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+            GeckoBrowserActivity b = (GeckoBrowserActivity) getContext();
+            if (!b.fullTools() || !b.on("gestures", true)) return false;
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                x0 = e.getX(); y0 = e.getY(); mode = 0;
+                int w = getWidth(), h = getHeight();
+                boolean side = x0 < w * 0.3f || x0 > w * 0.7f;
+                boolean middle = y0 > h * 0.12f && y0 < h * 0.88f;   // not the screen edges (Android's own swipes)
+                if (!side || !middle) mode = -1;
+                return false;
+            }
+            if (a == android.view.MotionEvent.ACTION_MOVE && mode == 0) {
+                float dx = Math.abs(e.getX() - x0), dy = Math.abs(e.getY() - y0);
+                float slop = 28 * getResources().getDisplayMetrics().density;
+                if (dx > slop && dx > dy) { mode = -1; return false; }
+                if (dy > slop && dy > dx * 2) {
+                    mode = x0 < getWidth() / 2f ? 1 : 2;
+                    y0 = e.getY();
+                    start = mode == 1 ? b.brightness() : b.volume();
+                    return true;
+                }
+            }
+            return false;
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            GeckoBrowserActivity b = (GeckoBrowserActivity) getContext();
+            if (mode <= 0) return false;
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_MOVE) {
+                float change = (y0 - e.getY()) / (getHeight() * 0.7f);
+                float v = Math.max(0f, Math.min(1f, start + change));
+                if (mode == 1) b.setBrightness(v); else b.setVolume(v);
+            } else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) { mode = 0; b.hideGestureTip(); }
+            return true;
+        }
+    }
+
+    // ================= Shields page tools =================
+
+    private void pauseSite() {
+        final Tab owner = cur;
+        if (owner == null || owner.home || owner.host == null) return;
+        if (owner.paused()) owner.pausedHost = null;
+        else {
+            if (!protectedPage(owner)) return;
+            owner.pauseUntil = android.os.SystemClock.elapsedRealtime() + 600000L;
+            owner.pausedHost = owner.host;
+            final long deadline = owner.pauseUntil;
+            ui.postDelayed(() -> {
+                if (isDestroyed() || !tabs.contains(owner) || deadline != owner.pauseUntil || owner.pausedHost == null) return;
+                owner.pausedHost = null;
+                youtubeTools(owner);
+                if (protectedPage(owner)) { pageStyles(owner); hideAds(owner); }
+                if (cur == owner) { updateBar(); notifyPanel(); }
+            }, 600000L);
+        }
+        hidePanel();
+        owner.session.reload();
+    }
+
+    private void editHosts() {
+        EditText box = new EditText(this);
+        box.setSaveEnabled(false);
+        box.setMinLines(3); box.setMaxLines(8);
+        box.setHint("ads.example.org");
+        box.setText(prefs.getString("manual_hosts", ""));
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Block exact hosts")
+                .setMessage("One hostname per line, up to 100. Applies to subresources and native streams with Shields on. Clear the list to undo. Reload open pages after saving.")
+                .setView(box).setNegativeButton("Cancel", null).setPositiveButton("Save", null).show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                java.util.Set<String> hosts = Shields.parseManual(box.getText().toString());
+                prefs.edit().putString("manual_hosts", android.text.TextUtils.join("\n", hosts)).apply();
+                Shields.manual = hosts;
+                dlg.dismiss();
+                pushConfig();
+                toast("Blocked hosts saved");
+            } catch (IllegalArgumentException invalid) { box.setError("Use hostnames only, without URLs or wildcards"); }
+        });
+    }
+
+    /** Downloads every block list that is missing (Maximum level), showing progress in the panel. */
+    private void getAllLists(final boolean reload) {
+        new Thread(() -> {
+            final int failed = Shields.downloadAll(this, false, (done, total) -> ui(() -> {
+                if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxProgress(" + done + "," + total + ")", null);
+            }));
+            if (reload) try { Shields.reload(this); } catch (Throwable e) { problem("reloading block lists", e); }
+            ui(() -> {
+                if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxDone(" + failed + ")", null);
+                pushConfig();
+                notifyPanel();
+            });
+        }).start();
+    }
+
+    // ================= reader, listen, offline pages =================
+
+    private void readAloud() {
+        if (cur == null || cur.home) return;
+        if (tts != null && tts.isSpeaking()) { tts.stop(); toast("Stopped reading"); return; }
+        exec(cur, Extras.TEXT_JS, v -> {
+            String text = v instanceof String ? (String) v : "";
+            if (text.trim().length() == 0) { toast("Nothing to read on this page"); return; }
+            if (tts == null) {
+                pendingSpeech = text;
+                tts = new TextToSpeech(this, status -> {
+                    ttsReady = status == TextToSpeech.SUCCESS;
+                    if (!ttsReady) { toast("No text-to-speech voice on this phone"); return; }
+                    if (pendingSpeech != null) { Extras.speak(tts, pendingSpeech); pendingSpeech = null; }
+                });
+            } else if (ttsReady) Extras.speak(tts, text);
+            toast("Reading aloud · tap Listen again to stop");
+        });
+    }
+
+    /** Saves the page on the phone to read later without internet (one file: text, pictures and styles; no scripts). */
+    private void saveOffline() {
+        Tab t = cur;
+        if (t == null || t.home) return;
+        if (t.priv) { toast("Open a regular tab to save offline pages"); return; }
+        if (t.port == null) { toast("Could not save this page"); return; }
+        if (savingOffline) { toast("Still saving the page…"); return; }
+        savingOffline = true;
+        ui.postDelayed(() -> savingOffline = false, 61000);
+        toast("Saving page…");
+        try {
+            call(t, new JSONObject().put("op", "save").put("limit", 20000000), v -> {
+                savingOffline = false;
+                if (!(v instanceof String)) { toast("Could not save this page"); return; }
+                io.execute(() -> {
+                    try {
+                        JSONObject o = new JSONObject((String) v);
+                        File dir = new File(getFilesDir(), "offline");
+                        dir.mkdirs();
+                        File f = new File(dir, System.currentTimeMillis() + ".mht");
+                        try (OutputStream out = new java.io.FileOutputStream(f)) { out.write(o.getString("html").getBytes("UTF-8")); }
+                        String title = o.optString("title", t.url);
+                        Store.add(this, "offline.txt", "file://" + f.getAbsolutePath(), title, 200);
+                        ui(() -> toast("Saved for offline reading"));
+                    } catch (Exception e) { ui(() -> toast("Could not save this page")); }
+                });
+            }, 60000);
+        } catch (Exception e) { toast("Could not save this page"); }
+    }
+
+    private boolean savingOffline;
+
+    /**
+     * The saved file for offline.html of the page tools extension, in pieces of 256 K characters
+     * (GeckoView refuses one very large message).
+     */
+    private String savedId, savedHtml, savedTitle;
+
+    private GeckoResult<Object> savedPage(String id, int from) {
+        GeckoResult<Object> result = new GeckoResult<>();
+        if (!id.matches("[0-9]{1,19}") || from < 0) { result.complete(null); return result; }
+        io.execute(() -> {
+            try {
+                if (!id.equals(savedId) || from == 0) {
+                    File f = new File(new File(getFilesDir(), "offline"), id + ".mht");
+                    savedHtml = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                    String key = "file://" + f.getAbsolutePath();
+                    savedTitle = "Saved page";
+                    for (String[] r : Store.load(this, "offline.txt")) if (r.length > 1 && key.equals(r[0])) savedTitle = r[1];
+                    savedId = id;
+                }
+                String html = savedHtml;
+                int end = Math.min(html.length(), from + 256 * 1024);
+                if (from > html.length()) throw new IllegalArgumentException();
+                // A JSON string: GeckoView passes text replies through unchanged.
+                result.complete(new JSONObject().put("title", savedTitle).put("total", html.length()).put("part", html.substring(from, end)).toString());
+                if (end >= html.length()) { savedId = null; savedHtml = null; }
+            } catch (Exception e) { result.complete(null); }
+        });
+        return result;
+    }
+
+    /** A saved offline page, as GeckoView shows it. */
+    private boolean savedCopy(String u) {
+        return u != null && (u.startsWith("data:") || (ext != null && u.startsWith(ext.metaData.baseUrl + "offline.html")));
+    }
+
+    private File offlineArchive(String url) {
+        return NavigationPolicy.archive(new File(getFilesDir(), "offline"), url);
+    }
+
+    private void openOffline(String fileUrl) {
+        File archive = offlineArchive(fileUrl);
+        if (archive == null || !archive.isFile()) { toast("Saved page unavailable"); return; }
+        String title = fileUrl;
+        for (String[] r : Store.load(this, "offline.txt")) if (r.length > 1 && fileUrl.equals(r[0])) title = r[1];
+        Tab t = makeTab(false, true);
+        tabs.add(t);
+        t.home = false; t.offlineFile = fileUrl; t.url = fileUrl; t.title = title;
+        t.session.getSettings().setAllowJavascript(false);
+        select(t);
+        // Shown by the page tools extension (a large page does not fit in a data: address; GeckoView reads
+        // only PDFs from content:// addresses).
+        if (ext != null) t.session.loadUri(ext.metaData.baseUrl + "offline.html?id=" + archive.getName().replace(".mht", ""));
+        else io.execute(() -> {
+            try {
+                byte[] html = java.nio.file.Files.readAllBytes(archive.toPath());
+                ui(() -> t.session.load(new GeckoSession.Loader().data(html, "text/html")));
+            } catch (Exception e) { ui(() -> toast("Saved page unavailable")); }
+        });
+        hidePanel();
+    }
+
+    // ================= players, captions, YouTube and other apps (as in the release) =================
+
+    private boolean samePage(Tab t, String doc, String address) {
+        return !isFinishing() && !isDestroyed() && !nativeOpen && !inPip && cur == t && t != null &&
+                !t.priv && !t.home && doc != null && doc.equals(t.doc) && address != null && address.equals(t.url);
+    }
+
+    private void nativeDialog(final Tab t, final String source, final String document) {
+        if (isFinishing() || isDestroyed() || cur != t || t.priv || !document.equals(t.doc)) return;
+        final boolean detected = MediaPolicy.directStream(source);
+        final EditText address = new EditText(this);
+        address.setHint("https://example.org/video.mp4");
+        address.setSingleLine(true);
+        address.setSaveEnabled(false);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        if (detected) address.setText(source);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Native video player")
+                .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V, DASH (.mpd) or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback checks stream requests against Shields for the direct link host. Some streams require ads.")
+                .setView(address)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Play", null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String url = address.getText().toString().trim();
+            if (!MediaPolicy.directStream(url)) { address.setError("Enter a direct HTTPS video or playlist link"); return; }
+            if (cur != t || !document.equals(t.doc) || nativeOpen) { dialog.dismiss(); return; }
+            dialog.dismiss();
+            if (!detected || !url.equals(source)) { startNative(url, 0); return; }
+            page(t, "directAt", value -> {
+                if (isDestroyed() || isFinishing() || t != cur || !document.equals(t.doc)) return;
+                long pos = value instanceof Number ? ((Number) value).longValue() : -1;
+                if (pos < 0) { toast("Video changed. Open the player again."); return; }
+                startNative(url, pos);
+            }, url);
+        });
+    }
+
+    private void webTrackMenu() {
+        Tab t = cur;
+        if (t == null || t.home || inPip || nativeOpen) return;
+        hidePanel();
+        String doc = t.doc, address = t.url;
+        page(t, "webTracks", value -> {
+            if (isFinishing() || isDestroyed() || t != cur || !doc.equals(t.doc) || !address.equals(t.url)) return;
+            try {
+                JSONArray data = new JSONArray(value instanceof String ? (String) value : String.valueOf(value));
+                JSONArray tracks = data.getJSONArray(2);
+                if (tracks.length() > 40) return;
+                String info = data.getInt(0) + " × " + data.getInt(1) + " · " +
+                        (data.getBoolean(3) ? "Protected video" : data.getBoolean(4) ? "Browser stream" : "Web video");
+                String help = "For quality, open the video’s settings and choose an available resolution. For site-managed subtitles use CC.";
+                if (SponsorSegments.video(address) != null) help = "Tap the YouTube player, then Settings → Quality. Choose Advanced if offered. Use CC for YouTube captions.";
+                if (tracks.length() == 0) { new AlertDialog.Builder(this).setTitle(info).setMessage(help).setPositiveButton("Done", null).show(); return; }
+                String[] items = new String[tracks.length() + 2];
+                items[0] = "Quality options"; items[1] = "Captions off";
+                for (int i = 0; i < tracks.length(); i++) items[i + 2] = tracks.getString(i);
+                final String tips = help;
+                new AlertDialog.Builder(this).setTitle(info).setItems(items, (d, i) -> {
+                    if (isFinishing() || isDestroyed() || t != cur || !doc.equals(t.doc) || !address.equals(t.url)) return;
+                    if (i == 0) { new AlertDialog.Builder(this).setTitle("Quality").setMessage(tips).setPositiveButton("Done", null).show(); return; }
+                    page(t, "webCaption", ok -> { if (!Boolean.TRUE.equals(ok)) toast("Video changed. Reopen captions."); }, i - 2);
+                }).setNegativeButton("Cancel", null).show();
+            } catch (Exception e) { toast("Play a video first, then reopen this menu"); }
+        });
+    }
+
+    private void launchEmbed(Tab t, String target) {
+        if (t == null || t != cur || t.priv || nativeOpen || inPip || isFinishing() || isDestroyed() || SponsorSegments.video(target) == null) return;
+        if (!on("js", true) || t.scriptsOff) { toast("Enable JavaScript to use this player"); return; }
+        nativeOpen = true; updatePip();
+        if (mediaTab != null) mediaCmd("stop");
+        try {
+            startActivityForResult(new Intent(this, WatchPlayer.class).putExtra("watch", target)
+                    .putExtra("start", MediaPolicy.startTime(target, "") / 1000).putExtra("pip", on("pip", true)), REQ_PLAYER);
+        } catch (RuntimeException e) { nativeOpen = false; updatePip(); toast("Player unavailable"); }
+    }
+
+    private void pasteWatch() {
+        Tab t = cur;
+        if (t == null || t.priv || nativeOpen || inPip) return;
+        if (t.home) showPanel("home"); else hidePanel();
+        EditText entry = new EditText(this);
+        entry.setHint("YouTube link or 11-character video ID");
+        entry.setSingleLine(true); entry.setSaveEnabled(false);
+        entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("YouTube video link")
+                .setMessage("The embedded player sends the video ID and start time to YouTube. Browser filters do not apply. Ads or sign-in may be required.")
+                .setView(entry).setNegativeButton("Cancel", null).setPositiveButton("Open player", null).create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String target = MediaPolicy.watchInput(entry.getText().toString());
+            if (target == null) { entry.setError("Enter a valid HTTPS YouTube link or video ID"); return; }
+            dlg.dismiss(); launchEmbed(t, target);
+        });
+    }
+
+    private void playbackOptions(boolean watch, String reason) {
+        Tab t = cur;
+        if (t == null || t.priv || t.home || inPip || nativeOpen) return;
+        String address = t.url, doc = t.doc;
+        hidePanel();
+        if (!MediaPolicy.shareable(address)) { toast("Choose a public HTTPS page"); return; }
+        if (!watch) { otherBrowser(t, doc, address, address); return; }
+        if (SponsorSegments.video(address) == null) return;
+        page(t, "playerInfo", value -> {
+            if (!samePage(t, doc, address)) return;
+            String info = value instanceof String ? (String) value : null;
+            long ms = MediaPolicy.startTime(address, info);
+            String target = MediaPolicy.youtubeLink(address, ms);
+            String status = "YouTube playback";
+            if (info != null) {
+                if (info.startsWith("browser,")) status = "Browser-managed stream";
+                if (info.startsWith("protected,")) status = "Protected video";
+                if (info.startsWith("live,")) status = "Live or unknown duration";
+                if (info.startsWith("none,")) status = "No active video detected";
+                if (info.startsWith("ad,")) status = "Ad break";
+            }
+            final String[] options = {"YouTube in-app player", "Continue in YouTube app", "Open in another browser",
+                    "Try ExoPlayer (direct streams only)", "Stay on this page"};
+            new AlertDialog.Builder(this).setTitle(reason == null ? status : reason)
+                    .setItems(options, (dialog, index) -> {
+                        if (!samePage(t, doc, address)) return;
+                        if (index == 0) {
+                            if (!on("js", true) || t.scriptsOff) { toast("Enable JavaScript to use this player"); return; }
+                            new AlertDialog.Builder(this).setTitle("Open YouTube’s embedded player?")
+                                    .setMessage("Loads the video ID and starting time from YouTube in a separate WebView. Browser filters and extensions do not run there. YouTube may show ads. Back returns to this page.")
+                                    .setNegativeButton("Cancel", null).setPositiveButton("Open player", (d, w) -> {
+                                        if (samePage(t, doc, address)) launchEmbed(t, target);
+                                    }).show();
+                        } else if (index == 1) launchReader(t, target, "com.google.android.youtube", false);
+                        else if (index == 2) otherBrowser(t, doc, address, target);
+                        else if (index == 3) tryYoutubeNative();
+                    }).show();
+        });
+    }
+
+    private void otherBrowser(Tab t, String doc, String address, String target) {
+        if (!samePage(t, doc, address) || !MediaPolicy.shareable(target)) return;
+        ArrayList<String> labels = new ArrayList<>(), packages = new ArrayList<>();
+        for (int i = 0; i < BROWSERS.length; i++) {
+            Intent action = new Intent(Intent.ACTION_VIEW, Uri.parse(target)).setPackage(BROWSERS[i]);
+            if (action.resolveActivity(getPackageManager()) != null) { labels.add(BROWSER_NAMES[i]); packages.add(BROWSERS[i]); }
+        }
+        if (labels.isEmpty()) { toast("No supported browser installed. Staying here."); return; }
+        new AlertDialog.Builder(this).setTitle("Share link with browser")
+                .setItems(labels.toArray(new String[0]), (d, i) -> {
+                    if (!samePage(t, doc, address)) return;
+                    new AlertDialog.Builder(this).setTitle("Open in " + labels.get(i) + "?")
+                            .setMessage("This browser will receive the link below and use its own cookies and protections.\n\n" + target)
+                            .setNegativeButton("Cancel", null).setPositiveButton("Open", (dialog, which) -> {
+                                if (samePage(t, doc, address)) launchReader(t, target, packages.get(i), true);
+                            }).show();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void launchReader(Tab t, String target, String pkg, boolean customTab) {
+        if (t != cur || t.priv || inPip || nativeOpen || !MediaPolicy.shareable(target)) return;
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(target)).setPackage(pkg);
+        if (customTab) {
+            Bundle extras = new Bundle();
+            extras.putBinder("android.support.customtabs.extra.SESSION", null);
+            i.putExtras(extras);
+        }
+        openingCast = true; updatePip();
+        try {
+            startActivity(i);
+            if (mediaTab == t) mediaCmd("pause");
+        } catch (RuntimeException unavailable) { openingCast = false; updatePip(); toast("App unavailable. Staying on this page."); }
+    }
+
+    private Tab ytOwner;
+    private String ytDoc, ytAddress;
+
+    private void tryYoutubeNative() {
+        Tab t = cur;
+        if (t == null || t.priv || t.home || nativeOpen || inPip) return;
+        if (t != mediaTab || !mediaPlaying) { playbackOptions(true, "ExoPlayer needs a playing video"); return; }
+        String address = t.url, doc = t.doc;
+        if (SponsorSegments.video(address) == null) return;
+        hidePanel();
+        page(t, "youtubeTransfer", value -> {
+            if (isFinishing() || isDestroyed() || t != cur || t.priv || t != mediaTab || inPip || nativeOpen || !doc.equals(t.doc) || !address.equals(t.url)) return;
+            try {
+                JSONArray data = new JSONArray(value instanceof String ? (String) value : String.valueOf(value));
+                String src = data.getString(0);
+                long ms = data.getLong(1);
+                if (MediaPolicy.youtubeProgressive(src) && ms >= 0 && ms < Integer.MAX_VALUE && mediaPlaying) {
+                    ytOwner = t; ytDoc = doc; ytAddress = address;
+                    startPlayer(src, ms, true);
+                    return;
+                }
+            } catch (Exception invalid) { }
+            playbackOptions(true, "No compatible direct stream");
+        });
+    }
+
+    private void returnYoutube(Intent result) {
+        Tab t = ytOwner;
+        ytOwner = null;
+        String doc = ytDoc, address = ytAddress;
+        ytDoc = ytAddress = null;
+        if (t == null || t != cur || t.priv || doc == null || !doc.equals(t.doc) || !address.equals(t.url) || result == null || isFinishing() || isDestroyed()) return;
+        long ms = result.getLongExtra("ms", -1);
+        boolean resume = result.getBooleanExtra("retry", false) && (mediaTab == null || mediaTab == t);
+        page(t, "returnTransfer", null, ms, resume);
+    }
+
+    private void playerHandoff() {
+        Tab t = cur;
+        if (t == null || t.priv || t.home || nativeOpen || inPip || t.host == null) return;
+        String doc = t.doc, address = t.url;
+        if (noDownloadSite(t.host)) return;
+        hidePanel();
+        page(t, "handoff", value -> {
+            if (isDestroyed() || isFinishing() || t != cur || t.priv || inPip || nativeOpen || !doc.equals(t.doc) || !address.equals(t.url)) return;
+            try {
+                JSONArray data = new JSONArray(value instanceof String ? (String) value : "");
+                long ms = data.getLong(1);
+                if (ms < 0) return;
+                String src = data.getString(0);
+                if (MediaPolicy.directStream(src)) startNative(src, ms);
+                else toast("This video needs the web player");
+            } catch (Exception e) { toast("Start the video first"); }
+        });
+    }
+
+    private void startNative(String source, long ms) {
+        if (nativeOpen || inPip || cur == null || cur.priv || !MediaPolicy.directStream(source)) return;
+        startPlayer(source, ms, false);
+    }
+
+    private void startPlayer(String source, long ms, boolean youtube) {
+        nativeOpen = true;
+        if (mediaTab != null) mediaCmd("stop");
+        updatePip();
+        try {
+            startActivityForResult(new Intent(this, NativePlayback.class)
+                    .putExtra("source", source).putExtra("position", ms).putExtra("youtube", youtube), REQ_PLAYER);
+        } catch (RuntimeException e) {
+            nativeOpen = false;
+            updatePip();
+            returnYoutube(new Intent().putExtra("retry", true));
+            toast("Native player unavailable. Continue on the page.");
+        }
+    }
+
+    static final java.util.regex.Pattern SIGN_IN = java.util.regex.Pattern.compile(
+            "(?i)^/(ServiceLogin|ServiceLoginAuth|signin|v3/signin|AccountChooser|InteractiveLogin|AddSession|o/oauth2|lifecycle/steps/signup|signup)");
+    static boolean googleSignIn(String u) {
+        if (u == null || !u.startsWith("http")) return false;
+        try {
+            Uri p = Uri.parse(u);
+            String h = p.getHost(), path = p.getPath();
+            return h != null && h.equalsIgnoreCase("accounts.google.com") && path != null && SIGN_IN.matcher(path).find();
+        } catch (Exception e) { return false; }
+    }
+
+    void signInHelp(Tab tab, String login) {
+        if (tab == null || tab != cur || isFinishing() || isDestroyed() || inPip) return;
+        String destination = AccountRoute.destination(login, tab.url);
+        if (destination == null) { toast("Use a valid HTTPS Google sign-in link"); return; }
+        accountChooser(tab, destination);
+    }
+
+    private Tab tabFor(GeckoSession s) {
+        for (Tab t : tabs) if (t.session == s) return t;
+        return null;
+    }
+
+    private AlertDialog accountDialog;
+
+    private void accountChooser(Tab tab, String destination) {
+        if (tab == null || tab != cur || inPip || nativeOpen || isFinishing() || isDestroyed()) return;
+        if (accountDialog != null && accountDialog.isShowing()) return;
+        boolean youtube = AccountRoute.youtube(destination) != null;
+        if (!youtube && !AccountRoute.google(destination)) return;
+        boolean library = AccountRoute.LIBRARY.equals(destination);
+        String last = tab.priv ? "" : prefs.getString(youtube ? "yt_account_app" : "google_account_app", "");
+        ArrayList<String> labels = new ArrayList<>(), packages = new ArrayList<>();
+        final Intent appHome = library ? getPackageManager().getLaunchIntentForPackage(AccountRoute.YOUTUBE) : null;
+        for (int n = youtube ? -1 : 0; n < BROWSERS.length; n++) {
+            if (n < 0 && library && appHome == null) continue;
+            String pkg = n < 0 ? AccountRoute.YOUTUBE : BROWSERS[n];
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(destination)).setPackage(pkg);
+            if (!(n < 0 && library) && i.resolveActivity(getPackageManager()) == null) continue;
+            boolean recent = pkg.equals(last);
+            int at = recent ? 0 : packages.size();
+            labels.add(at, (n < 0 ? (library ? "YouTube app · Tap You" : "YouTube app") : BROWSER_NAMES[n]) + (recent ? " · Last used" : ""));
+            packages.add(at, pkg);
+        }
+        String title = library ? "Open YouTube Library" : youtube ? "Continue on YouTube" : "Sign in to Google";
+        if (packages.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle(title)
+                    .setMessage(youtube ? "Enable YouTube, Chrome or another supported browser on this phone, then try again." : "Enable Chrome or another supported browser on this phone, then try again.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        list.setPadding(pad, 0, pad, 0);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(list);
+        String note = tab.priv ? "This opens outside private browsing. The selected app can save your activity." :
+                "Choose where to sign in. Your account stays in that app. Nepal Browser stays signed out.";
+        TextView help = new TextView(this);
+        help.setText(note + "\nसाइन इन छानेको एपमै रहन्छ।");
+        help.setTextSize(15); help.setPadding(0, pad / 2, 0, pad / 2);
+        list.addView(help);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(title).setView(scroll).setNegativeButton("Cancel", null).create();
+        for (int n = 0; n < packages.size(); n++) {
+            final String pkg = packages.get(n);
+            android.widget.Button choice = new android.widget.Button(this);
+            choice.setAllCaps(false);
+            choice.setText(labels.get(n));
+            choice.setOnClickListener(v -> {
+                if (cur != tab || inPip || isFinishing() || isDestroyed()) { dlg.dismiss(); return; }
+                Intent request = library && AccountRoute.YOUTUBE.equals(pkg) ? new Intent(appHome)
+                        : new Intent(Intent.ACTION_VIEW, Uri.parse(destination)).setPackage(pkg);
+                if (!AccountRoute.YOUTUBE.equals(pkg)) {
+                    Bundle extra = new Bundle();
+                    extra.putBinder("android.support.customtabs.extra.SESSION", null);
+                    request.putExtras(extra);
+                    request.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", 0xffc8102e);
+                }
+                openingCast = true; updatePip();
+                try {
+                    startActivity(request);
+                    dlg.dismiss();
+                    if (!tab.priv) prefs.edit().putString(youtube ? "yt_account_app" : "google_account_app", pkg).apply();
+                    if (mediaTab == tab && mediaPlaying) mediaCmd("pause");
+                } catch (RuntimeException unavailable) {
+                    openingCast = false; updatePip();
+                    toast("Could not open this app. Choose another.");
+                }
+            });
+            list.addView(choice);
+        }
+        accountDialog = dlg;
+        dlg.setOnDismissListener(d -> { if (accountDialog == dlg) accountDialog = null; });
+        dlg.show();
+    }
+
+    // ================= crash report =================
+
+    /** Offers to copy the report of the last crash (kept on the phone only). */
+    private void offerCrashReport() {
+        final String r = CrashLog.fresh(this, VERSION);
+        if (r == null) return;
+        CrashLog.shown(this, r);
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("Nepal Browser closed unexpectedly")
+                    .setMessage("Please take a screenshot of this message and send it to the developer, or tap Copy report.\n\n"
+                            + "स्क्रिनसट लिएर पठाउनुहोस्।\n\n" + CrashLog.summary(r))
+                    .setPositiveButton("Copy report", (d, w) -> {
+                        try {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(ClipData.newPlainText("Nepal Browser crash report", r));
+                            toast("Report copied. Paste it in a message to the developer.");
+                        } catch (Exception ignored) { }
+                        CrashLog.clear(this);
+                    })
+                    .setNeutralButton("Delete", (d, w) -> CrashLog.clear(this))
+                    .setNegativeButton("Later", null)
+                    .show();
+        } catch (Exception ignored) { }
     }
 
     // ================= helpers =================
@@ -1469,5 +3255,5 @@ public final class GeckoBrowserActivity extends Activity {
         return b.append('"').toString();
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }

@@ -11,8 +11,25 @@ android {
         ndk {
             abiFilters 'arm64-v8a'
         }
-        versionCode 2
-        versionName '0.2.0-gecko-preview'
+        versionCode 3
+        versionName '0.3.0-gecko-preview'
+    }
+    signingConfigs {
+        // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+        preview {
+            def ks = System.getenv("PREVIEW_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("PREVIEW_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("PREVIEW_KEY_ALIAS")
+                keyPassword System.getenv("PREVIEW_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            if (System.getenv("PREVIEW_KEYSTORE")) signingConfig signingConfigs.preview
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -23,4 +40,8 @@ android {
 dependencies {
     implementation 'org.mozilla.geckoview:geckoview:162.0.20261204170453'
     implementation 'androidx.browser:browser:1.8.0'
+    // Native player: the release uses SmartTube's ExoPlayer 2.10 fork; 2.13 (first on Google Maven) keeps the API it uses.
+    implementation 'com.google.android.exoplayer:exoplayer-core:2.13.3'
+    implementation 'com.google.android.exoplayer:exoplayer-hls:2.13.3'
+    implementation 'com.google.android.exoplayer:exoplayer-dash:2.13.3'
 }

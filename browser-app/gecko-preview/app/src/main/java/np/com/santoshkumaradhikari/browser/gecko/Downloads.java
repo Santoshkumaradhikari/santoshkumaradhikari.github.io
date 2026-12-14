@@ -1,3 +1,4 @@
+// Copied from browser-app/src/.../Downloads.java by tools/sync-shared.py. Edit the release file, then run the tool.
 package np.com.santoshkumaradhikari.browser.gecko;
 
 import android.app.DownloadManager;

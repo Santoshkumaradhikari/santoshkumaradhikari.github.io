@@ -1,0 +1,235 @@
+package np.com.santoshkumaradhikari.browser.gecko;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.*;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.net.ssl.HttpsURLConnection;
+
+/**
+ * Signed update check for the GeckoView preview, following the release's VerifiedUpdate: one user-requested fetch,
+ * nothing handed to Android before it is verified, installation stays manual.
+ * The newest preview comes from this site's GitHub Releases. The APK must match the SHA-256 published with that
+ * release, have this app's package name and a higher build number. Its signer is compared with the installed one.
+ */
+final class GeckoUpdate {
+    static final int SAVE = 42;
+    static final String RELEASES = "https://api.github.com/repos/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases?per_page=40";
+    static final Pattern TAG = Pattern.compile("^nepal-browser-gecko-preview-v(\\d+)\\.(\\d+)\\.(\\d+)$");
+    static final long MAX = 450L * 1024 * 1024;
+    private File ready;
+    private String readyName;
+    private boolean checking;
+
+    private static void message(Activity a, String s) {
+        if (!a.isFinishing() && !a.isDestroyed()) Toast.makeText(a, s, Toast.LENGTH_LONG).show();
+    }
+
+    static int[] parse(String v) {
+        Matcher m = Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)").matcher(v == null ? "" : v);
+        if (!m.find()) return new int[]{0, 0, 0};
+        return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+    }
+
+    static int compare(int[] a, int[] b) {
+        for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+        return 0;
+    }
+
+    /** Only GitHub's own HTTPS hosts. */
+    static boolean trusted(URL u) {
+        String h = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+        return "https".equals(u.getProtocol()) && (h.equals("github.com") || h.equals("api.github.com")
+                || h.equals("objects.githubusercontent.com") || h.equals("release-assets.githubusercontent.com"));
+    }
+
+    private static HttpsURLConnection open(String address) throws IOException {
+        URL u = new URL(address);
+        for (int hop = 0; hop < 5; hop++) {
+            if (!trusted(u)) throw new IOException("untrusted host");
+            HttpsURLConnection c = (HttpsURLConnection) u.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("User-Agent", "NepalBrowserGecko/" + GeckoBrowserActivity.VERSION);
+            int code = c.getResponseCode();
+            if (code / 100 == 3) {
+                String next = c.getHeaderField("Location");
+                c.disconnect();
+                if (next == null) throw new IOException();
+                u = new URL(u, next);
+                continue;
+            }
+            if (code != 200) { c.disconnect(); throw new IOException("HTTP " + code); }
+            return c;
+        }
+        throw new IOException("too many redirects");
+    }
+
+    private static String text(String address) throws IOException {
+        HttpsURLConnection c = open(address);
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            for (int n; (n = in.read(b)) != -1; ) { out.write(b, 0, n); if (out.size() > 4_000_000) throw new IOException(); }
+            return out.toString("UTF-8");
+        } finally { c.disconnect(); }
+    }
+
+    private static String hex(byte[] d) {
+        StringBuilder s = new StringBuilder();
+        for (byte b : d) s.append(String.format(Locale.ROOT, "%02x", b & 255));
+        return s.toString();
+    }
+
+    private static String fingerprint(PackageInfo info) throws Exception {
+        Signature[] signatures = info.signingInfo.getApkContentsSigners();
+        if (signatures == null || signatures.length != 1) throw new IOException();
+        return hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
+    }
+
+    void check(Activity a) {
+        if (checking || ready != null) { message(a, "Update check already open"); return; }
+        checking = true;
+        message(a, "Checking for a newer GeckoView preview…");
+        new Thread(() -> {
+            String status = "Could not check for updates";
+            String[] found = null;
+            try {
+                PackageInfo here = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
+                int[] mine = parse(here.versionName);
+                JSONArray rel = new JSONArray(text(RELEASES));
+                int[] best = mine;
+                for (int i = 0; i < rel.length(); i++) {
+                    JSONObject r = rel.getJSONObject(i);
+                    if (r.optBoolean("draft")) continue;
+                    Matcher m = TAG.matcher(r.optString("tag_name"));
+                    if (!m.matches()) continue;
+                    int[] v = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+                    if (compare(v, best) <= 0) continue;
+                    String ver = v[0] + "." + v[1] + "." + v[2];
+                    String apk = null, sums = null;
+                    long size = 0;
+                    JSONArray assets = r.optJSONArray("assets");
+                    for (int k = 0; assets != null && k < assets.length(); k++) {
+                        JSONObject x = assets.getJSONObject(k);
+                        String name = x.optString("name");
+                        if (name.equals("nepal-browser-geckoview-preview-" + ver + ".apk")) { apk = x.optString("browser_download_url"); size = x.optLong("size"); }
+                        if (name.equals("SHA256.txt")) sums = x.optString("browser_download_url");
+                    }
+                    if (apk == null || sums == null || size <= 0 || size > MAX) continue;
+                    best = v;
+                    found = new String[]{ver, apk, sums, String.valueOf(size)};
+                }
+                status = found == null ? "You have the newest GeckoView preview (" + here.versionName + ")" : null;
+            } catch (Exception e) { status = "Could not check for updates. Try again later."; }
+            final String[] offer = found;
+            final String result = status;
+            a.runOnUiThread(() -> {
+                if (offer == null) { checking = false; message(a, result); return; }
+                long mb = Math.max(1, Long.parseLong(offer[3]) / (1024 * 1024));
+                new AlertDialog.Builder(a).setTitle("GeckoView preview " + offer[0])
+                        .setMessage("A newer preview is on GitHub Releases (" + mb + " MB). Download it and check its SHA-256, package name, build number and signer?")
+                        .setNegativeButton("Cancel", (d, w) -> checking = false)
+                        .setOnCancelListener(d -> checking = false)
+                        .setPositiveButton("Download", (d, w) -> verify(a, offer)).show();
+            });
+        }, "Gecko update check").start();
+    }
+
+    private void verify(Activity a, String[] offer) {
+        message(a, "Downloading and verifying " + offer[0] + "…");
+        new Thread(() -> {
+            File temp = null;
+            String status = "Could not download or verify the update";
+            boolean ok = false, sameKey = false;
+            try {
+                String sums = text(offer[2]).trim();
+                String expected = sums.split("\\s+")[0].toLowerCase(Locale.ROOT);
+                if (!expected.matches("[0-9a-f]{64}")) throw new IOException();
+                temp = File.createTempFile("nb-gecko-update-", ".apk", a.getCacheDir());
+                MessageDigest sha = MessageDigest.getInstance("SHA-256");
+                HttpsURLConnection c = open(offer[1]);
+                long total = 0;
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(temp)) {
+                    byte[] b = new byte[65536];
+                    for (int n; (n = in.read(b)) != -1; ) {
+                        total += n;
+                        if (total > MAX) throw new IOException();
+                        sha.update(b, 0, n);
+                        out.write(b, 0, n);
+                    }
+                } finally { c.disconnect(); }
+                if (!expected.equals(hex(sha.digest()))) { status = "Update rejected: the file does not match its published SHA-256"; throw new IOException(); }
+                PackageManager pm = a.getPackageManager();
+                PackageInfo here = pm.getPackageInfo(a.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+                PackageInfo next = pm.getPackageArchiveInfo(temp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+                if (next == null || !here.packageName.equals(next.packageName) || next.getLongVersionCode() <= here.getLongVersionCode()) {
+                    status = "Update rejected. Check package and build number.";
+                    throw new IOException();
+                }
+                sameKey = fingerprint(here).equals(fingerprint(next));
+                ok = true;
+            } catch (Exception invalid) { /* no unverified export */ }
+            final File apk = temp;
+            final boolean verified = ok, keyMatches = sameKey;
+            final String result = status;
+            a.runOnUiThread(() -> {
+                checking = false;
+                if (!verified || a.isFinishing() || a.isDestroyed()) { if (apk != null) apk.delete(); message(a, result); return; }
+                ready = apk;
+                readyName = "nepal-browser-geckoview-preview-" + offer[0] + ".apk";
+                String note = keyMatches ? "Save the verified update, then open the saved APK to install it with Android. Your tabs, bookmarks and settings stay."
+                        : "Verified (SHA-256, package and build number), but it is signed with a different key than this installed preview. "
+                        + "Android installs it only after you uninstall this preview, which deletes its tabs, bookmarks and settings.";
+                new AlertDialog.Builder(a).setTitle("Verified preview " + offer[0])
+                        .setMessage(note)
+                        .setNegativeButton("Cancel", (d, w) -> discard())
+                        .setOnCancelListener(d -> discard())
+                        .setPositiveButton("Save APK", (d, w) -> {
+                            try {
+                                a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/vnd.android.package-archive")
+                                        .putExtra(Intent.EXTRA_TITLE, readyName), SAVE);
+                            } catch (RuntimeException e) { discard(); message(a, "File picker unavailable"); }
+                        }).show();
+            });
+        }, "Gecko update verify").start();
+    }
+
+    void discard() {
+        if (ready != null) ready.delete();
+        ready = null;
+    }
+
+    void save(Activity a, Uri uri) {
+        if (ready == null || uri == null || !"content".equals(uri.getScheme())) { discard(); return; }
+        File apk = ready;
+        ready = null;
+        new Thread(() -> {
+            try {
+                try (InputStream in = new FileInputStream(apk); OutputStream out = a.getContentResolver().openOutputStream(uri, "wt")) {
+                    byte[] b = new byte[65536];
+                    for (int n; (n = in.read(b)) != -1; ) out.write(b, 0, n);
+                }
+                a.runOnUiThread(() -> message(a, "Open the saved APK to install the update"));
+            } catch (Exception e) { a.runOnUiThread(() -> message(a, "Could not save update")); }
+            finally { apk.delete(); }
+        }, "Save APK").start();
+    }
+}
