@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.2
+# Nepal Browser — GeckoView preview 0.3.3
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,18 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Google sign-in and app links (0.3.3)
+
+- **Sign in to Google in the browser.** The WebView release sends Google sign-in pages to the YouTube app or
+  another browser, because Google refuses sign-in inside Android WebView. GeckoView is a full browser engine (the one
+  in Firefox for Android), where Google allows it, so the preview now keeps sign-in pages in the tab. Menu →
+  *YouTube Library · Sign in* opens YouTube's own sign-in and then your Library. The account stays in this app's
+  profile (private tabs forget it; *Delete all browsing data* signs you out).
+- **"Open in Chrome" and other app buttons** (`intent://` and `googlechrome://` links) open the app they name when it
+  is installed, as Chrome does: only after a tap, only the parts of apps that accept browser links
+  (`CATEGORY_BROWSABLE`, no fixed component or selector, never this app, no `file:` or `content:` addresses).
+  Otherwise the link's web fallback opens, otherwise the app's Play Store page.
 
 ## Review fixes (0.3.2)
 

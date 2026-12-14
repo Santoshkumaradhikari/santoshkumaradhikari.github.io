@@ -94,6 +94,9 @@ public final class GeckoBrowserActivity extends Activity {
     private static final String PANEL = "file:///android_asset/ui/panel.html";
     private static final String EXT_ID = "page-tools@nepal-browser.santoshkumaradhikari.com.np";
     private static final String EXT_URL = "resource://android/assets/nbext/";
+    /** YouTube's own mobile sign-in address; "passive" skips the form when you are already signed in. */
+    static final String YOUTUBE_SIGN_IN = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue="
+            + Uri.encode("https://www.youtube.com/signin?action_handle_signin=true&app=m&hl=en&next=" + Uri.encode("https://m.youtube.com/feed/library"));
     private static final int REQ_PERMS = 721, REQ_VOICE = 722, REQ_FILE = 723, REQ_PLAYER = 43;
     static final float[] SPEEDS = {1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f};
     static final String[] NO_DOWNLOAD = {"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "netflix.com", "primevideo.com",
@@ -705,14 +708,42 @@ public final class GeckoBrowserActivity extends Activity {
         return "https://duckduckgo.com/?q=" + e;
     }
 
-    /** Links for other apps, as in the release: intent:// opens its web fallback here, only safe schemes leave the
-     *  browser, and Android is told the link came from a browser (CATEGORY_BROWSABLE). */
+    /**
+     * Links for other apps (only after a tap, see onLoadRequest). As Chrome does it: an intent:// link opens the app it
+     * names when that app is installed (for example "Open in Chrome" buttons), limited to the parts of apps that
+     * accept links from browsers (CATEGORY_BROWSABLE, no fixed component or selector); otherwise its web fallback opens
+     * here, otherwise the app's Play Store page. Other schemes: only tel, mailto, sms, geo and market.
+     */
     private void openOutside(String u) {
         try {
-            if (u.startsWith("intent:")) {
-                String fallback = Intent.parseUri(u, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url");
+            if (u.startsWith("intent:") || u.startsWith("googlechrome:")) {
+                Intent in;
+                if (u.startsWith("googlechrome:")) {     // googlechrome://navigate?url=https://…
+                    String target = Uri.parse(u).getQueryParameter("url");
+                    if (target == null || !NavigationPolicy.webDownload(target)) { toast("Unsupported app link"); return; }
+                    in = new Intent(Intent.ACTION_VIEW, Uri.parse(target)).setPackage("com.android.chrome");
+                } else in = Intent.parseUri(u, Intent.URI_INTENT_SCHEME);
+                String fallback = in.getStringExtra("browser_fallback_url");
+                String pkg = in.getPackage();
+                in.addCategory(Intent.CATEGORY_BROWSABLE);
+                in.setComponent(null);
+                in.setSelector(null);
+                in.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                Uri data = in.getData();
+                String scheme = data == null || data.getScheme() == null ? "" : data.getScheme().toLowerCase(Locale.ROOT);
+                boolean safe = !getPackageName().equals(pkg) && !scheme.equals("file") && !scheme.equals("content")
+                        && !scheme.equals("javascript");
+                if (safe && in.resolveActivity(getPackageManager()) != null) {
+                    if (mediaTab == cur && mediaPlaying) mediaCmd("pause");
+                    startActivity(in);
+                    return;
+                }
                 if (NavigationPolicy.webDownload(fallback)) { go(fallback); return; }
-                toast("No web link available");
+                if (pkg != null && pkg.matches("[A-Za-z0-9_.]{1,200}")) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + pkg)).addCategory(Intent.CATEGORY_BROWSABLE)); return; }
+                    catch (Exception noStore) { }
+                }
+                toast("The app for this link is not installed");
                 return;
             }
             Uri link = Uri.parse(u);
@@ -780,13 +811,9 @@ public final class GeckoBrowserActivity extends Activity {
                 Uri uri = Uri.parse(r.uri);
                 String h = uri.getHost();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-                // Google sign-in pages (as the release): ask which app should hold the account. Google's other
-                // background requests (cookie checks and the like) stay in the page.
-                if (googleSignIn(r.uri)) {
-                    Tab owner = tabFor(s);
-                    ui.post(() -> signInHelp(owner, r.uri));
-                    return GeckoResult.fromValue(AllowOrDeny.DENY);
-                }
+                // Google sign-in stays in this browser. (The WebView release sends it to another app because Google
+                // refuses sign-in inside Android WebView; GeckoView is a full browser engine, the same as Firefox,
+                // where Google allows it. Accounts live in this app's own profile; private tabs forget them.)
                 if (savedCopy(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                 if (!(scheme.equals("http") || scheme.equals("https") || scheme.equals("about") || scheme.equals("data")
                         || scheme.equals("blob") || scheme.equals("moz-extension") || scheme.equals("resource"))) {
@@ -1752,7 +1779,8 @@ public final class GeckoBrowserActivity extends Activity {
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
             case "ytlibrary":
-                if (t != null && !t.priv) { hidePanel(); accountChooser(t, AccountRoute.LIBRARY); }
+                // Sign in to YouTube here, then land on your Library. Already signed in: straight to the Library.
+                if (t != null) { hidePanel(); go(YOUTUBE_SIGN_IN); }
                 break;
             case "pip":
                 hidePanel();
