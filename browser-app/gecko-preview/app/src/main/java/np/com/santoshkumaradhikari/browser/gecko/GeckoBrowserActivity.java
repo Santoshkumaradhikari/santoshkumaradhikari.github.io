@@ -63,6 +63,7 @@ import org.mozilla.geckoview.MediaSession;
 import org.mozilla.geckoview.PictureInPictureController;
 import org.mozilla.geckoview.StorageController;
 import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.WebRequestError;
 import org.mozilla.geckoview.WebResponse;
 
 import android.speech.tts.TextToSpeech;
@@ -88,7 +89,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * media.js video tools, reader, listen and offline saving the same reach into pages that WebView gives them.
  */
 public final class GeckoBrowserActivity extends Activity {
-    static final String VERSION = "0.3.0-gecko-preview";
+    static final String VERSION = BuildConfig.VERSION_NAME;
     static volatile GeckoBrowserActivity inst;   // for the media notification's buttons (MediaService)
     private static final String PANEL = "file:///android_asset/ui/panel.html";
     private static final String EXT_ID = "page-tools@nepal-browser.santoshkumaradhikari.com.np";
@@ -126,6 +127,9 @@ public final class GeckoBrowserActivity extends Activity {
         String sponsorId;
         int sponsorGeneration;
         String offlineFile;              // showing a page saved for offline reading
+        String upgradedFrom;             // HTTPS first: the http address this https load replaced
+        String loading;                  // the page that started last (about:blank included)
+        String httpAllowed;              // HTTPS first: the site (host) you chose to open over plain HTTP
         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
         boolean paused() {
             return host != null && host.equals(pausedHost) && android.os.SystemClock.elapsedRealtime() < pauseUntil;
@@ -192,6 +196,7 @@ public final class GeckoBrowserActivity extends Activity {
     private long nextCall = 1;
     final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService segmentWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ExecutorService shieldsWorker = java.util.concurrent.Executors.newFixedThreadPool(2);
     StyleExtensions extensions;
     private GeckoUpdate updates;
 
@@ -346,6 +351,10 @@ public final class GeckoBrowserActivity extends Activity {
         if (pipRx != null) try { unregisterReceiver(pipRx); } catch (Exception ignored) { }
         if (tts != null) try { tts.shutdown(); } catch (Exception ignored) { }
         segmentWorker.shutdownNow();
+        shieldsWorker.shutdownNow();
+        io.shutdown();
+        ui.removeCallbacksAndMessages(null);       // timers (calendar refresh, battery tip, recovery) must not outlive the screen
+        if (updates != null) updates.discard();
         for (Tab t : tabs) closeSession(t);
         tabs.clear();
         if (panel != null) { try { panel.destroy(); } catch (Throwable ignored) { } }
@@ -644,6 +653,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
+        t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = false;
         t.url = u;
@@ -676,8 +686,10 @@ public final class GeckoBrowserActivity extends Activity {
         if (s.isEmpty()) return null;
         if (s.matches("(?i)^(https?|about|data):.*")) return s;
         if (s.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !s.matches("(?i)^[a-z0-9.-]+:\\d+.*")) return s;
-        if (!s.contains(" ") && (s.matches("^[^\\s.]+(\\.[^\\s.]+)+(/.*)?$") || s.startsWith("localhost")))
-            return (on("https_first", true) ? "https://" : "http://") + s;
+        if (!s.contains(" ") && (s.matches("^[^\\s.]+(\\.[^\\s.]+)+(/.*)?$") || s.startsWith("localhost"))) {
+            String h = host("http://" + s);
+            return (on("https_first", true) && h != null && !isLocal(h) ? "https://" : "http://") + s;   // routers and dev servers
+        }
         return searchUrl(s);
     }
 
@@ -693,9 +705,22 @@ public final class GeckoBrowserActivity extends Activity {
         return "https://duckduckgo.com/?q=" + e;
     }
 
+    /** Links for other apps, as in the release: intent:// opens its web fallback here, only safe schemes leave the
+     *  browser, and Android is told the link came from a browser (CATEGORY_BROWSABLE). */
     private void openOutside(String u) {
-        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u))); }
-        catch (Exception e) { toast("No app can open this link"); }
+        try {
+            if (u.startsWith("intent:")) {
+                String fallback = Intent.parseUri(u, Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url");
+                if (NavigationPolicy.webDownload(fallback)) { go(fallback); return; }
+                toast("No web link available");
+                return;
+            }
+            Uri link = Uri.parse(u);
+            if (!NavigationPolicy.external(link.getScheme())) { toast("Unsupported app link"); return; }
+            Intent i = new Intent(Intent.ACTION_VIEW, link);
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(i);
+        } catch (Exception e) { toast("No app on this phone can open this link"); }
     }
 
     // ================= Gecko delegates =================
@@ -709,6 +734,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (h == null || !h.equals(t.pausedHost)) t.pausedHost = null;
                 t.pageReady = false;
                 t.errorPage = false;
+                t.loading = u;
                 if (t == mediaTab) mediaGone(t);
                 if (t == cur) { progress.setVisibility(View.VISIBLE); progress.setProgress(5); updateBar(); }
             }
@@ -720,6 +746,8 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onPageStop(GeckoSession s, boolean success) {
                 if (t == cur) progress.setVisibility(View.GONE);
                 if (t.offlineFile != null) return;
+                // A real page finished: the upgrade worked. (Gecko's own about:blank must not count.)
+                if (success && t.loading != null && !t.loading.startsWith("about:") && !t.errorPage) t.upgradedFrom = null;
                 if (!t.priv && !t.home && on("save_history", true)) record("history", t.title, t.url, 2000);
                 if (success && !t.home && t.url.startsWith("http")) afterPage(t);
             }
@@ -762,7 +790,17 @@ public final class GeckoBrowserActivity extends Activity {
                 if (savedCopy(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                 if (!(scheme.equals("http") || scheme.equals("https") || scheme.equals("about") || scheme.equals("data")
                         || scheme.equals("blob") || scheme.equals("moz-extension") || scheme.equals("resource"))) {
-                    openOutside(r.uri);
+                    // Another app only after a tap or an address you typed: a page cannot launch apps by itself (release rule).
+                    if (NavigationPolicy.userNavigation(true, r.hasUserGesture || r.isDirectNavigation, t == cur && !t.home)) openOutside(r.uri);
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
+                boolean siteSaysHttp = r.isRedirect && t.upgradedFrom != null && h != null && h.equalsIgnoreCase(host(t.upgradedFrom));
+                if (scheme.equals("http") && on("https_first", true) && h != null && !isLocal(h) && !h.equalsIgnoreCase(t.httpAllowed)
+                        && !siteSaysHttp && !r.uri.equals(t.upgradedFrom) && r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
+                    String secure = "https://" + r.uri.substring(r.uri.indexOf("://") + 3);
+                    t.upgradedFrom = r.uri;
+                    if (!t.priv) statHttps++;
+                    ui.post(() -> s.loadUri(secure));
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
                 if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT && !r.isRedirect) {
@@ -774,9 +812,17 @@ public final class GeckoBrowserActivity extends Activity {
                             return GeckoResult.fromValue(AllowOrDeny.DENY);
                         }
                     }
-                    if (scheme.equals("http") && on("https_first", true) && h != null && !isLocal(h)) statHttps++;
                 }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+            }
+            @Override public GeckoResult<String> onLoadError(GeckoSession s, String u, WebRequestError e) {
+                String back = t.upgradedFrom;
+                t.upgradedFrom = null;
+                boolean upgradeFailed = back != null && u != null && u.equals("https://" + back.substring(back.indexOf("://") + 3))
+                        && (e.category == WebRequestError.ERROR_CATEGORY_NETWORK || e.category == WebRequestError.ERROR_CATEGORY_SECURITY);
+                if (upgradeFailed) ui.post(() -> httpsUnavailable(t, back, u));
+                t.errorPage = true;
+                return GeckoResult.fromValue(errorPage(u, e));   // GeckoView has no error page of its own: a blank screen
             }
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String u) {
                 if (protectedPage(t) && on("strict_windows", false)) {
@@ -830,7 +876,7 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onDeactivated(GeckoSession s, MediaSession m) { t.mediaActive = false; t.playing = false; t.gmedia = null; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
             @Override public void onPlay(GeckoSession s, MediaSession m) { t.playing = true; t.mediaActive = true; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
             @Override public void onPause(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); updatePip(); }
-            @Override public void onStop(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); }
+            @Override public void onStop(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
         });
         t.session.setPictureInPictureDelegate(new PictureInPictureController.SessionPictureInPicture.Delegate() {
             @Override public void onEnterPictureInPicture(GeckoSession s, String token) {
@@ -841,6 +887,47 @@ public final class GeckoBrowserActivity extends Activity {
         });
         t.session.setPermissionDelegate(permissions());
         t.session.setPromptDelegate(new Prompts());
+    }
+
+    /** A small page that says why a page failed, with Try again (no scripts). */
+    static String errorPage(String u, WebRequestError e) {
+        String title = "Can't open this page", text = "Check your internet connection and try again.";
+        switch (e.code) {
+            case WebRequestError.ERROR_UNKNOWN_HOST: title = "Site not found"; text = "Check the address, or your internet connection."; break;
+            case WebRequestError.ERROR_CONNECTION_REFUSED: title = "Site refused to connect"; text = "The site may be down. Try again later."; break;
+            case WebRequestError.ERROR_NET_TIMEOUT: title = "The site took too long"; text = "The site or your connection is slow. Try again."; break;
+            case WebRequestError.ERROR_REDIRECT_LOOP: title = "This page redirects in a loop"; text = "Clearing the site's cookies may help."; break;
+            case WebRequestError.ERROR_OFFLINE: title = "No internet"; text = "Connect to Wi-Fi or mobile data, then try again."; break;
+            default:
+                if (e.category == WebRequestError.ERROR_CATEGORY_SECURITY) { title = "Secure connection failed"; text = "The site's security certificate or encryption could not be verified, so the page was not opened to protect your data."; }
+                else if (e.category == WebRequestError.ERROR_CATEGORY_SAFEBROWSING) { title = "Deceptive or harmful site"; text = "This page was blocked to protect you."; }
+        }
+        String safe = android.text.Html.escapeHtml(u == null ? "" : u);
+        boolean web = u != null && (u.startsWith("https://") || u.startsWith("http://"));
+        String html = "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                + "<title>" + title + "</title><style>body{font-family:sans-serif;margin:0;padding:48px 24px;color:#1b1b1f;background:#f3f4f8}"
+                + "h1{font-size:22px;margin:0 0 12px}p{line-height:1.5;color:#44464f}.u{word-break:break-all;font-size:13px;color:#74777f}"
+                + "a.b{display:inline-block;margin-top:20px;padding:12px 22px;border-radius:24px;background:#C8102E;color:#fff;text-decoration:none;font-weight:bold}"
+                + "@media(prefers-color-scheme:dark){body{background:#121316;color:#e3e2e6}p{color:#c5c6d0}}</style></head><body>"
+                + "<h1>" + title + "</h1><p>" + text + "</p><p>पेज खुलेन। इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।</p>"
+                + "<p class=u>" + safe + "</p>" + (web ? "<a class=b href=\"" + safe + "\">Try again</a>" : "") + "</body></html>";
+        return "data:text/html;charset=utf-8;base64," + android.util.Base64.encodeToString(html.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+    }
+
+    /** The release's "HTTPS unavailable" choice: stay safe, or open the plain HTTP address once. */
+    private void httpsUnavailable(Tab t, String back, String secure) {
+        if (!tabs.contains(t) || t != cur || t.home || isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("HTTPS unavailable")
+                .setMessage("An unencrypted connection to " + Uri.parse(back).getHost() + " could expose your data.")
+                .setNegativeButton("Stay safe", null)
+                .setPositiveButton("Open HTTP", (d, w) -> {
+                    if (cur == t && tabs.contains(t) && !t.home) {
+                        t.httpAllowed = host(back);
+                        t.url = back;
+                        t.session.loadUri(back);
+                    }
+                }).show();
     }
 
     private void recover(Tab t) {
@@ -926,7 +1013,75 @@ public final class GeckoBrowserActivity extends Activity {
 
     /** Page dialogs: alerts, confirms, text input, select lists, pop-ups and file pickers. */
     private final class Prompts implements GeckoSession.PromptDelegate {
+        private boolean closing() { return isFinishing() || isDestroyed(); }
+
+        /** <input type=date|time|month|week|datetime-local>: Android's own pickers (WebView shows them by itself). */
+        @Override public GeckoResult<PromptResponse> onDateTimePrompt(GeckoSession s, DateTimePrompt p) {
+            if (closing()) return GeckoResult.fromValue(p.dismiss());
+            GeckoResult<PromptResponse> r = new GeckoResult<>(ui);
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            String v = p.defaultValue == null ? "" : p.defaultValue;
+            int[] d = DateField.parse(p.type, v, c);
+            boolean[] done = {false};
+            Runnable cancel = () -> { if (!done[0]) { done[0] = true; r.complete(p.dismiss()); } };
+            if (p.type == DateTimePrompt.Type.TIME) {
+                android.app.TimePickerDialog t = new android.app.TimePickerDialog(GeckoBrowserActivity.this, (view, h, m) -> {
+                    done[0] = true; r.complete(p.confirm(DateField.time(h, m)));
+                }, d[3], d[4], android.text.format.DateFormat.is24HourFormat(GeckoBrowserActivity.this));
+                t.setOnCancelListener(x -> cancel.run());
+                t.setOnDismissListener(x -> cancel.run());
+                t.show();
+                return r;
+            }
+            android.app.DatePickerDialog dp = new android.app.DatePickerDialog(GeckoBrowserActivity.this, (view, y, mo, day) -> {
+                if (p.type == DateTimePrompt.Type.DATETIME_LOCAL) {
+                    done[0] = true;      // the time comes next
+                    android.app.TimePickerDialog t = new android.app.TimePickerDialog(GeckoBrowserActivity.this, (v2, h, m) ->
+                            r.complete(p.confirm(DateField.date(y, mo, day) + "T" + DateField.time(h, m))), d[3], d[4],
+                            android.text.format.DateFormat.is24HourFormat(GeckoBrowserActivity.this));
+                    t.setOnCancelListener(x -> r.complete(p.dismiss()));
+                    t.show();
+                } else { done[0] = true; r.complete(p.confirm(DateField.value(p.type, y, mo, day))); }
+            }, d[0], d[1], d[2]);
+            long min = DateField.millis(p.minValue), max = DateField.millis(p.maxValue);
+            if (min > 0) dp.getDatePicker().setMinDate(min);
+            if (max > 0 && max >= min) dp.getDatePicker().setMaxDate(max);
+            dp.setOnCancelListener(x -> cancel.run());
+            dp.setOnDismissListener(x -> { if (p.type != DateTimePrompt.Type.DATETIME_LOCAL) cancel.run(); });
+            dp.show();
+            return r;
+        }
+
+        /** A site's own sign-in box (HTTP authentication, for example a router page). Nothing is stored. */
+        @Override public GeckoResult<PromptResponse> onAuthPrompt(GeckoSession s, AuthPrompt p) {
+            if (closing()) return GeckoResult.fromValue(p.dismiss());
+            GeckoResult<PromptResponse> r = new GeckoResult<>(ui);
+            float dp = getResources().getDisplayMetrics().density;
+            LinearLayout box = new LinearLayout(GeckoBrowserActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding((int) (20 * dp), 0, (int) (20 * dp), 0);
+            boolean passwordOnly = (p.authOptions.flags & AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD) != 0;
+            EditText user = new EditText(GeckoBrowserActivity.this);
+            user.setHint("Username"); user.setSingleLine(true); user.setSaveEnabled(false);
+            if (p.authOptions.username != null) user.setText(p.authOptions.username);
+            EditText pass = new EditText(GeckoBrowserActivity.this);
+            pass.setHint("Password"); pass.setSingleLine(true); pass.setSaveEnabled(false);
+            pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            if (!passwordOnly) box.addView(user);
+            box.addView(pass);
+            String site = Uri.parse(p.authOptions.uri == null ? "" : p.authOptions.uri).getHost();
+            new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle("Sign in to " + (site == null ? "this site" : site))
+                    .setMessage(p.message == null || p.message.isEmpty() ? "This site asks for a username and password." : p.message)
+                    .setView(box)
+                    .setNegativeButton("Cancel", (d, w) -> r.complete(p.dismiss()))
+                    .setPositiveButton("Sign in", (d, w) -> r.complete(passwordOnly ? p.confirm(pass.getText().toString())
+                            : p.confirm(user.getText().toString(), pass.getText().toString())))
+                    .setOnCancelListener(d -> r.complete(p.dismiss())).show();
+            return r;
+        }
+
         @Override public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession s, AlertPrompt p) {
+            if (closing()) return GeckoResult.fromValue(p.dismiss());
             GeckoResult<PromptResponse> r = new GeckoResult<>(ui);
             new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle(p.title).setMessage(p.message)
                     .setPositiveButton("OK", (d, w) -> r.complete(p.dismiss()))
@@ -934,6 +1089,7 @@ public final class GeckoBrowserActivity extends Activity {
             return r;
         }
         @Override public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession s, ButtonPrompt p) {
+            if (closing()) return GeckoResult.fromValue(p.dismiss());
             GeckoResult<PromptResponse> r = new GeckoResult<>(ui);
             new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle(p.title).setMessage(p.message)
                     .setPositiveButton("OK", (d, w) -> r.complete(p.confirm(ButtonPrompt.Type.POSITIVE)))
@@ -942,6 +1098,7 @@ public final class GeckoBrowserActivity extends Activity {
             return r;
         }
         @Override public GeckoResult<PromptResponse> onTextPrompt(GeckoSession s, TextPrompt p) {
+            if (closing()) return GeckoResult.fromValue(p.dismiss());
             GeckoResult<PromptResponse> r = new GeckoResult<>(ui);
             EditText input = new EditText(GeckoBrowserActivity.this);
             input.setSingleLine(true);
@@ -953,6 +1110,7 @@ public final class GeckoBrowserActivity extends Activity {
             return r;
         }
         @Override public GeckoResult<PromptResponse> onChoicePrompt(GeckoSession s, ChoicePrompt p) {
+            if (closing()) return GeckoResult.fromValue(p.dismiss());
             GeckoResult<PromptResponse> r = new GeckoResult<>(ui);
             List<ChoicePrompt.Choice> flat = new ArrayList<>();
             for (ChoicePrompt.Choice c : p.choices) {
@@ -1080,7 +1238,9 @@ public final class GeckoBrowserActivity extends Activity {
         cb.setQueryParameterStrippingPrivateBrowsingEnabled(on("strip_tracking", true));
         s.setGlobalPrivacyControl(on("gpc", true));
         s.setJavaScriptEnabled(on("js", true));
-        s.setAllowInsecureConnections(on("https_first", true) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
+        // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
+        // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
+        s.setAllowInsecureConnections(GeckoRuntimeSettings.ALLOW_ALL);
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
         s.setAutomaticFontSizeAdjustment(false);
         s.setFontSizeFactor(Math.max(50, Math.min(200, prefs.getInt("text_zoom", 100))) / 100f);
@@ -1190,12 +1350,11 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void burn() {
-        content.removeAllViews();
-        stage.removeAllViews();
-        content.addView(stage, new FrameLayout.LayoutParams(-1, -1));
+        if (fullscreen) setFullscreen(false);
+        if (mediaTab != null) mediaGone(mediaTab);
+        stage.removeAllViews();                     // only the pages: the panel, download button and video tools stay
         for (Tab t : tabs) closeSession(t);
-        tabs.clear(); cur = null; closed.clear();
-        content.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        tabs.clear(); cur = null; closed.clear(); extTabs.clear();
         prefs.edit().remove("history").remove("bookmarks").remove("session").apply();
         runtime.getStorageController().clearData(StorageController.ClearFlags.ALL).then(v -> {
             ui.post(() -> { toast("All browsing data deleted"); newTab(null, false); }); return null;
@@ -1966,7 +2125,15 @@ public final class GeckoBrowserActivity extends Activity {
         @Override public GeckoResult<Object> onMessage(String app, Object message, WebExtension.MessageSender sender) {
             if (!(message instanceof JSONObject)) return null;
             JSONObject m = (JSONObject) message;
-            if ("decide".equals(m.optString("type"))) return GeckoResult.fromValue(decide(m));
+            if ("decide".equals(m.optString("type"))) {
+                // Read the tab on this (UI) thread; match the filter lists on a worker so pages never wait on the screen.
+                Tab t = extTabs.get(m.optInt("tabId", -1));
+                boolean paused = t != null && t.paused();
+                GeckoResult<Object> r = new GeckoResult<>();
+                try { shieldsWorker.execute(() -> r.complete(paused ? 0 : decide(m))); }
+                catch (RuntimeException closed) { r.complete(0); }
+                return r;
+            }
             return null;
         }
         @Override public void onConnect(WebExtension.Port port) {
@@ -2004,8 +2171,6 @@ public final class GeckoBrowserActivity extends Activity {
     private int decide(JSONObject m) {
         try {
             if (!Shields.loaded || level == 0) return 0;
-            Tab t = extTabs.get(m.optInt("tabId", -1));
-            if (t != null && t.paused()) return 0;
             String url = m.optString("url");
             String page = host(m.optString("page")), h = host(url);
             if (page == null || h == null || !Shields.onFor(this, page)) return 0;
@@ -2029,7 +2194,7 @@ public final class GeckoBrowserActivity extends Activity {
             Tab t = extTabs.get(tabId);
             if (t != null) { countBlock(t, h, reason); return; }
             List<int[]> early = earlyBlocks.get(tabId);
-            if (early == null) { if (earlyBlocks.size() > 50) earlyBlocks.clear(); earlyBlocks.put(tabId, early = new ArrayList<>()); }
+            if (early == null) { if (earlyBlocks.size() > 50) { earlyBlocks.clear(); earlyHosts.clear(); } earlyBlocks.put(tabId, early = new ArrayList<>()); }
             if (early.size() < 300) { early.add(new int[]{reason}); earlyHosts.put(tabId + ":" + early.size(), h); }
         } else if ("ready".equals(type)) pushConfig();
         else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", m.optString("text"));
@@ -3382,7 +3547,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private static boolean isLocal(String h) {
-        return h.equals("localhost") || h.endsWith(".local") || h.matches("^(10|127|192\\.168|172\\.(1[6-9]|2\\d|3[01]))\\..*");
+        return h != null && NavigationPolicy.localHost(h);
     }
 
     static String q(String s) {

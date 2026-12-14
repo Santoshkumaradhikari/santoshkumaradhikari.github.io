@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.1
+# Nepal Browser — GeckoView preview 0.3.2
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,32 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Review fixes (0.3.2)
+
+A line-by-line review of the preview's own code, compared with the release:
+
+- **HTTPS first, not HTTPS only.** Gecko's HTTPS-only mode refused sites that have no HTTPS. The app now upgrades
+  `http` addresses itself and, when the secure page fails, asks as the release does: *HTTPS unavailable* →
+  *Stay safe* or *Open HTTP* (remembered for that site in that tab). A site's own redirect back to `http` is not
+  upgraded again, so there is no loop. Links that open a new tab are left to Gecko.
+- **Error pages.** GeckoView has none of its own, so a failed page was a blank white screen. It now says why
+  (site not found, refused, too slow, no internet, secure connection failed, redirect loop) with *Try again*.
+- **Local addresses.** `localhost`, `192.168.x.x`, `10.x.x.x` and other LAN addresses typed into the address bar
+  open over `http` (routers, dev servers). The local-address check is the release's (`NavigationPolicy.localHost`):
+  the old pattern also matched names such as `10.example.com`.
+- **Links to other apps** follow the release's rules: only after a tap or an address you typed (a page cannot launch
+  an app by itself), only `tel:`, `mailto:`, `sms:`, `geo:` and `market:`, marked as coming from a browser;
+  `intent:` links open their web fallback in the browser.
+- **Date and time fields** (`date`, `time`, `month`, `week`, `datetime-local`) open Android's pickers; before,
+  nothing happened. **Site sign-in boxes** (HTTP authentication, such as router pages) now ask for the username and
+  password; nothing is stored.
+- **Shields decisions** run on two worker threads instead of the screen's thread, so heavy pages do not make the
+  app stutter.
+- **Closing the app** stops its worker threads and timers and deletes an unsaved update download.
+- **Delete all browsing data** keeps the download button and video buttons working (it used to remove them from the
+  screen). The toolbar and floating-window buttons update when a site stops its media.
+- The version shown in Settings and crash reports comes from the build (it still said 0.3.0 in 0.3.1).
 
 ## Picture-in-picture (0.3.1)
 
