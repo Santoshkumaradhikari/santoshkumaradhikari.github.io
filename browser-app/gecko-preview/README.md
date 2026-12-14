@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.0
+# Nepal Browser — GeckoView preview 0.3.1
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,15 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Picture-in-picture (0.3.1)
+
+The preview floats the whole app window, as the release does (0.3.0 used Gecko's separate picture-in-picture session, which never opened a window on Android):
+
+- Home button or gesture while a video plays: Android 12 and newer enter by themselves (`setAutoEnterEnabled`), Android 8 to 11 get `enterPictureInPictureMode` from `onUserLeaveHint`. The toolbar button, the menu item and a page's own `requestPictureInPicture()` use the same path.
+- The release's `PipPlayback` (synced) keeps the playback intent across the window change: a pause caused by the transition is undone with `resumePip`, a pause you make with the window's buttons is kept.
+- YouTube pauses on every progress tick once `outerWidth × outerHeight` drops far below the largest size it has seen (its check for picture-in-picture). WebView keeps reporting the full size; Gecko reports the real 229×129 window. `page.js` keeps reporting the last normal outer size while the window is under half of its normal area. Inner sizes stay real, so the page still lays out for the small window.
+- The window's back 10 s, play/pause and forward 10 s buttons, the video-shaped window and the return to full screen follow the release.
 
 ## Differences that remain
 

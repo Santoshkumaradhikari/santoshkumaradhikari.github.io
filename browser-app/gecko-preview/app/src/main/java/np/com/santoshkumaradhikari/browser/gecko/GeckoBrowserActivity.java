@@ -177,8 +177,6 @@ public final class GeckoBrowserActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private String ctxLink, ctxImage;
-    private GeckoSession pipOwner, pipSession;
-    private GeckoView pipView;
     private boolean inPip, fullscreen;
     private int priorSystemUi;
     private GeckoSession.PermissionDelegate.Callback androidPermissionCallback;
@@ -307,7 +305,8 @@ public final class GeckoBrowserActivity extends Activity {
     @Override protected void onPause() {
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         // Background play: a playing tab stays active so Gecko keeps decoding its sound.
-        boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && on("bg_play", true);
+        boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && (on("bg_play", true) || pipWanted());
+        if (pipWanted()) preparePip();
         if (cur != null && !pip && !keepPlaying) cur.session.setActive(false);
         saveSession(); saveStats();
         super.onPause();
@@ -323,13 +322,21 @@ public final class GeckoBrowserActivity extends Activity {
         super.onStop();
     }
 
+    /** Leaving the app (Home button or gesture) while a video plays: keep watching in a floating window.
+     *  Android 12 and newer enter it by themselves (auto-enter, set in updatePip); older versions need this call. */
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (cur == null || !(cur.playing || (cur == mediaTab && mediaPlaying && mediaVideo)) || !on("pip", true) || (cur.priv && !on("private_pip", false))) return;
-        if (nativeOpen || openingCast || fileResult != null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try { cur.session.getSessionPictureInPicture().request(); } catch (Throwable ignored) { }
+        if (pipWanted()) {
+            preparePip();
+            if (Build.VERSION.SDK_INT < 31) enterPip(false);
         }
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        // Some players pause on blur, before onUserLeaveHint or onPause arrives.
+        if (!focused && pipWanted()) preparePip();
+        if (focused && !inPip) updatePip();
     }
 
     @Override protected void onDestroy() {
@@ -340,8 +347,6 @@ public final class GeckoBrowserActivity extends Activity {
         if (tts != null) try { tts.shutdown(); } catch (Exception ignored) { }
         segmentWorker.shutdownNow();
         for (Tab t : tabs) closeSession(t);
-        if (pipView != null) pipView.releaseSession();
-        if (pipSession != null && pipSession.isOpen()) pipSession.close();
         tabs.clear();
         if (panel != null) { try { panel.destroy(); } catch (Throwable ignored) { } }
         super.onDestroy();
@@ -361,6 +366,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        if (inPip) { refreshPipLayout(); return; }
         updateBar();
     }
 
@@ -395,7 +401,7 @@ public final class GeckoBrowserActivity extends Activity {
         shieldBtn.setOnClickListener(v -> showPanel("shields"));
         tabsBtn.setOnClickListener(v -> showPanel("tabs"));
         menuBtn.setOnClickListener(v -> showPanel("menu"));
-        pipBtn.setOnClickListener(v -> requestPip());
+        pipBtn.setOnClickListener(v -> doAction("pip"));
         url.setOnEditorActionListener((v, action, event) -> {
             if (action == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 go(url.getText().toString());
@@ -449,7 +455,7 @@ public final class GeckoBrowserActivity extends Activity {
         count.setText(b > 0 ? (b > 99 ? "99+" : String.valueOf(b)) : "");
         count.setVisibility(b > 0 ? View.VISIBLE : View.GONE);
         shieldBtn.setAlpha(level > 0 && siteOn(cur.host) ? 1f : 0.45f);
-        pipBtn.setVisibility(cur.mediaActive && !cur.home ? View.VISIBLE : View.GONE);
+        pipBtn.setVisibility(cur.mediaActive && !cur.home && !inPip && !fullscreen ? View.VISIBLE : View.GONE);
         if (!url.hasFocus()) showUrl();
     }
 
@@ -820,15 +826,18 @@ public final class GeckoBrowserActivity extends Activity {
             }
         });
         t.session.setMediaSessionDelegate(new MediaSession.Delegate() {
-            @Override public void onActivated(GeckoSession s, MediaSession m) { t.mediaActive = true; t.gmedia = m; if (t == cur) updateBar(); }
-            @Override public void onDeactivated(GeckoSession s, MediaSession m) { t.mediaActive = false; t.playing = false; t.gmedia = null; updateScreenOn(); if (t == cur) updateBar(); }
-            @Override public void onPlay(GeckoSession s, MediaSession m) { t.playing = true; t.mediaActive = true; updateScreenOn(); if (t == cur) updateBar(); }
-            @Override public void onPause(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); }
+            @Override public void onActivated(GeckoSession s, MediaSession m) { t.mediaActive = true; t.gmedia = m; if (t == cur) updateBar(); updatePip(); }
+            @Override public void onDeactivated(GeckoSession s, MediaSession m) { t.mediaActive = false; t.playing = false; t.gmedia = null; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
+            @Override public void onPlay(GeckoSession s, MediaSession m) { t.playing = true; t.mediaActive = true; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
+            @Override public void onPause(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); updatePip(); }
             @Override public void onStop(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); }
         });
         t.session.setPictureInPictureDelegate(new PictureInPictureController.SessionPictureInPicture.Delegate() {
-            @Override public void onEnterPictureInPicture(GeckoSession s, String token) { openPip(t, token); }
-            @Override public void onExitPictureInPicture(GeckoSession s) { closePip(true); }
+            @Override public void onEnterPictureInPicture(GeckoSession s, String token) {
+                // The page asked for picture-in-picture: the whole app floats, as in the release.
+                ui.post(() -> { try { s.getSessionPictureInPicture().exit(); } catch (Throwable ignored) { } if (t == cur) enterPip(true); });
+            }
+            @Override public void onExitPictureInPicture(GeckoSession s) { }
         });
         t.session.setPermissionDelegate(permissions());
         t.session.setPromptDelegate(new Prompts());
@@ -1322,50 +1331,168 @@ public final class GeckoBrowserActivity extends Activity {
 
     // ================= picture-in-picture and full screen =================
 
-    private void requestPip() {
-        if (cur == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        try { cur.session.getSessionPictureInPicture().request(); } catch (Throwable e) { toast("Play a video first"); }
-    }
+    private Tab pipTab;
+    private long pipPreparedAt;
+    /** Playback intent across the window change: YouTube and others pause themselves while the window shrinks. */
+    private final PipPlayback<Tab> pipPlayback = new PipPlayback<>();
+    private boolean recoveryQueued;
 
-    private void openPip(Tab owner, String token) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || token == null || token.isEmpty()) return;
-        if (pipOwner != null && pipOwner != owner.session) closePip(true);
-        try {
-            pipOwner = owner.session;
-            pipOwner.getSessionPictureInPicture().setKeepActive(true);
-            pipSession = new GeckoSession(new GeckoSessionSettings.Builder().pictureInPictureToken(token).allowJavascript(true).build());
-            pipSession.open(runtime);
-            pipView = new GeckoView(this);
-            pipView.setSession(pipSession);
-            content.addView(pipView, new FrameLayout.LayoutParams(-1, -1));
-            pipView.bringToFront();
-            bar.setVisibility(View.GONE); progress.setVisibility(View.GONE);
-            inPip = true;
-            enterPictureInPictureMode(pipParams());
-            if (owner == mediaTab) page(owner, "background", null, true);
-        } catch (Exception e) { closePip(true); toast("Picture-in-picture could not start"); }
-    }
-
-    private void closePip(boolean informGecko) {
-        GeckoSession owner = pipOwner;
-        if (pipView != null && pipView.getParent() != null) ((ViewGroup) pipView.getParent()).removeView(pipView);
-        if (pipView != null) pipView.releaseSession();
-        if (pipSession != null && pipSession.isOpen()) pipSession.close();
-        pipSession = null; pipView = null; pipOwner = null; inPip = false;
-        if (!fullscreen) bar.setVisibility(View.VISIBLE);
-        if (owner != null) {
-            owner.getSessionPictureInPicture().setKeepActive(false);
-            if (informGecko) owner.getSessionPictureInPicture().exit();
+    private final Runnable recoverPip = new Runnable() {
+        @Override public void run() {
+            recoveryQueued = false;
+            Tab t = pipTab;
+            if (!inPip || t == null || t != mediaTab || !tabs.contains(t) || !mediaVideo || mediaPlaying || isFinishing() || isDestroyed()) return;
+            if (!pipPlayback.tryRecover(t, android.os.SystemClock.elapsedRealtime())) return;
+            t.session.setActive(true);
+            page(t, "background", null, true);
+            page(t, "resumePip", null);
+            // A refused play() may produce no second media event.
+            recoveryQueued = true;
+            content.postDelayed(this, 850);
         }
-        if (cur != null) cur.session.setActive(true);
+    };
+
+    private void recoverPipPlayback(Tab t) {
+        if (!inPip || t != pipTab || !pipPlayback.wants(t) || recoveryQueued) return;
+        recoveryQueued = true;
+        content.postDelayed(recoverPip, 250);
+    }
+
+    private void cancelRecovery() { content.removeCallbacks(recoverPip); recoveryQueued = false; }
+
+    // The page can miss events while the window changes size: ask it for a fresh report a few times.
+    private final int[] probeDelays = {160, 380, 650, 1000, 1100};
+    private int probeIndex;
+    private final Runnable probePlayer = new Runnable() {
+        @Override public void run() {
+            Tab t = pipTab;
+            if (!inPip || t == null || t != mediaTab || !tabs.contains(t) || !pipPlayback.wants(t) || isDestroyed()) { probeIndex = 0; return; }
+            page(t, "probePip", null);
+            if (probeIndex < probeDelays.length) content.postDelayed(this, probeDelays[probeIndex++]);
+            else if (mediaPlaying) content.postDelayed(this, 2000);
+            else probeIndex = 0;
+        }
+    };
+    private void startProbes() {
+        if (!pipPlayback.wants(pipTab) || probeIndex != 0) return;
+        content.postDelayed(probePlayer, probeDelays[probeIndex++]);
+    }
+    private void stopProbes() { content.removeCallbacks(probePlayer); probeIndex = 0; }
+
+    /** Only the current, playing video goes to the floating window by itself (release rule). */
+    boolean pipWanted() {
+        if (nativeOpen || openingCast || exiting || isFinishing() || fileResult != null) return false;
+        if (Build.VERSION.SDK_INT < 26 || !on("pip", true)) return false;
+        if (cur != null && cur.priv && !on("private_pip", false)) return false;
+        if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture")) return false;
+        boolean pageVideo = cur == mediaTab && mediaVideo && pipPlayback.eligible(cur, mediaPlaying, android.os.SystemClock.elapsedRealtime());
+        boolean geckoVideo = cur != null && cur.playing && (cur.scriptsOff || !on("js", true));   // no page script: Gecko's report
+        return MediaPolicy.autoPip(cur != null && !cur.home, true, pageVideo || geckoVideo, true);
+    }
+
+    /** Tells the page that the window is about to float, so a pause caused by the transition is undone. */
+    private void preparePip() {
+        if (inPip || cur == null || cur != mediaTab || !mediaVideo) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - pipPreparedAt < 1500 && pipPlayback.entering(cur, now)) return;
+        pipPreparedAt = now;
+        if (mediaPlaying) pipPlayback.prepare(cur, now);
+        Tab target = cur;
+        target.session.setActive(true);
+        page(target, "background", null, true);
+        page(target, "preparePip", null);
+        ui.postDelayed(() -> {
+            if (!inPip && tabs.contains(target) && !isDestroyed() && !pipPlayback.entering(target, android.os.SystemClock.elapsedRealtime())) {
+                pipPlayback.cancelEntry();
+                page(target, "cancelPrepare", null);
+                page(target, "background", null, on("bg_play", true));
+            }
+        }, 3100);
+    }
+
+    /** Floating window for the current video (menu item, toolbar button, Home on Android 8-11, page request). */
+    private boolean enterPip(boolean asked) {
+        if (Build.VERSION.SDK_INT < 26 || inPip) return inPip;
+        if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
+            if (asked) toast("This device does not support floating video");
+            return false;
+        }
+        Tab t = cur;
+        if (t == null || t.home || !(t.mediaActive || t.playing || (t == mediaTab && mediaVideo))) {
+            if (asked) toast("Play a video first, then tap Floating video");
+            return false;
+        }
+        try {
+            hidePanel();
+            pipPreparedAt = 0;
+            preparePip();
+            boolean entered = enterPictureInPictureMode(pipParams());
+            if (!entered && asked) toast("Floating video is turned off for Nepal Browser in Android settings");
+            return entered;
+        } catch (Exception e) {
+            if (asked) toast("Floating video is turned off for Nepal Browser in Android settings");
+            return false;
+        }
+    }
+
+    /** In the floating window the page's video fills the whole window (release media.js). */
+    private final Runnable pipLayout = () -> {
+        if (!inPip || pipTab == null || !tabs.contains(pipTab)) return;
+        page(pipTab, "pip", null, true);
+    };
+
+    private void refreshPipLayout() {
+        if (!inPip || pipTab == null) return;
+        content.removeCallbacks(pipLayout);
+        content.postOnAnimation(pipLayout);
+        content.postDelayed(pipLayout, 350);
     }
 
     @Override public void onPictureInPictureModeChanged(boolean active, Configuration config) {
         super.onPictureInPictureModeChanged(active, config);
+        if (active == inPip) { refreshPipLayout(); return; }
         inPip = active;
-        if (!active && pipOwner != null) closePip(true);
-        if (!active && mediaTab != null) page(mediaTab, "background", null, on("bg_play", true));
-        for (Tab t : tabs) youtubeTools(t);
+        View root = (View) main.getParent();
+        root.requestApplyInsets();
+        if (active) {
+            pipTab = cur;
+            hidePanel();
+            bar.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
+            if (toolsOverlay != null) toolsOverlay.setVisibility(View.GONE);
+            if (gestureTip != null) gestureTip.setVisibility(View.GONE);
+            if (dlFab != null) dlFab.setVisibility(View.GONE);
+            if (pipTab != null) {
+                pipTab.session.setActive(true);
+                page(pipTab, "background", null, true);
+                if (pipTab == mediaTab && mediaVideo) {
+                    pipPlayback.enter(pipTab, mediaPlaying, android.os.SystemClock.elapsedRealtime());
+                    // Force one fresh report even if the pause event was lost during the resize.
+                    page(pipTab, "enterPip", null);
+                    startProbes();
+                    if (!mediaPlaying) recoverPipPlayback(pipTab);
+                }
+                refreshPipLayout();
+            }
+        } else {
+            content.removeCallbacks(pipLayout);
+            cancelRecovery(); stopProbes();
+            pipPlayback.clear();
+            Tab t = pipTab;
+            pipTab = null;
+            if (!fullscreen) { bar.setVisibility(View.VISIBLE); updateBar(); }
+            else showFitButton();
+            if (t != null && tabs.contains(t)) {
+                page(t, "pip", null, false);
+                page(t, "background", null, on("bg_play", true));
+                // The floating window was closed (not expanded): stop unless background play is on.
+                if (!visibleNow && !on("bg_play", true) && t == mediaTab && mediaPlaying) mediaCmd("pause");
+            }
+            if (!fullscreen && getRequestedOrientation() == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+                try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); } catch (Throwable ignored) { }
+            updateDlFab();
+        }
+        for (Tab x : tabs) youtubeTools(x);
         updatePip();
     }
 
@@ -1470,9 +1597,8 @@ public final class GeckoBrowserActivity extends Activity {
                 break;
             case "pip":
                 hidePanel();
-                if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature("android.software.picture_in_picture")) { toast("This device does not support floating video"); return; }
-                if (t == null || !(t.mediaActive || (t == mediaTab && mediaVideo))) { toast("Play a video first, then tap Floating video"); return; }
-                requestPip();
+                if (Build.VERSION.SDK_INT < 26) { toast("This device does not support floating video"); return; }
+                enterPip(true);
                 break;
             case "tabscripts":
                 if (t == null || t.home) return;
@@ -2123,12 +2249,13 @@ public final class GeckoBrowserActivity extends Activity {
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
         if (!has) { if (t == mediaTab) mediaGone(t); return; }
-        if ((t != cur || (!visibleNow && !inPip)) && playing && !on("bg_play", true)) { page(t, "pause", null); return; }
+        if ((t != cur || (!visibleNow && !inPip && !pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime()))) && playing && !on("bg_play", true)) { page(t, "pause", null); return; }
         if (t != cur && t != mediaTab && !playing) return;
         if (mediaTab != null && mediaTab != t) {
             if (!playing) return;                               // another tab's paused video does not take over
             page(mediaTab, "pause", null);                      // one thing plays at a time
         }
+        if (playing && !wasPlaying && t == pipTab && inPip) pipPlayback.command(true);
         speed = MediaPolicy.speed(p.length > 7 ? p[7] : "1");
         if (speedBtn != null && fullTab == t) speedBtn.setText(speedName());
         mediaTab = t;
@@ -2141,6 +2268,21 @@ public final class GeckoBrowserActivity extends Activity {
         mediaW = w > 0 && h > 0 ? w : 16;
         mediaH = w > 0 && h > 0 ? h : 9;
         if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
+        // The person paused it themself: the floating window must not start it again.
+        if (!playing && p.length > 8 && "1".equals(p[8])) { pipPlayback.command(false); stopProbes(); cancelRecovery(); }
+        if (ended) { cancelRecovery(); stopProbes(); pipPlayback.clear(); }
+        if (!inPip && playing && hasWindowFocus()) pipPlayback.clear();
+        if (inPip && t == pipTab && video) {
+            refreshPipLayout();
+            if (playing) {
+                cancelRecovery();
+                pipPlayback.enter(t, true, android.os.SystemClock.elapsedRealtime());
+                if (probeIndex == 0) startProbes();
+            } else if (!ended) {
+                if (wasPlaying) pipPlayback.interrupted(t);
+                recoverPipPlayback(t);
+            }
+        }
         boolean bg = on("bg_play", true);
         if (bg) {
             if (playing && !inPip && visibleNow) {
@@ -2191,6 +2333,12 @@ public final class GeckoBrowserActivity extends Activity {
                 }
                 if ("stop".equals(cmd)) MediaService.stop(this);
                 return;
+            }
+            boolean pausing = "pause".equals(cmd) || "stop".equals(cmd) || ("toggle".equals(cmd) && mediaPlaying);
+            if (pausing || "play".equals(cmd) || "toggle".equals(cmd)) {
+                cancelRecovery();
+                pipPlayback.command(!pausing);     // a deliberate choice: recovery must not undo it
+                if (pausing) stopProbes();
             }
             if ("play".equals(cmd)) page(t, "play", null);
             else if ("pause".equals(cmd) || "stop".equals(cmd)) page(t, "pause", null);
@@ -2262,19 +2410,22 @@ public final class GeckoBrowserActivity extends Activity {
     private PictureInPictureParams pipParams() {
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
         int w = mediaW, h = mediaH;
-        if (w <= 0 || h <= 0) { w = 16; h = 9; }
+        if (mediaTab != cur || w <= 0 || h <= 0) { w = 16; h = 9; }
         double r = (double) w / h;
         if (r > 2.39) { w = 239; h = 100; } else if (r < 1 / 2.39) { w = 100; h = 239; }
         b.setAspectRatio(new Rational(w, h));
         ArrayList<android.app.RemoteAction> acts = new ArrayList<>();
-        if (mediaTab != null && mediaVideo) {
+        if (mediaTab != null && mediaTab == (inPip && pipTab != null ? pipTab : cur) && mediaVideo) {
             acts.add(pipButton("ic_back10", "Back 10 seconds", "back", 51));
             acts.add(pipButton(mediaPlaying ? "ic_pause" : "ic_play", mediaPlaying ? "Pause" : "Play", mediaPlaying ? "pause" : "play", 52));
             if (adMasked) acts.add(pipButton("ic_restore", "Restore picture and sound", "restore", 54));
             else acts.add(pipButton("ic_fwd10", "Forward 10 seconds", "fwd", 53));
         }
         b.setActions(acts);
-        if (Build.VERSION.SDK_INT >= 31) b.setSeamlessResizeEnabled(true);
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setAutoEnterEnabled(pipWanted());       // Home button or gesture: Android opens the floating window by itself
+            b.setSeamlessResizeEnabled(true);
+        }
         return b.build();
     }
 
@@ -2287,15 +2438,16 @@ public final class GeckoBrowserActivity extends Activity {
 
     void updatePip() {
         if (pipBtn != null && cur != null)
-            pipBtn.setVisibility(!cur.home && !inPip && (cur.mediaActive || (cur == mediaTab && mediaVideo)) ? View.VISIBLE : View.GONE);
-        if (inPip) try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
+            pipBtn.setVisibility(!cur.home && !inPip && !fullscreen && (cur.mediaActive || (cur == mediaTab && mediaVideo)) ? View.VISIBLE : View.GONE);
+        if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
     }
 
     private void registerPipButtons() {
         pipRx = new android.content.BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 String cmd = i == null ? null : i.getStringExtra("cmd");
-                if (cmd == null || !inPip || mediaTab == null) return;
+                if (cmd == null || !inPip || mediaTab == null || mediaTab != pipTab) return;
                 if ("restore".equals(cmd)) { if (adMasked) page(mediaTab, "restoreVideo", null); }
                 else if ("play".equals(cmd) || "pause".equals(cmd) || "back".equals(cmd) || "fwd".equals(cmd)) mediaCmd(cmd);
             }

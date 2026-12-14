@@ -9,6 +9,32 @@
   try { Object.defineProperty(window, "NBMedia", { value: bridge, configurable: false, writable: false, enumerable: false }); }
   catch (e) { window.NBMedia = bridge; }
 
+  // Floating window: sites such as YouTube compare outerWidth x outerHeight with the largest size they have seen and
+  // pause on every progress tick once the window is "too small" (they treat it as picture-in-picture). WebView keeps
+  // reporting the full size there; Gecko reports the real 229x129 window. While the window is under half of its
+  // normal area, the page keeps seeing the last normal size. Inner sizes stay real, so the layout still fits.
+  (function () {
+    var desc = function (name) {
+      return Object.getOwnPropertyDescriptor(window, name) || Object.getOwnPropertyDescriptor(Window.prototype, name);
+    };
+    var dw = desc("outerWidth"), dh = desc("outerHeight");
+    if (!dw || !dh || !dw.get || !dh.get) return;
+    var realW = function () { return dw.get.call(window); }, realH = function () { return dh.get.call(window); };
+    var full = { w: realW(), h: realH() }, most = full.w * full.h;
+    var small = function () {
+      var w = realW(), h = realH(), a = w * h;
+      if (a > most) most = a;
+      if (a >= most * 0.5) { full = { w: w, h: h }; return false; }
+      return true;
+    };
+    try {
+      Object.defineProperty(window, "outerWidth", { configurable: true, enumerable: true,
+        get: function () { return small() ? full.w : realW(); }, set: function () { } });
+      Object.defineProperty(window, "outerHeight", { configurable: true, enumerable: true,
+        get: function () { return small() ? full.h : realH(); }, set: function () { } });
+    } catch (e) { }
+  })();
+
   // Calls with more than one step (WebView ran them as one script).
   var steps = {
     directAt: function (x, url) { var m = x.best(); return m && x.direct() === url ? Math.floor(m.currentTime * 1000) : -1; },

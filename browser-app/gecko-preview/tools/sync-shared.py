@@ -20,7 +20,7 @@ DST = ROOT / "browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradh
 ASSETS_SRC = ROOT / "browser-app/app/assets"
 ASSETS_DST = ROOT / "browser-app/gecko-preview/app/src/main/assets"
 
-CLASSES = ["Shields", "Filters", "SiteDomains", "Store", "SponsorSegments", "CrashLog", "Extras", "MediaPolicy",
+CLASSES = ["PipPlayback", "Shields", "Filters", "SiteDomains", "Store", "SponsorSegments", "CrashLog", "Extras", "MediaPolicy",
            "NavigationPolicy", "AccountRoute", "Res", "TrackLabel", "VideoSize", "MediaService", "ScreenCast",
            "NativePlayback", "WatchPlayer", "StyleExtensions", "Patro", "Downloads"]
 
