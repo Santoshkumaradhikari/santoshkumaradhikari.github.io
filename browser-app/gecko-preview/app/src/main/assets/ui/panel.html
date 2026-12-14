@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Nepal Browser</title>
+<style>
+[hidden]{display:none!important}
+:root{--bg:#f3f4f8;--card:#ffffff;--line:#e4e6ee;--ink:#141824;--muted:#6b7385;--red:#c8102e;--red2:#8a0a1f;--blue:#1d4ed8;--ok:#15803d;--sheet:#ffffff;--dim:rgba(10,12,20,.45);--priv:#2a1d4a;--priv2:#3b2a66}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--line:#2a303d;--ink:#f1f3f8;--muted:#9aa3b2;--red:#ff5c76;--red2:#c8102e;--blue:#7aa7ff;--ok:#4ade80;--sheet:#181c25;--dim:rgba(0,0,0,.6)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:transparent;color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif}
+button{font:inherit;color:inherit}
+.view{display:none;position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.view.on{display:block}
+.solid{background:var(--bg)}
+.wrap{max-width:620px;margin:0 auto;padding:18px 16px 40px}
+/* ---------- home ---------- */
+.brand{display:flex;align-items:center;gap:12px;margin:10px 0 4px}
+.logo{width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#c8102e,#8a0a1f);display:grid;place-items:center;box-shadow:0 8px 22px rgba(200,16,46,.35)}
+.logo svg{width:30px;height:30px}
+.brand h1{margin:0;font-size:1.45rem;letter-spacing:-.01em}.brand p{margin:0;color:var(--muted);font-size:.85rem}
+.today{margin:14px 0 0;padding:10px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:.92rem}
+.today b{color:var(--red)}
+form.sb{margin:14px 0 0;display:flex;align-items:center;gap:8px;background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:4px 4px 4px 16px}
+form.sb input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:1rem;padding:10px 0}
+form.sb button{border:0;background:var(--red);color:#fff;border-radius:999px;width:42px;height:42px;display:grid;place-items:center}
+form.sb button svg{width:20px;height:20px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.stat b{display:block;font-size:1.55rem;line-height:1.1;letter-spacing:-.02em}
+.stat span{color:var(--muted);font-size:.8rem}
+.stat.main{grid-column:1/-1;background:linear-gradient(135deg,#c8102e,#8a0a1f);border:0;color:#fff}
+.stat.main span{color:#ffe1e7}.stat.main b{font-size:2rem}
+h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:22px 4px 10px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 8px}
+.quick a{text-decoration:none;color:var(--ink);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:.74rem;text-align:center;line-height:1.2}
+.quick i{font-style:normal;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-weight:800;color:#fff;font-size:1rem}
+.priv-home{display:none}
+body.priv .priv-home{display:block}body.priv .norm-home{display:none}
+body.priv #home{background:var(--priv);color:#f1ecff}
+.priv-home .card{background:var(--priv2);border-radius:18px;padding:16px;margin-top:14px;line-height:1.55}
+.priv-home h1{margin:18px 0 6px}
+/* ---------- sheets ---------- */
+.dim{position:fixed;inset:0;background:var(--dim)}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:88%;overflow-y:auto;background:var(--sheet);border-radius:22px 22px 0 0;padding:8px 14px 18px;box-shadow:0 -10px 30px rgba(0,0,0,.2);animation:up .18s ease-out}
+@keyframes up{from{transform:translateY(30px);opacity:.4}to{transform:none;opacity:1}}
+.grab{width:40px;height:4px;border-radius:4px;background:var(--line);margin:4px auto 10px}
+.icons{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:6px}
+.icons button{border:0;background:transparent;padding:10px 0;border-radius:14px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:.7rem;color:var(--muted)}
+.icons button svg{width:24px;height:24px;color:var(--ink)}
+.icons button:disabled{opacity:.35}
+.icons button.on svg{color:var(--red);fill:var(--red)}
+.list button,.list a{width:100%;border:0;background:transparent;display:flex;align-items:center;gap:14px;padding:13px 8px;border-radius:12px;text-align:left;font-size:.98rem;color:var(--ink);text-decoration:none}
+.list button:active,.icons button:active{background:var(--bg)}
+.list svg{width:22px;height:22px;flex:none;color:var(--muted)}
+.list small{margin-left:auto;color:var(--muted);font-size:.8rem}
+.list .chk{margin-left:auto;color:var(--red);font-weight:800}
+hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+/* ---------- pages ---------- */
+.top{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:10px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.top h1{margin:0;font-size:1.1rem;flex:1}
+.ib{border:0;background:transparent;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--ink)}
+.ib svg{width:22px;height:22px}
+.pill{border:0;background:var(--red);color:#fff;font-weight:700;border-radius:999px;padding:9px 14px;font-size:.88rem}
+.pill.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.pill.dark{background:var(--priv2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:13px 14px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .tx{flex:1;min-width:0}.row b{display:block;font-weight:650}.row small{display:block;color:var(--muted);font-size:.8rem;line-height:1.4}
+.row .u{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw{position:relative;width:48px;height:28px;flex:none}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;z-index:1}
+.sw i{position:absolute;inset:0;border-radius:999px;background:var(--line);transition:background .2s}
+.sw i::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.sw input:checked+i{background:var(--red)}.sw input:checked+i::after{transform:translateX(20px)}
+.radio{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--line)}
+.radio:first-child{border-top:0}.radio input{accent-color:var(--red);width:20px;height:20px}
+.x{border:0;background:transparent;color:var(--muted);font-size:1.3rem;width:36px;height:36px;border-radius:10px}
+.empty{color:var(--muted);text-align:center;padding:30px 10px}
+.tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (max-width:330px){.tabs{grid-template-columns:minmax(0,1fr)}}
+.tab{position:relative;min-width:0;overflow:hidden;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:12px 12px 14px;min-height:96px;text-align:left;touch-action:pan-y;transition:transform .18s,opacity .18s}
+.tab.cur{border-color:var(--red)}
+.tab.priv{background:var(--priv);color:#f1ecff;border-color:var(--priv2)}
+.tab b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:.9rem;margin-right:34px}
+.tab small{display:block;color:var(--muted);font-size:.75rem;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab.priv small{color:#bfb3e6}
+.tab .x{position:absolute;top:6px;right:6px;width:36px;height:36px;border-radius:50%;background:var(--line);color:var(--ink);font-size:1.35rem;line-height:1;display:grid;place-items:center;padding:0}
+.tab .x::before{content:"";position:absolute;inset:-6px}
+.tab.priv .x{background:rgba(255,255,255,.16);color:#fff}
+.tabhint{color:var(--muted);font-size:.8rem;margin:-6px 0 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.shield{display:flex;align-items:center;gap:12px;margin:4px 2px 14px}
+.shield .big{width:54px;height:54px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(135deg,#c8102e,#8a0a1f)}
+.shield .big.off{background:var(--line)}
+.shield .big svg{width:30px;height:30px}
+.num{font-size:2.2rem;font-weight:800;letter-spacing:-.02em;line-height:1}
+.note{color:var(--muted);font-size:.84rem;line-height:1.5;margin:10px 4px}
+.findbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;align-items:center;padding:8px 8px;background:var(--sheet);border-top:1px solid var(--line)}
+.findbar input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:999px;padding:9px 14px;background:var(--bg);color:var(--ink);font:inherit;outline:0}
+.chkrow{display:flex;gap:10px;align-items:center;padding:8px 2px}
+.chkrow input{width:20px;height:20px;accent-color:var(--red)}
+.ok{color:var(--ok);font-weight:700}
+#sugList button{padding:12px 8px}#sugList .tx{min-width:0;flex:1}#sugList b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sugList small{display:block;margin:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.8rem}
+#sugList mark{background:transparent;color:var(--red);font-weight:800}
+#ctxHead img{max-width:100%;max-height:140px;border-radius:12px;display:block;margin:0 auto 8px}
+.lv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 14px}.lv .xl{grid-column:1/-1}
+.fitchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.fitchips button{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:.88rem;font-weight:600}.fitchips button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.lv button{border:1.5px solid var(--line);background:transparent;border-radius:14px;padding:10px 6px;text-align:center;font-size:.86rem}
+.lv button b{display:block;font-size:.95rem}.lv button small{display:block;color:var(--muted);font-size:.72rem;line-height:1.3;margin-top:2px}
+.lv button[aria-pressed="true"]{border-color:var(--red);background:rgba(200,16,46,.08)}
+details.more{border-top:1px solid var(--line)}details.more summary{padding:13px 14px;font-weight:650;cursor:pointer;list-style:none}
+details.more summary::after{content:"▾";float:right;color:var(--muted)}details.more[open] summary::after{content:"▴"}
+.tip{padding:12px 14px;font-size:.88rem;line-height:1.5}.tip code{background:var(--bg);padding:1px 6px;border-radius:6px}
+.cred{font-size:.82rem;color:var(--muted);line-height:1.55;padding:12px 14px}.cred b{color:var(--ink)}
+#batTxt strong{display:inline;font-weight:700;color:inherit}
+</style>
+</head>
+<body>
+
+<!-- ============ New tab ============ -->
+<section class="view solid" id="home"><div class="wrap">
+  <div class="norm-home">
+    <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m7.5 15 3-4.5 2 2.5 1.5-2 2.5 4"/></svg></div>
+      <div><h1>Nepal Browser</h1><p>Private, fast, no ads · निजी र छिटो</p></div></div>
+    <div class="today" id="today" hidden></div>
+    <form class="sb" id="sbForm"><input id="sbIn" type="search" placeholder="Search or type an address" autocomplete="off" enterkeyhint="go"><button type="button" data-act="voice" aria-label="Voice search" style="background:transparent;color:var(--ink)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
+    <div class="stats">
+      <div class="stat main"><b id="sBlocked">0</b><span>Ads and trackers blocked · रोकिएका विज्ञापन र ट्र्याकर</span></div>
+      <div class="stat"><b id="sTime">0 s</b><span>Time saved</span></div>
+      <div class="stat"><b id="sPop">0</b><span>Pop-ups blocked</span></div>
+      <div class="stat"><b id="sHttps">0</b><span>Upgraded to HTTPS</span></div>
+      <div class="stat"><b id="sParams">0</b><span>Links cleaned of tracking tags</span></div>
+    </div>
+    <div id="myLinks"></div>
+    <h2>Quick links</h2>
+    <div class="quick" id="quick"></div>
+    <div id="bmBox"></div>
+  </div>
+  <div class="priv-home">
+    <div class="brand"><div class="logo" style="background:linear-gradient(135deg,#5b3fa8,#2a1d4a)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg></div>
+      <div><h1>Private tab</h1><p style="color:#bfb3e6">निजी ट्याब</p></div></div>
+    <form class="sb" id="sbForm2" style="background:var(--priv2);border-color:#4b3a7a"><input id="sbIn2" type="search" placeholder="Search privately" autocomplete="off" enterkeyhint="go" style="color:#fff"><button aria-label="Search" style="background:#7c5cd6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
+    <div class="card"><b>Separate private session</b><br>Private tabs share a temporary GeckoView private session with each other. Cookies and site storage are separate from regular tabs. Close every private tab to end the session. Cleanup can be delayed. Downloads are blocked. Bookmarks, settings, copied links and network activity can still leave records.</div>
+  </div>
+</div></section>
+
+<!-- ============ Menu ============ -->
+<section class="view" id="menu"><div class="dim" data-close></div><div class="sheet"><div class="grab"></div>
+  <div class="icons">
+    <button data-act="back" id="mBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+    <button data-act="forward" id="mFwd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>Forward</button>
+    <button data-act="reload" id="mReload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Reload</button>
+    <button data-act="bookmark" id="mStar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Bookmark</button>
+    <button data-act="share" id="mShare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>Share</button>
+  </div>
+  <div class="icons">
+    <button data-act="reader" id="mReader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-7a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h7z"/></svg>Reader</button>
+    <button data-act="listen" id="mListen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><span id="listenTxt">Listen</span></button>
+    <button data-act="translate" id="mTrans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-7 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/></svg>Translate</button>
+    <button data-act="offline" id="mOff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/><circle cx="19" cy="5" r="2"/></svg>Save offline</button>
+    <button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>
+  </div>
+  <hr>
+  <div class="list">
+    <button data-go="newtab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New tab</button>
+    <button data-go="newpriv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>New private tab</button>
+    <button data-go="bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarks</button>
+    <button data-go="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
+    <button data-go="offlinepages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M5 7v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 3h6l2 4H7z"/></svg>Offline pages</button>
+    <button data-act="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Downloads</button>
+    <button data-act="ytlibrary" id="mLibrary">YouTube Library · Sign in</button>
+    <button data-act="pastewatch" id="mPasteWatch">Play a YouTube link</button>
+    <button data-act="ytplayer" id="mYTPlayer">YouTube player options</button>
+    <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>
+    <button data-go="find" id="mFind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Find in page</button>
+    <button data-act="quickadd" id="mQuick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg><span id="quickTxt">Add to quick links</span><span class="chk" id="quickChk"></span></button>
+    <button data-act="homescreen" id="mHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 8v6M9 11h6"/></svg>Add to home screen</button>
+    <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
+    <button data-act="extensions">Site styles · MV3 CSS (up to 16 sites)</button>
+    <button data-act="cast" id="mCast" hidden>Chromecast · Start or stop mirroring</button>
+    <button data-act="restorevideo" id="mRestore" hidden>Restore picture and sound</button>
+    <button data-act="playhere" id="mPlayHere">Play direct video in native player</button>
+    <button data-act="webtracks" id="mWebTracks">Video quality and captions</button>
+    <button data-act="nativevideo" id="mNative">Native video player</button>
+    <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
+    <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
+    <button data-act="speed" id="mSpeed" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13l4-4"/><path d="M3.5 17a9 9 0 1 1 17 0"/></svg>Video speed · <span id="speedTxt">1×</span></button>
+    <button data-act="dlvideo" id="mDlVid" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5M8 21h8"/></svg><span id="dlVidTxt">Download video</span></button>
+    <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
+    <button data-act="exit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Exit</button>
+  </div>
+</div></section>
+
+<!-- ============ Shields for this site ============ -->
+<section class="view" id="shields"><div class="dim" data-close></div><div class="sheet"><div class="grab"></div>
+  <div class="shield"><div class="big" id="shBig"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
+    <div style="flex:1;min-width:0"><b style="display:block;font-size:1.05rem" id="shHost">This page</b><span style="color:var(--muted);font-size:.85rem" id="shSecure"></span></div></div>
+  <div class="card">
+    <label class="row"><span class="tx"><b>Shields for this site</b><small>Controls ad and tracker filtering here. Automatic pop-up protection also has a global setting. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
+    <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>requests blocked on this page</small></span></div>
+  </div>
+  <div class="card" id="shTools" hidden>
+    <div class="row"><span class="tx"><b>Page controls</b><small>Changing scripts reloads this tab. The Shields switch above turns Gecko tracking protection off for this site only.</small></span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px">
+      <button class="pill" data-act="pausesite" id="pauseHere">Pause 10 min</button>
+      <button class="pill" data-act="tabscripts" id="tabScripts">Disable scripts in tab</button>
+      <button class="pill" data-act="tabcookies" id="tabCookies">Block cross-site cookies in tab</button>
+      <button class="pill" data-act="pickbox">Hide an element</button>
+      <button class="pill" data-act="undobox">Undo hide</button>
+      <button class="pill" data-act="restorevideo">Restore video</button>
+      <button class="pill" data-act="undosponsor">Replay sponsor</button>
+      <button class="pill ghost" id="editHosts" data-act="edithosts">Block exact hosts</button>
+    </div>
+    <details class="more" style="padding:12px"><summary>Blocked hosts and reasons</summary>
+      <p class="note">Latest 20 distinct matches in this tab. Cleared on navigation.</p>
+      <button class="pill" onclick="UI.refresh()">Refresh</button>
+      <div id="shReasons" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;margin-top:10px"></div>
+    </details>
+  </div>
+  <div class="card" id="trackerReport" hidden></div>
+  <div class="card" style="margin-top:10px"><details class="more" style="border-top:0"><summary>Shields level for all sites · <span id="shLvName"></span></summary><div class="lv" id="lv1"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button><button data-level="6"><b>Pro Max</b><small>Extreme+, Brave tracker aliases and selected Ghostery TrackerDB advertising and analytics filters for third-party requests. Downloads lists from providers. Some sites may break.</small></button></div></details></div>
+  <p class="note" id="shMax" hidden></p>
+  <p class="note" id="shAllOff" hidden>Shields are off for all sites. Choose Standard to turn them on.</p>
+  <div class="list"><button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>All Shields settings</button></div>
+</div></section>
+
+<!-- ============ Tabs ============ -->
+<section class="view solid" id="tabsV">
+  <div class="top"><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><h1 id="tabsTitle">Tabs</h1></div>
+  <div class="wrap">
+    <div class="bar"><button class="pill" data-go="newtab">+ New tab</button><button class="pill dark" data-go="newpriv">+ Private tab</button><button class="pill ghost" id="closeAll">Close all</button></div>
+    <p class="tabhint">Tap × or swipe a tab sideways to close it. · ट्याब बन्द गर्न × थिच्नुहोस् वा छेउतिर सार्नुहोस्।</p>
+    <div class="tabs" id="tabList"></div>
+    <div id="closedBox"></div>
+  </div>
+</section>
+
+<!-- ============ Bookmarks / History ============ -->
+<section class="view solid" id="listV">
+  <div class="top"><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><h1 id="listTitle">Bookmarks</h1><button class="pill ghost" id="clearHist" hidden>Clear all</button></div>
+  <div class="wrap"><div class="card" id="listBox"></div></div>
+</section>
+
+<!-- ============ Address-bar suggestions ============ -->
+<section class="view solid" id="suggest"><div class="list" id="sugList" style="padding:6px 8px"></div></section>
+
+<!-- ============ Long-press on a link or picture ============ -->
+<section class="view" id="ctx"><div class="dim" data-close></div><div class="sheet"><div class="grab"></div>
+  <div id="ctxHead" style="padding:2px 8px 8px;font-size:.84rem;color:var(--muted);word-break:break-all"></div>
+  <div class="list" id="ctxList"></div>
+</div></section>
+
+<!-- ============ Find in page ============ -->
+<section class="view" id="find"><div class="findbar">
+  <input id="findIn" type="search" placeholder="Find in page" enterkeyhint="search">
+  <button class="ib" id="findUp" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg></button>
+  <button class="ib" id="findDn" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
+  <button class="ib" id="findX" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div></section>
+
+<!-- ============ Settings ============ -->
+<section class="view solid" id="settings">
+  <div class="top"><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><h1>Settings · सेटिङ</h1></div>
+  <div class="wrap">
+    <h2>Shields</h2>
+    <div class="card">
+      <div class="row" style="padding-bottom:0"><span class="tx"><b>Shields level</b><small>GeckoView preview: Shields use Mozilla's Enhanced Tracking Protection, built into the Gecko engine. Standard suits most people. Aggressive uses the strict lists and blocks more; turn Shields off for one site if it breaks.</small></span></div><div class="row" id="maxNote" style="padding-top:0" hidden><span class="tx"><small><b>Maximum</b> downloads 10 free block lists from their makers (about 25 MB once, then updated each week on Wi-Fi) and hides the ad boxes they name. <b>Extreme</b> adds 8 more AdGuard lists (about 15 MB more: trackers, social widgets, cookie notices, pop-ups, app banners), blocks other companies' servers named like ads (ads., pagead., tracker.) and always hides ad boxes. <b>Extreme+</b> adds the 10 lists that uBlock Origin (the ad blocker most people use in Firefox) and Brave use: uBlock filters (ads, privacy, badware, quick fixes, unbreak, annoyances), Peter Lowe's list, the URLhaus malware list and Brave's own lists (about 10 MB more), and also blocks the site's own servers named like ads. Rules that need scripts inside pages are not used. Ads that come inside a video itself (for example YouTube video ads) can still play: Nepal Browser does not change how YouTube's player works.</small></span></div>
+      <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button><button data-level="6"><b>Pro Max</b><small>Extreme+, Brave tracker aliases and selected Ghostery TrackerDB advertising and analytics filters for third-party requests. Downloads lists from providers. Some sites may break.</small></button></div>
+      <label class="row"><span class="tx"><b>Hide empty ad boxes</b><small>Removes leftover ad spaces from pages. Off by default in Standard (it changes how pages look); always on in Aggressive.</small></span><span class="sw"><input type="checkbox" data-set="cosmetic"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Block pop-ups</b><small>New windows open only when you tap something.</small></span><span class="sw"><input type="checkbox" data-set="block_popups"><i></i></span></label>
+      <div class="row"><span class="tx"><b>Block lists</b><small id="listInfo"></small></span></div>
+      <div id="lists"></div>
+    </div>
+    <h2>Privacy and security</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Remove tracking tags from links</b><small>Removes known tracking tags locally, including YouTube share IDs. Keeps video timestamps and skips recognised signed links.</small></span><span class="sw"><input type="checkbox" data-set="strip_tracking"><i></i></span></label>
+      <label class="row"><span class="tx"><b>HTTPS first</b><small>Opens sites over HTTPS. If a site has no HTTPS, GeckoView asks before opening it over HTTP. Certificate failures stop loading.</small></span><span class="sw"><input type="checkbox" data-set="https_first"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Block cross-site cookies</b><small>Stops other companies' cookies following you from site to site (Gecko Total Cookie Protection).</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Ask sites not to sell or share my data</b><small>Sends the Global Privacy Control and Do Not Track signals.</small></span><span class="sw"><input type="checkbox" data-set="gpc"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Block videos from playing by themselves</b><small>Saves mobile data.</small></span><span class="sw"><input type="checkbox" data-set="no_autoplay"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Save history</b><small>Turning this off also disables both tab lists below. Existing history stays until cleared.</small></span><span class="sw"><input type="checkbox" data-set="save_history"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Restore regular tabs</b><small>Save open web addresses for the next launch.</small></span><span class="sw"><input type="checkbox" data-set="restore_tabs"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Recently closed tabs</b><small>Keep up to ten regular tabs in memory.</small></span><span class="sw"><input type="checkbox" data-set="recent_tabs"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Clear data when I exit</b><small>Deletes cookies, cache and history when you tap Exit.</small></span><span class="sw"><input type="checkbox" data-set="clear_on_exit"><i></i></span></label>
+      <label class="row"><span class="tx"><b>JavaScript</b><small>Turn off only if you know you need to. Many sites stop working without it.</small></span><span class="sw"><input type="checkbox" data-set="js"><i></i></span></label>
+    </div>
+    <h2>Battery and data</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Always allow zoom</b><small>Allow pinch zoom on other pages that restrict it. YouTube has a separate switch.</small></span><span class="sw"><input type="checkbox" data-set="zoom_all"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
+    </div>
+    <h2>YouTube</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Allow YouTube page zoom</b><small>Off by default to prevent accidental page magnification. Full-screen video pinch and text size are separate. Reload to reset an enlarged page.</small></span><span class="sw"><input type="checkbox" data-set="yt_page_zoom"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Hide YouTube ad cards</b><small>Hides recognised promoted cards and banner slots when Shields is on. In-stream ads may still play.</small></span><span class="sw"><input type="checkbox" data-set="yt_cards"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Use YouTube’s Skip button</b><small>Press a recognised, visible Skip button when YouTube makes it available. On by default. Ads without this button will still play. Requires Shields.</small></span><span class="sw"><input type="checkbox" data-set="yt_skip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Hide and mute YouTube ads</b><small>With Shields on, cover recognised video ads and mute their audio. Non-skippable ads still take time. Turn this off if the picture stays hidden.</small></span><span class="sw"><input type="checkbox" data-set="yt_mute"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Skip creator sponsorships</b><small>Optional SponsorBlock for regular YouTube watch pages with Shields on. Sends a short video hash prefix and your IP to sponsor.ajay.app. Markers can be wrong. Rewind to replay a skipped part.</small></span><span class="sw"><input type="checkbox" data-set="yt_sponsors"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Hide YouTube Open App</b><small>Hide recognized app prompts in the mobile YouTube header. Turn off to show them again.</small></span><span class="sw"><input type="checkbox" data-set="yt_header"><i></i></span></label>
+    </div>
+    <div class="card"><label class="row"><span class="tx"><b>Strict pop-up blocking</b><small>Also stop new windows opened by taps with Shields on. This can interrupt sign-in and payments.</small></span><span class="sw"><input type="checkbox" data-set="strict_windows"><i></i></span></label></div>
+    <h2>Video playback</h2>
+    <div class="card"><label class="row"><span class="tx"><b>Hide and mute detected Netflix ads</b><small>Experimental. Requires a recognised visible ad countdown in the web player. Ad time remains. Turn off and reload if the picture stays dark.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute"><i></i></span></label></div>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Chromecast controls</b><small>Show Cast in the menu and video tools for regular tabs. Android or Google Home mirrors your screen, including notifications. Turning this off hides the shortcut. Stop mirroring separately in the casting app.</small></span><span class="sw"><input type="checkbox" data-set="cast_controls"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Automatic picture-in-picture</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Auto PiP in private tabs</b><small>Allow a private video to float over other apps when you leave. Manual PiP is always available on supported devices.</small></span><span class="sw"><input type="checkbox" data-set="private_pip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Keep the screen on while a video plays</b><small>The screen does not dim or lock while you watch, like video apps. It turns off as normal when the video is paused.</small></span><span class="sw"><input type="checkbox" data-set="keep_screen"><i></i></span></label>
+      <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
+        <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="width">Fit width</button><button data-fit="height">Fit height</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
+      <label class="row"><span class="tx"><b>Download button on videos</b><small>A round ⬇ button appears over a page whose video is a plain file that can be saved (as in Aloha and Opera). Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on streamed videos. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Turn wide videos sideways in full screen</b><small>A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright.</small></span><span class="sw"><input type="checkbox" data-set="auto_rotate"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Use site full-screen controls only</b><small>If the picture disappears, turn this on and enter full screen again. Disables Nepal Browser’s size overrides, gestures and floating toolbar in full screen.</small></span><span class="sw"><input type="checkbox" data-set="site_fullscreen"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Pinch to zoom video</b><small>In full screen, spread two fingers to enlarge or pinch to shrink (50–400%). Tap the percentage to reset to Fit. Hold any size button to reset. Custom zoom ends when you leave full screen.</small></span><span class="sw"><input type="checkbox" data-set="pinch_video"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Swipe for brightness and volume</b><small>In a full-screen video, swipe up or down on the left side for brightness, on the right side for volume. Tap the video for the speed, save and size buttons.</small></span><span class="sw"><input type="checkbox" data-set="gestures"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Keep playing in the background</b><small>Videos and music keep playing when you switch to another tab, open another app or turn the screen off, with buttons in the notification and on the lock screen.</small></span><span class="sw"><input type="checkbox" data-set="bg_play"><i></i></span></label>
+      <label class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery.</small></span><span class="sw"><input type="checkbox" id="sBat" aria-label="Battery saver"><i></i></span></label>
+    </div>
+    <h2>Security</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Warn me about dangerous sites</b><small>GeckoView checks pages against Google Safe Browsing lists and warns before opening a flagged page. Detection is incomplete.</small></span><span class="sw"><input type="checkbox" data-set="safe_browsing"><i></i></span></label>
+    </div>
+    <h2>Hide more from your internet provider</h2>
+    <div class="card">
+      <div class="tip"><b>Private DNS (free, all apps).</b> Your internet provider can see every site name you look up. Turn on Private DNS so these look-ups are encrypted: Android Settings → Network &amp; internet → Private DNS → <i>Private DNS provider hostname</i> → type <code>dns.quad9.net</code> (Quad9) or <code>one.one.one.one</code> (Cloudflare). Android 9 and newer.<br><button class="pill" data-act="privatedns" style="margin-top:8px">Open network settings</button></div>
+      <div class="tip" style="border-top:1px solid var(--line)"><b>VPN.</b> Nepal Browser has no built-in VPN. To hide your address from sites, use a trusted VPN app, or the free <b>Orbot</b> app (Tor, by the Guardian Project) in VPN mode. Nepal Browser then goes through it automatically.</div>
+    </div>
+    <h2>Search engine</h2>
+    <div class="card" id="engines"></div>
+    <h2>Appearance</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Address bar at the bottom</b><small>Easier to reach with one thumb on big phones.</small></span><span class="sw"><input type="checkbox" data-set="bar_bottom"><i></i></span></label>
+      <div class="row" style="display:block"><b>Text size · <span id="zoomVal">100%</span></b><small>Makes the words on web pages bigger or smaller.</small>
+        <input type="range" id="zoom" min="50" max="200" step="10" style="width:100%;accent-color:var(--red);margin-top:8px"></div>
+      <label class="row"><span class="tx"><b>Dark web pages</b><small>When your phone is in dark mode, pages that have a dark design use it.</small></span><span class="sw"><input type="checkbox" data-set="dark_pages"><i></i></span></label>
+    </div>
+    <h2>Clear browsing data</h2>
+    <div class="card"><div class="row" style="display:block">
+      <label class="chkrow"><input type="checkbox" id="cCookies" checked>Cookies and sign-ins</label>
+      <label class="chkrow"><input type="checkbox" id="cCache" checked>Cached pages and images</label>
+      <label class="chkrow"><input type="checkbox" id="cHist">History</label>
+      <button class="pill" id="clearBtn" style="margin-top:6px">Clear now</button>
+      <button class="pill ghost" id="resetStats" style="margin-top:6px">Reset blocked counts</button>
+    </div>
+    <div class="row" style="display:block"><b>Clear browsing data and close tabs</b><small>Closes all tabs and deletes cookies, sign-ins, site data, cache, saved form data, history, bookmarks and offline pages. Settings, site styles, quick links, local diagnostics and public downloads remain. This cannot be undone.</small>
+      <button class="pill" id="burnBtn" style="margin-top:8px;background:#7f1d1d">🔥 Delete all browsing data</button></div>
+    </div>
+    <h2>About</h2>
+    <button class="row" data-act="checkupdate"><span class="tx"><b>GeckoView preview versions</b><small>Opens the versions list on santoshkumaradhikari.com.np. Installation is manual.</small></span></button>
+    <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. This experimental edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages.<br><br><b>Privacy:</b> No account or app analytics. Opening the versions list reveals your IP address to the website host. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
+      <div class="cred"><b>Credits and licences · धन्यवाद</b><br>
+Nepal Browser (code, design, icon, texts) © 2026 Santosh Adhikari. Free to use; provided "as is".<br><br>
+<b>Web engine:</b> Mozilla GeckoView (Gecko), © Mozilla Foundation and contributors, Mozilla Public License 2.0, bundled in this app. Source: mozilla.org.<br><b>Tracking protection lists:</b> Disconnect lists used by Mozilla Enhanced Tracking Protection, downloaded and updated by GeckoView.<br><b>App menus and settings:</b> shown with Android System WebView (part of your phone) from a page inside the app.<br><b>Sign-in:</b> AndroidX Browser (Custom Tabs), Apache-2.0.<br>
+<b>Phone and web services:</b> Google Safe Browsing (dangerous-site warnings, through GeckoView), Google Translate (when you tap Translate), and your phone's speech and sharing services.<br>
+<b>Nepali dates:</b> our own Nepali Patro, using the classical Surya Siddhanta method (public domain) and the Government of Nepal's holiday list.<br>
+<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>
+<b>Names</b> such as Google, Brave, DuckDuckGo, Startpage, Ecosia, Bing, YouTube and the news sites belong to their owners and are used only to name them.<br><br>
+Full list: santoshkumaradhikari.com.np/credits</div></div>
+  </div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const NB = window.NB;
+let S = {}, mode = "";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n/1e3) + "k" : String(n);
+function timeSaved(n){ const s = Math.round(n * 0.05); return s < 60 ? s + " s" : s < 3600 ? Math.round(s/60) + " min" : (s/3600).toFixed(1) + " h"; }
+function load(){ try { S = JSON.parse(NB.state()); } catch(e) { S = {}; } return S; }
+
+const QUICK = [
+  ["Nepal Radio","https://santoshkumaradhikari.com.np/radio/","#c8102e","📻"],
+  ["Nepali Patro","https://santoshkumaradhikari.com.np/patro/","#1d4ed8","पा"],
+  ["Nepal Stream","https://santoshkumaradhikari.com.np/stream/","#8a0a1f","▶"],
+  ["Investor's Canon","https://santoshkumaradhikari.com.np/investors-canon/","#0f766e","IC"],
+  ["Onlinekhabar","https://www.onlinekhabar.com/","#e11d48","OK"],
+  ["Ekantipur","https://ekantipur.com/","#b91c1c","का"],
+  ["Setopati","https://www.setopati.com/","#2563eb","से"],
+  ["NEPSE","https://nepalstock.com.np/","#15803d","NE"],
+  ["NRB","https://www.nrb.org.np/","#7c3aed","NRB"],
+  ["BBC Nepali","https://www.bbc.com/nepali","#b80000","BBC"],
+  ["Wikipedia","https://ne.wikipedia.org/","#475569","W"],
+  ["YouTube","https://m.youtube.com/","#dc2626","▶"]
+];
+
+const UI = {
+  show(m){
+    mode = m; load();
+    document.body.classList.toggle("priv", !!S.priv && m === "home");
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("on"));
+    const id = m === "tabs" ? "tabsV" : (m === "bookmarks" || m === "history" || m === "offlinepages") ? "listV" : m;
+    const v = $(id); if (!v) return;
+    v.classList.add("on"); v.scrollTop = 0;
+    paint(m);
+    if (m === "find") setTimeout(() => $("findIn").focus(), 50);
+  },
+  refresh(){ if (mode) { load(); paint(mode); } },
+  listDone(id, n){
+    UI.refresh();
+    if (n === -2) alertNote("An update is already running.");
+    else if (n < 0) alertNote("Could not download that list. Check your internet and try again.");
+  },
+  maxProgress(done, total){
+    const t = `Shields: downloading block lists ${done} of ${total}…`;
+    const a = $("listInfo"); if (a) a.textContent = t;
+    const b = $("shMax"); if (b) { b.hidden = false; b.textContent = t; }
+  },
+  maxDone(failed){
+    UI.refresh();
+    const t = failed === -2 ? "An update is already running." : failed === -3 ? "No lists needed updating." : failed ? `Shields update. ${failed} list(s) could not be downloaded; tap Download next to them to try again.` : "Shields update. Selected lists updated.";
+    const b = $("shMax"); if (b) { b.hidden = false; b.textContent = t; }
+    if (failed && failed !== -3) alertNote(t);
+  }
+};
+window.UI = UI;
+function alertNote(t){ $("listInfo").innerHTML = '<span style="color:var(--red)">' + esc(t) + "</span>"; }
+
+function paint(m){
+  if (m === "home") paintHome();
+  else if (m === "menu") paintMenu();
+  else if (m === "shields") paintShields();
+  else if (m === "tabs") paintTabs();
+  else if (m === "bookmarks" || m === "history" || m === "offlinepages") paintList(m);
+  else if (m === "settings") paintSettings();
+}
+
+function paintHome(){
+  const st = S.stats || {blocked:0,popups:0,https:0};
+  $("sBlocked").textContent = fmt(st.blocked); $("sTime").textContent = timeSaved(st.blocked); $("sPop").textContent = fmt(st.popups);
+  $("sHttps").textContent = fmt(st.https || 0); $("sParams").textContent = fmt(st.params || 0);
+  if (S.today) { $("today").hidden = false; $("today").innerHTML = "<b>आज</b> " + esc(S.today); } else $("today").hidden = true;
+  let my = []; try { my = JSON.parse(NB.quick()); } catch(e){}
+  const COL = ["#c8102e","#1d4ed8","#0f766e","#7c3aed","#b45309","#15803d","#be185d"];
+  const hcode = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+  $("myLinks").innerHTML = my.length ? "<h2>Your links</h2><div class='quick'>" + my.map(q => { const host = q.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0];
+    return `<a href="${esc(q.url)}" style="position:relative"><i style="background:${COL[hcode(host) % COL.length]}">${esc(host.charAt(0).toUpperCase())}</i>${esc(q.title.length > 18 ? q.title.slice(0, 17) + "…" : q.title)}<span data-qrm="${esc(q.url)}" style="position:absolute;top:-6px;right:6px;background:var(--card);border:1px solid var(--line);border-radius:50%;width:20px;height:20px;line-height:18px;font-size:13px;color:var(--muted)">×</span></a>`; }).join("") + "</div>" : "";
+  if (!$("quick").childElementCount) $("quick").innerHTML = QUICK.map(q => `<a href="${q[1]}"><i style="background:${q[2]}">${q[3]}</i>${esc(q[0])}</a>`).join("");
+  let bm = []; try { bm = JSON.parse(NB.bookmarks()).slice(0, 6); } catch(e){}
+  $("bmBox").innerHTML = bm.length ? "<h2>Bookmarks</h2><div class='card'>" + bm.map(b => `<a class="row" style="text-decoration:none;color:inherit" href="${esc(b.url)}"><span class="tx"><b class="u">${esc(b.title)}</b><small class="u">${esc(b.url.replace(/^https?:\/\/(www\.)?/,""))}</small></span></a>`).join("") + "</div>" : "";
+  $("sbIn").value = ""; $("sbIn2").value = "";
+}
+
+function paintMenu(){
+  const page = !S.home;
+  $("mBack").disabled = !S.canBack || !page; $("mFwd").disabled = !S.canFwd || !page;
+  $("mReload").disabled = !page; $("mShare").disabled = !page; $("mStar").disabled = !page; $("mFind").disabled = !page;
+  $("mStar").classList.toggle("on", !!S.bookmarked);
+  $("deskChk").textContent = S.desktop ? "✓" : "";
+  paintFit((S.set || {}).fit);
+  $("mSpeed").hidden = !S.video; $("speedTxt").textContent = (S.set || {}).speed || "1×";
+  $("mCast").hidden = !!S.priv || !(S.set || {}).cast_controls;
+  $("mPlayHere").hidden = !S.video || !!S.priv || !!S.youtubeWatch;
+  $("mWebTracks").hidden = !S.video && !S.youtubeWatch;
+  $("mLibrary").hidden = !!S.priv;
+  $("mPasteWatch").hidden = !!S.priv;
+  $("mYTPlayer").hidden = !!S.priv || !S.youtubeWatch;
+  $("mOtherBrowser").hidden = !!S.priv || !S.secure || !!S.home || !!S.youtubeWatch;
+  $("mNative").hidden = !!S.priv;
+  $("mRestore").hidden=!S.video;
+  $("mPip").disabled = !S.video;
+  $("mFit").disabled = !S.video;
+  $("mDlVid").hidden = !S.video || !(S.set || {}).dl_button || S.priv;
+  $("mDlVid").disabled = !S.canSave;
+  $("dlVidTxt").textContent = S.canSave ? "Download video" : S.noSaveSite ? "Download video · not allowed on this site" : "Download video · only plain video files";
+  ["mReader","mListen","mTrans","mOff","mPrint","mQuick","mHome"].forEach(id => $(id).disabled = !page);
+  $("mOff").disabled = !page || S.priv;
+  $("listenTxt").textContent = S.speaking ? "Stop" : "Listen";
+  $("quickChk").textContent = S.inQuick ? "✓" : "";
+}
+
+const FITNAME = {fit: "Fit", width: "Fit width", height: "Fit height", crop: "Crop", stretch: "Stretch", zoom: "Zoom 125%", zoom2: "Zoom 150%"};
+function paintFit(f){ f = FITNAME[f] ? f : "fit"; document.querySelectorAll("[data-fit]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fit === f ? "true" : "false")); const t = document.getElementById("fitTxt"); if (t) t.textContent = FITNAME[f]; }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-fit]"); if (!b) return; try { NB.videoFit(b.dataset.fit); } catch(err){} if (window.S && S.set) S.set.fit = b.dataset.fit; paintFit(b.dataset.fit); });
+const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+", "Pro Max"];
+function paintLevels(){ document.querySelectorAll("[data-level]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.level === S.level ? "true" : "false")); }
+function paintShields(){
+  const allOn = S.level > 0;
+  $("shLvName").textContent = LVNAME[S.level] || ""; paintLevels();
+  $("shHost").textContent = S.host || "New tab";
+  $("shSecure").innerHTML = !S.url ? "" : S.secure ? '<span class="ok">🔒 Secure connection (https)</span>' : "⚠ Not secure (http)";
+  $("shSite").checked = !!S.siteOn && allOn; $("shSite").disabled = !S.host || !allOn;
+  $("shTools").hidden=!S.host;
+  if(!S.set) S.set={};
+  $("tabScripts").disabled=!S.set.js;
+  $("tabScripts").textContent=!S.set.js?"Scripts off globally":S.scriptsOff?"Enable scripts in tab":"Disable scripts in tab";
+  $("tabCookies").disabled=!!S.set.block_3p;
+  $("tabCookies").textContent=S.set.block_3p?"Cross-site cookies blocked globally":S.extraCookieBlock?"Use global cookie setting":"Block cross-site cookies in tab";
+  $("editHosts").hidden=!!S.priv;
+  $("shReasons").textContent=S.why || "No blocked requests recorded.";
+  $("pauseHere").disabled=!S.host || (!S.pausedHere && !(allOn && S.siteOn));
+  $("pauseHere").textContent=S.pausedHere?"Resume now":"Pause 10 min";
+  $("shNum").textContent = S.blocked || 0;
+  $("trackerReport").hidden = S.level !== 6;
+  $("trackerReport").textContent = S.trackerCount ? fmt(S.trackerCount)+" TrackerDB domains loaded · "+(S.trackerHits||0)+" matching blocked requests on this site, included in total." : "TrackerDB is not loaded. Check downloads in Settings.";
+  $("shBig").classList.toggle("off", !(S.siteOn && allOn));
+  $("shAllOff").hidden = !!allOn;
+}
+
+function paintClosed(){
+  let c = []; try { c = JSON.parse(NB.closed()); } catch(e){}
+  $("closedBox").innerHTML = c.length ? "<h2>Recently closed</h2><div class='card'>" + c.map(x => `<button class="row" data-reopen="${x.i}" style="width:100%;border:0;background:transparent;text-align:left"><span class="tx"><b class="u">${esc(x.title || x.url)}</b><small class="u">${esc(x.url.replace(/^https?:\/\/(www\.)?/,""))}</small></span><small style="color:var(--red);font-weight:700">Reopen</small></button>`).join("") + "</div>" : "";
+}
+function paintTabs(){
+  paintClosed();
+  let t = []; try { t = JSON.parse(NB.tabs()); } catch(e){}
+  $("tabsTitle").textContent = t.length + (t.length === 1 ? " tab" : " tabs");
+  $("tabList").innerHTML = t.map(x => `<div class="tab${x.cur?" cur":""}${x.priv?" priv":""}" data-tab="${x.i}"><b>${x.priv?"🕶 ":""}${esc(x.title)}</b><small>${esc(x.url.replace(/^https?:\/\/(www\.)?/,"")) || "New tab"}</small><button class="x" data-closetab="${x.i}" aria-label="Close tab">×</button></div>`).join("");
+}
+
+function paintList(which){
+  let rows = []; try { rows = JSON.parse(which === "history" ? NB.history() : which === "offlinepages" ? NB.offline() : NB.bookmarks()); } catch(e){}
+  $("listTitle").textContent = which === "history" ? "History" : which === "offlinepages" ? "Offline pages" : "Bookmarks";
+  if (which === "offlinepages") {
+    const day = t => new Date(t).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"});
+    $("clearHist").hidden = true;
+    $("listBox").innerHTML = rows.length ? rows.map(r => `<div class="row"><button class="tx" data-offopen="${esc(r.url)}" style="border:0;background:transparent;text-align:left;min-width:0;padding:0"><b class="u">${esc(r.title)}</b><small class="u">Saved ${r.t ? day(r.t) : ""} · works without internet</small></button><button class="x" data-del="${esc(r.url)}" data-which="offlinepages" aria-label="Delete">×</button></div>`).join("")
+      : `<div class="empty">No offline pages yet. Open a page, then Menu → Save offline. Good for reading later without using data.</div>`;
+    return;
+  }
+  $("clearHist").hidden = which !== "history" || !rows.length;
+  const day = t => { const d = new Date(t); return d.toLocaleDateString(undefined, {day:"numeric", month:"short"}) + " " + d.toLocaleTimeString(undefined, {hour:"2-digit", minute:"2-digit"}); };
+  $("listBox").innerHTML = rows.length ? rows.slice(0, 300).map(r => `<div class="row"><a class="tx" style="text-decoration:none;color:inherit;min-width:0" href="${esc(r.url)}"><b class="u">${esc(r.title)}</b><small class="u">${esc(r.url.replace(/^https?:\/\/(www\.)?/,""))}${which === "history" && r.t ? " · " + day(r.t) : ""}</small></a><button class="x" data-del="${esc(r.url)}" data-which="${which}" aria-label="Remove">×</button></div>`).join("")
+    : `<div class="empty">${which === "history" ? "No history yet." : "No bookmarks yet. Open a page, then Menu → Bookmark."}</div>`;
+}
+
+const ENGINES = [["ddg","DuckDuckGo","Private search, no tracking"],["brave","Brave Search","Independent and private"],["startpage","Startpage","Google results, privately"],["ecosia","Ecosia","Plants trees"],["google","Google",""],["bing","Bing",""]];
+function paintSettings(){
+  const s = S.set || {};
+  document.querySelectorAll("[data-set]").forEach(i => i.checked = !!s[i.dataset.set]);
+  paintFit(s.fit);
+  $("engines").innerHTML = ENGINES.map(e => `<label class="radio"><input type="radio" name="eng" value="${e[0]}" ${s.engine === e[0] ? "checked" : ""}><span class="tx"><b>${e[1]}</b>${e[2] ? `<small>${e[2]}</small>` : ""}</span></label>`).join("");
+  paintLevels();
+  const L = S.lists || {items: []};
+  $("listInfo").textContent = `Built-in list: ${L.builtin || 0} domains. Total now ${fmt(L.total || 0)} domains` + (L.rules ? `, ${fmt(L.rules)} ad address rules and ${fmt(L.hide)} ad-box rules (used at Maximum).` : ".") + (L.busy ? " Downloading…" : "");
+  const DESC = {easylist: "The main ad-blocking list, used by most ad blockers worldwide. About 2 MB.",
+    braveregional: "Pro Max only. Regional ad and tracker filters from Brave. Only supported rules are used.",
+    bravecname: "Pro Max only. Known first-party tracker aliases from Brave. List matching does not perform DNS lookups.",
+    trackerdb: "Pro Max only. Ghostery TrackerDB via GitHub. Selected third-party ad and analytics rules. Non-commercial use, CC BY-NC-SA 4.0.",
+    easyprivacy: "Blocks tracking and spying scripts. About 2 MB.",
+    adguard: "AdGuard's main ad list, for sites in many countries. Size varies.",
+    adguardmobile: "Ads made for phones and mobile sites. Small.",
+    indian: "Ads on Indian and Nepali language sites. Small.",
+    hagezi: "About 230,000 ad, tracker and scam domains. About 5 MB.",
+    steven: "About 80,000 ad, tracker and malware domains. Size varies.", oisd: "Popular list made to block ads without breaking sites. About 1 MB.",
+    adaway: "Ad servers, from the AdAway app. Small.",
+    anudeep: "About 42,000 ad server domains. About 1 MB.",
+    agdns: "Extreme: AdGuard's DNS-level list of ad and tracker servers.", agtrack: "Extreme: web counters and analytics.", agsocial: "Extreme: like and share buttons and social trackers.",
+    agcookies: "Extreme: hides cookie notices without registering a consent choice.", agpopups: "Extreme: newsletter and other pop-ups.", agappbanners: "Extreme: 'Open in app' banners.",
+    agother: "Extreme: other annoyances.", agwidgets: "Extreme: chat and other widgets.",
+    ubo: "Extreme+: uBlock Origin's own ad rules.", uboprivacy: "Extreme+: uBlock Origin's tracker rules.", ubobadware: "Extreme+: scam, fake-download and malware sites.",
+    uboquick: "Extreme+: fresh fixes for sites that changed this week.", ubounbreak: "Extreme+: exceptions that keep sites working.", uboannoy: "Extreme+: pop-ups, overlays and other annoyances.",
+    plowe: "Extreme+: a small, careful list of ad and tracking servers.", urlhaus: "Extreme+: web addresses that spread malware, updated often.",
+    bravefp: "Extreme+: Brave's list of ads served from a site's own servers.", braveunbreak: "Extreme+: Brave's exceptions that keep sites working."};
+  $("lists").innerHTML = L.items.map(l => `<div class="row"><span class="tx"><b>${esc(l.name)} <small style="display:inline">· ${esc(l.lic)}</small></b><small>${DESC[l.id] || ""}${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} host or URL entries, ${new Date(l.at).toLocaleDateString()}</span>` : ""}${l.err ? " · Last update failed — "+esc(l.err) : ""}${l.longLines ? " · "+l.longLines+" long rules omitted" : ""}</small></span>
+    <span style="display:flex;flex-direction:column;gap:6px">${l.previous ? '<button class="pill ghost" data-rollback="'+esc(l.id)+'">Roll back</button>' : ""}${l.held ? "<small>Updates paused</small>" : ""}<button class="pill" data-dl="${l.id}">${l.has ? "Update" : "Download"}</button>${l.has ? `<button class="pill ghost" data-rm="${l.id}">Remove</button>` : ""}</span></div>`).join("");
+  $("ver").textContent = S.version || "";
+  $("zoom").value = s.zoom || 100; $("zoomVal").textContent = (s.zoom || 100) + "%";
+}
+
+/* ---------- taps ---------- */
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-close]"); if (c) { NB.hide(); return; }
+  const a = e.target.closest("[data-act]"); if (a && !a.disabled) { NB.action(a.dataset.act); if (a.dataset.act === "bookmark") setTimeout(UI.refresh, 150); return; }
+  const g = e.target.closest("[data-go]");
+  if (g && !g.disabled) {
+    const w = g.dataset.go;
+    if (w === "newtab") NB.newTab(false); else if (w === "newpriv") NB.newTab(true);
+    else UI.show(w), NB.action("panel:" + w);
+    return;
+  }
+  const ct = e.target.closest("[data-closetab]"); if (ct) { e.stopPropagation(); NB.closeTab(+ct.dataset.closetab); return; }
+  const tb = e.target.closest("[data-tab]"); if (tb) { if (tb.dataset.swiped) return; NB.switchTab(+tb.dataset.tab); return; }
+  const lv = e.target.closest("[data-level]"); if (lv) { NB.setLevel(+lv.dataset.level); S.level = +lv.dataset.level; paintLevels(); if (mode === "shields") setTimeout(UI.refresh, 300); return; }
+  const dl = e.target.closest("[data-dl]"); if (dl) { dl.disabled = true; dl.textContent = "Downloading…"; NB.downloadList(dl.dataset.dl); return; }
+  const rb=e.target.closest("[data-rollback]"); if(rb){NB.rollback(rb.dataset.rollback);return;}
+  const rm = e.target.closest("[data-rm]"); if (rm) { rm.disabled = true; NB.removeList(rm.dataset.rm); return; }
+  const sg = e.target.closest("[data-sgo]"); if (sg) { NB.go(sg.dataset.sgo); return; }
+  const cx = e.target.closest("[data-ctx]"); if (cx) { NB.ctx(cx.dataset.ctx, cx.dataset.img === "1"); return; }
+  const d = e.target.closest("[data-del]");
+  if (d) { if (d.dataset.which === "history") NB.removeHistory(d.dataset.del); else if (d.dataset.which === "offlinepages") NB.offlineRemove(d.dataset.del); else NB.removeBookmark(d.dataset.del); paintList(d.dataset.which); return; }
+  const qr = e.target.closest("[data-qrm]"); if (qr) { e.preventDefault(); NB.quickRemove(qr.dataset.qrm); paintHome(); return; }
+  const oo = e.target.closest("[data-offopen]"); if (oo) { NB.openOffline(oo.dataset.offopen); return; }
+  const ro = e.target.closest("[data-reopen]"); if (ro) { NB.reopen(+ro.dataset.reopen); return; }
+});
+document.addEventListener("change", e => {
+  const i = e.target;
+  if (i.dataset && i.dataset.set) { NB.set(i.dataset.set, i.checked); S.set[i.dataset.set] = i.checked; }
+  if (i.name === "eng") NB.setEngine(i.value);
+  if (i.id === "shSite") { NB.siteShields(i.checked); setTimeout(UI.refresh, 300); }
+});
+$("sbForm").onsubmit = e => { e.preventDefault(); const v = $("sbIn").value.trim(); if (v) NB.go(v); $("sbIn").blur(); };
+$("sbForm2").onsubmit = e => { e.preventDefault(); const v = $("sbIn2").value.trim(); if (v) NB.go(v); $("sbIn2").blur(); };
+$("closeAll").onclick = () => NB.closeAll(false);
+(function(){let sx=0,sy=0,el=null,dx=0,moved=false;const L=$("tabList");
+L.addEventListener("touchstart",e=>{const t=e.target.closest(".tab");if(!t||e.target.closest("[data-closetab]"))return;el=t;sx=e.touches[0].clientX;sy=e.touches[0].clientY;dx=0;moved=false;el.style.transition="none"},{passive:true});
+L.addEventListener("touchmove",e=>{if(!el)return;dx=e.touches[0].clientX-sx;const dy=e.touches[0].clientY-sy;if(!moved&&Math.abs(dy)>Math.abs(dx)){el.style.transition="";el=null;return}if(Math.abs(dx)>10)moved=true;if(moved){el.style.transform="translateX("+dx+"px)";el.style.opacity=String(Math.max(.2,1-Math.abs(dx)/220))}},{passive:true});
+L.addEventListener("touchend",()=>{if(!el)return;const t=el;el=null;t.style.transition="";if(moved&&Math.abs(dx)>90){t.style.transform="translateX("+(dx>0?400:-400)+"px)";t.style.opacity="0";setTimeout(()=>NB.closeTab(+t.dataset.tab),160)}else{t.style.transform="";t.style.opacity=""}if(moved){t.dataset.swiped="1";setTimeout(()=>{delete t.dataset.swiped},300)}});})();
+$("clearHist").onclick = () => { NB.clearData(false, false, true); setTimeout(() => paintList("history"), 200); };
+$("clearBtn").onclick = () => NB.clearData($("cCookies").checked, $("cCache").checked, $("cHist").checked);
+$("resetStats").onclick = () => NB.resetStats();
+$("zoom").addEventListener("input", e => { $("zoomVal").textContent = e.target.value + "%"; });
+$("zoom").addEventListener("change", e => NB.setZoom(+e.target.value));
+const IC = {search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',go:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',hist:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',star:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>',grid:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',tab:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M12 12v5M9.5 14.5h5"/></svg>',priv:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>',copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>',share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>',dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',img:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>'};
+/* ---------- address-bar suggestions ---------- */
+let SUG = null, sugAt = 0;
+function sugData(){
+  if (SUG && Date.now() - sugAt < 15000) return SUG;
+  const get = f => { try { return JSON.parse(f()); } catch(e) { return []; } };
+  SUG = {q: get(NB.quick), b: get(NB.bookmarks), h: get(NB.history)}; sugAt = Date.now();
+  return SUG;
+}
+const isAddr = v => !/\s/.test(v) && (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) || /^[^\s.]+(\.[^\s.]+)+(\/.*)?$/.test(v) || /^localhost/.test(v));
+function hl(t, q){ const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? esc(t) : esc(t.slice(0, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length)); }
+UI.suggest = function(q){
+  mode = "suggest";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "suggest"));
+  const d = sugData(), ql = q.toLowerCase(), seen = new Set(), rows = [];
+  const add = (r, icon) => { if (seen.has(r.url) || rows.length >= 8) return; const t = (r.title || "") + " " + r.url; if (t.toLowerCase().indexOf(ql) < 0) return; seen.add(r.url); rows.push([r, icon]); };
+  d.q.forEach(r => add(r, "grid")); d.b.forEach(r => add(r, "star")); d.h.forEach(r => add(r, "hist"));
+  let html = `<button data-sgo="${esc(q)}">${IC.search}<span class="tx"><b>${esc(q)}</b><small>Search</small></span></button>`;
+  if (isAddr(q)) html = `<button data-sgo="${esc(q)}">${IC.go}<span class="tx"><b>${esc(q)}</b><small>Go to this address</small></span></button>` + html.replace("<small>Search</small>", "<small>Search for it instead</small>");
+  html += rows.map(([r, icon]) => `<button data-sgo="${esc(r.url)}">${IC[icon]}<span class="tx"><b>${hl(r.title || r.url, q)}</b><small>${hl(r.url.replace(/^https?:\/\/(www\.)?/, ""), q)}</small></span></button>`).join("");
+  $("sugList").innerHTML = html;
+};
+/* ---------- long-press menu ---------- */
+UI.ctx = function(link, image){
+  mode = "ctx";
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "ctx"));
+  const row = (what, img, icon, label) => `<button data-ctx="${what}" data-img="${img ? 1 : 0}">${IC[icon]}${label}</button>`;
+  let html = "";
+  if (link) html += row("newtab", 0, "tab", "Open link in new tab") + row("privtab", 0, "priv", "Open link in private tab") + row("copy", 0, "copy", "Copy link") + row("share", 0, "share", "Share link");
+  if (link && image) html += "<hr>";
+  if (image) html += row("newtab", 1, "img", "Open picture in new tab") + row("download", 1, "dl", "Download picture") + row("copy", 1, "copy", "Copy picture address");
+  $("ctxHead").innerHTML = (image && /^https?:/.test(image) ? `<img src="${esc(image)}" alt="">` : "") + esc((link || image || "").slice(0, 160));
+  $("ctxList").innerHTML = html;
+};
+let burnArmed = 0;
+$("burnBtn").onclick = () => {
+  if (Date.now() - burnArmed < 5000) { burnArmed = 0; $("burnBtn").textContent = "🔥 Delete all browsing data"; NB.burn(); return; }
+  burnArmed = Date.now(); $("burnBtn").textContent = "Tap again to delete everything";
+  setTimeout(() => { if (burnArmed && Date.now() - burnArmed >= 5000) { burnArmed = 0; $("burnBtn").textContent = "🔥 Delete all browsing data"; } }, 5200);
+};
+let ft; $("findIn").addEventListener("input", e => { clearTimeout(ft); ft = setTimeout(() => NB.find(e.target.value), 200); });
+$("findIn").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); NB.findNext(true); } });
+$("findUp").onclick = () => NB.findNext(false);
+$("findDn").onclick = () => NB.findNext(true);
+$("findX").onclick = () => { NB.findClear(); $("findIn").value = ""; NB.hide(); };
+
+/* ---------- battery saver row ---------- */
+(function(){
+  const row = document.getElementById("batRow"); if (!row) return;
+  const sw = document.getElementById("sBat"); let note = "";
+  function paintBat(){ let free = true; try { free = !window.NB || !NB.batteryFree || NB.batteryFree(); } catch(e){}
+    sw.checked = !free;                          // switch on = Android's battery saver may stop the browser
+    document.getElementById("batTxt").innerHTML = (free ? "<strong>Off.</strong> Videos and music keep playing with the screen off. Uses a little more battery."
+      : "<strong>On.</strong> Saves battery, but Android may stop videos and music when the screen is off. Turn off so they keep playing.") + (note ? "<br>" + note : ""); }
+  sw.addEventListener("change", () => {
+    const wantOn = sw.checked; sw.checked = !wantOn;
+    try { if (!wantOn) { note = ""; NB.openBattery(); } else { note = "In the page that opens: tap <strong>Battery</strong>, then choose <strong>Optimised</strong>."; NB.openAppBattery(); } } catch(e){}
+    paintBat(); let n = 0; const t = setInterval(() => { paintBat(); if (++n > 60) clearInterval(t); }, 1500); });
+  window.addEventListener("focus", paintBat);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) paintBat(); });
+  paintBat(); window.paintBat = paintBat;
+})();
+</script>
+
+<style>
+.gk-off{display:none!important}
+.lv button:disabled{opacity:.42}
+.gk-note{color:var(--muted);font-size:.78rem;padding:0 14px 12px;line-height:1.45}
+</style>
+<script>
+(function(){
+  if (!window.NB) return;
+  const hideRow = el => { if (!el) return; const r = el.closest("label.row,.row,button,.card") || el; r.classList.add("gk-off"); };
+  const OFF_SET = ["cosmetic","sleep_tabs","no_images","yt_page_zoom","yt_cards","yt_skip","yt_mute","yt_sponsors","yt_header",
+    "strict_windows","netflix_mute","cast_controls","dl_button","auto_rotate","site_fullscreen","pinch_video","gestures","bg_play"];
+  OFF_SET.forEach(k => document.querySelectorAll('[data-set="'+k+'"]').forEach(hideRow));
+  const OFF_ACT = ["reader","listen","offline","ytlibrary","pastewatch","ytplayer","extensions","cast","restorevideo","playhere",
+    "webtracks","nativevideo","videofit","speed","dlvideo","pausesite","tabcookies","pickbox","undobox","undosponsor","edithosts"];
+  OFF_ACT.forEach(a => document.querySelectorAll('[data-act="'+a+'"]').forEach(b => b.classList.add("gk-off")));
+  document.querySelectorAll('[data-go="offlinepages"]').forEach(b => b.classList.add("gk-off"));
+  ["batRow","fitChips","trackerReport"].forEach(id => { const e = document.getElementById(id); if (e) hideRow(e); });
+  const fit = document.getElementById("fitChips"); if (fit) { const r = fit.closest(".row"); if (r) r.classList.add("gk-off"); }
+  // Empty cards and their headings (YouTube, Netflix) go too.
+  document.querySelectorAll("#settings .card").forEach(c => {
+    if (!c.querySelector(".row:not(.gk-off),.tip,.radio,.lv") && c.id !== "engines") c.classList.add("gk-off");
+  });
+  document.querySelectorAll("#settings h2").forEach(h => {
+    let n = h.nextElementSibling, shown = false;
+    while (n && n.tagName !== "H2") { if (!n.classList.contains("gk-off")) shown = true; n = n.nextElementSibling; }
+    if (!shown) h.classList.add("gk-off");
+  });
+  // Block lists: GeckoView brings its own lists.
+  const lists = document.getElementById("lists"); if (lists) lists.classList.add("gk-off");
+  const info = document.getElementById("listInfo");
+  const paintInfo = () => { if (info) info.textContent = "Mozilla Enhanced Tracking Protection lists (Disconnect), built into GeckoView and kept up to date by it. The downloadable lists of the WebView edition (EasyList, AdGuard, uBlock, Brave, Ghostery and others) are not in the GeckoView preview yet."; };
+  // Levels above Aggressive need the downloadable lists.
+  const lock = () => document.querySelectorAll("[data-level]").forEach(b => {
+    if (+b.dataset.level > 2) { b.disabled = true; const s = b.querySelector("small"); if (s && !s.dataset.gk) { s.dataset.gk = 1; s.textContent = "Not in the GeckoView preview yet"; } }
+  });
+  lock();
+  ["lv1","lv2"].forEach(id => { const lv = document.getElementById(id); if (lv && !lv.nextElementSibling?.classList?.contains("gk-note")) lv.insertAdjacentHTML("afterend", '<div class="gk-note">Off, Standard and Aggressive work in this preview. Maximum to Pro Max use downloadable filter lists and come later.</div>'); });
+  // Shields sheet: per-tab scripts and the site switch work, other page tools do not.
+  const s = UI.show, r = UI.refresh;
+  UI.show = function(m){ s.call(UI, m); paintInfo(); lock(); if (m === "shields") { const tr = document.getElementById("trackerReport"); if (tr) tr.hidden = true; } };
+  UI.refresh = function(){ r.call(UI); paintInfo(); lock(); };
+  const ver = () => { const v = document.getElementById("ver"); if (v && window.S && S.version) v.textContent = S.version; };
+  const p = UI.show; UI.show = function(m){ p.call(UI, m); ver(); };
+})();
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ name: Nepal Browser GeckoView preview
 on:
   push:
     branches:
+      - main
       - codex/nepal-browser-gecko-preview-2026-12-14
     paths:
       - "browser-app/gecko-preview/**"
@@ -33,6 +34,10 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK packages
         run: sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Check the panel matches the release design
+        run: |
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html
       - name: Build debug preview APK
         run: |
           gradle -p browser-app/gecko-preview --no-daemon assembleDebug
@@ -43,20 +48,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish preview APK as a GitHub release asset
-        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/nepal-browser-gecko-preview-2026-12-14'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK="browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk"
-          OUT="$RUNNER_TEMP/nepal-browser-geckoview-preview.apk"
+          VERSION=$(sed -n "s/.*versionName '\([0-9.]*\)-gecko-preview'.*/\1/p" browser-app/gecko-preview/app/build.gradle)
+          test -n "$VERSION"
+          OUT="$RUNNER_TEMP/nepal-browser-geckoview-preview-$VERSION.apk"
           cp "$APK" "$OUT"
-          TAG="nepal-browser-gecko-preview-v0.1.0"
+          cp "$APK" "$RUNNER_TEMP/nepal-browser-geckoview-preview.apk"
+          sha256sum "$OUT" | tee "$RUNNER_TEMP/SHA256.txt"
+          TAG="nepal-browser-gecko-preview-v$VERSION"
+          NOTES="Experimental GeckoView preview $VERSION (ARM64). Same look and layout as Nepal Browser 1.9.0-beta.28 (build 46): new-tab page with Nepali date, bottom-sheet menu, Shields sheet, tab grid, settings and Downloads screen. Web pages use Mozilla GeckoView. Shields Off/Standard/Aggressive use Gecko Enhanced Tracking Protection; the downloadable filter-list levels, YouTube tools, offline pages, reader, listen and background play are not in this preview yet. Installs alongside the WebView app. Signed with a CI debug key: uninstall an older preview before installing. Not verified on physical devices."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$OUT" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$OUT" "$RUNNER_TEMP/nepal-browser-geckoview-preview.apk" "$RUNNER_TEMP/SHA256.txt" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$OUT" \
+            gh release create "$TAG" "$OUT" "$RUNNER_TEMP/nepal-browser-geckoview-preview.apk" "$RUNNER_TEMP/SHA256.txt" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "Nepal Browser GeckoView Preview 0.1.0" \
-              --notes "Experimental side-by-side GeckoView preview APK. It is not a replacement for the existing Nepal Browser release and does not yet include feature parity or real-device validation. Google account authorization opens a Custom Tab."
+              --prerelease \
+              --title "Nepal Browser GeckoView Preview $VERSION" \
+              --notes "$NOTES"
           fi

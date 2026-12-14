@@ -1,27 +1,35 @@
-# Nepal Browser — GeckoView preview
+# Nepal Browser — GeckoView preview 0.2.0
 
-This is a separate experimental Android app target. It reuses the production browser's Nepal-red/white toolbar treatment and its address-bar, tab-count, menu and navigation-control layout cues while using Mozilla GeckoView for web pages. It is intentionally isolated from the shipping WebView app.
+This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
-## Current preview scope
+## How the design is shared
 
-- GeckoView runtime and per-tab Gecko sessions
-- Production browser toolbar layout/icons/colors, address/search bar, back/forward, reload, home and simple tab switcher
-- Google account authorization URLs routed to Android Custom Tabs
-- External handling for non-web URI schemes
-- Gecko lifecycle activation and loading progress
-- Private sessions; non-private bookmarks and recent history
-- Gecko tracking protection, GPC signal, in-page find, and Gecko storage data clearing
-- Content permission prompts, Android camera/microphone/location permission requests, and response-stream downloads
-- Gecko video PiP clone sessions, fullscreen toolbar hiding and Android PiP window
+- The toolbar is the production `main.xml`: Shields button with blocked-count badge, address bar, picture-in-picture button, tab counter and menu, with the same day and night colours (`values-v29` DayNight theme) and the private-tab purple bar. "Address bar at the bottom" moves it like the release.
+- The new-tab page, bottom-sheet menu, Shields sheet, tab grid, bookmarks and history lists, address suggestions, long-press menu, find bar and the full Settings page are the release's own `app/assets/ui/panel.html`, shown in an app-owned WebView over the Gecko page and driven by the same `NB` bridge names.
+- `tools/make-panel.py` copies the release panel into `app/src/main/assets/ui/panel.html`, changes the texts that name the engine, and hides controls this preview cannot provide. Run it after every change to the release panel; CI fails if the committed copy is stale.
+- The Downloads screen is the release's `DownloadLibrary` (same colours, chips, search, sort and row menu) reading the files GeckoView streamed to the app.
+- Today's Nepali date on the new-tab page uses the release's `Patro` and `patro.txt`.
 
-## Not at feature parity
+## What works in 0.2.0
 
-This is not a production-ready replacement APK. The current implementation does not yet port the existing filter-list Shields levels/counts/site exceptions, durable tab/session restore, upload picker, bookmarks/history management, background playback notification/service and headset controls, media speed/seek/fit/gesture tools, offline archive, print/PDF, reader/speech/translation, data-saver image policy, suggestions, legacy settings page, custom new-tab Nepali date bridge, or context-menu actions. Gecko PiP and site permissions still require device testing; pop-up window handling and content-process recovery still need implementation. Do not replace or publish over the existing release based on this preview.
+- Gecko sessions per tab, private tabs, tab grid, swipe to close, recently closed tabs and restoring regular tabs
+- Shields Off, Standard and Aggressive mapped to Gecko Enhanced Tracking Protection (default and strict lists), per-site Shields switch, blocked count and the hosts and reasons list
+- Pop-up blocking with counts, tracking-tag removal from links, HTTPS-only with Gecko's "continue over HTTP" page, Total Cookie Protection, GPC, Safe Browsing, JavaScript switch and per-tab scripts
+- Search engines, text size, always allow zoom, dark pages (sites with a dark design), save history, clear data, delete all data, clear on exit
+- Bookmarks, history, quick links, address suggestions, find in page, share, desktop site, add to home screen, translate, print to PDF, voice search
+- Page dialogs (alert, confirm, prompt, select lists) and file uploads
+- Downloads with progress, cancel, open, share and delete; picture downloads from the long-press menu
+- Fullscreen, Gecko picture-in-picture (manual and automatic when leaving), keep screen on while playing, block autoplay with sound
+- Google account authorization in a Custom Tab
+
+## Not at feature parity (hidden in the UI)
+
+Maximum, Extreme, Extreme+ and Pro Max filter lists, element hiding, YouTube and Netflix tools, SponsorBlock, Chromecast, native player, video size and speed, full-screen gestures, background playback service and notification, offline pages, reader, listen, site styles, data saver, signed update checks and the battery saver row. Do not replace or publish over the existing release based on this preview.
 
 Google's OAuth policy forbids directing authorization into an embedded user agent controlled by the app. GeckoView is embedded too, so the preview sends Google account authorization to a real browser Custom Tab. That browser tab has separate cookies from GeckoView.
 
 ## Build
 
-Open this directory as an Android Studio project with JDK 17 and Android SDK 35, or from the repository root run `./android-app/gradlew -p browser-app/gecko-preview assembleDebug`. The debug APK should be written to `browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk`. It uses GeckoView stable `164.0.20261212091610` from Mozilla Maven. The current execution workspace could not download Gradle and has no Android SDK or `javac`; no APK build or device validation is claimed here. Before a public beta, validate the resolved GeckoView artifact, APK ABIs/size, Android lifecycle and navigation behavior, Google sign-in, media, PiP, permissions, and feature-parity gaps on real devices.
+GitHub Actions (`.github/workflows/browser-gecko-preview.yml`) builds the ARM64 debug APK with JDK 17, Gradle 9.3.1 and Android SDK 37 and publishes it as the GitHub release `nepal-browser-gecko-preview-v<version>`. Locally, open this directory in Android Studio or run `gradle -p browser-app/gecko-preview assembleDebug`. GeckoView `162.0.20261204170453` comes from Mozilla Maven.
 
-The package ID intentionally differs from the existing app, so it installs as a side-by-side preview and cannot overwrite the production installation.
+The APK is signed with the CI debug key, so each preview may need the previous one uninstalled first. The package ID differs from the production app, so it cannot overwrite the production installation.
