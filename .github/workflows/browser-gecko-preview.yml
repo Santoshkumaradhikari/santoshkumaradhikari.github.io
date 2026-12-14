@@ -1,0 +1,62 @@
+name: Nepal Browser GeckoView preview
+
+on:
+  push:
+    branches:
+      - codex/nepal-browser-gecko-preview-2026-12-14
+    paths:
+      - "browser-app/gecko-preview/**"
+      - ".github/workflows/browser-gecko-preview.yml"
+  pull_request:
+    paths:
+      - "browser-app/gecko-preview/**"
+      - ".github/workflows/browser-gecko-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  assemble-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK packages
+        run: sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Build debug preview APK
+        run: |
+          gradle -p browser-app/gecko-preview --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-geckoview-preview
+          path: browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish preview APK as a GitHub release asset
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/nepal-browser-gecko-preview-2026-12-14'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk"
+          OUT="$RUNNER_TEMP/nepal-browser-geckoview-preview.apk"
+          cp "$APK" "$OUT"
+          TAG="nepal-browser-gecko-preview-v0.1.0"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$OUT" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Nepal Browser GeckoView Preview 0.1.0" \
+              --notes "Experimental side-by-side GeckoView preview APK. It is not a replacement for the existing Nepal Browser release and does not yet include feature parity or real-device validation. Google account authorization opens a Custom Tab."
+          fi
