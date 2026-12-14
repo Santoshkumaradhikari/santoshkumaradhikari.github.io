@@ -44,6 +44,14 @@ public final class WatchPlayer extends Activity {
         web.setBackgroundColor(Color.BLACK);
         column.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(column);
+        // Android 15 draws apps edge to edge when they target SDK 35 (the GeckoView preview does; this app targets 34):
+        // keep the buttons out from under the status bar, the navigation bar and a camera cut-out.
+        if(Build.VERSION.SDK_INT>=35 && getApplicationInfo().targetSdkVersion>=35)
+            column.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

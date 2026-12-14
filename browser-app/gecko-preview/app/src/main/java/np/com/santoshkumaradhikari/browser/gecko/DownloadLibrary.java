@@ -103,6 +103,12 @@ public final class DownloadLibrary extends Activity {
         body.addView(empty);body.addView(list);list.setEmptyView(empty);
         adapter=new Rows();list.setAdapter(adapter);
         root.addView(body,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        // Android 15 draws this app edge to edge (target SDK 35): keep the header out from under the status bar.
+        if(android.os.Build.VERSION.SDK_INT>=30) root.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(dp(14)+bars.left,dp(4)+bars.top,dp(14)+bars.right,bars.bottom);
+            return insets;
+        });
         if(state!=null){
             section=state.getInt("section");order=state.getInt("order");
             sort.setText(orders[order]);search.setText(state.getString("query",""));

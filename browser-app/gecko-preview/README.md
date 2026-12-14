@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.3
+# Nepal Browser — GeckoView preview 0.3.4
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,15 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Embed code and screen fixes (0.3.4)
+
+- Menu → *Play a YouTube link* also accepts a whole `<iframe>` embed code: the video address is read from its
+  `src` (`youtube.com/embed/…`, `youtube-nocookie.com/embed/…`, `//www.youtube.com/embed/…`, with `?start=`).
+  Embed code with an empty `src` says so; embed code for another site says it is not a YouTube video.
+- The YouTube player and Downloads screens no longer sit under the status bar on Android 15 (the preview targets
+  SDK 35, where Android draws apps edge to edge). The player fix is in the shared `WatchPlayer` and does nothing in
+  the WebView release, which targets SDK 34.
 
 ## Google sign-in and app links (0.3.3)
 

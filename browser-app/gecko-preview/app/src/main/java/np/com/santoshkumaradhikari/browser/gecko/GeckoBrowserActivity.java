@@ -3275,17 +3275,26 @@ public final class GeckoBrowserActivity extends Activity {
         if (t == null || t.priv || nativeOpen || inPip) return;
         if (t.home) showPanel("home"); else hidePanel();
         EditText entry = new EditText(this);
-        entry.setHint("YouTube link or 11-character video ID");
+        entry.setHint("YouTube link, video ID or embed code");
         entry.setSingleLine(true); entry.setSaveEnabled(false);
         entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         entry.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         AlertDialog dlg = new AlertDialog.Builder(this).setTitle("YouTube video link")
-                .setMessage("The embedded player sends the video ID and start time to YouTube. Browser filters do not apply. Ads or sign-in may be required.")
+                .setMessage("Paste a link, a video ID, or a whole <iframe> embed code. The embedded player sends the video ID and start time to YouTube. Browser filters do not apply. Ads or sign-in may be required.")
                 .setView(entry).setNegativeButton("Cancel", null).setPositiveButton("Open player", null).create();
         dlg.show();
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String target = MediaPolicy.watchInput(entry.getText().toString());
-            if (target == null) { entry.setError("Enter a valid HTTPS YouTube link or video ID"); return; }
+            String typed = entry.getText().toString();
+            String address = EmbedCode.address(typed);
+            if (EmbedCode.EMPTY.equals(address) && EmbedCode.looksLikeEmbed(typed)) {
+                entry.setError("This embed code has no video address: its src=\"…\" is empty");
+                return;
+            }
+            String target = MediaPolicy.watchInput(address);
+            if (target == null) {
+                entry.setError(EmbedCode.looksLikeEmbed(typed) ? "This embed code is not a YouTube video" : "Enter a valid HTTPS YouTube link, video ID or embed code");
+                return;
+            }
             dlg.dismiss(); launchEmbed(t, target);
         });
     }
