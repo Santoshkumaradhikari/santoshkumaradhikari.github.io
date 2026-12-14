@@ -112,7 +112,7 @@ public final class GeckoBrowserActivity extends Activity {
         toolbar = findViewById(R.id.bar);
         // This preview has not ported Shields; hiding the production shield avoids a false claim.
         findViewById(R.id.b_shield).setVisibility(View.GONE);
-        findViewById(R.id.b_pip).setVisibility(View.GONE);
+        findViewById(R.id.b_pip).setVisibility(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? View.VISIBLE : View.GONE);
         address.setOnEditorActionListener((v, action, event) -> {
             if (action == EditorInfo.IME_ACTION_GO || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 navigate(address.getText().toString());
@@ -132,7 +132,7 @@ public final class GeckoBrowserActivity extends Activity {
         addBottomButton(bottomBar, "⌂", () -> navigate(HOME));
         addBottomButton(bottomBar, "+", () -> addTab(null, false));
         addBottomButton(bottomBar, "↻", () -> { if (current != null) current.session.reload(); });
-        findViewById(R.id.b_pip).setVisibility(View.GONE);
+        findViewById(R.id.b_pip).setVisibility(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? View.VISIBLE : View.GONE);
         findViewById(R.id.b_pip).setOnClickListener(v -> {
             if (current != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 current.session.getSessionPictureInPicture().request();
@@ -197,13 +197,8 @@ public final class GeckoBrowserActivity extends Activity {
             }
         });
         tab.session.setPictureInPictureDelegate(new PictureInPictureController.SessionPictureInPicture.Delegate() {
-            @Override public void onPictureInPictureAvailable(GeckoSession session) {
-                if (tab == current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    findViewById(R.id.b_pip).setVisibility(View.VISIBLE);
-            }
-            @Override public void onEnterPictureInPicture(GeckoSession session, String token,
-                    PictureInPictureController.VideoDetails details) {
-                openPip(tab, token, details);
+            @Override public void onEnterPictureInPicture(GeckoSession session, String token) {
+                openPip(tab, token);
             }
             @Override public void onExitPictureInPicture(GeckoSession session) { closePip(true); }
         });
@@ -480,7 +475,7 @@ public final class GeckoBrowserActivity extends Activity {
         });
     }
 
-    private void openPip(BrowserTab owner, String token, PictureInPictureController.VideoDetails details) {
+    private void openPip(BrowserTab owner, String token) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || token == null || token.isEmpty()) return;
         if (pipOwner != null && pipOwner != owner.session) closePip(true);
         try {
@@ -494,11 +489,8 @@ public final class GeckoBrowserActivity extends Activity {
             content.removeAllViews();
             content.addView(pipView, new FrameLayout.LayoutParams(-1, -1));
             toolbar.setVisibility(View.GONE); progress.setVisibility(View.GONE); bottomBar.setVisibility(View.GONE);
-            int width = details == null ? 16 : Math.max(1, details.videoWidth);
-            int height = details == null ? 9 : Math.max(1, details.videoHeight);
-            double ratio = Math.max(0.418, Math.min(2.39, (double)width / height));
             PictureInPictureParams params = new PictureInPictureParams.Builder()
-                    .setAspectRatio(new Rational((int)Math.round(ratio * 1000), 1000)).build();
+                    .setAspectRatio(new Rational(16, 9)).build();
             enterPictureInPictureMode(params);
         } catch (Exception e) { closePip(true); toast("Picture-in-picture could not start"); }
     }
