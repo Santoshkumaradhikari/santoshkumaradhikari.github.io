@@ -126,4 +126,35 @@ public class ParserTest {
         for (int i = 0; i < 40; i++) got |= g.feed(0, 1200 + (i % 2 == 0 ? 600 : -600), 1200, t += 100);
         assertEquals(HeadGestures.NONE, got);
     }
+
+    @Test public void modelNumbers() {
+        assertEquals(0x2720, Models.byModelNumber("A3064", Models.UNKNOWN_MODEL).code);
+        assertEquals(0x2420, Models.byModelNumber(" a3048 ", Models.UNKNOWN_MODEL).code);
+        assertEquals(0x1D20, Models.byModelNumber("A3158", Models.UNKNOWN_MODEL).code);
+        assertSame(Models.UNKNOWN_MODEL, Models.byModelNumber("A9999", Models.UNKNOWN_MODEL));
+        assertFalse(Models.byCode(0x0E20).has(Models.ADAPTIVE));   // AirPods Pro (1st gen): no Adaptive
+        assertTrue(Models.byCode(0x2D20).has(Models.CONVO));       // AirPods Max 2
+        assertFalse(Models.byCode(0x0A20).has(Models.HEAD_GESTURES));
+        assertTrue(Models.byCode(0x3620).has(Models.ANC));
+    }
+
+    @Test public void earReportFollowsPrimaryBud() {
+        PodState s = new PodState();
+        s.leftPrimary = false; // right bud has the microphone: first byte is the right bud
+        Aap.apply(Aap.hex("04 00 04 00 06 00 00 02"), s);
+        assertTrue(s.rightInEar); assertFalse(s.leftInEar); assertTrue(s.leftInCase);
+        s.leftPrimary = true;
+        Aap.apply(Aap.hex("04 00 04 00 06 00 00 01"), s);
+        assertTrue(s.leftInEar); assertFalse(s.rightInEar); assertFalse(s.rightInCase);
+    }
+
+    @Test public void shortOrForeignPacketsAreIgnored() {
+        PodState s = new PodState();
+        assertNull(Aap.apply(new byte[]{4, 0, 4, 0}, s));
+        assertNull(Aap.apply(Aap.hex("04 00 04 00 04 00"), s));          // battery with no count
+        assertNull(Aap.apply(Aap.hex("01 00 04 00 09 00 0D 02 00"), s));  // wrong header
+        Aap.Event e = Aap.apply(Aap.hex("04 00 04 00 04 00 05 04 01 50"), s); // count says 5, data for less
+        assertNotNull(e);
+        assertEquals(-1, s.left); // incomplete entry not used
+    }
 }

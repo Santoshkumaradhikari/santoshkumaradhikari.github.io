@@ -31,7 +31,7 @@ public final class Sim implements Hub.Channel {
     int l = 100, r = 100, c = 72;
     int mode = Aap.MODE_ANC, adaptive = 50, holdL = Aap.HOLD_NOISE, holdR = Aap.HOLD_NOISE, cycle = Aap.CYCLE_ANC | Aap.CYCLE_TRANSPARENCY;
     boolean ca = true;
-    String name = "Santosh's earbuds";
+    String name = "My earbuds";
 
     public Sim(Hub hub) { this.hub = hub; }
 

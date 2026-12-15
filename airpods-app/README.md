@@ -28,10 +28,10 @@ Settings → Simulator feeds byte frames through the same parsers. Debug hooks u
 
 ```bash
 adb shell am start -n np.com.santoshkumaradhikari.budbridge/.MainActivity --es sim full --es sim_action open
-adb shell am broadcast -p np.com.santoshkumaradhikari.budbridge -a np.com.santoshkumaradhikari.budbridge.INJECT --es ble 071901142044AA35310000E1037F924C18D56B20A93E77C0148B52
+adb shell am start -n np.com.santoshkumaradhikari.budbridge/.MainActivity --es inject_ble 071901142044AA35310000E1037F924C18D56B20A93E77C0148B52
 ```
 
-`--es sim` is `full`, `ble` (no control channel) or `off`. `--es screen` opens `features`, `simulator`, `hold_left`, `gestures`, `rename`, `credits` or `home`. Injection only works while the simulator is on.
+`--es sim` is `full`, `ble` (no control channel) or `off`. `--es screen` opens `features`, `simulator`, `hold_left`, `gestures`, `rename`, `credits` or `home`. `--es inject_ble` / `--es inject_aap` feed recorded bytes. The simulator, injection and `--es appearance` only work while USB debugging is on, and injection only while the simulator is on, so other apps cannot fake earbud states.
 
 ## Credits
 

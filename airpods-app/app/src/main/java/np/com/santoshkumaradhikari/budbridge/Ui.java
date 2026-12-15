@@ -146,6 +146,7 @@ final class Ui {
         Row r = row(c, title, null, false, null);
         if (sub != null) { r.sub.setText(sub); r.sub.setVisibility(View.VISIBLE); r.sub.setPadding(0, dp(c, 2), dp(c, 8), 0); }
         Switch s = new Switch(c, on, change);
+        s.label(title);
         r.view.addView(s, new LinearLayout.LayoutParams(dp(c, 51), dp(c, 31)));
         r.accessory = s;
         r.view.setOnClickListener(v -> s.toggle());
@@ -159,10 +160,15 @@ final class Ui {
         return d;
     }
 
+    /** Dims once at the top (nested dimming would multiply), disables the whole subtree. */
     static void enable(View v, boolean on) {
         v.setAlpha(on ? 1f : 0.4f);
+        setEnabledDeep(v, on);
+    }
+
+    private static void setEnabledDeep(View v, boolean on) {
         v.setEnabled(on);
-        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) enable(((ViewGroup) v).getChildAt(i), on);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) setEnabledDeep(((ViewGroup) v).getChildAt(i), on);
     }
 
     /** A pill-shaped label: green "Works", orange "Needs ...", grey "Not possible". */
@@ -186,11 +192,21 @@ final class Ui {
             super(c); this.on = on; this.pos = on ? 1 : 0; this.cb = cb;
             setLayerType(LAYER_TYPE_SOFTWARE, null);
             setOnClickListener(v -> toggle());
+            setAccessibilityDelegate(new AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    info.setClassName(android.widget.Switch.class.getName());
+                    info.setCheckable(true);
+                    info.setChecked(Switch.this.on);
+                }
+            });
         }
 
         boolean isOn() { return on; }
 
         void set(boolean v) { if (v != on) { on = v; animateTo(); } }
+
+        void label(CharSequence s) { setContentDescription(s); }
 
         void toggle() {
             if (!isEnabled()) return;
@@ -240,6 +256,7 @@ final class Ui {
         }
 
         void select(int i) {
+            setContentDescription("Noise control: " + (i >= 0 && i < labels.length ? labels[i] : "not available"));
             if (i == selected) return;
             float from = anim < 0 ? i : anim;
             selected = i;
@@ -315,13 +332,17 @@ final class Ui {
             setLayerType(LAYER_TYPE_SOFTWARE, null);
         }
 
-        void set(int v) { value = v; invalidate(); }
+        private boolean dragging;
+
+        /** Ignored while the finger is on it, so live updates don't make it jump. */
+        void set(int v) { if (dragging || v == value) return; value = v; setContentDescription("Level " + v + " percent"); invalidate(); }
 
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), dp(getContext(), 36)); }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (!isEnabled()) return false;
             getParent().requestDisallowInterceptTouchEvent(true);
+            dragging = e.getAction() != MotionEvent.ACTION_UP && e.getAction() != MotionEvent.ACTION_CANCEL;
             float rad = dp(getContext(), 14);
             int v = Math.round(Math.max(0, Math.min(1, (e.getX() - rad) / (getWidth() - 2 * rad))) * 100);
             value = v; invalidate();

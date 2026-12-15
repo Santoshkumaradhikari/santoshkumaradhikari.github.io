@@ -42,6 +42,7 @@ public final class AapLink {
     private volatile BluetoothSocket socket;
     private volatile OutputStream out;
     private Thread reader;
+    private volatile int generation; // bumps on every open/close, so an old reader never reports on a new socket
 
     public boolean isOpen() { return socket != null && out != null; }
 
@@ -89,15 +90,15 @@ public final class AapLink {
         if (s == null) return new Result(false, null, why.toString().trim());
 
         try {
-            socket = s;
-            out = s.getOutputStream();
+            final int gen;
+            synchronized (this) { socket = s; out = s.getOutputStream(); gen = ++generation; }
             final InputStream in = s.getInputStream();
             send(Aap.handshake());
             sleep(150);
             send(Aap.featureFlags());
             sleep(80);
             send(Aap.requestNotifications());
-            reader = new Thread(() -> readLoop(in, l), "aap-reader");
+            reader = new Thread(() -> readLoop(in, l, gen), "aap-reader");
             reader.start();
             return new Result(true, route, "Connected");
         } catch (IOException e) {
@@ -106,8 +107,8 @@ public final class AapLink {
         }
     }
 
-    private void readLoop(InputStream in, Listener l) {
-        byte[] buf = new byte[1024];
+    private void readLoop(InputStream in, Listener l, int gen) {
+        byte[] buf = new byte[4096];
         String reason = "closed";
         try {
             while (true) {
@@ -116,12 +117,16 @@ public final class AapLink {
                 if (n == 0) continue;
                 byte[] p = new byte[n];
                 System.arraycopy(buf, 0, p, 0, n);
-                l.onPacket(p);
+                if (gen != generation) return; // replaced by a newer connection
+                try { l.onPacket(p); } catch (RuntimeException ex) { Log.w(TAG, "bad packet " + Aap.toHex(p), ex); }
             }
         } catch (IOException e) {
             reason = shortErr(e);
         }
-        close();
+        synchronized (this) {
+            if (gen != generation) return; // closed on purpose, a newer connection owns the link now
+            close();
+        }
         l.onClosed(reason);
     }
 
@@ -133,6 +138,7 @@ public final class AapLink {
     }
 
     public synchronized void close() {
+        if (socket != null) generation++;
         closeQuietly(socket);
         socket = null; out = null;
     }

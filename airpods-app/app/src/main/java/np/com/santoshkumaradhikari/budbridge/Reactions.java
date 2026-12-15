@@ -47,7 +47,10 @@ public final class Reactions {
         // ---- ear detection: pause when a bud comes out, resume when it goes back in (as on iPhone)
         int was = worn(a), is = worn(b);
         boolean known = a.source != PodState.Source.NONE;
-        if (known && p().getBoolean("ear_detect", true)) {
+        // Only when the earbuds are this phone's audio output: otherwise someone else's earbuds
+        // nearby (or ours connected to another device) would pause music on the phone's speaker.
+        boolean ours = b.address != null || b.aapConnected || hub.simulated;
+        if (known && ours && p().getBoolean("ear_detect", true)) {
             if (is < was) {
                 if (audio().isMusicActive()) {
                     media(KeyEvent.KEYCODE_MEDIA_PAUSE); pausedByUs = true; wornWhenPaused = was;
@@ -64,9 +67,12 @@ public final class Reactions {
 
         // ---- conversational awareness: the earbuds only tell us; the host lowers the volume
         if (e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
+        if (e != null && e.control && e.controlId == Aap.C_CONVO && b.caEnabled == 0) restoreVolume();
 
         // ---- case opened: pop-up
-        if (a.lid != PodState.Lid.OPEN && b.lid == PodState.Lid.OPEN && p().getBoolean("popup", true)) {
+        // Like iPhone, only for a case opened right next to the phone (a strong signal).
+        boolean close = hub.simulated || b.rssi >= p().getInt("popup_rssi", -65);
+        if (a.lid != PodState.Lid.OPEN && b.lid == PodState.Lid.OPEN && close && p().getBoolean("popup", true)) {
             long now = SystemClock.elapsedRealtime();
             if (now - lastPopup > 20_000 || hub.simulated) {
                 lastPopup = now;
@@ -86,6 +92,7 @@ public final class Reactions {
     // ---------------------------------------------------------------- calls + gestures
 
     public void setRinging(boolean r) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post(() -> setRinging(r)); return; }
         ringing = r;
         if (r && p().getBoolean("head_gestures", false) && hub.hasChannel()) startTracking("incoming call");
         if (!r && tracking && !p().getBoolean("tracking_test", false)) stopTracking();
@@ -132,20 +139,33 @@ public final class Reactions {
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
-    /** Level 1-2: speaking (lower a lot); 3-7: in between; 8-9: back to normal. */
+    /** Level 1-2: speaking (lower a lot); 3-5: in between; 6-9: stopped, back to normal (as LibrePods reads it). */
     void duck(int level) {
+        if (level < 1) return;
         AudioManager am = audio();
-        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-        if (level >= 8) {
-            if (savedVolume >= 0) { am.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0); note("Stopped speaking: volume restored"); }
-            savedVolume = -1;
-            return;
+        if (level >= 6) { restoreVolume(); return; }
+        int now = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        if (savedVolume < 0) {
+            if (now <= 1) return; // already quiet, nothing to lower
+            savedVolume = now;
         }
-        if (savedVolume < 0) savedVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-        float f = level <= 2 ? 0.25f : 0.25f + (level - 2) * 0.12f;
+        float f = level <= 2 ? 0.25f : 0.25f + (level - 2) * 0.15f;
         int target = Math.max(1, Math.min(savedVolume, Math.round(savedVolume * f)));
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+        if (target != now) am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
         if (level <= 2) note("You started speaking: volume lowered");
-        if (max <= 0) savedVolume = -1;
+    }
+
+    /** Puts the volume back if Conversational Awareness lowered it. */
+    void restoreVolume() {
+        if (savedVolume < 0) return;
+        try { audio().setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0); } catch (SecurityException ignored) {}
+        savedVolume = -1;
+        note("Stopped speaking: volume restored");
+    }
+
+    /** The control channel went away: undo anything it was doing. */
+    void channelLost() {
+        restoreVolume();
+        if (tracking) { tracking = false; p().edit().putBoolean("tracking_test", false).apply(); }
     }
 }

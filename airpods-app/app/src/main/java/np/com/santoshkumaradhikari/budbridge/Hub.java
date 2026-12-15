@@ -64,6 +64,7 @@ public final class Hub {
                 s.lid = ble.lid;
                 s.rssi = ble.rssi;
                 s.lastSeen = ble.lastSeen;
+                s.leftPrimary = ble.leftPrimary; // the control channel's ear report is ordered by primary bud
                 if (s.model == Models.UNKNOWN_MODEL) s.model = ble.model;
             } else {
                 // Adverts sometimes disagree for a moment; only accept an ear change seen twice in a row.
@@ -82,8 +83,13 @@ public final class Hub {
             }
             after = state.clone();
         }
-        reactions.onStateChange(before, after, null);
+        react(before, after, null);
         notifyListeners();
+    }
+
+    /** Reactions run on the main thread, whichever thread the data came in on. */
+    private void react(PodState before, PodState after, Aap.Event e) {
+        main.post(() -> reactions.onStateChange(before, after, e));
     }
 
     public void onAapPacket(byte[] p) {
@@ -102,7 +108,7 @@ public final class Hub {
             after = state.clone();
         }
         remember(after);
-        reactions.onStateChange(before, after, e);
+        react(before, after, e);
         notifyListeners();
     }
 
@@ -120,7 +126,8 @@ public final class Hub {
     public void channelFailed(String why) {
         channel = null;
         channelStatus = why;
-        synchronized (this) { state.aapConnected = false; }
+        synchronized (this) { state.aapConnected = false; state.exactBattery = false; }
+        main.post(reactions::channelLost);
         notifyListeners();
     }
 
@@ -135,6 +142,7 @@ public final class Hub {
     public void clear() {
         synchronized (this) { state = new PodState(); }
         channel = null;
+        main.post(reactions::channelLost);
         notifyListeners();
     }
 
@@ -151,6 +159,7 @@ public final class Hub {
     }
 
     public boolean setConversationalAwareness(boolean on) {
+        if (!on) main.post(reactions::restoreVolume);
         return optimistic(Aap.conversationalAwareness(on), s -> s.caEnabled = on ? 1 : 0);
     }
 
@@ -174,6 +183,8 @@ public final class Hub {
     }
 
     public boolean rename(String name) {
+        if (name == null || name.trim().isEmpty() || name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 127) return false;
+        prefs.edit().putString("last_name", name).apply();
         return optimistic(Aap.rename(name), s -> s.name = name);
     }
 

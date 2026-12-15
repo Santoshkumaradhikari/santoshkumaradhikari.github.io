@@ -41,7 +41,7 @@ public class MainActivity extends Activity implements Hub.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         hub = Hub.get(this);
-        String ap = getIntent() != null ? getIntent().getStringExtra("appearance") : null;
+        String ap = getIntent() != null && testHooks() ? getIntent().getStringExtra("appearance") : null;
         if (ap != null) hub.prefs.edit().putString("appearance", ap).commit();
         Ui.theme(this);
         getWindow().setStatusBarColor(Ui.BG);
@@ -69,9 +69,40 @@ public class MainActivity extends Activity implements Hub.Listener {
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handleIntent(i); }
 
-    /** adb shell am start -n …/.MainActivity --es screen features  (used for screenshots) */
+    /**
+     * Test hooks for adb, e.g. am start -n …/.MainActivity --es screen features. The ones that
+     * change data (simulator, injected frames, appearance) work only while USB debugging is on, so
+     * other apps can't use them to fake earbud states.
+     */
+    private boolean testHooks() {
+        try { return Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1; }
+        catch (Exception e) { return false; }
+    }
+
     private void handleIntent(Intent i) {
         if (i == null) return;
+        if (testHooks()) handleTestHooks(i);
+        int scroll = i.getIntExtra("scroll", -1);
+        String s = i.getStringExtra("screen");
+        if (s != null) {
+            while (stack.size() > 1) pop(false);
+            switch (s) {
+                case "features": push(new Features(), false); break;
+                case "simulator": push(new SimScreen(), false); break;
+                case "hold_left": push(new Hold(true), false); break;
+                case "gestures": push(new Gestures(), false); break;
+                case "rename": push(new Rename(), false); break;
+                case "credits": push(new Credits(), false); break;
+                default: break;
+            }
+        }
+        if (scroll >= 0) stage.postDelayed(() -> {
+            Screen top = stack.peek();
+            if (top != null) ((ScrollView) top.view).smoothScrollTo(0, Ui.dp(this, scroll));
+        }, 300);
+    }
+
+    private void handleTestHooks(Intent i) {
         String demo = i.getStringExtra("sim");
         if ("full".equals(demo)) sim.start(true);
         if ("ble".equals(demo)) sim.start(false);
@@ -94,24 +125,8 @@ public class MainActivity extends Activity implements Hub.Listener {
             case "tone_off": TestPlayer.stop(); break;
             default: break;
         }
-        int scroll = i.getIntExtra("scroll", -1);
-        String s = i.getStringExtra("screen");
-        if (s != null) {
-        while (stack.size() > 1) pop(false);
-        switch (s) {
-            case "features": push(new Features(), false); break;
-            case "simulator": push(new SimScreen(), false); break;
-            case "hold_left": push(new Hold(true), false); break;
-            case "gestures": push(new Gestures(), false); break;
-            case "rename": push(new Rename(), false); break;
-            case "credits": push(new Credits(), false); break;
-            default: break;
-        }
-        }
-        if (scroll >= 0) stage.postDelayed(() -> {
-            Screen top = stack.peek();
-            if (top != null) ((ScrollView) top.view).smoothScrollTo(0, Ui.dp(this, scroll));
-        }, 300);
+        String ble = i.getStringExtra("inject_ble"), aap = i.getStringExtra("inject_aap");
+        if (ble != null || aap != null) PodService.inject(this, ble, aap, i.getIntExtra("rssi", -45));
     }
 
     @Override protected void onResume() {
@@ -120,6 +135,8 @@ public class MainActivity extends Activity implements Hub.Listener {
         PodService.uiVisible = true;
         hub.addListener(this);
         PodService.poke(this);
+        // Permissions and "display over other apps" may have changed in Settings meanwhile.
+        for (Screen sc : stack) if (sc instanceof Home && ((Home) sc).stale()) rebuild(sc);
         onChanged(hub.snapshot());
     }
 
@@ -133,8 +150,12 @@ public class MainActivity extends Activity implements Hub.Listener {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == 2 && !Perms.hasPhone(this)) {
+            prefs.edit().putBoolean("head_gestures", false).apply();
+            android.widget.Toast.makeText(this, "Head gestures need the Phone permission to answer calls.", android.widget.Toast.LENGTH_LONG).show();
+        }
         PodService.poke(this);
-        rebuildTop();
+        for (Screen sc : stack) rebuild(sc);
     }
 
     @Override public void onBackPressed() {
@@ -174,14 +195,15 @@ public class MainActivity extends Activity implements Hub.Listener {
         else stage.removeView(s.view);
     }
 
-    private void rebuildTop() {
-        Screen top = stack.peek();
-        if (top == null) return;
-        int i = stage.indexOfChild(top.view);
-        stage.removeView(top.view);
-        top.view = scroll(top.build());
-        stage.addView(top.view, i);
-        top.update(hub.snapshot());
+    private void rebuild(Screen sc) {
+        int i = stage.indexOfChild(sc.view);
+        if (i < 0) return;
+        int vis = sc.view.getVisibility();
+        stage.removeView(sc.view);
+        sc.view = scroll(sc.build());
+        sc.view.setVisibility(vis);
+        stage.addView(sc.view, i);
+        sc.update(hub.snapshot());
     }
 
     private View scroll(View content) {
@@ -213,8 +235,15 @@ public class MainActivity extends Activity implements Hub.Listener {
         Ui.Slider adaptive;
         LinearLayout controls, adaptiveBox;
         TextView noiseFoot;
+        int builtMissing; boolean builtOverlay;
+
+        boolean stale() {
+            return Perms.missingCore(MainActivity.this).length != builtMissing || Settings.canDrawOverlays(MainActivity.this) != builtOverlay;
+        }
 
         @Override View build() {
+            builtMissing = Perms.missingCore(MainActivity.this).length;
+            builtOverlay = Settings.canDrawOverlays(MainActivity.this);
             LinearLayout l = page(null, false);
             LinearLayout head = Ui.vertical(MainActivity.this);
             head.setPadding(Ui.dp(MainActivity.this, 20), Ui.dp(MainActivity.this, 18), Ui.dp(MainActivity.this, 20), 0);
@@ -254,7 +283,15 @@ public class MainActivity extends Activity implements Hub.Listener {
             noise = new Ui.Segmented(MainActivity.this,
                     new String[]{"Off", "Transparency", "Adaptive", "Noise Cancel"},
                     new int[]{Ui.Icons.OFF, Ui.Icons.TRANSPARENCY, Ui.Icons.ADAPTIVE, Ui.Icons.ANC},
-                    i -> act(hub.setListeningMode(modes[i])));
+                    i -> {
+                        PodState st = hub.snapshot();
+                        boolean known = st.source != PodState.Source.NONE && st.model.code != 0;
+                        if (modes[i] == Aap.MODE_ADAPTIVE && known && !st.model.has(Models.ADAPTIVE)) {
+                            android.widget.Toast.makeText(MainActivity.this, st.model.name + " has no Adaptive mode.", android.widget.Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        act(hub.setListeningMode(modes[i]));
+                    });
             modes = new int[]{Aap.MODE_OFF, Aap.MODE_TRANSPARENCY, Aap.MODE_ADAPTIVE, Aap.MODE_ANC};
             nc.addView(noise);
             l.addView(nc);
@@ -361,7 +398,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             for (int i = 0; i < modes.length; i++) if (modes[i] == s.listeningMode) sel = i;
             noise.select(ch ? sel : -1);
             noiseFoot.setText(ch ? (anc ? "Press and hold a stem to switch modes on the earbuds too." : "This model has no noise control.")
-                    : "Needs the control channel, which most phones only allow with root. Tap Connection above to see why.");
+                    : "Needs the control channel. Tap Connection above to see if this phone allows it.");
             Ui.enable(caRow, ch && (s.model.has(Models.CONVO) || !known));
             ca.set(s.caEnabled == 1);
             Ui.enable(adaptiveBox, ch && (adapt || s.listeningMode == Aap.MODE_ADAPTIVE));
@@ -502,6 +539,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             testBtn = b.title;
             Ui.add(t, b.view);
             l.addView(t);
+            stage.removeCallbacks(tick);
             stage.post(tick);
             return l;
         }
@@ -552,6 +590,8 @@ public class MainActivity extends Activity implements Hub.Listener {
 
     final class Features extends Screen {
         LinearLayout list;
+        String shown;
+        Ui.Row last;
         @Override View build() {
             LinearLayout l = page("What works on this phone", true);
             l.addView(Ui.header(MainActivity.this, "This phone"));
@@ -571,15 +611,12 @@ public class MainActivity extends Activity implements Hub.Listener {
             access.sub.setVisibility(View.VISIBLE);
             Ui.add(c, access.view);
             android.util.Log.i("BudBridge.AAP", "socket access: " + acc[0] + " – " + acc[1]);
-            Ui.Row last = Ui.row(MainActivity.this, "Last attempt", "", false, null);
-            String lr = prefs.getString("last_aap_result", null);
-            last.value.setText(lr == null ? "Not tried yet" : lr.startsWith("OK") ? "Worked" : "Failed");
-            String st = hub.channelStatus == null ? "" : hub.channelStatus;
-            last.sub.setText(lr != null && !lr.startsWith("OK") && !st.contains(lr) ? (st.isEmpty() ? lr : st + "\n" + lr) : st);
+            last = Ui.row(MainActivity.this, "Last attempt", "", false, null);
             last.sub.setVisibility(View.VISIBLE);
             Ui.add(c, last.view);
             Ui.Row retry = Ui.row(MainActivity.this, "Try control channel again", null, false, v -> {
-                sendBroadcast(new Intent(PodService.ACTION_RETRY).setPackage(getPackageName()));
+                PodService.poke(MainActivity.this);
+                PodService.retry();
                 android.widget.Toast.makeText(MainActivity.this, "Trying… connect your earbuds first.", android.widget.Toast.LENGTH_SHORT).show();
             });
             retry.title.setTextColor(Ui.ACCENT);
@@ -595,8 +632,16 @@ public class MainActivity extends Activity implements Hub.Listener {
         }
 
         @Override void update(PodState s) {
-            list.removeAllViews();
             boolean ch = hub.hasChannel();
+            String lr = prefs.getString("last_aap_result", null);
+            String st = hub.channelStatus == null ? "" : hub.channelStatus;
+            last.value.setText(ch ? (hub.simulated ? "Simulated" : "Working") : st.startsWith("Trying") ? "Trying…"
+                    : lr == null ? "Not tried yet" : lr.startsWith("OK") ? "Worked" : "Failed");
+            last.sub.setText(lr != null && !lr.startsWith("OK") && !st.contains(lr) ? (st.isEmpty() ? lr : st + "\n" + lr) : st);
+            String key = ch + "/" + hub.simulated;
+            if (key.equals(shown)) return;
+            shown = key;
+            list.removeAllViews();
             for (String[] f : FEATURES) {
                 Ui.Row r = Ui.row(MainActivity.this, f[0], null, false, null);
                 r.sub.setText(f[2]);
@@ -714,6 +759,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             logView.setPadding(Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12));
             lg.addView(logView);
             l.addView(lg);
+            stage.removeCallbacks(tick);
             stage.post(tick);
             return l;
         }
@@ -742,7 +788,7 @@ public class MainActivity extends Activity implements Hub.Listener {
                             + "• LibrePods (GPL-3.0) – the AAP control-channel packet formats, the Android Bluetooth notes and the list of phones where the channel works without root. github.com/librepods-org/librepods\n\n"
                             + "• CAPod (GPL-3.0) and OpenPods – the layout of the BLE battery broadcast.\n\n"
                             + "• tyalie's AAP protocol definition.\n\n"
-                            + "• HiddenApiBypass by LSPosed (Apache-2.0) – lets the app open the Bluetooth socket Android hides from apps.\n\n"
+                            + "• HiddenApiBypass by LSPosed, used under the Apache License 2.0 (apache.org/licenses/LICENSE-2.0) – lets the app open the Bluetooth socket Android hides from apps. github.com/LSPosed/AndroidHiddenApiBypass\n\n"
                             + "AirPods and Beats are trademarks of Apple Inc. BudBridge is not made by, endorsed by or affiliated with Apple. It has no ads, no account and sends nothing to the internet.",
                     15, Ui.TEXT, false);
             t.setLineSpacing(0, 1.15f);
