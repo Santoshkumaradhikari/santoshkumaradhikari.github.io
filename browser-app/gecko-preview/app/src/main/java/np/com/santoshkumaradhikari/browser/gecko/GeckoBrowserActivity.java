@@ -691,7 +691,6 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
-        u = NavigationPolicy.watchAddress(u, t.desktop);   // YouTube layout that matches this tab (release rule)
         t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = false;
@@ -882,12 +881,6 @@ public final class GeckoBrowserActivity extends Activity {
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
                 if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT && !r.isRedirect) {
-                    // A tapped or shared YouTube watch link with app=desktop must not put the desktop page in a phone tab.
-                    String layout = NavigationPolicy.watchAddress(r.uri, t.desktop);
-                    if (layout != null && !layout.equals(r.uri)) {
-                        ui.post(() -> { t.url = layout; t.host = host(layout); s.loadUri(layout); });
-                        return GeckoResult.fromValue(AllowOrDeny.DENY);
-                    }
                     if (on("strip_tracking", true) && (scheme.equals("http") || scheme.equals("https"))) {
                         String clean = UrlCleaner.clean(r.uri);
                         if (clean != null) {

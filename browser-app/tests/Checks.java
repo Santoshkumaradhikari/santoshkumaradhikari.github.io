@@ -399,19 +399,9 @@ class Checks {
         Object tab = new Object(), other = new Object();
         String tail = "/watch?v=movie&t=45&list=A%2BB#chapter";
         String mobile = "https://m.youtube.com"+tail, desktop = "https://www.youtube.com"+tail;
-        String phone = "https://m.youtube.com/watch?app=m&v=movie&t=45&list=A%2BB#chapter";
-        check(NavigationPolicy.watchAddress(desktop,false).equals(phone));
+        check(NavigationPolicy.watchAddress(desktop,false).equals(mobile));
         check(NavigationPolicy.watchAddress(mobile,true).equals(desktop));
-        check(NavigationPolicy.watchAddress(mobile,false).equals(phone));
-        check(NavigationPolicy.watchAddress(phone,false).equals(phone));
-        check(NavigationPolicy.watchAddress(phone,true).equals(desktop));
-        // a shared desktop link must not force the desktop page into a phone tab, nor app=m into a desktop tab
-        check(NavigationPolicy.watchAddress("https://www.youtube.com/watch?app=desktop&v=movie&t=45&list=A%2BB#chapter",false).equals(phone));
-        check(NavigationPolicy.watchAddress("https://youtube.com/watch?v=movie&app=desktop&t=45&list=A%2BB#chapter",false).equals(phone));
-        check(NavigationPolicy.watchAddress("https://www.youtube.com/watch?app=desktop&v=movie&t=45&list=A%2BB#chapter",true).equals(desktop));
-        check(NavigationPolicy.watchAddress("https://m.youtube.com/watch?v=movie&app=m&app=desktop&t=45&list=A%2BB#chapter",true).equals(desktop));
-        check(NavigationPolicy.watchAddress("https://www.youtube.com/watch?v=movie&apple=1",false).equals("https://m.youtube.com/watch?app=m&v=movie&apple=1"));
-        check(NavigationPolicy.watchAddress("https://www.youtube.com/watch?",false).equals("https://m.youtube.com/watch?app=m"));
+        check(NavigationPolicy.watchAddress(mobile,false).equals(mobile));
         for (String untouched : new String[]{"https://youtube.com.example.org"+tail,"https://youtube.com@other.org"+tail,
                 "https://youtu.be/movie","https://www.youtube.com/shorts/movie","https://accounts.google.com/login"})
             check(NavigationPolicy.watchAddress(untouched,false).equals(untouched));

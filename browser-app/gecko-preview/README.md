@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.10
+# Nepal Browser — GeckoView preview 0.3.11
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -21,18 +21,11 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
 
-## YouTube layout fix (0.3.10)
+## Patro data update (0.3.11)
 
-- A YouTube link with `app=desktop` in it (shared links, or the desktop page's own links) loaded YouTube's desktop
-  page into a phone-sized tab: it was drawn tiny, and when zoomed in it was cut off at the sides. Watch links now
-  always open the layout of the tab: phone tabs ask YouTube for the mobile page (`app=m`), and *Desktop site*
-  removes any `app=` setting. The rule now runs on every load and on tapped links, as in the WebView release,
-  not only when *Desktop site* is switched.
-
-## Patro data fix (0.3.9)
-
-- The home page Patro data now matches the Government's 2083 holiday gazette: Gaura Parva 2083 is on
-  Bhadra 19 (with Janmashtami), not Asoj 3. No other change.
+- Built from the 0.3.8 code. The only change is the home page Patro data, which now matches the Government's
+  2083 holiday gazette: Gaura Parva 2083 is on Bhadra 19 (with Janmashtami), not Asoj 3. Versions 0.3.9 and
+  0.3.10 were withdrawn; 0.3.11 installs over them and over 0.3.0 to 0.3.8.
 
 ## Full feature test fixes (0.3.8)
 

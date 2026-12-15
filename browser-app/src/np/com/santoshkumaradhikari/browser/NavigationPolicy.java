@@ -11,9 +11,6 @@ final class NavigationPolicy {
     }
 
     // Only direct HTTPS watch links. Keep raw playlist, timestamp and fragment encoding.
-    // YouTube's own app= setting wins over the host and the user agent, and YouTube remembers app=desktop, so a
-    // shared ...?app=desktop link (or one visit) put the desktop page into a phone-sized tab: cut off and too wide.
-    // A phone tab therefore asks for app=m; a desktop tab drops any app= setting and gets the desktop page.
     static String watchAddress(String address, boolean desktop) {
         if (address == null || !address.startsWith("https://")) return address;
         int path = address.indexOf('/',8);
@@ -21,16 +18,7 @@ final class NavigationPolicy {
         String host = address.substring(8,path);
         if (!host.equalsIgnoreCase("www.youtube.com") && !host.equalsIgnoreCase("youtube.com")
                 && !host.equalsIgnoreCase("m.youtube.com")) return address;
-        String rest = address.substring(path + 7), fragment = "";
-        int hash = rest.indexOf('#');
-        if (hash >= 0) { fragment = rest.substring(hash); rest = rest.substring(0, hash); }
-        StringBuilder query = new StringBuilder(desktop ? "" : "app=m");
-        for (String part : rest.split("&", -1)) {
-            if (part.isEmpty() || part.equals("app") || part.startsWith("app=")) continue;
-            if (query.length() > 0) query.append('&');
-            query.append(part);
-        }
-        return (desktop ? "https://www.youtube.com" : "https://m.youtube.com") + "/watch?" + query + fragment;
+        return (desktop ? "https://www.youtube.com" : "https://m.youtube.com") + address.substring(path);
     }
 
     static boolean pageZoom(String host, boolean allowYouTube) {
