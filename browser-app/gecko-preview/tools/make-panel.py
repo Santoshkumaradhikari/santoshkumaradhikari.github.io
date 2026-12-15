@@ -43,6 +43,15 @@ REPLACE = [
      '<b>Tracking protection lists:</b> Disconnect lists used by Mozilla Enhanced Tracking Protection, downloaded and updated by GeckoView.<br>'
      '<b>App menus and settings:</b> shown with Android System WebView (part of your phone) from a page inside the app.<br>'
      '<b>Sign-in:</b> AndroidX Browser (Custom Tabs), Apache-2.0.<br>'),
+    # One-tap pop-up switch in the menu (GeckoView preview 0.3.5)
+    ('<button data-act="pastewatch" id="mPasteWatch">Play a YouTube link</button>',
+     '<button data-act="pastewatch" id="mPasteWatch">Play a YouTube link</button>\n'
+     '    <label class="row" id="mPopups" style="border-top:0;padding:11px 8px"><span class="tx"><b>Block pop-ups</b>'
+     '<small>On: new windows and pop-up links are stopped. Off: they open in a new tab.</small></span>'
+     '<span class="sw"><input type="checkbox" data-set="block_popups" aria-label="Block pop-ups"><i></i></span></label>'),
+    # ...and its state each time the menu opens (settings switches are otherwise painted only on the Settings page)
+    ('  else if (m === "menu") paintMenu();',
+     '  else if (m === "menu") { paintMenu(); const pp = document.querySelector("#mPopups input"); if (pp) pp.checked = !!(S.set || {}).block_popups; }'),
     ("<b>Native player</b> · SmartTube ExoPlayer fork (Android Open Source Project and contributors), Apache 2.0. See assets/ExoPlayer-LICENSE.txt.<br>",
      "<b>Native player</b> · ExoPlayer 2.13 (Android Open Source Project and contributors), Apache 2.0. See assets/ExoPlayer-LICENSE.txt.<br>"),
 ]

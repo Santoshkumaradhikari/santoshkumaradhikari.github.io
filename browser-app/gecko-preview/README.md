@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.4
+# Nepal Browser — GeckoView preview 0.3.5
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,26 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Video downloads and the pop-up switch (0.3.5)
+
+- **Pop-up switch in the menu.** Menu → *Block pop-ups* turns pop-up blocking on or off in one tap (the same
+  setting as Settings → Block pop-ups). Off also turns off strict blocking, so every pop-up and new window opens
+  in a new tab. A burst of blocked pop-ups shows one notice, not one per pop-up, and private tabs no longer add to
+  the pop-up count.
+- **More videos can be saved.** The page tools extension notes the video files (.mp4, .webm, .mov, .m4v, .ogv)
+  and HLS streams (.m3u8) a page loads, including those a player feeds in pieces through a `blob:` address, so
+  the ⬇ button appears for them. With several, you choose. Clips under 300 KB (previews, adverts) are left out.
+- **HLS streams are saved as one file.** The best version that has its own sound is picked, its pieces are
+  fetched in order (each tried three times) and joined into a .ts file, or an .mp4 file for fragmented-MP4
+  streams. Encrypted and DRM streams, live streams and byte-range playlists are refused with a reason; nothing is
+  decrypted. Sites on the no-download list (YouTube, Netflix, Facebook and others) stay excluded.
+- **Download fixes found in the audit.** Android 8 and 9 could not save any download (MediaStore.Downloads is
+  Android 10+); they now save to Downloads/Nepal Browser with the storage permission. `filename*=` names from
+  servers are decoded properly; files get an ending from their type; video and picture downloads follow
+  http↔https redirects, send the engine's own browser name and the page as referrer, and say why they failed;
+  a server that answers with a web page instead of the video is caught; Android no longer adds a second ending
+  ("video.ts.m2ts").
 
 ## Embed code and screen fixes (0.3.4)
 

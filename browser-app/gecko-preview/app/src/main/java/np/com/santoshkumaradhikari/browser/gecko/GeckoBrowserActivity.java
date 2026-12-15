@@ -97,7 +97,7 @@ public final class GeckoBrowserActivity extends Activity {
     /** YouTube's own mobile sign-in address; "passive" skips the form when you are already signed in. */
     static final String YOUTUBE_SIGN_IN = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue="
             + Uri.encode("https://www.youtube.com/signin?action_handle_signin=true&app=m&hl=en&next=" + Uri.encode("https://m.youtube.com/feed/library"));
-    private static final int REQ_PERMS = 721, REQ_VOICE = 722, REQ_FILE = 723, REQ_PLAYER = 43;
+    private static final int REQ_PERMS = 721, REQ_VOICE = 722, REQ_FILE = 723, REQ_PLAYER = 43, REQ_STORAGE = 724;
     static final float[] SPEEDS = {1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f};
     static final String[] NO_DOWNLOAD = {"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "netflix.com", "primevideo.com",
             "amazon.com", "hotstar.com", "disneyplus.com", "jiocinema.com", "jiohotstar.com", "sonyliv.com", "zee5.com", "spotify.com",
@@ -111,6 +111,12 @@ public final class GeckoBrowserActivity extends Activity {
     static final String[] BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "com.microsoft.emmx",
             "com.sec.android.app.sbrowser", "com.opera.browser", "com.chrome.beta"};
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.gecko.PIP_BUTTON";
+
+    /** A video the page loaded: its address, type, size in bytes (-1 if unknown) and whether it is an HLS playlist. */
+    static final class Found {
+        final String url, mime; final long size; final boolean hls;
+        Found(String url, String mime, long size, boolean hls) { this.url = url; this.mime = mime; this.size = size; this.hls = hls; }
+    }
 
     /** One browser tab: a Gecko session plus the state the shared panel reads (same fields as the release's Tab). */
     final class Tab {
@@ -134,6 +140,8 @@ public final class GeckoBrowserActivity extends Activity {
         String loading;                  // the page that started last (about:blank included)
         String httpAllowed;              // HTTPS first: the site (host) you chose to open over plain HTTP
         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
+        // Video files and HLS streams this page loaded (from the page tools extension), newest last; cleared on a new page.
+        final java.util.LinkedHashMap<String, Found> found = new java.util.LinkedHashMap<>();
         boolean paused() {
             return host != null && host.equals(pausedHost) && android.os.SystemClock.elapsedRealtime() < pauseUntil;
         }
@@ -761,6 +769,8 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onPageStart(GeckoSession s, String u) {
                 if (savedCopy(u) && t.offlineFile != null) return;
                 t.resetReport();
+                t.found.clear();
+                if (t == cur) updateDlFab();
                 String h = host(u);
                 if (h == null || !h.equals(t.pausedHost)) t.pausedHost = null;
                 t.pageReady = false;
@@ -852,9 +862,9 @@ public final class GeckoBrowserActivity extends Activity {
                 return GeckoResult.fromValue(errorPage(u, e));   // GeckoView has no error page of its own: a blank screen
             }
             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String u) {
-                if (protectedPage(t) && on("strict_windows", false)) {
+                if (protectedPage(t) && on("block_popups", true) && on("strict_windows", false)) {
                     if (!t.priv) statPopups++;
-                    ui.post(() -> toast("Pop-up blocked"));
+                    ui.post(() -> popupBlocked());
                     return GeckoResult.fromValue(null);
                 }
                 Tab child = makeTab(t.priv, false);
@@ -1173,8 +1183,9 @@ public final class GeckoBrowserActivity extends Activity {
         }
         @Override public GeckoResult<PromptResponse> onPopupPrompt(GeckoSession s, PopupPrompt p) {
             if (on("block_popups", true)) {
-                statPopups++;
-                toast("Pop-up blocked");
+                Tab owner = tabOf(s);
+                if (owner == null || !owner.priv) statPopups++;   // private tabs leave no trace, as for new windows
+                popupBlocked();
                 return GeckoResult.fromValue(p.confirm(AllowOrDeny.DENY));
             }
             return GeckoResult.fromValue(p.confirm(AllowOrDeny.ALLOW));
@@ -1225,6 +1236,14 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE) {
+            Runnable r = storageWaiting; InputStream b = storageBody;
+            storageWaiting = null; storageBody = null;
+            boolean ok = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok && r != null) r.run();
+            else { if (b != null) closeQuietly(b); if (r != null) toast("Downloads need permission to use the Downloads folder"); }
+            return;
+        }
         if (requestCode != REQ_PERMS || androidPermissionCallback == null) return;
         boolean granted = grantResults.length > 0;
         for (int v : grantResults) if (v != android.content.pm.PackageManager.PERMISSION_GRANTED) granted = false;
@@ -1410,18 +1429,12 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void saveResponse(WebResponse response, boolean priv) {
         if (priv) { toast("Downloads are blocked in private tabs"); closeQuietly(response.body); return; }
-        String filename = null;
-        String disposition = response.headers == null ? null : response.headers.get("content-disposition");
-        if (disposition == null && response.headers != null) disposition = response.headers.get("Content-Disposition");
-        if (disposition != null) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)filename\\*?=(?:UTF-8'')?\"?([^;\"]+)").matcher(disposition);
-            if (m.find()) filename = Uri.decode(m.group(1).trim());
-        }
+        String filename = dispositionName(header(response, "content-disposition"));
         if (filename == null) filename = Uri.parse(response.uri).getLastPathSegment();
         String mime = header(response, "content-type");
         long total = -1;
         try { String len = header(response, "content-length"); if (len != null) total = Long.parseLong(len.trim()); } catch (Exception ignored) { }
-        final String name = safeName(filename);
+        final String name = withExtension(safeName(filename), mime);
         final InputStream body = response.body;
         if (body == null) { toast("This download could not be saved"); return; }
         final long size = total;
@@ -1429,6 +1442,52 @@ public final class GeckoBrowserActivity extends Activity {
                 .setNegativeButton("Cancel", (d, w) -> closeQuietly(body))
                 .setPositiveButton("Download", (d, w) -> writeDownload(body, name, mime, size))
                 .setOnCancelListener(d -> closeQuietly(body)).show();
+    }
+
+    private long popupToastAt;
+    /** One short notice for a burst of pop-ups (a page can try dozens), naming the switch that allows them. */
+    private void popupBlocked() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - popupToastAt < 4000) return;
+        popupToastAt = now;
+        toast("Pop-up blocked · allow them in Menu → Block pop-ups");
+        if ("shields".equals(panelMode)) notifyPanel();
+    }
+
+    private Tab tabOf(GeckoSession s) {
+        for (Tab t : tabs) if (t.session == s) return t;
+        return null;
+    }
+
+    /**
+     * The file name a server gives in Content-Disposition. filename*= (RFC 6266/5987, percent-encoded, with a
+     * charset and an optional language) wins over the plain filename=, which is used as written.
+     */
+    static String dispositionName(String d) {
+        if (d == null) return null;
+        java.util.regex.Matcher star = java.util.regex.Pattern.compile("(?i)filename\\*\\s*=\\s*([^';]*)'[^']*'([^;]+)").matcher(d);
+        if (star.find()) {
+            try {
+                String cs = star.group(1).trim().isEmpty() ? "UTF-8" : star.group(1).trim();
+                String v = java.net.URLDecoder.decode(star.group(2).trim().replace("+", "%2B"), cs);
+                if (!v.trim().isEmpty()) return v.trim();
+            } catch (Exception ignored) { }
+        }
+        java.util.regex.Matcher plain = java.util.regex.Pattern.compile("(?i)(?:^|;)\\s*filename\\s*=\\s*(\"([^\"]*)\"|[^;]+)").matcher(d);
+        if (plain.find()) {
+            String v = plain.group(2) != null ? plain.group(2) : plain.group(1);
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return null;
+    }
+
+    /** "download" + video/mp4 → "download.mp4": a file without an ending cannot be opened by other apps. */
+    static String withExtension(String name, String mime) {
+        if (mime == null || name.matches(".*\\.[A-Za-z0-9]{1,5}")) return name;
+        String type = mime.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+        if (ext == null && "video/mp2t".equals(type)) ext = "ts";
+        return ext == null ? name : name + "." + ext;
     }
 
     private static String header(WebResponse r, String name) {
@@ -1445,8 +1504,28 @@ public final class GeckoBrowserActivity extends Activity {
         return n.length() > 120 ? n.substring(n.length() - 120) : n;
     }
 
+    private Runnable storageWaiting;
+    private InputStream storageBody;
+
     private void writeDownload(InputStream body, String name, String mime, long total) {
-        String type = mime == null ? "application/octet-stream" : mime.split(";")[0].trim();
+        String given = mime == null ? "application/octet-stream" : mime.split(";")[0].trim();
+        // The ending decides: Android adds its own ending when the type disagrees ("video.ts" became "video.ts.m2ts").
+        int dot = name.lastIndexOf('.');
+        String byName = dot > 0 ? android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT)) : null;
+        final String type = byName != null ? byName : given;
+        // MediaStore.Downloads exists from Android 10. Android 8 and 9 (this app supports 8.0 and newer) save to the
+        // public Downloads folder with the storage permission, then let the media scanner list the file.
+        if (Build.VERSION.SDK_INT < 29) {
+            if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                if (storageBody != null) closeQuietly(storageBody);
+                storageBody = body;
+                storageWaiting = () -> writeDownload(body, name, mime, total);
+                requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+                return;
+            }
+            legacyDownload(body, name, type, total);
+            return;
+        }
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
         toast("Downloading " + name);
         new Thread(() -> {
@@ -1484,16 +1563,56 @@ public final class GeckoBrowserActivity extends Activity {
         }, "gecko-download").start();
     }
 
+    private void legacyDownload(InputStream body, String name, String type, long total) {
+        DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
+        toast("Downloading " + name);
+        new Thread(() -> {
+            java.io.File file = null;
+            boolean written = false;
+            try {
+                java.io.File dir = new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nepal Browser");
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("Storage unavailable");
+                file = new java.io.File(dir, name);
+                int dot = name.lastIndexOf('.');
+                String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+                for (int i = 1; file.exists() && i < 1000; i++) file = new java.io.File(dir, stem + " (" + i + ")" + ext);
+                try (InputStream in = body; OutputStream out = new java.io.FileOutputStream(file)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (entry.cancel) throw new InterruptedException("Cancelled");
+                        out.write(buf, 0, n);
+                        entry.done += n;
+                    }
+                }
+                written = true;
+                final java.util.concurrent.CountDownLatch scanned = new java.util.concurrent.CountDownLatch(1);
+                final Uri[] listed = new Uri[1];
+                android.media.MediaScannerConnection.scanFile(this, new String[]{file.getAbsolutePath()}, new String[]{type},
+                        (path, uri) -> { listed[0] = uri; scanned.countDown(); });
+                scanned.await(15, java.util.concurrent.TimeUnit.SECONDS);
+                entry.uri = (listed[0] != null ? listed[0] : Uri.fromFile(file)).toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                DownloadStore.finish(this, entry);
+                final String shown = file.getName();
+                ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + shown));
+            } catch (Throwable e) {
+                if (file != null && !written) file.delete();
+                closeQuietly(body);
+                entry.state = DownloadManager.STATUS_FAILED;
+                entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
+                DownloadStore.finish(this, entry);
+                ui.post(() -> toast(entry.cancel ? "Download cancelled" : "Download failed"));
+            }
+        }, "gecko-download").start();
+    }
+
     private void downloadPicture(String src) {
         if (src == null || !(src.startsWith("http://") || src.startsWith("https://"))) { toast("This picture cannot be saved"); return; }
         if (cur != null && cur.priv) { toast("Downloads are blocked in private tabs"); return; }
+        final String pageUrl = cur == null ? null : cur.url;
         new Thread(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(src).openConnection();
-                c.setConnectTimeout(15000); c.setReadTimeout(30000);
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NepalBrowserGecko");
-                if (c.getResponseCode() / 100 != 2) throw new IllegalStateException();
-                String name = safeName(Uri.parse(src).getLastPathSegment());
+                HttpURLConnection c = HlsStream.connect(src, pageUrl, agent());   // redirects, referrer, engine's name
+                String name = withExtension(safeName(Uri.parse(src).getLastPathSegment()), c.getContentType());
                 InputStream in = c.getInputStream();
                 String type = c.getContentType();
                 long len = c.getContentLengthLong();
@@ -2026,6 +2145,12 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void set(String key, boolean v) {
             run(() -> {
                 prefs.edit().putBoolean(key, v).apply();
+                // The menu's one pop-up switch: off lets every pop-up and new window open, strict blocking included.
+                if ("block_popups".equals(key)) {
+                    if (!v) prefs.edit().putBoolean("strict_windows", false).apply();
+                    toast(v ? "Pop-ups blocked" : "Pop-ups allowed · they open in a new tab");
+                    notifyPanel();
+                }
                 if (!v && "save_history".equals(key)) { prefs.edit().putBoolean("restore_tabs", false).putBoolean("recent_tabs", false).apply(); notifyPanel(); }
                 if (!on("recent_tabs", on("save_history", true))) closed.clear();
                 if (!on("restore_tabs", on("save_history", true))) prefs.edit().remove("session").apply();
@@ -2224,6 +2349,17 @@ public final class GeckoBrowserActivity extends Activity {
             List<int[]> early = earlyBlocks.get(tabId);
             if (early == null) { if (earlyBlocks.size() > 50) { earlyBlocks.clear(); earlyHosts.clear(); } earlyBlocks.put(tabId, early = new ArrayList<>()); }
             if (early.size() < 300) { early.add(new int[]{reason}); earlyHosts.put(tabId + ":" + early.size(), h); }
+        } else if ("media".equals(type)) {
+            Tab t = extTabs.get(m.optInt("tabId", -1));
+            String u = m.optString("url");
+            if (t == null || t.priv || t.home || !HlsStream.web(u) || u.length() > 8192) return;
+            String page = host(m.optString("page"));
+            if (page == null || t.host == null || !SiteDomains.canonical(page).equals(SiteDomains.canonical(t.host))) return;
+            if (t.found.containsKey(u)) return;
+            if (t.found.size() >= 16) t.found.remove(t.found.keySet().iterator().next());
+            t.found.put(u, new Found(u, m.optString("mime"), m.optLong("size", -1), m.optBoolean("hls")));
+            if (t == cur) updateDlFab();
+            if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
         } else if ("ready".equals(type)) pushConfig();
         else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", m.optString("text"));
     }
@@ -2660,7 +2796,8 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private boolean canSaveVideo(Tab t) {
-        return t != null && t == mediaTab && mediaDownloadable && !t.priv && !noDownloadSite(t.host) && on("dl_button", true);
+        return t != null && ((t == mediaTab && mediaDownloadable) || !t.found.isEmpty())
+                && !t.priv && !t.home && !noDownloadSite(t.host) && on("dl_button", true);
     }
 
     /** Round download button over the page (bottom right), like the release. */
@@ -2693,44 +2830,122 @@ public final class GeckoBrowserActivity extends Activity {
         } catch (Throwable e) { problem("download button", e); }
     }
 
-    /** Asks the page for the video file's address, then saves it (after you confirm). */
+    /**
+     * Lists what can be saved on this page: the playing video's own file (asked from the page) and the video files
+     * and HLS streams the page loaded (from the page tools extension). One is saved after you confirm; with several
+     * you choose. DRM and encrypted streams, live streams, and sites that forbid downloads are refused.
+     */
     private void saveVideo(final Tab t) {
         if (t == null) return;
         final String pageUrl = t.url;
         if (t.priv) { toast("Videos are not saved from private tabs"); return; }
         if (noDownloadSite(t.host)) { toast("This site does not allow saving its videos. Use the site's own app if it offers downloads."); return; }
         page(t, "src", v -> {
+            if (t != cur || !pageUrl.equals(t.url)) return;
             final String u = v instanceof String ? (String) v : "";
-            if (t != cur || !canSaveVideo(t) || !pageUrl.equals(t.url) || !MediaPolicy.videoUrl(u) || noDownloadSite(Uri.parse(u).getHost())) {
-                toast("No supported direct video file on this page");
+            final List<Found> items = new ArrayList<>();
+            if (MediaPolicy.videoUrl(u) && !noDownloadSite(Uri.parse(u).getHost())) items.add(new Found(u, null, -1, false));
+            List<Found> loaded = new ArrayList<>(t.found.values());
+            // A player loads the main playlist first, then one of the versions it lists, usually from the same folder
+            // or one below: those versions are the same video, so only the first playlist of a folder is offered.
+            List<String> streamDirs = new ArrayList<>();
+            for (java.util.Iterator<Found> it = loaded.iterator(); it.hasNext(); ) {
+                Found f = it.next();
+                if (!f.hls) continue;
+                String dir = f.url.split("[?#]")[0];
+                dir = dir.substring(0, dir.lastIndexOf('/') + 1);
+                boolean known = false;
+                for (String d : streamDirs) if (dir.startsWith(d)) known = true;
+                if (known) it.remove(); else streamDirs.add(dir);
+            }
+            java.util.Collections.reverse(loaded);                         // newest first: usually the one playing
+            for (Found f : loaded) {
+                if (f.url.equals(u) || noDownloadSite(Uri.parse(f.url).getHost())) continue;
+                if (!f.hls && f.size >= 0 && f.size < 300 * 1024) continue;  // previews and adverts' small clips
+                items.add(f);
+            }
+            if (items.isEmpty()) {
+                toast("Nothing to save yet. Start the video, then tap ⬇ again. Protected (DRM) videos cannot be saved.");
                 return;
             }
-            String name = android.webkit.URLUtil.guessFileName(u, null, null);
-            new AlertDialog.Builder(this)
-                    .setTitle("Download video? · भिडियो डाउनलोड")
-                    .setMessage(name + "\n\nSaved in Downloads. Please save only videos you have the right to keep (for example your own, "
-                            + "free or Creative Commons videos). · आफूलाई अधिकार भएका भिडियो मात्र राख्नुहोस्।")
-                    .setPositiveButton("Download", (d, w) -> { if (cur == t && canSaveVideo(t) && pageUrl.equals(t.url)) downloadUrl(u, pageUrl, name); })
-                    .setNegativeButton("Cancel", null)
-                    .show();
+            if (items.size() == 1) { confirmVideo(t, pageUrl, items.get(0)); return; }
+            String[] names = new String[items.size()];
+            for (int i = 0; i < names.length; i++) names[i] = videoLabel(items.get(i));
+            new AlertDialog.Builder(this).setTitle("Choose the video to save")
+                    .setItems(names, (d, w) -> confirmVideo(t, pageUrl, items.get(w)))
+                    .setNegativeButton("Cancel", null).show();
         });
     }
 
+    private static String videoLabel(Found f) {
+        String name = android.webkit.URLUtil.guessFileName(f.url, null, f.hls ? null : f.mime);
+        String host = Uri.parse(f.url).getHost();
+        String kind = f.hls ? "Stream (HLS) · joined into one file" : (f.size > 0 ? Downloads.bytes(f.size) : "Video file");
+        String file = Uri.parse(f.url).getLastPathSegment();
+        return (f.hls ? "▶ Stream" + (file == null ? "" : " · " + file) : name) + "\n" + kind + (host == null ? "" : " · " + host);
+    }
+
+    private void confirmVideo(Tab t, String pageUrl, Found f) {
+        String title = t.title == null || t.title.equals(t.url) ? "video" : t.title;
+        String name = f.hls ? title : android.webkit.URLUtil.guessFileName(f.url, null, f.mime);
+        new AlertDialog.Builder(this)
+                .setTitle("Download video? · भिडियो डाउनलोड")
+                .setMessage(name + (f.hls ? "\n\nA streamed video: its pieces are saved and joined into one file." : "")
+                        + "\n\nSaved in Downloads. Please save only videos you have the right to keep (for example your own, "
+                        + "free or Creative Commons videos). · आफूलाई अधिकार भएका भिडियो मात्र राख्नुहोस्।")
+                .setPositiveButton("Download", (d, w) -> {
+                    if (cur != t || !pageUrl.equals(t.url)) { toast("The page changed; tap ⬇ again"); return; }
+                    if (f.hls) downloadHls(f.url, pageUrl, name); else downloadUrl(f.url, pageUrl, name);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** The engine's own browser name, so file servers treat the download like the page's own request. */
+    private static String agent() {
+        try { return GeckoSession.getDefaultUserAgent(); } catch (Throwable e) { return "Mozilla/5.0 (Android; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0"; }
+    }
+
     private void downloadUrl(String src, String referer, String fileName) {
+        toast("Starting download…");
         new Thread(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(src).openConnection();
-                c.setConnectTimeout(15000); c.setReadTimeout(30000);
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NepalBrowserGecko/" + VERSION);
-                String ref = MediaPolicy.referrer(referer, src);
-                if (ref != null) c.setRequestProperty("Referer", ref);
-                if (c.getResponseCode() / 100 != 2) throw new IllegalStateException();
-                InputStream in = c.getInputStream();
+                HttpURLConnection c = HlsStream.connect(src, referer, agent());
                 String type = c.getContentType();
+                if (type != null && type.toLowerCase(Locale.ROOT).startsWith("text/html")) { c.disconnect(); throw new HlsStream.Refused("The site sent a web page instead of the video"); }
+                String name = fileName;
+                String disposition = c.getHeaderField("Content-Disposition");
+                String given = dispositionName(disposition);
+                if (given != null) name = given;
+                InputStream in = c.getInputStream();
                 long len = c.getContentLengthLong();
-                ui.post(() -> writeDownload(in, safeName(fileName), type, len));
-            } catch (Throwable e) { ui.post(() -> toast("Download failed")); }
+                final String finalName = withExtension(safeName(name), type);
+                ui.post(() -> writeDownload(in, finalName, type, len));
+            } catch (HlsStream.Refused e) { ui.post(() -> toast(e.getMessage()));
+            } catch (Throwable e) { ui.post(() -> toast("Download failed: " + (e.getMessage() == null ? "no connection" : e.getMessage()))); }
         }, "gecko-video").start();
+    }
+
+    /** An HLS stream: picks the best version that has its own sound, then saves all pieces as one file. */
+    private void downloadHls(String src, String referer, String title) {
+        toast("Reading the video stream…");
+        new Thread(() -> {
+            try {
+                String agent = agent();
+                HlsStream.Plan p = HlsStream.plan(src, referer, agent);
+                String base = safeName(title.replaceAll("\\s+", " "));
+                if (base.length() > 80) base = base.substring(0, 80).trim();
+                if (p.height > 0) base += " " + p.height + "p";
+                final String name = base + "." + p.ext;
+                final InputStream in = HlsStream.open(p, referer, agent);
+                final HlsStream.Plan plan = p;
+                ui.post(() -> {
+                    if (plan.separateAudio) toast("This stream keeps its sound apart; the saved video may be silent");
+                    writeDownload(in, name, plan.mime, -1);
+                });
+            } catch (HlsStream.Refused e) { ui.post(() -> toast(e.getMessage()));
+            } catch (Throwable e) { ui.post(() -> toast("Download failed: " + (e.getMessage() == null ? "no connection" : e.getMessage()))); }
+        }, "gecko-hls").start();
     }
 
     private String speedName() {

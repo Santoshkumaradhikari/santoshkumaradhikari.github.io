@@ -175,6 +175,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Downloads</button>
     <button data-act="ytlibrary" id="mLibrary">YouTube Library · Sign in</button>
     <button data-act="pastewatch" id="mPasteWatch">Play a YouTube link</button>
+    <label class="row" id="mPopups" style="border-top:0;padding:11px 8px"><span class="tx"><b>Block pop-ups</b><small>On: new windows and pop-up links are stopped. Off: they open in a new tab.</small></span><span class="sw"><input type="checkbox" data-set="block_popups" aria-label="Block pop-ups"><i></i></span></label>
     <button data-act="ytplayer" id="mYTPlayer">YouTube player options</button>
     <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>
     <button data-go="find" id="mFind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Find in page</button>
@@ -442,7 +443,7 @@ function alertNote(t){ $("listInfo").innerHTML = '<span style="color:var(--red)"
 
 function paint(m){
   if (m === "home") paintHome();
-  else if (m === "menu") paintMenu();
+  else if (m === "menu") { paintMenu(); const pp = document.querySelector("#mPopups input"); if (pp) pp.checked = !!(S.set || {}).block_popups; }
   else if (m === "shields") paintShields();
   else if (m === "tabs") paintTabs();
   else if (m === "bookmarks" || m === "history" || m === "offlinepages") paintList(m);

@@ -53,6 +53,38 @@ browser.webRequest.onBeforeRequest.addListener(d => {
     .then(r => { const reason = (r | 0); remember(key, reason); return report(d, page, reason); }, () => ({}));
 }, { urls: ["<all_urls>"] }, ["blocking"]);
 
+// Video files and streams a page loads (also those a player builds from pieces in a blob: address), so the app's
+// download button can offer them. Only the address, type and size go to the app; nothing is fetched here.
+const seen = new Map();            // tabId -> Set of reported addresses
+const VIDEO_TYPE = /^(video\/(?!mp2t)|application\/(vnd\.apple\.mpegurl|x-mpegurl))/i;
+const VIDEO_PATH = /\.(mp4|webm|m4v|mov|ogv|m3u8)$/i;
+const PIECE_PATH = /\.(ts|m4s|m4a|m4f|aac|cmfv|cmfa|key|vtt|webvtt)$/i;
+function header(d, name) {
+  for (const h of d.responseHeaders || []) if (h.name && h.name.toLowerCase() === name) return h.value || "";
+  return "";
+}
+browser.webRequest.onHeadersReceived.addListener(d => {
+  if (d.tabId < 0 || !port || (d.statusCode !== 200 && d.statusCode !== 206)) return;
+  let path = "";
+  try { const u = new URL(d.url); if (!/^https?:$/.test(u.protocol)) return; path = u.pathname; } catch (e) { return; }
+  const type = header(d, "content-type").split(";")[0].trim();
+  if (PIECE_PATH.test(path) || /^video\/mp2t$/i.test(type)) return;
+  const playlist = /\.m3u8$/i.test(path) || /mpegurl/i.test(type);
+  if (!VIDEO_TYPE.test(type) && !VIDEO_PATH.test(path)) return;
+  if (!playlist && /^(text|image)\//i.test(type)) return;
+  let set = seen.get(d.tabId);
+  if (!set) { if (seen.size > 60) seen.clear(); seen.set(d.tabId, set = new Set()); }
+  if (set.has(d.url) || set.size > 200) return;
+  set.add(d.url);
+  let size = -1;
+  const range = /\/(\d+)\s*$/.exec(header(d, "content-range"));
+  if (range) size = +range[1]; else if (d.statusCode === 200 && header(d, "content-length")) size = +header(d, "content-length");
+  port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), url: d.url, mime: type, size: size, hls: playlist });
+}, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "object"] }, ["responseHeaders"]);
+browser.tabs.onRemoved.addListener(id => seen.delete(id));
+browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) seen.delete(d.tabId); },
+  { urls: ["<all_urls>"], types: ["main_frame"] });
+
 // Page-world scripts: a tiny bridge, then the release's media.js (video, background play and YouTube tools).
 async function registerPageScripts() {
   try { await browser.scripting.unregisterContentScripts({ ids: ["nb-page"] }); } catch (e) { }
