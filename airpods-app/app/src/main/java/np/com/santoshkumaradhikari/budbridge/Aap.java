@@ -29,7 +29,10 @@ public final class Aap {
 
     // Opcodes
     public static final int OP_BATTERY = 0x04, OP_EAR = 0x06, OP_CONTROL = 0x09, OP_NOTIFY = 0x0F,
-            OP_HEAD = 0x17, OP_STEM = 0x19, OP_RENAME = 0x1A, OP_INFO = 0x1D, OP_CONVO_LEVEL = 0x4B, OP_FEATURES = 0x4D;
+            OP_HEAD = 0x17, OP_STEM = 0x19, OP_RENAME = 0x1A, OP_INFO = 0x1D, OP_CONVO_LEVEL = 0x4B, OP_FEATURES = 0x4D,
+            OP_KEYS_REQ = 0x30, OP_KEYS = 0x31;
+    /** Key types in a key request/answer: the address key (IRK) and the advert key. */
+    public static final int KEY_IRK = 0x01, KEY_ENC = 0x04;
 
     public static byte[] handshake() {
         return new byte[]{0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -39,6 +42,26 @@ public final class Aap {
     public static byte[] featureFlags() { return packet(OP_FEATURES, 0xD7, 0, 0, 0, 0, 0, 0, 0); }
 
     public static byte[] requestNotifications() { return packet(OP_NOTIFY, 0xFF, 0xFF, 0xFF, 0xFF); }
+
+    /** Asks the earbuds for the key that lets us recognise their changing Bluetooth address. */
+    public static byte[] requestKeys() { return packet(OP_KEYS_REQ, KEY_IRK | KEY_ENC, 0); }
+
+    /**
+     * Reads a key answer: header, 31 00, count, then for each key: type, 00, length, 00, bytes.
+     * @return the 16-byte address key (IRK), or null if the packet has none.
+     */
+    public static byte[] irkFrom(byte[] p) {
+        if (opcode(p) != OP_KEYS || p.length < 7) return null;
+        int count = p[6] & 0xFF, o = 7;
+        for (int i = 0; i < count && o + 4 <= p.length; i++) {
+            int type = p[o] & 0xFF, len = p[o + 2] & 0xFF;
+            o += 4;
+            if (o + len > p.length) return null;
+            if (type == KEY_IRK && len == 16) return java.util.Arrays.copyOfRange(p, o, o + 16);
+            o += len;
+        }
+        return null;
+    }
 
     public static byte[] control(int id, int d1) { return control(id, d1, 0); }
 

@@ -59,6 +59,18 @@ public final class Hub {
 
     public boolean hasChannel() { return channel != null; }
 
+    private byte[] irkCache; private String irkCacheSrc;
+    /** The stored address key of our earbuds, or null before the control channel ever worked. */
+    public byte[] irk() {
+        String v = prefs.getString("irk", null);
+        if (v == null) return null;
+        if (!v.equals(irkCacheSrc)) {
+            try { irkCache = android.util.Base64.decode(v, android.util.Base64.NO_WRAP); } catch (Exception e) { irkCache = null; }
+            irkCacheSrc = v;
+        }
+        return irkCache;
+    }
+
     public void addListener(Listener l) { listeners.add(l); }
 
     public void removeListener(Listener l) { listeners.remove(l); }
@@ -73,7 +85,8 @@ public final class Hub {
             PodState s = state;
             if (s.aapConnected) {
                 // AAP is exact; keep its battery and ear data, take only what AAP doesn't send.
-                s.lid = ble.lid;
+                // With a stored key, only our own earbuds' adverts may change the lid.
+                if (ble.ours || irk() == null) { s.lid = ble.lid; s.ours = ble.ours; }
                 s.rssi = ble.rssi;
                 s.lastSeen = ble.lastSeen;
                 s.leftPrimary = ble.leftPrimary; // the control channel's ear report is ordered by primary bud
@@ -105,6 +118,14 @@ public final class Hub {
     }
 
     public void onAapPacket(byte[] p) {
+        if (Aap.opcode(p) == Aap.OP_KEYS) {
+            byte[] irk = Aap.irkFrom(p);
+            if (irk != null) {
+                prefs.edit().putString("irk", android.util.Base64.encodeToString(irk, android.util.Base64.NO_WRAP)).apply();
+                reactions.note("Got the earbuds' address key: the pop-up now knows your own earbuds");
+            }
+            return;
+        }
         // Several control settings can arrive in one read (for example right after connecting).
         if (Aap.opcode(p) == Aap.OP_CONTROL && p.length > Aap.CONTROL_LEN + 5 && Aap.opcode(java.util.Arrays.copyOfRange(p, Aap.CONTROL_LEN, p.length)) >= 0) {
             onAapPacket(java.util.Arrays.copyOfRange(p, 0, Aap.CONTROL_LEN));
@@ -143,7 +164,7 @@ public final class Hub {
             // Earbuds sometimes ignore the first greeting (LibrePods repeats it too). Say hello
             // again, then restore saved settings once they have sent their current ones, and ask
             // for a full refresh a little later.
-            sender.postDelayed(() -> { if (channel == c) { c.send(Aap.handshake()); c.send(Aap.featureFlags()); c.send(Aap.requestNotifications()); } }, 400);
+            sender.postDelayed(() -> { if (channel == c) { c.send(Aap.handshake()); c.send(Aap.featureFlags()); c.send(Aap.requestNotifications()); c.send(Aap.requestKeys()); } }, 400);
             sender.postDelayed(() -> { if (channel == c) reapplySaved(); }, 1400);
             sender.postDelayed(() -> { if (channel == c) c.send(Aap.requestNotifications()); }, 5000);
         }

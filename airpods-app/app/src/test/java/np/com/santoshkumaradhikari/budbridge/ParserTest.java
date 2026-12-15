@@ -173,4 +173,46 @@ public class ParserTest {
         Aap.apply(Aap.hex("04 00 04 00 09 00 0D 03 00 00 00"), s);
         assertEquals(Aap.MODE_TRANSPARENCY, s.listeningMode);
     }
+
+    // ---------------------------------------------------------------- case pop-up
+
+    @Test public void popupShowsOnceThenAgainAfterCaseWasClosedQuietly() {
+        PopupGate g = new PopupGate();
+        PodState.Lid O = PodState.Lid.OPEN;
+        assertTrue(g.feed(O, -50, false, false, 1_000, -68));          // case opened next to the phone
+        for (long t = 1_200; t < 8_000; t += 200) assertFalse(g.feed(O, -50, false, false, t, -68)); // still open: once only
+        // Closed: real earbuds usually just go quiet, no "closed" advert. Opened again 30 s later:
+        assertTrue(g.feed(O, -52, false, false, 38_000, -68));
+    }
+
+    @Test public void popupReArmsWhenClosedAdvertIsSeen() {
+        PopupGate g = new PopupGate();
+        assertTrue(g.feed(PodState.Lid.OPEN, -50, false, false, 1_000, -68));
+        assertFalse(g.feed(PodState.Lid.CLOSED, -50, false, false, 3_000, -68));
+        assertFalse(g.feed(PodState.Lid.OPEN, -50, false, false, 3_500, -68)); // too soon after the last one (flicker guard)
+        assertTrue(g.feed(PodState.Lid.OPEN, -50, false, false, 5_500, -68));
+    }
+
+    @Test public void popupWaitsUntilCaseIsCloseAndIgnoresOneBudOut() {
+        PopupGate g = new PopupGate();
+        assertFalse(g.feed(PodState.Lid.OPEN, -80, false, false, 1_000, -68)); // opened across the room
+        assertFalse(g.feed(PodState.Lid.UNKNOWN, -50, false, false, 1_500, -68));
+        assertTrue(g.feed(PodState.Lid.OPEN, -60, false, false, 2_000, -68));  // brought close: now
+        PopupGate own = new PopupGate();
+        assertTrue(own.feed(PodState.Lid.OPEN, -76, true, false, 1_000, -68));  // our own earbuds may be a bit further
+    }
+
+    @Test public void recognisesOwnEarbudsAddress() {
+        // Bluetooth Core Specification sample data for the ah function.
+        byte[] irkMsb = Aap.hex("EC 02 34 A3 57 C8 AD 05 34 10 10 A6 0A 39 7D 9B");
+        assertEquals("0D FB AA", Aap.toHex(Rpa.ah(irkMsb, Aap.hex("70 81 94"))));
+        byte[] irkAsSent = Rpa.reverse(irkMsb);
+        assertTrue(Rpa.matches("70:81:94:0D:FB:AA", irkAsSent));
+        assertFalse(Rpa.matches("70:81:94:0D:FB:AB", irkAsSent));
+        assertFalse(Rpa.matches("C0:81:94:0D:FB:AA", irkAsSent)); // not a private address
+        // Key answer from the earbuds: 1 key, type IRK, 16 bytes.
+        byte[] p = Aap.hex("04 00 04 00 31 00 01 01 00 10 00 9B 7D 39 0A A6 10 10 34 05 AD C8 57 A3 34 02 EC");
+        assertEquals(Aap.toHex(irkAsSent), Aap.toHex(Aap.irkFrom(p)));
+        assertEquals("04 00 04 00 30 00 05 00", Aap.toHex(Aap.requestKeys()));
+    }
 }

@@ -25,7 +25,7 @@ public final class Reactions {
     private int wornWhenPaused;
 
     private static int worn(PodState s) { return (s.leftInEar ? 1 : 0) + (s.rightInEar ? 1 : 0); }
-    private long lastPopup;
+    private final PopupGate popupGate = new PopupGate();
     private int savedVolume = -1;
     private boolean ringing, tracking;
     public final ArrayDeque<String> log = new ArrayDeque<>();
@@ -70,16 +70,17 @@ public final class Reactions {
         if (e != null && e.control && e.controlId == Aap.C_CONVO && b.caEnabled == 0) restoreVolume();
 
         // ---- case opened: pop-up
-        // Like iPhone, only for a case opened right next to the phone (a strong signal).
-        boolean close = hub.simulated || b.rssi >= p().getInt("popup_rssi", -65);
-        if (a.lid != PodState.Lid.OPEN && b.lid == PodState.Lid.OPEN && close && p().getBoolean("popup", true)) {
-            long now = SystemClock.elapsedRealtime();
-            if (now - lastPopup > 20_000 || hub.simulated) {
-                lastPopup = now;
-                main.post(() -> Popup.show(hub.app, hub.snapshot()));
-                note("Case opened: pop-up shown");
+        // Like iPhone, only for a case opened right next to the phone (a strong signal), or for
+        // our own earbuds once we know their key. Fed with every advert, not only changes.
+        if (e == null) {
+            boolean show = popupGate.feed(b.lid, b.rssi, b.ours, hub.simulated, SystemClock.elapsedRealtime(), p().getInt("popup_rssi", -68));
+            if (show && p().getBoolean("popup", true)) {
+                Popup.show(hub.app, b);
+                note("Case opened: pop-up shown" + (b.ours ? " (your earbuds)" : " (signal " + b.rssi + " dBm)"));
             }
         }
+        if (b.lid == PodState.Lid.CLOSED || b.leftInEar || b.rightInEar) Popup.dismiss(); // closed or taken out
+        else Popup.update(b);
 
         // ---- head gestures
         if (e != null && e.head) {

@@ -14,6 +14,8 @@ public final class PodState implements Cloneable {
     public String name = null;           // from AAP device info, or the Bluetooth name
     public String address = null;        // classic Bluetooth address when connected
     public int rssi = 0;
+    /** The advert was proven to come from our own earbuds (their address matched our stored key). */
+    public boolean ours;
     public long lastSeen = 0;
 
     // Battery, 0..100 or UNKNOWN. From BLE these are steps of 10; from AAP they are exact.

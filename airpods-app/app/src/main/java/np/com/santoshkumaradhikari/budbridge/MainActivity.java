@@ -18,6 +18,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayDeque;
 
@@ -124,6 +125,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             case "tone": TestPlayer.start(this); break;
             case "tone_off": TestPlayer.stop(); break;
             case "refuse": sim.refuse = 2; break;
+            case "open_later": new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(sim::openCase, 5000); break;
             case "mode_off": hub.setListeningMode(Aap.MODE_OFF); break;
             case "mode_anc": hub.setListeningMode(Aap.MODE_ANC); break;
             case "mode_transparency": hub.setListeningMode(Aap.MODE_TRANSPARENCY); break;
@@ -240,15 +242,18 @@ public class MainActivity extends Activity implements Hub.Listener {
         Ui.Slider adaptive;
         LinearLayout controls, adaptiveBox;
         TextView noiseFoot;
-        int builtMissing; boolean builtOverlay;
+        String builtSig;
 
-        boolean stale() {
-            return Perms.missingCore(MainActivity.this).length != builtMissing || Settings.canDrawOverlays(MainActivity.this) != builtOverlay;
+        /** Everything outside the app that changes what this screen shows. */
+        String sig() {
+            return Perms.missingCore(MainActivity.this).length + "/" + Settings.canDrawOverlays(MainActivity.this) + "/"
+                    + Popup.canFullScreen(MainActivity.this) + "/" + noBatteryLimit() + "/" + (hub.irk() != null);
         }
 
+        boolean stale() { return !sig().equals(builtSig); }
+
         @Override View build() {
-            builtMissing = Perms.missingCore(MainActivity.this).length;
-            builtOverlay = Settings.canDrawOverlays(MainActivity.this);
+            builtSig = sig();
             LinearLayout l = page(null, false);
             LinearLayout head = Ui.vertical(MainActivity.this);
             head.setPadding(Ui.dp(MainActivity.this, 20), Ui.dp(MainActivity.this, 18), Ui.dp(MainActivity.this, 20), 0);
@@ -356,15 +361,40 @@ public class MainActivity extends Activity implements Hub.Listener {
             LinearLayout g = Ui.card(MainActivity.this);
             name = Ui.row(MainActivity.this, "Name", "", true, v -> push(new Rename(), true));
             Ui.add(g, name.view);
-            Ui.add(g, Ui.toggleRow(MainActivity.this, "Pop-up when case opens", null,
-                    prefs.getBoolean("popup", true), on -> prefs.edit().putBoolean("popup", on).apply()).view);
-            boolean ov = Settings.canDrawOverlays(MainActivity.this);
-            Ui.Row ovr = Ui.row(MainActivity.this, "Show pop-up over other apps", ov ? "On" : "Off", true, v ->
-                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-            ovr.sub.setText("Without this, the pop-up appears as a notification.");
-            ovr.sub.setVisibility(ov ? View.GONE : View.VISIBLE);
-            Ui.add(g, ovr.view);
             l.addView(g);
+
+            // ---- pop-up: everything it needs, in one place
+            l.addView(Ui.header(MainActivity.this, "Case pop-up"));
+            LinearLayout pu = Ui.card(MainActivity.this);
+            Ui.add(pu, Ui.toggleRow(MainActivity.this, "Pop-up when case opens", null,
+                    prefs.getBoolean("popup", true), on -> prefs.edit().putBoolean("popup", on).apply()).view);
+            Ui.add(pu, Ui.toggleRow(MainActivity.this, "Fast pop-up", "Listens all the time while the screen is on, so the card appears about a second after you open the case. Uses a little more battery.",
+                    prefs.getBoolean("fast_popup", true), on -> { prefs.edit().putBoolean("fast_popup", on).apply(); PodService.poke(MainActivity.this); }).view);
+            boolean ov = Settings.canDrawOverlays(MainActivity.this);
+            setupRow(pu, "Show over other apps", ov, "Needed for the card to appear while you use another app. Without it you get a notification.",
+                    () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+            if (Build.VERSION.SDK_INT >= 34) {
+                setupRow(pu, "Show on lock screen", Popup.canFullScreen(MainActivity.this), "Needed for the card to wake the screen and appear when the phone is locked. Allow \"full-screen notifications\".",
+                        () -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))); }
+                                catch (Exception e) { openAppSettings(); } });
+            }
+            setupRow(pu, "Keep running in the background", noBatteryLimit(), "Phones like Samsung stop background apps to save battery, and then the pop-up stops working. Choose \"Allow\" (or \"Unrestricted\").",
+                    () -> {
+                        try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+                        catch (Exception e) { openAppSettings(); }
+                    });
+            Ui.Row own = Ui.row(MainActivity.this, "Knows your own earbuds", hub.irk() != null ? "Yes" : "Not yet", false, null);
+            own.sub.setText(hub.irk() != null ? "The pop-up shows for your earbuds even a little further away, and never for other people's."
+                    : "Once the control channel connects, the earbuds give their key and the pop-up stops reacting to other people's cases. Until then it only shows for a case opened right next to the phone.");
+            own.sub.setVisibility(View.VISIBLE);
+            Ui.add(pu, own.view);
+            Ui.Row test = Ui.row(MainActivity.this, "Test the pop-up", null, true, v -> {
+                Toast.makeText(MainActivity.this, "Lock the phone or open another app: the card appears in 5 seconds.", Toast.LENGTH_LONG).show();
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> Popup.show(getApplicationContext(), hub.snapshot()), 5000);
+            });
+            test.title.setTextColor(Ui.ACCENT);
+            Ui.add(pu, test.view);
+            l.addView(pu);
 
             // ---- about
             l.addView(Ui.header(MainActivity.this, "About"));
@@ -431,6 +461,23 @@ public class MainActivity extends Activity implements Hub.Listener {
 
     private void act(boolean sent) {
         if (!sent) android.widget.Toast.makeText(this, "Needs the control channel (see What works on this phone).", android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private void openAppSettings() {
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    }
+
+    /** True when Android will not put BudBridge to sleep to save battery. */
+    private boolean noBatteryLimit() {
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** A row that shows On/Off and, when off, opens the setting that turns it on. */
+    private void setupRow(LinearLayout card, String title, boolean on, String why, Runnable fix) {
+        Ui.Row r = Ui.row(this, title, on ? "On" : "Turn on", !on, on ? null : v -> fix.run());
+        if (!on) { r.value.setTextColor(Ui.ACCENT); r.sub.setText(why); r.sub.setVisibility(View.VISIBLE); }
+        Ui.add(card, r.view);
     }
 
     private void askOrSettings(String[] miss) {

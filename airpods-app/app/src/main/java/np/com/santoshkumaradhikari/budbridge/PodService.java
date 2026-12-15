@@ -46,10 +46,14 @@ public class PodService extends Service implements Hub.Listener {
     private Hub hub;
     private BluetoothAdapter adapter;
     private BluetoothLeScanner scanner;
-    private boolean scanning, scanFast;
+    private boolean scanning; private int scanMode = -1;
+    private final java.util.ArrayDeque<Long> scanStarts = new java.util.ArrayDeque<>();
+    private final java.util.HashMap<String, Boolean> oursCache = new java.util.HashMap<>();
+    private byte[] oursCacheKey;
+    private boolean screenOn = true;
     private final AapLink link = new AapLink();
     private Handler worker;
-    private String bestAddr; private int bestRssi = -200; private long bestAt;
+    private String bestAddr; private int bestRssi = -200; private long bestAt; private boolean bestOurs;
     private PhoneStateListener phoneListener;
     private String lastNotifText;
     private volatile boolean opening;
@@ -112,6 +116,8 @@ public class PodService extends Service implements Hub.Listener {
         if (!goForeground(text(hub.snapshot()))) { running = null; stopSelf(); return; }
         BluetoothManager bm = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
         adapter = bm != null ? bm.getAdapter() : null;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        screenOn = pm == null || pm.isInteractive();
         IntentFilter f = new IntentFilter();
         f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
@@ -119,6 +125,8 @@ public class PodService extends Service implements Hub.Listener {
         f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
         f.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
         f.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
         // Only system broadcasts; nothing other apps can send us.
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(rx, f);
@@ -152,8 +160,21 @@ public class PodService extends Service implements Hub.Listener {
         if (!adapter.isEnabled()) { scanStatus = "Bluetooth is off"; stopScan(); return; }
         if (!Perms.canScan(this)) { scanStatus = Build.VERSION.SDK_INT >= 31 ? "Needs the Nearby devices permission" : "Needs the Location permission"; stopScan(); return; }
         if (Build.VERSION.SDK_INT < 31 && !locationOn()) { scanStatus = "Turn on Location: Android 10-11 need it to scan for Bluetooth"; stopScan(); return; }
-        boolean fast = uiVisible;
-        if (scanning && fast == scanFast) return;
+        // Screen on: listen all the time so the pop-up appears within about a second of opening
+        // the case (the search is done by the Bluetooth chip, which only wakes us for earbud
+        // adverts). Screen off: listen part of the time to save battery.
+        boolean fastPopup = hub.prefs.getBoolean("fast_popup", true);
+        int mode = uiVisible || (screenOn && fastPopup) ? ScanSettings.SCAN_MODE_LOW_LATENCY
+                : screenOn || fastPopup ? ScanSettings.SCAN_MODE_BALANCED : ScanSettings.SCAN_MODE_LOW_POWER;
+        if (scanning && mode == scanMode) return;
+        // Android silently ignores a 6th scan start within 30 seconds; never hit that limit.
+        long now = android.os.SystemClock.elapsedRealtime();
+        while (!scanStarts.isEmpty() && now - scanStarts.peekFirst() > 30_000) scanStarts.removeFirst();
+        if (scanStarts.size() >= 4) {
+            worker.removeCallbacks(restartScan);
+            worker.postDelayed(restartScan, 30_000 - (now - scanStarts.peekFirst()) + 500);
+            return;
+        }
         stopScan();
         scanner = adapter.getBluetoothLeScanner();
         if (scanner == null) { scanStatus = "Scanner unavailable"; return; }
@@ -161,16 +182,19 @@ public class PodService extends Service implements Hub.Listener {
                 .setManufacturerData(Proximity.APPLE, new byte[]{Proximity.TYPE_PROXIMITY, Proximity.LEN}, new byte[]{(byte) 0xFF, (byte) 0xFF})
                 .build();
         ScanSettings settings = new ScanSettings.Builder()
-                .setScanMode(fast ? ScanSettings.SCAN_MODE_LOW_LATENCY : ScanSettings.SCAN_MODE_LOW_POWER)
+                .setScanMode(mode)
                 .build();
         try {
             scanner.startScan(Collections.singletonList(filter), settings, scanCb);
-            scanning = true; scanFast = fast;
-            scanStatus = fast ? "Scanning (fast)" : "Scanning (battery saver)";
+            scanning = true; scanMode = mode;
+            scanStarts.addLast(now);
+            scanStatus = mode == ScanSettings.SCAN_MODE_LOW_LATENCY ? "Scanning (fast)" : mode == ScanSettings.SCAN_MODE_BALANCED ? "Scanning (balanced)" : "Scanning (battery saver)";
         } catch (Exception e) {
             scanStatus = "Scan failed: " + e.getMessage();
         }
     }
+
+    private final Runnable restartScan = () -> new Handler(android.os.Looper.getMainLooper()).post(this::startScan);
 
     private boolean locationOn() {
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -197,15 +221,33 @@ public class PodService extends Service implements Hub.Listener {
         long now = System.currentTimeMillis();
         PodState s = Proximity.parse(data, r.getRssi(), now);
         if (s == null) return;
-        int min = hub.prefs.getInt("min_rssi", -75);
-        if (r.getRssi() < min) return;
-        // Many people nearby may own earbuds; follow the strongest signal, switching only when
-        // the current one has been quiet for a few seconds.
         String addr = r.getDevice().getAddress();
-        if (bestAddr == null || addr.equals(bestAddr) || r.getRssi() > bestRssi + 8 || now - bestAt > 5000) {
-            bestAddr = addr; bestRssi = r.getRssi(); bestAt = now;
+        s.ours = isOurs(addr);
+        int min = hub.prefs.getInt("min_rssi", -75);
+        if (r.getRssi() < (s.ours ? -95 : min)) return;
+        // Many people nearby may own earbuds. Our own (recognised by their key) always win;
+        // otherwise follow the strongest signal, switching only when the current one has gone
+        // quiet for a few seconds.
+        boolean bestFresh = now - bestAt <= 5000;
+        if (bestOurs && bestFresh && !s.ours) return;
+        if (s.ours || bestAddr == null || addr.equals(bestAddr) || r.getRssi() > bestRssi + 8 || !bestFresh) {
+            bestAddr = addr; bestRssi = r.getRssi(); bestAt = now; bestOurs = s.ours;
             hub.onBle(s);
         }
+    }
+
+    /** True if this address was made with our earbuds' key (known once the control channel worked). */
+    private boolean isOurs(String addr) {
+        byte[] irk = hub.irk();
+        if (irk == null) return false;
+        if (irk != oursCacheKey) { oursCache.clear(); oursCacheKey = irk; }
+        Boolean v = oursCache.get(addr);
+        if (v == null) {
+            v = Rpa.matches(addr, irk);
+            if (oursCache.size() > 500) oursCache.clear();
+            oursCache.put(addr, v);
+        }
+        return v;
     }
 
     // ------------------------------------------------------------------ classic connection + AAP
@@ -313,6 +355,8 @@ public class PodService extends Service implements Hub.Listener {
                     refresh();
                     break;
                 case LocationManager.PROVIDERS_CHANGED_ACTION: refresh(); break;
+                case Intent.ACTION_SCREEN_ON: screenOn = true; startScan(); break;
+                case Intent.ACTION_SCREEN_OFF: screenOn = false; startScan(); break;
             }
         }
     };
