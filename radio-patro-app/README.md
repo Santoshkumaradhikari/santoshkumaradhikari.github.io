@@ -1,12 +1,17 @@
 # Radio Patro (Nepal Radio & Patro) Android app — source
 
-Version 1.5.3 (build 14). Opens directly. The previous app PIN preferences are cleared on upgrade. The app shows https://santoshkumaradhikari.com.np/app/ (Radio and Patro tabs)
+Version 1.5.4 (build 15). Opens directly. The previous app PIN preferences are cleared on upgrade. The app shows https://santoshkumaradhikari.com.np/app/ (Radio and Patro tabs)
 and adds native parts the website cannot do on its own:
 
 - `RadioService` – plays the radio in the background (screen off or locked) with a notification,
   lock-screen and headset controls, call handling, backup links and a sleep timer.
 - `Widgets` + `WToday`, `WStrip`, `WMonth`, `WEvents`, `WRadio` – five home-screen widgets.
-- `DateNotify` – today's Nepali date in the notification bar, refreshed at midnight.
+- `DateNotify` – today's Nepali date in the notification bar, refreshed at midnight: a custom layout (`res-notify/`,
+  copied into `res/` before `apktool b`) with a calendar tile, the tithi, this week, days left in the month and the next festivals.
+  The code looks views up by name (`Res.id`), since the Apktool build has no `R` class. Custom views (layouts in
+  `res-notify/`): collapsed shows a calendar tile, weekday, BS date, tithi and AD date (today's festival in red);
+  expanded adds this week as a strip of days, days left in the month, today's festival or holiday and the next
+  festivals with days to go.
 - `Patro` – offline Bikram Sambat calendar for the widgets (`app/assets/patro.txt`, made by `gendata.js`
   from the website's `patro/data.js`: BS 2080–2095).
 - `OfflineStore` – makes the app work without internet. A copy of the app shell, the radio page and the whole
@@ -31,3 +36,12 @@ Java sources with JDK 17, SDK 35 and D8 min API 21. Keep only those listed class
 and their nested classes from build 13. Replace the app, radio and credits HTML
 and radio service worker in the offline assets. Version the downloaded web cache
 separately so existing installs immediately use the new embedded pages.
+
+## Build 15
+
+`DateNotify` is Java again (`src/`) with its layouts and drawables in `res-notify/`. Build: decode the 1.5.3 APK
+with Apktool 2.11.1, delete the smali of every class that is in `src/` (keep Station, Widgets, WBase, W*, Res),
+copy `res-notify/*` into `res/`, use this folder's AndroidManifest.xml and versions, `apktool b`. Compile `src/` with
+JDK 17 (`--release 8`) against android-35 and compile-only stubs for Station, Widgets and Res, then
+`d8 --release --min-api 21` the built classes.dex together with the new classes, put the merged classes.dex back,
+zipalign and sign with the nepalfm key (alias nepalfm).

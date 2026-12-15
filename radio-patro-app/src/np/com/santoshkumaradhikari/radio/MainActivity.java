@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.5.3";
+    public static final String VERSION = "1.5.4";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
