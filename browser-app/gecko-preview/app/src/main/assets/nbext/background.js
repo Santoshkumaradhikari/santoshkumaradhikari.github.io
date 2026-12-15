@@ -79,7 +79,7 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   let size = -1;
   const range = /\/(\d+)\s*$/.exec(header(d, "content-range"));
   if (range) size = +range[1]; else if (d.statusCode === 200 && header(d, "content-length")) size = +header(d, "content-length");
-  port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), url: d.url, mime: type, size: size, hls: playlist });
+  port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), frame: d.documentUrl || "", url: d.url, mime: type, size: size, hls: playlist });
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "object"] }, ["responseHeaders"]);
 browser.tabs.onRemoved.addListener(id => seen.delete(id));
 browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) seen.delete(d.tabId); },

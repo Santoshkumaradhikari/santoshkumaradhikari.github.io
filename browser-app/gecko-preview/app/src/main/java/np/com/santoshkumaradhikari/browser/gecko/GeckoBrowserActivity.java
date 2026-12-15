@@ -102,7 +102,11 @@ public final class GeckoBrowserActivity extends Activity {
     static final String[] NO_DOWNLOAD = {"youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com", "netflix.com", "primevideo.com",
             "amazon.com", "hotstar.com", "disneyplus.com", "jiocinema.com", "jiohotstar.com", "sonyliv.com", "zee5.com", "spotify.com",
             "tv.apple.com", "hulu.com", "max.com", "hbomax.com", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "twitter.com",
-            "x.com", "twitch.tv", "kick.com", "dailymotion.com", "vimeo.com", "soundcloud.com"};
+            "x.com", "twitch.tv", "kick.com", "dailymotion.com", "vimeo.com", "soundcloud.com",
+            // the same services' video servers, which also serve their players embedded in other sites
+            "vimeocdn.com", "fbcdn.net", "cdninstagram.com", "tiktokcdn.com", "tiktokcdn-us.com", "tiktokv.com", "ibytedtos.com",
+            "twimg.com", "dmcdn.net", "dmxleo.com", "ttvnw.net", "jtvnw.net", "nflxvideo.net", "nflximg.net", "sndcdn.com",
+            "scdn.co", "spotifycdn.com", "aiv-cdn.net", "media-amazon.com", "hotstarext.com"};
     static final String[] FIT = {"fit", "width", "height", "crop", "stretch", "zoom", "zoom2"};
     static final String[] FIT_NAME = {"Fit", "Width", "Height", "Crop", "Stretch", "Zoom 125%", "Zoom 150%"};
     static final String[] FIT_TIP = {"Fit: the whole picture, with black bars", "Fit width, preserve proportions", "Fit height, preserve proportions", "Crop: fills the screen, edges are cut",
@@ -204,6 +208,8 @@ public final class GeckoBrowserActivity extends Activity {
     private final java.util.Map<Integer, Tab> extTabs = new java.util.HashMap<>();
     private final java.util.Map<Integer, List<int[]>> earlyBlocks = new java.util.HashMap<>();
     private final java.util.Map<String, java.util.function.Consumer<Object>> waiting = new java.util.HashMap<>();
+    private final java.util.Map<String, WebExtension.Port> waitingPort = new java.util.HashMap<>();
+    private final java.security.SecureRandom callSalt = new java.security.SecureRandom();
     private long nextCall = 1;
     final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.ExecutorService segmentWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -267,7 +273,7 @@ public final class GeckoBrowserActivity extends Activity {
         installExtension();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
         // A recreated screen (state != null) has already opened its launch link.
-        String launch = state != null || getIntent() == null ? null : getIntent().getDataString();
+        String launch = state != null || getIntent() == null ? null : webLink(getIntent().getDataString());
         if (!restoreSession() || launch != null) newTab(launch, false);
         offerCrashReport();
         new Thread(() -> {
@@ -300,8 +306,18 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        String data = intent == null ? null : intent.getDataString();
+        String data = intent == null ? null : webLink(intent.getDataString());
         if (data != null) newTab(data, false);
+    }
+
+    /**
+     * Another app can start this screen by name with any address, which skips the manifest's http/https filter
+     * (file:, javascript:, about:, data: …). Only web addresses are opened from outside.
+     */
+    static String webLink(String data) {
+        if (data == null) return null;
+        String d = data.trim();
+        return d.matches("(?i)^https?://[^\\s]+") && d.length() <= 65536 ? d : null;
     }
 
     @Override protected void onStart() {
@@ -516,6 +532,16 @@ public final class GeckoBrowserActivity extends Activity {
                 if (u.startsWith("file:///android_asset/")) return false;
                 go(u);
                 return true;
+            }
+            /** The NB bridge is visible to every frame of this page: no web page or frame may load in it, only pictures. */
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (u.startsWith("file:///android_asset/")) return null;
+                String accept = r.getRequestHeaders() == null ? null : r.getRequestHeaders().get("Accept");
+                boolean picture = !r.isForMainFrame() && accept != null && accept.startsWith("image/")
+                        && (u.startsWith("https://") || u.startsWith("http://"));
+                return picture ? null : new android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null,
+                        new java.io.ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView v, String u) {
                 panelReady = true;
@@ -1528,6 +1554,7 @@ public final class GeckoBrowserActivity extends Activity {
         }
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
         toast("Downloading " + name);
+        DownloadService.begin(this);
         new Thread(() -> {
             Uri dest = null;
             try {
@@ -1559,13 +1586,14 @@ public final class GeckoBrowserActivity extends Activity {
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
                 DownloadStore.finish(this, entry);
                 ui.post(() -> toast(entry.cancel ? "Download cancelled" : "Download failed"));
-            }
+            } finally { new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> DownloadService.end(getApplicationContext())); }
         }, "gecko-download").start();
     }
 
     private void legacyDownload(InputStream body, String name, String type, long total) {
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
         toast("Downloading " + name);
+        DownloadService.begin(this);
         new Thread(() -> {
             java.io.File file = null;
             boolean written = false;
@@ -1601,7 +1629,7 @@ public final class GeckoBrowserActivity extends Activity {
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
                 DownloadStore.finish(this, entry);
                 ui.post(() -> toast(entry.cancel ? "Download cancelled" : "Download failed"));
-            }
+            } finally { new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> DownloadService.end(getApplicationContext())); }
         }, "gecko-download").start();
     }
 
@@ -2355,6 +2383,9 @@ public final class GeckoBrowserActivity extends Activity {
             if (t == null || t.priv || t.home || !HlsStream.web(u) || u.length() > 8192) return;
             String page = host(m.optString("page"));
             if (page == null || t.host == null || !SiteDomains.canonical(page).equals(SiteDomains.canonical(t.host))) return;
+            String frame = host(m.optString("frame"));
+            if (frame != null && noDownloadSite(frame)) return;            // a no-download site's player embedded here
+            if (noDownloadSite(Uri.parse(u).getHost())) return;
             if (t.found.containsKey(u)) return;
             if (t.found.size() >= 16) t.found.remove(t.found.keySet().iterator().next());
             t.found.put(u, new Found(u, m.optString("mime"), m.optLong("size", -1), m.optBoolean("hls")));
@@ -2421,7 +2452,10 @@ public final class GeckoBrowserActivity extends Activity {
                 onMedia(t, m.optString("s"), m.optString("title"));
                 break;
             case "reply": {
-                java.util.function.Consumer<Object> cb = waiting.remove(m.optString("id"));
+                String rid = m.optString("id");
+                if (waitingPort.get(rid) != p) return;                 // not this tab's call
+                waitingPort.remove(rid);
+                java.util.function.Consumer<Object> cb = waiting.remove(rid);
                 Object v = m.opt("value");
                 if (cb != null) cb.accept(v == JSONObject.NULL ? null : v);
                 break;
@@ -2433,13 +2467,15 @@ public final class GeckoBrowserActivity extends Activity {
     /** Sends one request to a tab's page; the answer (or null after the time limit) goes to cb on the UI thread. */
     private void call(Tab t, JSONObject msg, java.util.function.Consumer<Object> cb, long timeoutMs) {
         if (t == null || t.port == null || t.home) { if (cb != null) cb.accept(null); return; }
-        String id = "c" + (nextCall++);
+        // Unguessable and bound to this tab's page: a site cannot answer a call meant for itself or another tab.
+        String id = "c" + (nextCall++) + "-" + Long.toHexString(callSalt.nextLong());
         try { msg.put("id", id); } catch (Exception ignored) { }
         if (cb != null) {
             waiting.put(id, cb);
-            ui.postDelayed(() -> { java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }, timeoutMs);
+            waitingPort.put(id, t.port);
+            ui.postDelayed(() -> { waitingPort.remove(id); java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }, timeoutMs);
         }
-        try { t.port.postMessage(msg); } catch (Throwable e) { java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }
+        try { t.port.postMessage(msg); } catch (Throwable e) { waitingPort.remove(id); java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }
     }
 
     /** window.__nbMedia.method(args) in the page (what the release runs with evaluateJavascript). */

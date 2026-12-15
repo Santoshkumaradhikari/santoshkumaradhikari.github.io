@@ -17,8 +17,9 @@ import java.util.List;
  */
 final class DownloadStore {
     static final class Entry {
-        long id, done, total, when;
-        int state = DownloadManager.STATUS_RUNNING;
+        long id, when;
+        volatile long done, total;          // written by the download thread, read by the Downloads screen
+        volatile int state = DownloadManager.STATUS_RUNNING;
         String title = "download", type = "", uri = "", error = "";
         volatile boolean cancel;
 

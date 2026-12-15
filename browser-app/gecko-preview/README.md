@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.5
+# Nepal Browser — GeckoView preview 0.3.6
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,23 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Security audit fixes (0.3.6)
+
+- **Sites could answer the app's own requests.** The page script world is shared with the site, and the content
+  script passed on any "reply" from it under any number; the app matched answers by a predictable, app-wide number
+  (c1, c2 …) without checking which tab answered. Now the content script forwards page answers only for calls it
+  sent to the page, once each, and every call has an unguessable number bound to the tab it went to.
+- **Other apps could open any address.** Starting the browser by name skips the manifest's http/https filter, so
+  `file:`, `javascript:`, `about:` and `data:` addresses were opened. Links from other apps are now web only.
+- **The menu page's bridge** is visible to every frame on that page; it now refuses to load any web page or frame
+  (pictures still load, for the long-press preview).
+- **No-download sites through their video servers.** A Vimeo, Facebook, Instagram, TikTok, X, Dailymotion, Twitch,
+  Netflix or Spotify player embedded in another site loaded from CDN domains that were not on the list; those are
+  added, and videos loaded inside an embedded no-download player are skipped.
+- **Long downloads were cut off** when you switched away (the app had no foreground service while saving); a
+  "Saving downloads" notification now keeps it running until the last download ends.
+- Download progress fields are now safe to read while the download thread writes them.
 
 ## Video downloads and the pop-up switch (0.3.5)
 

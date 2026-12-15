@@ -11,6 +11,10 @@
 
   const post = m => { try { port.postMessage(m); } catch (e) { } };
   const reply = (id, value) => post({ type: "reply", id: id, value: value === undefined ? null : value });
+  // The page world (where page.js and media.js run) is shared with the site's own scripts, so anything it sends may
+  // come from the site. It may answer only the calls the app sent there ("page"), once each; the answers to exec,
+  // css and save come from this isolated script alone.
+  const toPage = new Set();
 
   post({ type: "hello", doc: doc, url: location.href });
   browser.runtime.sendMessage({ type: "hello" }).then(r => { if (r) post({ type: "tab", doc: doc, tabId: r.tabId }); }, () => { });
@@ -22,13 +26,15 @@
     try { m = JSON.parse(e.detail); } catch (x) { return; }
     if (!m || !Array.isArray(m.data)) return;
     if (m.type === "media") post({ type: "media", doc: doc, s: String(m.data[0]).slice(0, 100), title: String(m.data[1] || "").slice(0, 256) });
-    else if (m.type === "reply") reply(m.data[0], m.data[1]);
+    else if (m.type === "reply") { const id = String(m.data[0]); if (toPage.delete(id)) reply(id, m.data[1]); }
     else if (m.type === "ready") post({ type: "ready", doc: doc });
   }, true);
 
   port.onMessage.addListener(m => {
     if (!m || typeof m.op !== "string") return;
     if (m.op === "page") {
+      if (toPage.size > 500) toPage.clear();
+      toPage.add(String(m.id));
       window.dispatchEvent(new CustomEvent("nb-down", { detail: JSON.stringify({ id: m.id, method: m.method, args: m.args || [] }) }));
       return;
     }
