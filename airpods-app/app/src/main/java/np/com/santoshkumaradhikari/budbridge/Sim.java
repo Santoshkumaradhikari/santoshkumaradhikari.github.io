@@ -30,7 +30,9 @@ public final class Sim implements Hub.Channel {
     boolean lidOpen, lIn = true, rIn = true, lEar, rEar, caseCharging;
     int l = 100, r = 100, c = 72;
     int mode = Aap.MODE_ANC, adaptive = 50, holdL = Aap.HOLD_NOISE, holdR = Aap.HOLD_NOISE, cycle = Aap.CYCLE_ANC | Aap.CYCLE_TRANSPARENCY;
-    boolean ca = true;
+    boolean ca = true, offAllowed = false;
+    /** Test: the earbuds ignore the next setting (as real ones do when no bud is worn). */
+    public int refuse;
     String name = "My earbuds";
 
     public Sim(Hub hub) { this.hub = hub; }
@@ -58,13 +60,19 @@ public final class Sim implements Hub.Channel {
         hub.setConnectedDevice("00:00:5E:00:53:01", name);
         h.postDelayed(() -> {
             hub.onAapPacket(info());
-            push(Aap.control(Aap.C_LISTENING_MODE, mode));
-            push(Aap.control(Aap.C_CONVO, ca ? 1 : 2));
-            push(Aap.control(Aap.C_ADAPTIVE_LEVEL, adaptive));
-            push(Aap.control(Aap.C_HOLD_MODE, holdR, holdL));
-            push(Aap.control(Aap.C_CYCLE, cycle));
+            dumpSettings();
             battery();
         }, 300);
+    }
+
+    /** What earbuds send after "request notifications": every current setting. */
+    private void dumpSettings() {
+        push(Aap.control(Aap.C_LISTENING_MODE, mode));
+        push(Aap.control(Aap.C_ALLOW_OFF, offAllowed ? 1 : 2));
+        push(Aap.control(Aap.C_CONVO, ca ? 1 : 2));
+        push(Aap.control(Aap.C_ADAPTIVE_LEVEL, adaptive));
+        push(Aap.control(Aap.C_HOLD_MODE, holdR, holdL));
+        push(Aap.control(Aap.C_CYCLE, cycle));
     }
 
     private byte[] info() {
@@ -161,9 +169,15 @@ public final class Sim implements Hub.Channel {
     /** The "earbuds" answer every setting with the same packet, as the real ones do. */
     @Override public boolean send(byte[] p) {
         int op = Aap.opcode(p);
+        if (op == Aap.OP_NOTIFY) { h.post(this::dumpSettings); return true; }
         if (op == Aap.OP_CONTROL) {
             int id = p[6] & 0xFF;
-            if (id == Aap.C_LISTENING_MODE) mode = p[7];
+            if (refuse > 0 && id != Aap.C_ALLOW_OFF) { refuse--; hub.reactions().note("Simulated earbuds ignored setting 0x" + Integer.toHexString(id)); return true; }
+            if (id == Aap.C_ALLOW_OFF) offAllowed = p[7] == 1;
+            if (id == Aap.C_LISTENING_MODE) {
+                if (p[7] == Aap.MODE_OFF && !offAllowed) { hub.reactions().note("Simulated earbuds refused Off (not allowed yet)"); return true; }
+                mode = p[7];
+            }
             if (id == Aap.C_CONVO) ca = p[7] == 1;
             if (id == Aap.C_ADAPTIVE_LEVEL) adaptive = p[7] & 0xFF;
             if (id == Aap.C_HOLD_MODE) { holdR = p[7]; holdL = p[8]; }

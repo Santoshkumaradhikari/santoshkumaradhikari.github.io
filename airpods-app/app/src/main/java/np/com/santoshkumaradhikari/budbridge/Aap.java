@@ -12,6 +12,8 @@ import java.util.List;
  */
 public final class Aap {
     public static final int PSM = 0x1001;
+    /** Every control packet is 11 bytes: header 4, opcode 2, id 1, data 4. */
+    public static final int CONTROL_LEN = 11;
     public static final String SERVICE_UUID = "74ec2172-0bad-4d01-8f77-997b2be0722a";
 
     // Listening modes (control 0x0D)

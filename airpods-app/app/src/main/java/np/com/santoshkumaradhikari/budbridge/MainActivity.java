@@ -123,6 +123,11 @@ public class MainActivity extends Activity implements Hub.Listener {
             case "putback": sim.putBack(); break;
             case "tone": TestPlayer.start(this); break;
             case "tone_off": TestPlayer.stop(); break;
+            case "refuse": sim.refuse = 2; break;
+            case "mode_off": hub.setListeningMode(Aap.MODE_OFF); break;
+            case "mode_anc": hub.setListeningMode(Aap.MODE_ANC); break;
+            case "mode_transparency": hub.setListeningMode(Aap.MODE_TRANSPARENCY); break;
+            case "mode_adaptive": hub.setListeningMode(Aap.MODE_ADAPTIVE); break;
             default: break;
         }
         String ble = i.getStringExtra("inject_ble"), aap = i.getStringExtra("inject_aap");
@@ -397,7 +402,10 @@ public class MainActivity extends Activity implements Hub.Listener {
             int sel = -1;
             for (int i = 0; i < modes.length; i++) if (modes[i] == s.listeningMode) sel = i;
             noise.select(ch ? sel : -1);
-            noiseFoot.setText(ch ? (anc ? "Press and hold a stem to switch modes on the earbuds too." : "This model has no noise control.")
+            noiseFoot.setText(ch ? (!anc ? "This model has no noise control."
+                    : hub.isPending(Aap.C_LISTENING_MODE) ? "Switching…"
+                    : !s.isWorn() && !s.model.has(Models.SINGLE) ? "Put at least one earbud in your ear to change noise control, as on iPhone."
+                    : "Press and hold a stem to switch modes on the earbuds too.")
                     : "Needs the control channel. Tap Connection above to see if this phone allows it.");
             Ui.enable(caRow, ch && (s.model.has(Models.CONVO) || !known));
             ca.set(s.caEnabled == 1);
@@ -750,6 +758,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             addAct(a, "Stop speaking", () -> sim.speak(false));
             addAct(a, "Nod", sim::nod);
             addAct(a, "Shake head", sim::shake);
+            addAct(a, "Earbuds ignore the next 2 settings", () -> sim.refuse = 2);
             l.addView(a);
 
             l.addView(Ui.header(MainActivity.this, "What happened"));

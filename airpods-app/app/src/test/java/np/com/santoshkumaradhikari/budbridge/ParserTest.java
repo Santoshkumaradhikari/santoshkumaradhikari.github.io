@@ -157,4 +157,20 @@ public class ParserTest {
         assertNotNull(e);
         assertEquals(-1, s.left); // incomplete entry not used
     }
+
+    @Test public void noiseControlPacketsMatchLibrePods() {
+        // header 04 00 04 00, opcode 09 00, id, 4 data bytes = 11 bytes
+        assertEquals("04 00 04 00 09 00 0D 01 00 00 00", Aap.toHex(Aap.listeningMode(Aap.MODE_OFF)));
+        assertEquals("04 00 04 00 09 00 0D 02 00 00 00", Aap.toHex(Aap.listeningMode(Aap.MODE_ANC)));
+        assertEquals("04 00 04 00 09 00 0D 03 00 00 00", Aap.toHex(Aap.listeningMode(Aap.MODE_TRANSPARENCY)));
+        assertEquals("04 00 04 00 09 00 0D 04 00 00 00", Aap.toHex(Aap.listeningMode(Aap.MODE_ADAPTIVE)));
+        assertEquals("04 00 04 00 09 00 34 01 00 00 00", Aap.toHex(Aap.allowOff(true)));
+        assertEquals(Aap.CONTROL_LEN, Aap.listeningMode(Aap.MODE_ANC).length);
+        assertEquals("00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00", Aap.toHex(Aap.handshake()));
+        assertEquals("04 00 04 00 4D 00 D7 00 00 00 00 00 00 00", Aap.toHex(Aap.featureFlags()));
+        assertEquals("04 00 04 00 0F 00 FF FF FF FF", Aap.toHex(Aap.requestNotifications()));
+        PodState s = new PodState();
+        Aap.apply(Aap.hex("04 00 04 00 09 00 0D 03 00 00 00"), s);
+        assertEquals(Aap.MODE_TRANSPARENCY, s.listeningMode);
+    }
 }

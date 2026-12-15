@@ -6,6 +6,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Holds the live state, merges BLE and AAP data, and sends commands. One per process. */
@@ -33,6 +35,13 @@ public final class Hub {
     public volatile String channelRoute = null;
     public volatile boolean simulated;
     private int pendingEar = -1;
+
+    // ---- control-channel commands: sent off the UI thread, confirmed by the earbuds' echo
+    private final Handler sender;
+    private final Map<Integer, Integer> pendingToken = new HashMap<>();   // control id -> latest request
+    private final Map<Integer, int[]> confirmed = new HashMap<>();        // control id -> last values the earbuds reported
+    private int tokens;
+    static final long CONFIRM_MS = 1200, GIVE_UP_MS = 3000;
     private boolean notifyQueued;
     private long lastNotify;
 
@@ -40,6 +49,9 @@ public final class Hub {
         this.app = app;
         this.prefs = app.getSharedPreferences("budbridge", Context.MODE_PRIVATE);
         this.reactions = new Reactions(this);
+        android.os.HandlerThread t = new android.os.HandlerThread("aap-send");
+        t.start();
+        this.sender = new Handler(t.getLooper());
         restoreRemembered();
     }
 
@@ -93,6 +105,12 @@ public final class Hub {
     }
 
     public void onAapPacket(byte[] p) {
+        // Several control settings can arrive in one read (for example right after connecting).
+        if (Aap.opcode(p) == Aap.OP_CONTROL && p.length > Aap.CONTROL_LEN + 5 && Aap.opcode(java.util.Arrays.copyOfRange(p, Aap.CONTROL_LEN, p.length)) >= 0) {
+            onAapPacket(java.util.Arrays.copyOfRange(p, 0, Aap.CONTROL_LEN));
+            onAapPacket(java.util.Arrays.copyOfRange(p, Aap.CONTROL_LEN, p.length));
+            return;
+        }
         PodState before, after;
         Aap.Event e;
         synchronized (this) {
@@ -105,6 +123,10 @@ public final class Hub {
             state.source = simulated ? PodState.Source.SIMULATED : PodState.Source.AAP;
             state.lastSeen = System.currentTimeMillis();
             if (e.info) state.model = Models.byModelNumber(state.modelNumber, state.model);
+            if (e.control && p.length >= 9) {
+                confirmed.put(e.controlId, new int[]{p[7] & 0xFF, p[8] & 0xFF});
+                pendingToken.remove(e.controlId); // the earbuds answered: their value is the truth
+            }
             after = state.clone();
         }
         remember(after);
@@ -115,16 +137,22 @@ public final class Hub {
     public void setChannel(Channel c, String route) {
         channel = c;
         channelRoute = route;
-        synchronized (this) { state.aapConnected = c != null; }
+        synchronized (this) { state.aapConnected = c != null; pendingToken.clear(); confirmed.clear(); }
         if (c != null) {
             channelStatus = "Connected (" + route + ")";
-            reapplySaved();
+            // Earbuds sometimes ignore the first greeting (LibrePods repeats it too). Say hello
+            // again, then restore saved settings once they have sent their current ones, and ask
+            // for a full refresh a little later.
+            sender.postDelayed(() -> { if (channel == c) { c.send(Aap.handshake()); c.send(Aap.featureFlags()); c.send(Aap.requestNotifications()); } }, 400);
+            sender.postDelayed(() -> { if (channel == c) reapplySaved(); }, 1400);
+            sender.postDelayed(() -> { if (channel == c) c.send(Aap.requestNotifications()); }, 5000);
         }
         notifyListeners();
     }
 
     public void channelFailed(String why) {
         channel = null;
+        synchronized (this) { pendingToken.clear(); }
         channelStatus = why;
         synchronized (this) { state.aapConnected = false; state.exactBattery = false; }
         main.post(reactions::channelLost);
@@ -140,7 +168,7 @@ public final class Hub {
     }
 
     public void clear() {
-        synchronized (this) { state = new PodState(); }
+        synchronized (this) { state = new PodState(); pendingToken.clear(); confirmed.clear(); }
         channel = null;
         main.post(reactions::channelLost);
         notifyListeners();
@@ -148,61 +176,115 @@ public final class Hub {
 
     // ---------------------------------------------------------------- commands
 
+    /** Queues a packet for the earbuds. Writing never happens on the UI thread. */
     public boolean send(byte[] p) {
         Channel c = channel;
-        return c != null && c.send(p);
+        if (c == null) return false;
+        sender.post(() -> { if (channel == c) c.send(p); });
+        return true;
     }
 
     public boolean setListeningMode(int mode) {
-        if (mode == Aap.MODE_OFF && snapshot().offAllowed != 1) send(Aap.allowOff(true));
-        return optimistic(Aap.listeningMode(mode), s -> s.listeningMode = mode);
+        if (mode < Aap.MODE_OFF || mode > Aap.MODE_ADAPTIVE) return false;
+        if (channel == null) return false;
+        if (mode == Aap.MODE_OFF && snapshot().offAllowed != 1) {
+            // "Off" is refused unless the earbuds allow it; allow it first and give them a moment.
+            confirmedSend(Aap.C_ALLOW_OFF, Aap.allowOff(true), s -> s.offAllowed = 1, 0);
+            return confirmedSend(Aap.C_LISTENING_MODE, Aap.listeningMode(mode), s -> s.listeningMode = mode, 150);
+        }
+        return confirmedSend(Aap.C_LISTENING_MODE, Aap.listeningMode(mode), s -> s.listeningMode = mode, 0);
     }
 
     public boolean setConversationalAwareness(boolean on) {
+        if (channel == null) return false;
         if (!on) main.post(reactions::restoreVolume);
-        return optimistic(Aap.conversationalAwareness(on), s -> s.caEnabled = on ? 1 : 0);
+        return confirmedSend(Aap.C_CONVO, Aap.conversationalAwareness(on), s -> s.caEnabled = on ? 1 : 0, 0);
     }
 
     public boolean setAdaptiveLevel(int level) {
-        return optimistic(Aap.adaptiveLevel(level), s -> s.adaptiveLevel = level);
+        int v = Math.max(0, Math.min(100, level));
+        return confirmedSend(Aap.C_ADAPTIVE_LEVEL, Aap.adaptiveLevel(v), s -> s.adaptiveLevel = v, 0);
     }
 
     public boolean setHold(boolean left, int action) {
         PodState s0 = snapshot();
         int l = left ? action : (s0.holdLeft > 0 ? s0.holdLeft : Aap.HOLD_NOISE);
         int r = left ? (s0.holdRight > 0 ? s0.holdRight : Aap.HOLD_NOISE) : action;
+        if (!confirmedSend(Aap.C_HOLD_MODE, Aap.holdMode(r, l), s -> { s.holdLeft = l; s.holdRight = r; }, 0)) return false;
         prefs.edit().putInt("hold_l", l).putInt("hold_r", r).apply();
-        return optimistic(Aap.holdMode(r, l), s -> { s.holdLeft = l; s.holdRight = r; });
+        return true;
     }
 
     public boolean setCycle(int mask) {
+        if (Integer.bitCount(mask & 0x0F) < 2) return false;
+        if ((mask & Aap.CYCLE_OFF) != 0 && snapshot().offAllowed != 1)
+            confirmedSend(Aap.C_ALLOW_OFF, Aap.allowOff(true), s -> s.offAllowed = 1, 0);
+        if (!confirmedSend(Aap.C_CYCLE, Aap.cycleModes(mask), s -> s.cycleMask = mask, 100)) return false;
         prefs.edit().putInt("cycle", mask).apply();
-        boolean ok = optimistic(Aap.cycleModes(mask), s -> s.cycleMask = mask);
-        if ((mask & Aap.CYCLE_OFF) != 0) send(Aap.allowOff(true));
-        return ok;
+        return true;
     }
 
     public boolean rename(String name) {
         if (name == null || name.trim().isEmpty() || name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 127) return false;
+        if (!send(Aap.rename(name))) return false;
         prefs.edit().putString("last_name", name).apply();
-        return optimistic(Aap.rename(name), s -> s.name = name);
-    }
-
-    interface Edit { void apply(PodState s); }
-
-    /** Sends, and updates the UI right away; the earbuds' echo confirms or corrects it. */
-    private boolean optimistic(byte[] packet, Edit edit) {
-        if (!send(packet)) return false;
-        synchronized (this) { edit.apply(state); }
+        synchronized (this) { state.name = name; }
         notifyListeners();
         return true;
     }
 
+    interface Edit { void apply(PodState s); }
+
+    /**
+     * Shows the new value at once, then makes sure it is true: the earbuds echo every setting they
+     * accept. No echo within {@link #CONFIRM_MS}: send it once more and ask for all settings.
+     * Still nothing by {@link #GIVE_UP_MS}: go back to the last value the earbuds reported, so the
+     * screen never shows a mode the earbuds are not in.
+     */
+    private boolean confirmedSend(int id, byte[] packet, Edit edit, long delay) {
+        Channel c = channel;
+        if (c == null) return false;
+        final int token;
+        synchronized (this) { token = ++tokens; pendingToken.put(id, token); edit.apply(state); }
+        notifyListeners();
+        sender.postDelayed(() -> { if (channel == c) c.send(packet); }, delay);
+        sender.postDelayed(() -> {
+            if (channel != c || !isPending(id, token)) return;
+            c.send(packet);
+            c.send(Aap.requestNotifications());
+        }, delay + CONFIRM_MS);
+        sender.postDelayed(() -> {
+            if (channel != c || !isPending(id, token)) return;
+            int[] v;
+            synchronized (this) {
+                pendingToken.remove(id);
+                v = confirmed.get(id);
+                if (v != null) Aap.apply(Aap.control(id, v[0], v[1]), state);
+            }
+            reactions.note("Earbuds did not confirm setting 0x" + Integer.toHexString(id) + (v != null ? "; showing their real value" : ""));
+            main.post(() -> android.widget.Toast.makeText(app, "The earbuds didn't accept that change. Put at least one in your ear and try again.", android.widget.Toast.LENGTH_SHORT).show());
+            notifyListeners();
+        }, delay + GIVE_UP_MS);
+        return true;
+    }
+
+    private synchronized boolean isPending(int id, int token) {
+        Integer t = pendingToken.get(id);
+        return t != null && t == token;
+    }
+
+    /** True while a change of this setting waits for the earbuds' answer (the UI may show it). */
+    public synchronized boolean isPending(int id) { return pendingToken.containsKey(id); }
+
     /** The earbuds forget press-and-hold settings made by non-Apple hosts; send ours again. */
     private void reapplySaved() {
         int l = prefs.getInt("hold_l", -1), r = prefs.getInt("hold_r", -1), cyc = prefs.getInt("cycle", -1);
-        if (l > 0 && r > 0) send(Aap.holdMode(r, l));
-        if (cyc > 0) send(Aap.cycleModes(cyc));
+        PodState s = snapshot();
+        if (l > 0 && r > 0 && (s.holdLeft != l || s.holdRight != r)) send(Aap.holdMode(r, l));
+        if (cyc > 0 && s.cycleMask != cyc) {
+            if ((cyc & Aap.CYCLE_OFF) != 0 && s.offAllowed != 1) send(Aap.allowOff(true));
+            send(Aap.cycleModes(cyc));
+        }
     }
 
     private void remember(PodState s) {
