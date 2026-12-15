@@ -60,10 +60,14 @@ public final class Notif {
 
     /** Small ring gauge with the level in the middle, drawn for the notification. */
     static Bitmap ring(Context c, BatteryReader.Snap s) {
+        return ring(c, s, (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    /** As above; night = draw for a dark background (white text, light track). */
+    static Bitmap ring(Context c, BatteryReader.Snap s, boolean night) {
         int px = Math.round(60 * c.getResources().getDisplayMetrics().density);
         Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(b);
-        boolean night = (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         float sw = px * 0.10f, r = px / 2f - sw / 2f - 1;
         android.graphics.RectF o = new android.graphics.RectF(px / 2f - r, px / 2f - r, px / 2f + r, px / 2f + r);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

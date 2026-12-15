@@ -66,7 +66,7 @@ public final class Views {
             } else {
                 p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeWidth(stroke);
                 p.setShader(null); p.setColor(track); c.drawArc(o, 135, 270, false, p);
-                if (level > 0) { p.setShader(g); c.drawArc(o, 135, 270f * level / 100, false, p); p.setShader(null); }
+                if (level > 0) { p.setColor(0xFFFFFFFF); p.setShader(g); c.drawArc(o, 135, 270f * level / 100, false, p); p.setShader(null); }
             }
             if (marker > 0 && marker < 100) {
                 double a = Math.toRadians(135 + 270.0 * marker / 100);

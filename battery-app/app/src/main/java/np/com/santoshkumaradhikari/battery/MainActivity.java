@@ -1056,14 +1056,28 @@ public final class MainActivity extends Activity {
 
     void widgets() {
         LinearLayout c = card("Home-screen widgets");
+        note(c, "Five live widgets. Each preview below uses your phone's real numbers right now.");
         AppWidgetManager am = getSystemService(AppWidgetManager.class);
         boolean pin = am != null && am.isRequestPinAppWidgetSupported();
-        String[][] w = {{"Small", "Level and state, 1×1"}, {"Stat", "Level, current and temperature"}, {"Detail", "Level bar, time left, health"}};
-        Class<?>[] cls = {Widgets.Small.class, Widgets.Stat.class, Widgets.Detail.class};
+        String[][] w = {{"Battery ring", "Colour gauge with time to full or time left · 2×2"},
+                {"Live strip", "Level, current, watts, temperature and time · 4×1"},
+                {"Dashboard", "Ring, level bar and six live tiles · 4×2"},
+                {"Battery health", "Health %, measured vs design capacity, cycles · 2×2"},
+                {"24-hour history", "Level chart coloured by charging, screen on and off · 4×2"}};
+        Class<?>[] cls = Widgets.ALL;
+        int[][] size = {{170, 170}, {-1, 84}, {-1, 210}, {170, 170}, {-1, 200}}; // preview size in dp, -1 = full width
         for (int i = 0; i < w.length; i++) {
-            row(c, w[i][0], w[i][1]);
+            LinearLayout wc = card(w[i][0]);
+            note(wc, w[i][1]);
+            try {
+                int wd = size[i][0] > 0 ? size[i][0] : (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - 80;
+                View pv = Widgets.view(this, snap(), i, wd, size[i][1]).apply(this, wc);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size[i][0] > 0 ? dp(size[i][0]) : -1, dp(size[i][1]));
+                lp.gravity = Gravity.CENTER_HORIZONTAL; lp.topMargin = dp(6); lp.bottomMargin = dp(6);
+                wc.addView(pv, lp);
+            } catch (RuntimeException e) { note(wc, "Preview not available: " + e.getMessage()); }
             final Class<?> k = cls[i];
-            if (pin) button(c, "Add " + w[i][0] + " widget", v -> am.requestPinAppWidget(new ComponentName(this, k), null, null));
+            if (pin) button(wc, "Add to home screen", v -> am.requestPinAppWidget(new ComponentName(this, k), null, null));
         }
         note(c, pin ? "Or long-press the home screen → Widgets → Battery Monitor." : "Long-press the home screen → Widgets → Battery Monitor.");
         note(card("DashClock"), "DashClock users: the Battery Monitor extension appears in DashClock's list.");
