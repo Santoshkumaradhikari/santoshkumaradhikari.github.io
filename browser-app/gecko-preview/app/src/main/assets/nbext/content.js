@@ -10,7 +10,17 @@
   try { port = browser.runtime.connectNative("browser"); } catch (e) { return; }
 
   const post = m => { try { port.postMessage(m); } catch (e) { } };
-  const reply = (id, value) => post({ type: "reply", id: id, value: value === undefined ? null : value });
+  // GeckoView drops one very large message without an error (a saved page with its pictures is several MB),
+  // so a long answer goes in pieces of 256 K characters that the app joins again.
+  const PART = 262144;
+  const reply = (id, value) => {
+    if (typeof value === "string" && value.length > PART) {
+      const n = Math.ceil(value.length / PART);
+      for (let i = 0; i < n; i++) post({ type: "reply-part", id: id, i: i, n: n, data: value.slice(i * PART, (i + 1) * PART) });
+      return;
+    }
+    post({ type: "reply", id: id, value: value === undefined ? null : value });
+  };
   // The page world (where page.js and media.js run) is shared with the site's own scripts, so anything it sends may
   // come from the site. It may answer only the calls the app sent there ("page"), once each; the answers to exec,
   // css and save come from this isolated script alone.

@@ -694,6 +694,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = false;
+        if (!stripHash(u).equals(stripHash(t.url))) t.title = u;     // until the page sends its own title
         t.url = u;
         t.host = host(u);
         t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host));
@@ -791,6 +792,12 @@ public final class GeckoBrowserActivity extends Activity {
 
     // ================= Gecko delegates =================
 
+    private static String stripHash(String u) {
+        if (u == null) return "";
+        int i = u.indexOf('#');
+        return i < 0 ? u : u.substring(0, i);
+    }
+
     private void delegates(Tab t) {
         t.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override public void onPageStart(GeckoSession s, String u) {
@@ -816,7 +823,11 @@ public final class GeckoBrowserActivity extends Activity {
                 if (t.offlineFile != null) return;
                 // A real page finished: the upgrade worked. (Gecko's own about:blank must not count.)
                 if (success && t.loading != null && !t.loading.startsWith("about:") && !t.errorPage) t.upgradedFrom = null;
-                if (!t.priv && !t.home && on("save_history", true)) record("history", t.title, t.url, 2000);
+                // A page that failed to load is not history (it kept the previous page's title, too).
+                // Only a web page that loaded: not the tab's own blank start page (which finishes after load() already
+                // set the new address, so it was saved as "New tab" with that address) and not a failed one.
+                boolean webPage = t.loading != null && !t.loading.startsWith("about:");
+                if (success && webPage && !t.priv && !t.home && !t.errorPage && on("save_history", true)) record("history", t.title, t.url, 2000);
                 if (success && !t.home && t.url.startsWith("http")) afterPage(t);
             }
         });
@@ -835,6 +846,8 @@ public final class GeckoBrowserActivity extends Activity {
                     t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff);
                 }
                 t.home = false;
+                // Another page (not just a #section of this one): forget the old title until the new page sends its own.
+                if (!stripHash(u).equals(stripHash(t.url))) t.title = u;
                 t.url = u;
                 String h = host(u);
                 if (h != null && !h.equals(t.host)) {
@@ -1479,6 +1492,13 @@ public final class GeckoBrowserActivity extends Activity {
         for (Tab t : tabs) closeSession(t);
         tabs.clear(); cur = null; closed.clear(); extTabs.clear();
         prefs.edit().remove("history").remove("bookmarks").remove("session").apply();
+        // Offline pages too, as the button says (their list and the saved files were left behind before).
+        savedId = null; savedHtml = null; savedTitle = null;
+        io.execute(() -> {
+            Store.clear(this, "offline.txt");
+            File[] saved = new File(getFilesDir(), "offline").listFiles();
+            if (saved != null) for (File f : saved) f.delete();
+        });
         runtime.getStorageController().clearData(StorageController.ClearFlags.ALL).then(v -> {
             ui.post(() -> { toast("All browsing data deleted"); newTab(null, false); }); return null;
         }, e -> { ui.post(() -> { toast("Could not delete all browsing data"); newTab(null, false); }); return null; });
@@ -1584,6 +1604,13 @@ public final class GeckoBrowserActivity extends Activity {
     private Runnable storageWaiting;
     private InputStream storageBody;
 
+    private String savedName(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) { String n = c.getString(0); return n == null || n.isEmpty() ? null : n; }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
     private void writeDownload(InputStream body, String name, String mime, long total) {
         String given = mime == null ? "application/octet-stream" : mime.split(";")[0].trim();
         // The ending decides: Android adds its own ending when the type disagrees ("video.ts" became "video.ts.m2ts").
@@ -1616,6 +1643,9 @@ public final class GeckoBrowserActivity extends Activity {
                 values.put(MediaStore.Downloads.IS_PENDING, 1);
                 dest = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                 if (dest == null) throw new IllegalStateException("Storage unavailable");
+                // Android renames a second file of the same name ("page (1).pdf"): show the name it really has.
+                String saved = savedName(dest);
+                if (saved != null) entry.title = saved;
                 try (InputStream in = body; OutputStream out = getContentResolver().openOutputStream(dest, "w")) {
                     if (out == null) throw new IllegalStateException("Storage unavailable");
                     byte[] buf = new byte[65536]; int n;
@@ -1629,7 +1659,8 @@ public final class GeckoBrowserActivity extends Activity {
                 getContentResolver().update(dest, done, null, null);
                 entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
                 DownloadStore.finish(this, entry);
-                ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + name));
+                final String shown = entry.title;
+                ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + shown));
             } catch (Throwable e) {
                 if (dest != null) { try { getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { } }
                 closeQuietly(body);
@@ -2503,6 +2534,23 @@ public final class GeckoBrowserActivity extends Activity {
                 if (!on("js", true) || t.scriptsOff) return;
                 onMedia(t, m.optString("s"), m.optString("title"));
                 break;
+            case "reply-part": {
+                String rid = m.optString("id");
+                if (waitingPort.get(rid) != p) return;                 // not this tab's call
+                int i = m.optInt("i", -1), n = m.optInt("n", 0);
+                String data = m.optString("data", "");
+                StringBuilder b = replyParts.get(rid);
+                if (i == 0 && b == null && n > 0 && n <= 120) { b = new StringBuilder(); replyParts.put(rid, b); replyPartNext.put(rid, 0); }
+                Integer next = replyPartNext.get(rid);
+                if (b == null || next == null || i != next) { replyParts.remove(rid); replyPartNext.remove(rid); return; }   // out of order: let it time out
+                b.append(data);
+                if (i + 1 < n) { replyPartNext.put(rid, i + 1); return; }
+                replyParts.remove(rid); replyPartNext.remove(rid);
+                waitingPort.remove(rid);
+                java.util.function.Consumer<Object> cb = waiting.remove(rid);
+                if (cb != null) cb.accept(b.toString());
+                break;
+            }
             case "reply": {
                 String rid = m.optString("id");
                 if (waitingPort.get(rid) != p) return;                 // not this tab's call
@@ -2516,6 +2564,10 @@ public final class GeckoBrowserActivity extends Activity {
         }
     }
 
+    /** Long answers arriving in pieces ("reply-part"), by call id; dropped when the call times out. */
+    private final java.util.HashMap<String, StringBuilder> replyParts = new java.util.HashMap<>();
+    private final java.util.HashMap<String, Integer> replyPartNext = new java.util.HashMap<>();
+
     /** Sends one request to a tab's page; the answer (or null after the time limit) goes to cb on the UI thread. */
     private void call(Tab t, JSONObject msg, java.util.function.Consumer<Object> cb, long timeoutMs) {
         if (t == null || t.port == null || t.home) { if (cb != null) cb.accept(null); return; }
@@ -2525,7 +2577,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (cb != null) {
             waiting.put(id, cb);
             waitingPort.put(id, t.port);
-            ui.postDelayed(() -> { waitingPort.remove(id); java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }, timeoutMs);
+            ui.postDelayed(() -> { waitingPort.remove(id); replyParts.remove(id); replyPartNext.remove(id); java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }, timeoutMs);
         }
         try { t.port.postMessage(msg); } catch (Throwable e) { waitingPort.remove(id); java.util.function.Consumer<Object> c = waiting.remove(id); if (c != null) c.accept(null); }
     }

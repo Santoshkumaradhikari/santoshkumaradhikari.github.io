@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.7
+# Nepal Browser — GeckoView preview 0.3.8
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,21 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Full feature test fixes (0.3.8)
+
+Every menu item and setting was tried on Android 10 and Android 15 emulators. Fixed:
+
+- **Save offline failed on big pages** (for example a Wikipedia article with pictures, about 5 MB): GeckoView drops a
+  very large message without an error, so nothing was saved. Long answers from the page now come in 256 K pieces.
+- **Reader view and Listen showed one section only** (on Wikipedia the opening paragraph was missing). They now take
+  the whole article, and Reader no longer shows small icons stretched to full width.
+- **History:** a failed address was saved under the previous page's title, and a new tab saved a "New tab" entry
+  for its blank start page. Only pages that loaded are saved now, with their own title.
+- **Delete all browsing data** left offline pages behind although it says it deletes them; they are deleted now.
+- **Downloads:** a second file of the same name is saved by Android as "name (1)"; the Downloads screen now shows
+  that name instead of the original one.
+- **Settings:** search engine names ran into their descriptions; *Check for signed update* had a plain button frame.
 
 ## Second audit fixes (0.3.7)
 
