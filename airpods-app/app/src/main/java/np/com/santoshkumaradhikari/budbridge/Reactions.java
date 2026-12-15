@@ -1,0 +1,151 @@
+package np.com.santoshkumaradhikari.budbridge;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.telecom.TelecomManager;
+import android.view.KeyEvent;
+
+import java.util.ArrayDeque;
+
+/**
+ * What the phone does when the earbuds change: pause/resume on ear detection, lower the volume
+ * for Conversational Awareness, show the pop-up when the case opens, answer calls by nodding.
+ */
+public final class Reactions {
+    private final Hub hub;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final HeadGestures gestures = new HeadGestures();
+    private boolean pausedByUs;
+    private int wornWhenPaused;
+
+    private static int worn(PodState s) { return (s.leftInEar ? 1 : 0) + (s.rightInEar ? 1 : 0); }
+    private long lastPopup;
+    private int savedVolume = -1;
+    private boolean ringing, tracking;
+    public final ArrayDeque<String> log = new ArrayDeque<>();
+    public volatile float livePitch, liveYaw;
+    public volatile String lastGesture = "";
+
+    Reactions(Hub hub) { this.hub = hub; }
+
+    private SharedPreferences p() { return hub.prefs; }
+
+    public void note(String s) {
+        synchronized (log) {
+            log.addFirst(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + "  " + s);
+            while (log.size() > 40) log.removeLast();
+        }
+    }
+
+    void onStateChange(PodState a, PodState b, Aap.Event e) {
+        // ---- ear detection: pause when a bud comes out, resume when it goes back in (as on iPhone)
+        int was = worn(a), is = worn(b);
+        boolean known = a.source != PodState.Source.NONE;
+        if (known && p().getBoolean("ear_detect", true)) {
+            if (is < was) {
+                if (audio().isMusicActive()) {
+                    media(KeyEvent.KEYCODE_MEDIA_PAUSE); pausedByUs = true; wornWhenPaused = was;
+                    note("Bud removed: paused media");
+                } else note("Bud removed");
+            } else if (is > was) {
+                if (pausedByUs && is >= wornWhenPaused) {
+                    if (p().getBoolean("auto_resume", true)) { media(KeyEvent.KEYCODE_MEDIA_PLAY); note("Bud back in: resumed media"); }
+                    pausedByUs = false;
+                } else note("Bud in ear");
+            }
+            if (b.leftInCase && b.rightInCase) pausedByUs = false; // both put away: don't resume later
+        }
+
+        // ---- conversational awareness: the earbuds only tell us; the host lowers the volume
+        if (e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
+
+        // ---- case opened: pop-up
+        if (a.lid != PodState.Lid.OPEN && b.lid == PodState.Lid.OPEN && p().getBoolean("popup", true)) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastPopup > 20_000 || hub.simulated) {
+                lastPopup = now;
+                main.post(() -> Popup.show(hub.app, hub.snapshot()));
+                note("Case opened: pop-up shown");
+            }
+        }
+
+        // ---- head gestures
+        if (e != null && e.head) {
+            int g = gestures.feed(e.head3[0], e.head3[1], e.head3[2], SystemClock.elapsedRealtime());
+            livePitch = gestures.pitch; liveYaw = gestures.yaw;
+            if (g != HeadGestures.NONE) onGesture(g);
+        }
+    }
+
+    // ---------------------------------------------------------------- calls + gestures
+
+    public void setRinging(boolean r) {
+        ringing = r;
+        if (r && p().getBoolean("head_gestures", false) && hub.hasChannel()) startTracking("incoming call");
+        if (!r && tracking && !p().getBoolean("tracking_test", false)) stopTracking();
+    }
+
+    public void startTracking(String why) {
+        gestures.reset();
+        tracking = true;
+        hub.send(Aap.startHeadTracking());
+        note("Head tracking started (" + why + ")");
+    }
+
+    public void stopTracking() {
+        tracking = false;
+        p().edit().putBoolean("tracking_test", false).apply();
+        hub.send(Aap.stopHeadTracking());
+    }
+
+    public boolean isTracking() { return tracking; }
+
+    @SuppressLint("MissingPermission")
+    private void onGesture(int g) {
+        lastGesture = g == HeadGestures.NOD ? "Nod (yes)" : "Shake (no)";
+        note("Head gesture: " + lastGesture);
+        if (!ringing) return;
+        TelecomManager tm = (TelecomManager) hub.app.getSystemService(Context.TELECOM_SERVICE);
+        try {
+            if (g == HeadGestures.NOD) { tm.acceptRingingCall(); note("Call answered by nod"); }
+            else if (Build.VERSION.SDK_INT >= 28) { tm.endCall(); note("Call declined by shake"); }
+        } catch (SecurityException ex) {
+            note("Allow 'Phone' permission to answer calls with head gestures");
+        }
+        ringing = false;
+        stopTracking();
+    }
+
+    // ---------------------------------------------------------------- media + volume
+
+    private AudioManager audio() { return (AudioManager) hub.app.getSystemService(Context.AUDIO_SERVICE); }
+
+    private void media(int code) {
+        AudioManager am = audio();
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    /** Level 1-2: speaking (lower a lot); 3-7: in between; 8-9: back to normal. */
+    void duck(int level) {
+        AudioManager am = audio();
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (level >= 8) {
+            if (savedVolume >= 0) { am.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0); note("Stopped speaking: volume restored"); }
+            savedVolume = -1;
+            return;
+        }
+        if (savedVolume < 0) savedVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        float f = level <= 2 ? 0.25f : 0.25f + (level - 2) * 0.12f;
+        int target = Math.max(1, Math.min(savedVolume, Math.round(savedVolume * f)));
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+        if (level <= 2) note("You started speaking: volume lowered");
+        if (max <= 0) savedVolume = -1;
+    }
+}

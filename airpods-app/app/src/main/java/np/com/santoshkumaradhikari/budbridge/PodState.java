@@ -1,0 +1,54 @@
+package np.com.santoshkumaradhikari.budbridge;
+
+/** Everything we know about the earbuds right now. Plain fields, copied on every change. */
+public final class PodState implements Cloneable {
+    public static final int UNKNOWN = -1;
+
+    public enum Lid { OPEN, CLOSED, NOT_IN_CASE, UNKNOWN }
+
+    /** Where the numbers came from. BLE = public adverts (no root), AAP = the full control channel. */
+    public enum Source { NONE, BLE, AAP, SIMULATED }
+
+    public Source source = Source.NONE;
+    public Models.Model model = Models.UNKNOWN_MODEL;
+    public String name = null;           // from AAP device info, or the Bluetooth name
+    public String address = null;        // classic Bluetooth address when connected
+    public int rssi = 0;
+    public long lastSeen = 0;
+
+    // Battery, 0..100 or UNKNOWN. From BLE these are steps of 10; from AAP they are exact.
+    public int left = UNKNOWN, right = UNKNOWN, caseLevel = UNKNOWN;
+    public boolean leftCharging, rightCharging, caseCharging;
+    public boolean exactBattery;          // true when it came from AAP
+    public boolean caseStale;             // case level is the last one seen (no bud in the case now)
+
+    public boolean leftInEar, rightInEar;
+    public boolean leftInCase, rightInCase;
+    public boolean leftPrimary = true;    // which bud has the microphone
+    public Lid lid = Lid.UNKNOWN;
+    public int color = UNKNOWN;
+
+    // Only filled when the AAP channel is open.
+    public boolean aapConnected;
+    public int listeningMode = UNKNOWN;   // Aap.MODE_*
+    public int caEnabled = UNKNOWN;       // 1 on, 0 off
+    public int adaptiveLevel = UNKNOWN;   // 0..100
+    public int holdLeft = UNKNOWN, holdRight = UNKNOWN; // Aap.HOLD_*
+    public int cycleMask = UNKNOWN;       // Aap.CYCLE_* bits
+    public int offAllowed = UNKNOWN;
+    public int oneBudAnc = UNKNOWN;
+    public int caVolumeLevel = UNKNOWN;   // last conversational awareness level (1..9)
+    public String modelNumber, serial, firmware;
+
+    public boolean isWorn() { return leftInEar || rightInEar; }
+    public boolean bothInEar() { return leftInEar && rightInEar; }
+
+    @Override public PodState clone() {
+        try { return (PodState) super.clone(); } catch (CloneNotSupportedException e) { throw new AssertionError(e); }
+    }
+
+    public String displayName() {
+        if (name != null && !name.isEmpty()) return name;
+        return model.name;
+    }
+}

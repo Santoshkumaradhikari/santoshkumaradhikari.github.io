@@ -1,0 +1,239 @@
+package np.com.santoshkumaradhikari.budbridge;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/** Holds the live state, merges BLE and AAP data, and sends commands. One per process. */
+public final class Hub {
+    public interface Channel { boolean send(byte[] p); }
+
+    public interface Listener { void onChanged(PodState s); }
+
+    private static Hub instance;
+
+    public static synchronized Hub get(Context c) {
+        if (instance == null) instance = new Hub(c.getApplicationContext());
+        return instance;
+    }
+
+    public final Context app;
+    public final SharedPreferences prefs;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final Reactions reactions;
+
+    private PodState state = new PodState();
+    private volatile Channel channel;
+    public volatile String channelStatus = "Not tried yet";
+    public volatile String channelRoute = null;
+    public volatile boolean simulated;
+    private int pendingEar = -1;
+    private boolean notifyQueued;
+    private long lastNotify;
+
+    private Hub(Context app) {
+        this.app = app;
+        this.prefs = app.getSharedPreferences("budbridge", Context.MODE_PRIVATE);
+        this.reactions = new Reactions(this);
+        restoreRemembered();
+    }
+
+    public synchronized PodState snapshot() { return state.clone(); }
+
+    public boolean hasChannel() { return channel != null; }
+
+    public void addListener(Listener l) { listeners.add(l); }
+
+    public void removeListener(Listener l) { listeners.remove(l); }
+
+    // ---------------------------------------------------------------- input
+
+    /** A BLE advert that passed the nearby filter. */
+    public void onBle(PodState ble) {
+        PodState before, after;
+        synchronized (this) {
+            before = state.clone();
+            PodState s = state;
+            if (s.aapConnected) {
+                // AAP is exact; keep its battery and ear data, take only what AAP doesn't send.
+                s.lid = ble.lid;
+                s.rssi = ble.rssi;
+                s.lastSeen = ble.lastSeen;
+                if (s.model == Models.UNKNOWN_MODEL) s.model = ble.model;
+            } else {
+                // Adverts sometimes disagree for a moment; only accept an ear change seen twice in a row.
+                int ear = (ble.leftInEar ? 1 : 0) | (ble.rightInEar ? 2 : 0);
+                int cur = (s.leftInEar ? 1 : 0) | (s.rightInEar ? 2 : 0);
+                if (ear != cur && s.source != PodState.Source.NONE && !simulated && ear != pendingEar) {
+                    pendingEar = ear;
+                    ble.leftInEar = s.leftInEar; ble.rightInEar = s.rightInEar;
+                } else pendingEar = -1;
+                ble.source = simulated ? PodState.Source.SIMULATED : PodState.Source.BLE;
+                ble.name = s.name;
+                ble.address = s.address;
+                carryControls(s, ble);
+                keepCase(s, ble);
+                state = ble;
+            }
+            after = state.clone();
+        }
+        reactions.onStateChange(before, after, null);
+        notifyListeners();
+    }
+
+    public void onAapPacket(byte[] p) {
+        PodState before, after;
+        Aap.Event e;
+        synchronized (this) {
+            before = state.clone();
+            int oldCase = state.caseLevel;
+            e = Aap.apply(p, state);
+            if (e == null) return;
+            if (e.battery) { state.caseStale = false; if (state.caseLevel < 0 && oldCase >= 0) { state.caseLevel = oldCase; state.caseStale = true; } }
+            state.aapConnected = true;
+            state.source = simulated ? PodState.Source.SIMULATED : PodState.Source.AAP;
+            state.lastSeen = System.currentTimeMillis();
+            if (e.info) state.model = Models.byModelNumber(state.modelNumber, state.model);
+            after = state.clone();
+        }
+        remember(after);
+        reactions.onStateChange(before, after, e);
+        notifyListeners();
+    }
+
+    public void setChannel(Channel c, String route) {
+        channel = c;
+        channelRoute = route;
+        synchronized (this) { state.aapConnected = c != null; }
+        if (c != null) {
+            channelStatus = "Connected (" + route + ")";
+            reapplySaved();
+        }
+        notifyListeners();
+    }
+
+    public void channelFailed(String why) {
+        channel = null;
+        channelStatus = why;
+        synchronized (this) { state.aapConnected = false; }
+        notifyListeners();
+    }
+
+    public void setConnectedDevice(String address, String name) {
+        synchronized (this) {
+            state.address = address;
+            if (name != null && (state.name == null || !state.aapConnected)) state.name = name;
+        }
+        notifyListeners();
+    }
+
+    public void clear() {
+        synchronized (this) { state = new PodState(); }
+        channel = null;
+        notifyListeners();
+    }
+
+    // ---------------------------------------------------------------- commands
+
+    public boolean send(byte[] p) {
+        Channel c = channel;
+        return c != null && c.send(p);
+    }
+
+    public boolean setListeningMode(int mode) {
+        if (mode == Aap.MODE_OFF && snapshot().offAllowed != 1) send(Aap.allowOff(true));
+        return optimistic(Aap.listeningMode(mode), s -> s.listeningMode = mode);
+    }
+
+    public boolean setConversationalAwareness(boolean on) {
+        return optimistic(Aap.conversationalAwareness(on), s -> s.caEnabled = on ? 1 : 0);
+    }
+
+    public boolean setAdaptiveLevel(int level) {
+        return optimistic(Aap.adaptiveLevel(level), s -> s.adaptiveLevel = level);
+    }
+
+    public boolean setHold(boolean left, int action) {
+        PodState s0 = snapshot();
+        int l = left ? action : (s0.holdLeft > 0 ? s0.holdLeft : Aap.HOLD_NOISE);
+        int r = left ? (s0.holdRight > 0 ? s0.holdRight : Aap.HOLD_NOISE) : action;
+        prefs.edit().putInt("hold_l", l).putInt("hold_r", r).apply();
+        return optimistic(Aap.holdMode(r, l), s -> { s.holdLeft = l; s.holdRight = r; });
+    }
+
+    public boolean setCycle(int mask) {
+        prefs.edit().putInt("cycle", mask).apply();
+        boolean ok = optimistic(Aap.cycleModes(mask), s -> s.cycleMask = mask);
+        if ((mask & Aap.CYCLE_OFF) != 0) send(Aap.allowOff(true));
+        return ok;
+    }
+
+    public boolean rename(String name) {
+        return optimistic(Aap.rename(name), s -> s.name = name);
+    }
+
+    interface Edit { void apply(PodState s); }
+
+    /** Sends, and updates the UI right away; the earbuds' echo confirms or corrects it. */
+    private boolean optimistic(byte[] packet, Edit edit) {
+        if (!send(packet)) return false;
+        synchronized (this) { edit.apply(state); }
+        notifyListeners();
+        return true;
+    }
+
+    /** The earbuds forget press-and-hold settings made by non-Apple hosts; send ours again. */
+    private void reapplySaved() {
+        int l = prefs.getInt("hold_l", -1), r = prefs.getInt("hold_r", -1), cyc = prefs.getInt("cycle", -1);
+        if (l > 0 && r > 0) send(Aap.holdMode(r, l));
+        if (cyc > 0) send(Aap.cycleModes(cyc));
+    }
+
+    private void remember(PodState s) {
+        SharedPreferences.Editor e = prefs.edit();
+        if (s.name != null) e.putString("last_name", s.name);
+        if (s.modelNumber != null) e.putString("last_model_no", s.modelNumber);
+        if (s.firmware != null) e.putString("last_fw", s.firmware);
+        e.apply();
+    }
+
+    private void restoreRemembered() {
+        state.name = prefs.getString("last_name", null);
+    }
+
+    /** The case only reports while a bud is inside; show the last level, marked as old, like iPhone. */
+    private static void keepCase(PodState from, PodState to) {
+        if (to.caseLevel < 0 && from.caseLevel >= 0) { to.caseLevel = from.caseLevel; to.caseStale = true; to.caseCharging = false; }
+    }
+
+    private static void carryControls(PodState from, PodState to) {
+        to.listeningMode = from.listeningMode; to.caEnabled = from.caEnabled;
+        to.adaptiveLevel = from.adaptiveLevel; to.holdLeft = from.holdLeft; to.holdRight = from.holdRight;
+        to.cycleMask = from.cycleMask; to.offAllowed = from.offAllowed; to.oneBudAnc = from.oneBudAnc;
+        to.modelNumber = from.modelNumber; to.serial = from.serial; to.firmware = from.firmware;
+    }
+
+    // ---------------------------------------------------------------- listeners
+
+    /** At most ~8 UI updates a second, so a busy BLE scan never makes the UI stutter. */
+    void notifyListeners() {
+        main.post(() -> {
+            if (notifyQueued) return;
+            long wait = Math.max(0, 120 - (SystemClock.uptimeMillis() - lastNotify));
+            notifyQueued = true;
+            main.postDelayed(() -> {
+                notifyQueued = false;
+                lastNotify = SystemClock.uptimeMillis();
+                PodState s = snapshot();
+                for (Listener l : listeners) l.onChanged(s);
+            }, wait);
+        });
+    }
+
+    public Reactions reactions() { return reactions; }
+}

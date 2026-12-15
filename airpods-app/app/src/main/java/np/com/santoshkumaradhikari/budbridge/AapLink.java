@@ -1,0 +1,200 @@
+package np.com.santoshkumaradhikari.budbridge;
+
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothSocket;
+import android.os.Build;
+import android.os.ParcelUuid;
+import android.util.Log;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+
+/**
+ * The AAP control channel: a classic Bluetooth L2CAP socket to PSM 0x1001.
+ *
+ * Android has no general public API for classic (BR/EDR) L2CAP client sockets, and on most phones
+ * the stock Bluetooth stack also fails to talk to the earbuds on this channel (Google issue
+ * 371713238, fixed for Android 17; LibrePods reports Pixel on Android 16 QPR3 and ColorOS /
+ * OxygenOS 16 / realme UI 7 already work). So we try, in order:
+ *   1. the public BluetoothSocketSettings API (Android 16+), with socket type L2CAP;
+ *   2. BluetoothSocket's own constructors through reflection (the shapes differ per Android
+ *      version; hidden-API rules may block this, which we detect and report);
+ * and if both fail we stay in BLE-only mode. Nothing here needs root.
+ */
+public final class AapLink {
+    private static final String TAG = "BudBridge.AAP";
+
+    public interface Listener {
+        void onPacket(byte[] packet);
+        void onClosed(String reason);
+    }
+
+    public static final class Result {
+        public final boolean ok; public final String route, detail;
+        Result(boolean ok, String route, String detail) { this.ok = ok; this.route = route; this.detail = detail; }
+    }
+
+    private volatile BluetoothSocket socket;
+    private volatile OutputStream out;
+    private Thread reader;
+
+    public boolean isOpen() { return socket != null && out != null; }
+
+    /** Blocking; call from a worker thread. */
+    @SuppressLint("MissingPermission")
+    public Result open(BluetoothAdapter adapter, BluetoothDevice device, Listener l) {
+        close();
+        StringBuilder why = new StringBuilder();
+        BluetoothSocket s = null;
+        String route = null;
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                s = viaSocketSettings(device);
+                route = "Android 16+ public socket API";
+                s.connect();
+            } catch (Throwable t) {
+                why.append("Public API: ").append(shortErr(t)).append(". ");
+                closeQuietly(s); s = null;
+            }
+        } else {
+            why.append("Public API: needs Android 16. ");
+        }
+
+        if (s == null) {
+            try {
+                s = viaReflection(adapter, device);
+                route = "BluetoothSocket constructor (reflection)";
+                s.connect();
+            } catch (Throwable t) {
+                why.append("Reflection: ").append(shortErr(t)).append('.');
+                closeQuietly(s); s = null;
+            }
+        }
+
+        if (s == null) return new Result(false, null, why.toString().trim());
+
+        try {
+            socket = s;
+            out = s.getOutputStream();
+            final InputStream in = s.getInputStream();
+            send(Aap.handshake());
+            sleep(150);
+            send(Aap.featureFlags());
+            sleep(80);
+            send(Aap.requestNotifications());
+            reader = new Thread(() -> readLoop(in, l), "aap-reader");
+            reader.start();
+            return new Result(true, route, "Connected");
+        } catch (IOException e) {
+            close();
+            return new Result(false, route, "Opened, then failed: " + shortErr(e));
+        }
+    }
+
+    private void readLoop(InputStream in, Listener l) {
+        byte[] buf = new byte[1024];
+        String reason = "closed";
+        try {
+            while (true) {
+                int n = in.read(buf); // L2CAP keeps packet boundaries: one read = one packet
+                if (n < 0) break;
+                if (n == 0) continue;
+                byte[] p = new byte[n];
+                System.arraycopy(buf, 0, p, 0, n);
+                l.onPacket(p);
+            }
+        } catch (IOException e) {
+            reason = shortErr(e);
+        }
+        close();
+        l.onClosed(reason);
+    }
+
+    public synchronized boolean send(byte[] p) {
+        OutputStream o = out;
+        if (o == null) return false;
+        try { o.write(p); o.flush(); return true; }
+        catch (IOException e) { Log.w(TAG, "write failed", e); return false; }
+    }
+
+    public synchronized void close() {
+        closeQuietly(socket);
+        socket = null; out = null;
+    }
+
+    private static BluetoothSocket viaSocketSettings(BluetoothDevice device) throws Exception {
+        Class<?> b = Class.forName("android.bluetooth.BluetoothSocketSettings$Builder");
+        Object builder = b.getConstructor().newInstance();
+        b.getMethod("setSocketType", int.class).invoke(builder, 3 /* BluetoothSocket.TYPE_L2CAP */);
+        b.getMethod("setL2capPsm", int.class).invoke(builder, Aap.PSM);
+        b.getMethod("setEncryptionRequired", boolean.class).invoke(builder, true);
+        b.getMethod("setAuthenticationRequired", boolean.class).invoke(builder, true);
+        Object settings = b.getMethod("build").invoke(builder);
+        Method m = BluetoothDevice.class.getMethod("createUsingSocketSettings",
+                Class.forName("android.bluetooth.BluetoothSocketSettings"));
+        return (BluetoothSocket) unwrap(() -> m.invoke(device, settings));
+    }
+
+    /** Tries the constructor shapes BluetoothSocket has had across Android versions. */
+    private static BluetoothSocket viaReflection(BluetoothAdapter adapter, BluetoothDevice device) throws Exception {
+        ParcelUuid uuid = ParcelUuid.fromString(Aap.SERVICE_UUID);
+        int type = 3; // L2CAP
+        Object[][] shapes = {
+                {adapter, device, type, true, true, Aap.PSM, uuid},
+                {device, type, true, true, Aap.PSM, uuid},
+                {device, type, 1, true, true, Aap.PSM, uuid},
+                {type, 1, true, true, device, Aap.PSM, uuid},
+                {type, true, true, device, Aap.PSM, uuid},
+        };
+        Exception last = null;
+        for (Object[] args : shapes) {
+            Class<?>[] types = new Class<?>[args.length];
+            for (int i = 0; i < args.length; i++) types[i] = prim(args[i]);
+            try {
+                Constructor<BluetoothSocket> c = BluetoothSocket.class.getDeclaredConstructor(types);
+                c.setAccessible(true);
+                return c.newInstance(args);
+            } catch (Exception e) { last = e; }
+        }
+        throw last != null ? last : new IllegalStateException("no constructor");
+    }
+
+    private static Class<?> prim(Object o) {
+        if (o instanceof Integer) return int.class;
+        if (o instanceof Boolean) return boolean.class;
+        if (o instanceof BluetoothAdapter) return BluetoothAdapter.class;
+        if (o instanceof BluetoothDevice) return BluetoothDevice.class;
+        if (o instanceof ParcelUuid) return ParcelUuid.class;
+        return o.getClass();
+    }
+
+    interface Call { Object run() throws Exception; }
+
+    private static Object unwrap(Call c) throws Exception {
+        try { return c.run(); }
+        catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable t = e.getCause();
+            if (t instanceof Exception) throw (Exception) t;
+            throw e;
+        }
+    }
+
+    static String shortErr(Throwable t) {
+        if (t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null) t = t.getCause();
+        if (t instanceof NoSuchMethodException) return "blocked or missing on this Android version";
+        String m = t.getMessage();
+        return t.getClass().getSimpleName() + (m != null ? " (" + (m.length() > 80 ? m.substring(0, 80) : m) + ")" : "");
+    }
+
+    private static void closeQuietly(BluetoothSocket s) {
+        if (s != null) try { s.close(); } catch (IOException ignored) {}
+    }
+
+    private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) {} }
+}
