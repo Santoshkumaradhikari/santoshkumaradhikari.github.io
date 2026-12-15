@@ -134,8 +134,10 @@ public final class MainActivity extends Activity {
         show(getIntent().getIntExtra("tab", 0));
     }
 
-    @Override protected void onResume() { super.onResume(); h.removeCallbacks(refresh); h.postDelayed(refresh, 3000); liveBar(); }
-    @Override protected void onPause() { super.onPause(); h.removeCallbacks(refresh); }
+    /** Set while the app is on screen; the floating overlay hides then (the app bar shows the same live numbers). */
+    static volatile MainActivity onScreen;
+    @Override protected void onResume() { super.onResume(); onScreen = this; h.removeCallbacks(refresh); h.postDelayed(refresh, 3000); liveBar(); }
+    @Override protected void onPause() { super.onPause(); if (onScreen == this) onScreen = null; h.removeCallbacks(refresh); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); show(i.getIntExtra("tab", tab)); }
     @Override public void onBackPressed() { if (page != null) show(tab); else super.onBackPressed(); }
     @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) { super.onRequestPermissionsResult(rc, p, r); if (page != null) open(page); }
@@ -404,7 +406,7 @@ public final class MainActivity extends Activity {
                 .set(s.level, plugged, marker, s.level + "%", plugged ? (s.isFull() ? "FULL" : "CHARGING") : "ON BATTERY", under);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; rl.topMargin = dp(4);
         hd.addView(ring, rl);
-        if (plugged && !s.isFull() && c > 0) {
+        if (plugged && !s.isFull() && s.level < 100 && c > 0) {
             int tgt = marker > 0 ? marker : 80;
             TextView wt = text("", 13, sub); wt.setGravity(Gravity.CENTER); wt.setPadding(0, dp(6), 0, 0);
             SpannableStringBuilder b = new SpannableStringBuilder("Battery wear (model)\n");
@@ -432,6 +434,10 @@ public final class MainActivity extends Activity {
             k.setGravity(Gravity.CENTER); hd.addView(k);
         }
 
+        if (plugged) {
+            LinearLayout cs = card(null);
+            toggle(cs, "🕗  Charging screen on the lock screen", Prefs.CHARGE_SCREEN, false, () -> { ChargeTile.refresh(this); show(0); });
+        }
         section(plugged ? "Charge status" : "Battery now");
         LinearLayout g = grid();
         String curBadge = cur ? (cal.confident() ? "Measured" : "Learning the unit") : "Not reported";
@@ -1220,30 +1226,54 @@ public final class MainActivity extends Activity {
         p.addView(clk);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; p.addView(ring, rl);
         LinearLayout c = card("Charging screen");
-        toggle(c, "Show when plugged in with the screen off", Prefs.CHARGE_SCREEN, false, () -> {
-            if (prefs.b(Prefs.CHARGE_SCREEN, false) && Build.VERSION.SDK_INT >= 34
-                    && !getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent())
-                startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName())));
+        toggle(c, "Show on the lock screen while charging", Prefs.CHARGE_SCREEN, false, () -> {
+            ChargeTile.refresh(this);
+            if (prefs.b(Prefs.CHARGE_SCREEN, false) && !Settings.canDrawOverlays(this) && !fsiAllowed())
+                startActivity(new Intent(Build.VERSION.SDK_INT >= 34 ? Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT : Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            open("aod");
         });
+        if (prefs.b(Prefs.CHARGE_SCREEN, false)) {
+            toggle(c, "Also when the screen turns off during a charge", Prefs.CHARGE_SCREEN_ON_OFF, true, null);
+            toggle(c, "Keep the screen on until unplugged (off: normal screen timeout)", Prefs.CHARGE_SCREEN_KEEP, true, null);
+            note(c, "It appears when you plug in with the phone locked or the screen off" + (prefs.b(Prefs.CHARGE_SCREEN_ON_OFF, true) ? ", and each time the screen turns off while charging" : "")
+                    + ". Press the power button while it is showing to turn the screen fully off; it comes back after you unlock or plug in again.");
+            boolean ov = Settings.canDrawOverlays(this), fs = fsiAllowed();
+            row(c, "Display over other apps", ov ? "allowed" : "not allowed", ov ? "Works" : null);
+            if (!ov) button(c, "Allow display over other apps", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+            if (Build.VERSION.SDK_INT >= 34) {
+                row(c, "Full-screen notifications", fs ? "allowed" : "not allowed", fs ? "Works" : null);
+                if (!fs) button(c, "Allow full-screen notifications", v -> startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))));
+            }
+            if (!ov && !fs) note(c, "Allow one of these, or Android will only show a notification instead of the charging screen.");
+        }
         button(c, "Preview now", v -> startActivity(new Intent(this, ChargingActivity.class).putExtra("preview", true)));
+        if (Build.VERSION.SDK_INT >= 33) button(c, "Add an on/off switch to Quick Settings", v -> ChargeTile.requestAdd(this));
+        else note(c, "Tip: add the \"Charging screen\" tile from the Quick Settings edit menu for a one-tap on/off switch.");
         LinearLayout lf = card("Look & feel");
         lf.addView(text("Ring colour", 14, fg));
         LinearLayout sw = new LinearLayout(this); sw.setPadding(0, dp(8), 0, dp(8));
         for (int i = 0; i < AOD_COLORS.length; i++) {
             final int k = i;
             TextView s = text(prefs.i("aod_color", 0) == i ? "✓" : "", 16, Color.BLACK); s.setGravity(Gravity.CENTER);
-            s.setBackground(round(AOD_COLORS[i], 12));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40)); lp.rightMargin = dp(8);
+            GradientDrawable sg = round(AOD_COLORS[i], 12);
+            if (i == 0) { sg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Views.CORAL, Views.PINK, Views.PURPLE}); sg.setCornerRadius(dp(12)); }
+            if (AOD_COLORS[i] == 0xFFFFFFFF) sg.setStroke(dp(1), 0xFFBBBBBB);
+            s.setBackground(sg);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1); if (i < AOD_COLORS.length - 1) lp.rightMargin = dp(8);
             s.setOnClickListener(v -> { prefs.put("aod_color", k); open("aod"); });
             sw.addView(s, lp);
         }
-        HorizontalScrollView hs = new HorizontalScrollView(this); hs.addView(sw); lf.addView(hs);
+        lf.addView(sw);
         toggle(lf, "24-hour clock", "aod_24", true, () -> open("aod"));
         toggle(lf, "Dotted ring", "aod_ticks", true, null);
         toggle(lf, "OLED pixel shift (moves slightly every minute)", "aod_shift", true, null);
         toggle(lf, "Double tap to exit (off: single tap)", "aod_double", true, null);
         toggle(lf, "Torch and camera buttons (long-press)", "aod_buttons", true, null);
-        noteOut("Android does not let apps replace the real always-on display. This screen appears over the lock screen while charging, keeps the display on until you unplug or tap, and uses a black background to save power on OLED screens.");
+        noteOut("Android does not let apps replace the real always-on display. This screen appears over the lock screen while charging, closes when you unplug or double-tap, and uses a black background to save power on OLED screens.");
+    }
+
+    boolean fsiAllowed() {
+        return Build.VERSION.SDK_INT < 34 || getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent();
     }
 
     void syncCard() {

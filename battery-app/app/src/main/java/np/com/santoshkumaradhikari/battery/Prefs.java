@@ -34,7 +34,7 @@ public final class Prefs {
             A_COLD_C = "a_cold_c", A_HEALTH = "a_health", A_HEALTH_PCT = "a_health_pct", QUIET = "quiet",
             QUIET_FROM = "quiet_from", QUIET_TO = "quiet_to", WEEKLY = "weekly", ANOMALY = "anomaly",
             OVERNIGHT = "overnight", NIGHT_FROM = "night_from", NIGHT_TO = "night_to", UNPLUG_SUMMARY = "unplug_summary",
-            ICON_MODE = "icon_mode", OVERLAY = "overlay", CHARGE_SCREEN = "charge_screen", WAKE_CHARGING = "wake_charging",
+            ICON_MODE = "icon_mode", OVERLAY = "overlay", CHARGE_SCREEN = "charge_screen", CHARGE_SCREEN_ON_OFF = "aod_on_off", CHARGE_SCREEN_KEEP = "aod_keep", WAKE_CHARGING = "wake_charging",
             CAL = "calibrator", METER = "meter", METER_START_ELAPSED = "meter_el", METER_START_UPTIME = "meter_up",
             METER_SCREEN_ON = "meter_son", METER_SCREEN_OFF = "meter_soff", METER_PLUG = "meter_plug",
             LAST_UNPLUG_TS = "last_unplug", LAST_UNPLUG_LEVEL = "last_unplug_lvl", MAH_TOTAL = "mah_total",

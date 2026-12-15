@@ -80,7 +80,7 @@ public final class Features {
         l.add(new F(41, "Ongoing notification with live stats", WORKS, ""));
         l.add(new F(42, "Floating stats overlay", overlay ? WORKS : PERM, "Needs 'Display over other apps'. Drag to move."));
         l.add(new F(43, "DashClock widget", LIMITED, "Extension included; DashClock itself left the Play Store, so only useful if you still have it."));
-        l.add(new F(44, "Charging screen (plugged in, screen off)", fsi ? WORKS : PERM, fsi ? "Full-screen view over the lock screen." : "Android 14+ needs 'Full-screen notifications' allowed for this app."));
+        l.add(new F(44, "Charging screen on the lock screen", overlay || fsi ? WORKS : PERM, overlay || fsi ? "Shows over the lock screen when you plug in locked, and when the screen turns off during a charge. On/off in Tools, the Now tab and a Quick Settings tile." : "Needs 'Display over other apps' or (Android 14+) 'Full-screen notifications' allowed for this app."));
         l.add(new F(45, "Session history", WORKS, ""));
         l.add(new F(46, "PDF report export", WORKS, ""));
         l.add(new F(47, "CSV export", WORKS, ""));

@@ -63,8 +63,16 @@ public final class MonitorService extends Service {
                 Db.get(c).addScreen(System.currentTimeMillis(), on);
                 ev(on ? Db.E_SCREEN_ON : Db.E_SCREEN_OFF, null);
                 if (meter != null && !meter.charging) screenToggle(on);
+                if (!on) onScreenOffCharging();
+            } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
+                csSuppressed = false;
+                return;
             } else if (Intent.ACTION_POWER_CONNECTED.equals(a)) {
+                csSuppressed = false;
                 maybeChargingScreen();
+            } else if (Intent.ACTION_POWER_DISCONNECTED.equals(a)) {
+                csSuppressed = false;
+                getSystemService(NotificationManager.class).cancel(Notif.ID_CHARGE_SCREEN);
             } else if (PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED.equals(a)) {
                 ev(((PowerManager) getSystemService(POWER_SERVICE)).isDeviceIdleMode() ? Db.E_DOZE_ON : Db.E_DOZE_OFF, null);
                 return;
@@ -94,7 +102,7 @@ public final class MonitorService extends Service {
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notif.ID_LIVE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(Notif.ID_LIVE, n);
         IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_SCREEN_OFF); f.addAction(Intent.ACTION_USER_PRESENT);
         f.addAction(Intent.ACTION_POWER_CONNECTED); f.addAction(Intent.ACTION_POWER_DISCONNECTED);
         f.addAction(Intent.ACTION_BATTERY_CHANGED);
         f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED); f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
@@ -300,26 +308,63 @@ public final class MonitorService extends Service {
     }
 
     // ---------- charging screen (44) ----------
+    // Shown over the lock screen while charging: when the charger is plugged in with the phone locked or the screen
+    // off, and (option) whenever the screen turns off during a charge. If the screen goes off while the charging
+    // screen itself is showing, the person turned it off on purpose: stay off until they unlock or replug.
+    private volatile boolean csSuppressed;
+
     private void maybeChargingScreen() {
         if (!prefs.b(Prefs.CHARGE_SCREEN, false)) return;
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        boolean fsi = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent();
-        android.util.Log.i("battery", "power connected: interactive=" + pm.isInteractive() + " fullScreenAllowed=" + fsi);
-        if (pm.isInteractive() || !fsi) return; // only when plugged in with the screen off
+        android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
+        boolean locked = km != null && km.isKeyguardLocked();
+        android.util.Log.i("battery", "power connected: interactive=" + pm.isInteractive() + " locked=" + locked);
+        if (pm.isInteractive() && !locked) return; // in use and unlocked: don't get in the way
+        h.postDelayed(this::launchChargingScreen, 700);
+    }
+
+    private void onScreenOffCharging() {
+        if (!prefs.b(Prefs.CHARGE_SCREEN, false) || !prefs.b(Prefs.CHARGE_SCREEN_ON_OFF, true)) return;
+        BatteryReader.Snap s = BatteryReader.read(this, cal);
+        if (!s.isPlugged()) return;
+        boolean wasShowing = ChargingActivity.visible != null || System.currentTimeMillis() - ChargingActivity.pausedTs < 2500;
+        if (wasShowing) { csSuppressed = true; return; }
+        if (csSuppressed) return;
+        h.postDelayed(() -> {
+            if (((PowerManager) getSystemService(POWER_SERVICE)).isInteractive() && ChargingActivity.visible != null) return;
+            launchChargingScreen();
+        }, 500);
+    }
+
+    private void launchChargingScreen() {
         Intent i = new Intent(this, ChargingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivity(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(this, Notif.CH_CHARGE_SCREEN)
-                .setSmallIcon(R.drawable.ic_stat_battery).setContentTitle("Charging")
-                .setCategory(Notification.CATEGORY_STATUS).setFullScreenIntent(pi, true).setContentIntent(pi)
-                .setAutoCancel(true).setTimeoutAfter(60_000).build();
-        nm.notify(Notif.ID_CHARGE_SCREEN, n);
+        long t0 = System.currentTimeMillis();
+        if (Settings.canDrawOverlays(this)) {
+            try { startActivity(i); } catch (RuntimeException e) { android.util.Log.w("battery", "direct start failed: " + e); }
+        }
+        // If Android blocked the direct start (or there is no overlay permission), use a full-screen notification.
+        h.postDelayed(() -> {
+            if (ChargingActivity.createdTs >= t0 || ChargingActivity.visible != null) return;
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            boolean fsi = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent();
+            android.util.Log.i("battery", "charging screen via notification, fullScreenAllowed=" + fsi);
+            PendingIntent pi = PendingIntent.getActivity(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification.Builder nb = new Notification.Builder(this, Notif.CH_CHARGE_SCREEN)
+                    .setSmallIcon(R.drawable.ic_stat_battery).setContentTitle("Charging " + (last != null ? last.level + "%" : ""))
+                    .setContentText("Tap to open the charging screen")
+                    .setCategory(Notification.CATEGORY_STATUS).setContentIntent(pi)
+                    .setAutoCancel(true).setTimeoutAfter(60_000);
+            if (fsi) nb.setFullScreenIntent(pi, true);
+            nm.cancel(Notif.ID_CHARGE_SCREEN);
+            nm.notify(Notif.ID_CHARGE_SCREEN, nb.build());
+        }, 1500);
     }
 
     // ---------- floating overlay (42) ----------
     private float dx, dy; private int ox, oy;
     private void updateOverlay(BatteryReader.Snap s) {
-        boolean want = prefs.b(Prefs.OVERLAY, false) && Settings.canDrawOverlays(this);
+        MainActivity app = MainActivity.onScreen;
+        boolean want = prefs.b(Prefs.OVERLAY, false) && Settings.canDrawOverlays(this) && (app == null || "overlays".equals(app.page));
         if (!want) { removeOverlay(); return; }
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (overlay == null) {

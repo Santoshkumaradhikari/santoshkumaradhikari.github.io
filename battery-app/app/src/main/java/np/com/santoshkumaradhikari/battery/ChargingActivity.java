@@ -29,6 +29,7 @@ import java.util.Random;
 /** Black always-on style charging screen (44): shown over the lock screen when plugged in with the screen off. */
 public final class ChargingActivity extends Activity {
     static volatile ChargingActivity visible;
+    static volatile long pausedTs, createdTs;
     private TextView clock, date, temp, volt, est, watts, speed;
     private Views.Ring ring;
     private LinearLayout box;
@@ -56,10 +57,11 @@ public final class ChargingActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = new Prefs(this);
+        createdTs = System.currentTimeMillis();
         preview = getIntent().getBooleanExtra("preview", false);
         setShowWhenLocked(true);
         setTurnScreenOn(true);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (prefs.b(Prefs.CHARGE_SCREEN_KEEP, true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.BLACK); getWindow().setNavigationBarColor(Color.BLACK);
 
         FrameLayout root = new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
@@ -151,7 +153,13 @@ public final class ChargingActivity extends Activity {
         BatteryReader.Snap s = MonitorService.last != null ? MonitorService.last : Widgets.snap(this);
         if (s != null) render(s);
     }
-    @Override protected void onPause() { super.onPause(); if (visible == this) visible = null; h.removeCallbacksAndMessages(null); }
+    @Override protected void onPause() { super.onPause(); if (visible == this) visible = null; pausedTs = System.currentTimeMillis(); h.removeCallbacksAndMessages(null); }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i); setIntent(i);
+        createdTs = System.currentTimeMillis();
+        preview = i.getBooleanExtra("preview", false);
+        getSystemService(NotificationManager.class).cancel(Notif.ID_CHARGE_SCREEN);
+    }
     @Override protected void onDestroy() {
         if (torch) toggleTorch();
         super.onDestroy();
