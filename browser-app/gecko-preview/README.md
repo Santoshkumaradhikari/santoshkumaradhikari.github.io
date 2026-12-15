@@ -23,10 +23,11 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 
 ## Second audit fixes (0.3.7)
 
-- **Android 8, 9 and 10 could not run the app.** The status-bar spacing used `WindowInsets.Type` (Android 11+)
-  without a version check, so the app stopped at its first layout there; it is now used from Android 11 only. (So
-  the Android 8–9 download path added in 0.3.5 could not run until now.) Android lint's version check (NewApi,
-  InlinedApi) now reports nothing; it reported 17 errors before.
+- **Android 11-only code ran on older phones.** The status-bar spacing used `WindowInsets.Type` (Android 11+)
+  without a version check; it now runs from Android 11 only. Tested on an Android 10 emulator: 0.3.6 did not crash
+  there (Android refused the call and the app carried on), and 0.3.7 starts, loads pages, downloads videos and
+  streams, asks for location and checks for updates. Android 8 and 9 are not tested yet. Android lint's version
+  check (NewApi, InlinedApi) now reports nothing; it reported 17 errors before.
 - **Site permissions were always refused.** A first request arrives with value 0 (nothing saved), not PROMPT (3),
   and the app passed that 0 back, which Gecko took as "deny": location, protected (DRM) video and persistent
   storage never worked and were never asked. Sites are now asked.
