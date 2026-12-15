@@ -59,6 +59,8 @@ public final class Alerts {
         if (base > 0 && p.b(Prefs.ANOMALY, true) && screenOffMa > Math.max(2.5 * base, base + 60)
                 && now - p.l("anomaly_ts", 0) > 3 * Stats.HOUR) {
             p.put("anomaly_ts", now);
+            BatteryReader.Snap ls = MonitorService.last;
+            Db.get(c).addEvent(ls == null ? -1 : ls.level, ls == null ? 0 : ls.plugged, Db.E_ALARM, "Unusual drain with screen off");
             Notif.alert(c, ID_ANOMALY, "Unusual drain with screen off",
                     Stats.f0(screenOffMa) + " mA over the last 30 min vs your usual " + Stats.f0(base) + " mA. An app may be keeping the phone awake — see Usage.", false);
         }
@@ -69,7 +71,11 @@ public final class Alerts {
 
     static void latch(Context c, Prefs p, String key, boolean fire, boolean rearm, int id, String title, String text, boolean critical) {
         boolean armed = p.b(key, true);
-        if (fire && armed) { Notif.alert(c, id, title, text, critical); p.put(key, false); }
+        if (fire && armed) {
+            Notif.alert(c, id, title, text, critical); p.put(key, false);
+            BatteryReader.Snap s = MonitorService.last;
+            Db.get(c).addEvent(s == null ? -1 : s.level, s == null ? 0 : s.plugged, Db.E_ALARM, title);
+        }
         else if (!armed && rearm) p.put(key, true);
     }
 }

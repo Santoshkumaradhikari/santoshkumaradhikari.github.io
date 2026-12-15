@@ -15,7 +15,7 @@ public final class Db extends SQLiteOpenHelper {
         if (inst == null) inst = new Db(c.getApplicationContext());
         return inst;
     }
-    private Db(Context c) { super(c, "battery.db", null, 1); }
+    private Db(Context c) { super(c, "battery.db", null, 2); }
 
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE samples(ts INTEGER, elapsed INTEGER, uptime INTEGER, level INTEGER, current_ma REAL," +
@@ -29,8 +29,43 @@ public final class Db extends SQLiteOpenHelper {
         d.execSQL("CREATE TABLE screen(ts INTEGER, on_ INTEGER)");
         d.execSQL("CREATE TABLE benchmarks(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, charger TEXT, plug INTEGER," +
                 " level INTEGER, avg_ma REAL, avg_mw REAL, peak_mw REAL, avg_temp REAL, seconds INTEGER)");
+        events(d);
     }
-    @Override public void onUpgrade(SQLiteDatabase d, int o, int n) { }
+    @Override public void onUpgrade(SQLiteDatabase d, int o, int n) { if (o < 2) events(d); }
+    @Override public void onOpen(SQLiteDatabase d) { super.onOpen(d); }
+    private static void events(SQLiteDatabase d) {
+        d.execSQL("CREATE TABLE IF NOT EXISTS events(ts INTEGER, level INTEGER, plugged INTEGER, kind TEXT, detail TEXT)");
+        d.execSQL("CREATE INDEX IF NOT EXISTS events_ts ON events(ts)");
+    }
+
+    // ---------- device log: charger, screen, level, alarms, doze, battery saver ----------
+    public static final String E_LEVEL = "level", E_PLUG = "plug", E_UNPLUG = "unplug", E_SCREEN_ON = "screen_on",
+            E_SCREEN_OFF = "screen_off", E_ALARM = "alarm", E_DOZE_ON = "doze_on", E_DOZE_OFF = "doze_off",
+            E_SAVER_ON = "saver_on", E_SAVER_OFF = "saver_off", E_FULL = "full";
+    public static final class Event { public long ts; public int level, plugged; public String kind, detail; }
+
+    public void addEvent(int level, int plugged, String kind, String detail) {
+        ContentValues v = new ContentValues();
+        v.put("ts", System.currentTimeMillis()); v.put("level", level); v.put("plugged", plugged); v.put("kind", kind); v.put("detail", detail);
+        try { getWritableDatabase().insert("events", null, v); } catch (RuntimeException ignored) { }
+    }
+
+    /** Newest first. kinds = null for all. */
+    public List<Event> events(long from, int limit, String... kinds) {
+        List<Event> out = new ArrayList<>();
+        StringBuilder w = new StringBuilder("ts>=?");
+        List<String> a = new ArrayList<>(); a.add("" + from);
+        if (kinds != null && kinds.length > 0) {
+            w.append(" AND kind IN ("); for (int i = 0; i < kinds.length; i++) { w.append(i == 0 ? "?" : ",?"); a.add(kinds[i]); } w.append(")");
+        }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT ts,level,plugged,kind,detail FROM events WHERE " + w + " ORDER BY ts DESC LIMIT " + limit, a.toArray(new String[0]))) {
+            while (c.moveToNext()) {
+                Event e = new Event(); e.ts = c.getLong(0); e.level = c.getInt(1); e.plugged = c.getInt(2); e.kind = c.getString(3); e.detail = c.getString(4);
+                out.add(e);
+            }
+        }
+        return out;
+    }
 
     public static final class Sample {
         public long ts, elapsed, uptime, counterUah; public int level, plugged, status; public boolean screen;
@@ -67,6 +102,7 @@ public final class Db extends SQLiteOpenHelper {
     public void prune(long keepAfter) {
         getWritableDatabase().delete("samples", "ts<?", new String[]{"" + keepAfter});
         getWritableDatabase().delete("screen", "ts<?", new String[]{"" + keepAfter});
+        getWritableDatabase().delete("events", "ts<?", new String[]{"" + keepAfter});
     }
 
     public void addScreen(long ts, boolean on) {

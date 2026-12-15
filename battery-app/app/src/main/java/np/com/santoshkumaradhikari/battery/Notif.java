@@ -83,7 +83,7 @@ public final class Notif {
     public static void alert(Context c, int id, String title, String text, boolean critical) {
         Prefs p = new Prefs(c);
         String ch = (p.inQuietHours() && !critical) ? CH_QUIET : CH_ALERT;
-        post(c, id, ch, title, text, 1);
+        post(c, id, ch, title, text, 2);
     }
 
     public static void report(Context c, int id, String title, String text, int tab) {

@@ -61,9 +61,19 @@ public final class MonitorService extends Service {
             if (Intent.ACTION_SCREEN_ON.equals(a) || Intent.ACTION_SCREEN_OFF.equals(a)) {
                 boolean on = Intent.ACTION_SCREEN_ON.equals(a);
                 Db.get(c).addScreen(System.currentTimeMillis(), on);
+                ev(on ? Db.E_SCREEN_ON : Db.E_SCREEN_OFF, null);
                 if (meter != null && !meter.charging) screenToggle(on);
             } else if (Intent.ACTION_POWER_CONNECTED.equals(a)) {
                 maybeChargingScreen();
+            } else if (PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED.equals(a)) {
+                ev(((PowerManager) getSystemService(POWER_SERVICE)).isDeviceIdleMode() ? Db.E_DOZE_ON : Db.E_DOZE_OFF, null);
+                return;
+            } else if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(a)) {
+                ev(((PowerManager) getSystemService(POWER_SERVICE)).isPowerSaveMode() ? Db.E_SAVER_ON : Db.E_SAVER_OFF, null);
+                return;
+            } else if (Bt.ACTION_LEVEL.equals(a)) {
+                Bt.onBroadcast(c, i);
+                return;
             }
             tickNow();
         }
@@ -87,6 +97,8 @@ public final class MonitorService extends Service {
         f.addAction(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_POWER_CONNECTED); f.addAction(Intent.ACTION_POWER_DISCONNECTED);
         f.addAction(Intent.ACTION_BATTERY_CHANGED);
+        f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED); f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        f.addAction(Bt.ACTION_LEVEL);
         registerReceiver(rx, f, null, h);
         h.post(() -> Db.get(this).addScreen(System.currentTimeMillis(), s.screenOn));
         Weekly.schedule(this);
@@ -105,6 +117,11 @@ public final class MonitorService extends Service {
         prefs.put(Prefs.CAL, cal.save());
         if (meter != null) prefs.put(Prefs.METER, meter.save());
         super.onDestroy();
+    }
+
+    private void ev(String kind, String detail) {
+        BatteryReader.Snap s = last;
+        Db.get(this).addEvent(s == null ? -1 : s.level, s == null ? 0 : s.plugged, kind, detail);
     }
 
     private long lastTick;
@@ -141,9 +158,13 @@ public final class MonitorService extends Service {
             prefs.put("meter_screen_state", s.screenOn ? 1 : 0); prefs.put("meter_screen_since", s.ts);
             prefs.put(Prefs.METER_PLUG, s.plugged);
             if (!charging) { prefs.put(Prefs.LAST_UNPLUG_TS, s.ts); prefs.put(Prefs.LAST_UNPLUG_LEVEL, s.level); }
+            else prefs.put("plug_ts", s.ts);
+            if (!first) ev(charging ? Db.E_PLUG : Db.E_UNPLUG, charging ? BatteryReader.plugName(s.plugged) : null);
             offWin.clear();
         }
         meter.add(s.ts, s.level, s.currentMa, s.counterUah, s.voltageMv, s.tempC);
+        if (prev != null && prev.level != s.level) ev(Db.E_LEVEL, null);
+        if (prev != null && !prev.isFull() && s.isFull()) ev(Db.E_FULL, null);
 
         // --- wake lock only while charging (keeps the coulomb count gap-free) ---
         if (charging && prefs.b(Prefs.WAKE_CHARGING, true)) {
@@ -187,7 +208,7 @@ public final class MonitorService extends Service {
 
     private String line2(BatteryReader.Snap s) {
         if (s.isPlugged()) {
-            long ttf = s.chargeTimeRemainingMs > 0 ? s.chargeTimeRemainingMs : -1;
+            long ttf = s.chargeTimeRemainingMs >= 60_000 ? s.chargeTimeRemainingMs : -1;
             if (ttf < 0) {
                 CapacityModel.Result r = Stats.capacity(this);
                 double cap = !Double.isNaN(r.capacityMah) ? r.capacityMah : prefs.designMah(this);

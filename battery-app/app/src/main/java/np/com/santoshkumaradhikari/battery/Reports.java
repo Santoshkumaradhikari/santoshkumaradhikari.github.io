@@ -31,7 +31,7 @@ public final class Reports {
         double cap = !Double.isNaN(r.capacityMah) ? r.capacityMah : p.designMah(c);
         Stats.Window w = Stats.lastNight(c, cap);
         if (w == null) return;
-        Notif.report(c, Notif.ID_REPORT + 2, "Overnight: −" + (w.startLevel - w.endLevel) + " %", overnightText(w), 2);
+        Notif.report(c, Notif.ID_REPORT + 2, "Overnight: −" + (w.startLevel - w.endLevel) + " %", overnightText(w), 1);
     }
 
     public static String overnightText(Stats.Window w) {

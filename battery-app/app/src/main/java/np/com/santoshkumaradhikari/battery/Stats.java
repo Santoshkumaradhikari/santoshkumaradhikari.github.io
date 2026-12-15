@@ -297,4 +297,45 @@ public final class Stats {
     public static String f0(double v) { return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.0f", v); }
     public static String f1(double v) { return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.1f", v); }
     public static String f2(double v) { return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.2f", v); }
+
+    // ---------- one charge or discharge run, split by screen state ----------
+    public static final class Run {
+        public long startTs, endTs, onMs, offMs; public int startLevel = -1, endLevel = -1;
+        public double onPct, offPct, onMah, offMah; public boolean fromCounter = true;
+        public long ms() { return endTs - startTs; }
+        public int pct() { return endLevel - startLevel; }
+        public double mah() { return onMah + offMah; }
+        public static double perH(double v, long ms) { return ms < 60_000 ? Double.NaN : v / (ms / (double) HOUR); }
+    }
+
+    /** Samples since `from` that share the current plug state. mAh from the fuel gauge where it exists, else % × capacity. */
+    public static Run run(List<Db.Sample> all, boolean charging, long from, double capacityMah) {
+        Run r = new Run();
+        int start = all.size();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            Db.Sample x = all.get(i);
+            if (x.ts < from || (x.plugged > 0) != charging) break;
+            start = i;
+        }
+        if (start >= all.size()) return r;
+        Db.Sample a0 = all.get(start), last = all.get(all.size() - 1);
+        r.startTs = a0.ts; r.endTs = last.ts; r.startLevel = a0.level; r.endLevel = last.level;
+        double[] onC = new double[1], offC = new double[1], onP = new double[1], offP = new double[1];
+        boolean counter = true;
+        for (int i = start + 1; i < all.size(); i++) {
+            Db.Sample p = all.get(i - 1), q = all.get(i);
+            long dt = q.ts - p.ts;
+            if (dt <= 0 || dt > 6 * HOUR) continue;
+            double dl = (q.level - p.level) * (charging ? 1 : -1);
+            double dp = capacityMah > 0 ? dl / 100.0 * capacityMah : Double.NaN, dc = Double.NaN;
+            if (p.counterUah != BatteryReader.NONE && q.counterUah != BatteryReader.NONE) dc = (q.counterUah - p.counterUah) / 1000.0 * (charging ? 1 : -1);
+            else counter = false;
+            if (p.screen) { r.onMs += dt; r.onPct += dl; onC[0] += dc; onP[0] += dp; } else { r.offMs += dt; r.offPct += dl; offC[0] += dc; offP[0] += dp; }
+        }
+        // trust the fuel gauge only when it actually moves with the level (some phones report a frozen value)
+        double tc = onC[0] + offC[0], tp = onP[0] + offP[0];
+        if (counter && !Double.isNaN(tc) && (Double.isNaN(tp) || Math.abs(tp) < 1 || Math.abs(tc) >= 0.5 * Math.abs(tp))) { r.onMah = onC[0]; r.offMah = offC[0]; r.fromCounter = true; }
+        else { r.onMah = onP[0]; r.offMah = offP[0]; r.fromCounter = false; }
+        return r;
+    }
 }
