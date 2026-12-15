@@ -97,8 +97,21 @@ final class GeckoUpdate {
         return s.toString();
     }
 
+    /** signingInfo and getLongVersionCode are Android 9+; this preview runs from Android 8.0. */
+    @SuppressWarnings("deprecation")
+    private static int signingFlags() {
+        return android.os.Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long build(PackageInfo info) {
+        return android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
+
+    @SuppressWarnings("deprecation")
     private static String fingerprint(PackageInfo info) throws Exception {
-        Signature[] signatures = info.signingInfo.getApkContentsSigners();
+        Signature[] signatures = android.os.Build.VERSION.SDK_INT >= 28
+                ? (info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners()) : info.signatures;
         if (signatures == null || signatures.length != 1) throw new IOException();
         return hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
     }
@@ -177,15 +190,17 @@ final class GeckoUpdate {
                 } finally { c.disconnect(); }
                 if (!expected.equals(hex(sha.digest()))) { status = "Update rejected: the file does not match its published SHA-256"; throw new IOException(); }
                 PackageManager pm = a.getPackageManager();
-                PackageInfo here = pm.getPackageInfo(a.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-                PackageInfo next = pm.getPackageArchiveInfo(temp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
-                if (next == null || !here.packageName.equals(next.packageName) || next.getLongVersionCode() <= here.getLongVersionCode()) {
+                PackageInfo here = pm.getPackageInfo(a.getPackageName(), signingFlags());
+                PackageInfo next = pm.getPackageArchiveInfo(temp.getPath(), signingFlags());
+                if (next == null || !here.packageName.equals(next.packageName) || build(next) <= build(here)) {
                     status = "Update rejected. Check package and build number.";
                     throw new IOException();
                 }
                 sameKey = fingerprint(here).equals(fingerprint(next));
+                // Every preview since 0.3.0 is signed with the same key: another signer means a replaced file.
+                if (!sameKey) { status = "Update rejected: it is not signed with this preview's key"; throw new IOException(); }
                 ok = true;
-            } catch (Exception invalid) { /* no unverified export */ }
+            } catch (Throwable invalid) { /* no unverified export; Throwable: an Android API error must not stop the app */ }
             final File apk = temp;
             final boolean verified = ok, keyMatches = sameKey;
             final String result = status;

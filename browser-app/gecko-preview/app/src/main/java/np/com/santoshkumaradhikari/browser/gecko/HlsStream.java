@@ -185,7 +185,7 @@ final class HlsStream {
             byte[] b = new byte[16384]; int n;
             while ((n = in.read(b)) != -1) { out.write(b, 0, n); if (out.size() > MAX_PLAYLIST) throw new Refused("This video stream list is too large"); }
             String s = new String(out.toByteArray(), StandardCharsets.UTF_8);
-            if (s.startsWith("﻿")) s = s.substring(1);
+            if (s.startsWith("\uFEFF")) s = s.substring(1);
             if (!s.trim().startsWith("#EXTM3U")) throw new Refused("This is not a video stream list");
             return s;
         } finally { c.disconnect(); }

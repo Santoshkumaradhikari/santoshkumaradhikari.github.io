@@ -49,6 +49,10 @@ REPLACE = [
      '    <label class="row" id="mPopups" style="border-top:0;padding:11px 8px"><span class="tx"><b>Block pop-ups</b>'
      '<small>On: new windows and pop-up links are stopped. Off: they open in a new tab.</small></span>'
      '<span class="sw"><input type="checkbox" data-set="block_popups" aria-label="Block pop-ups"><i></i></span></label>'),
+    # Site permissions (0.3.7): reset what sites were allowed or blocked
+    ('<button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>',
+     '<button data-act="siteperms" id="mSitePerms">Site permissions</button>\n'
+     '    <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>'),
     # ...and its state each time the menu opens (settings switches are otherwise painted only on the Settings page)
     ('  else if (m === "menu") paintMenu();',
      '  else if (m === "menu") { paintMenu(); const pp = document.querySelector("#mPopups input"); if (pp) pp.checked = !!(S.set || {}).block_popups; }'),

@@ -415,7 +415,8 @@ public final class GeckoBrowserActivity extends Activity {
         // keyboard). In full screen the bars are hidden, so the insets are zero and the video fills the screen.
         View root = (View) main.getParent();
         root.setBackgroundColor(getColor(R.color.bar));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
+        // WindowInsets.Type is Android 11+. Without this check Android 8, 9 and 10 stopped the app at its first layout.
+        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
             if (fullscreen || inPip) v.setPadding(0, 0, 0, 0);
@@ -1027,7 +1028,11 @@ public final class GeckoBrowserActivity extends Activity {
                 boolean granted = true;
                 for (String p : perms) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) granted = false;
                 if (granted) callback.grant();
-                else { androidPermissionCallback = callback; requestPermissions(perms, REQ_PERMS); }
+                else {
+                    if (androidPermissionCallback != null) androidPermissionCallback.reject();   // one question at a time
+                    androidPermissionCallback = callback;
+                    requestPermissions(perms, REQ_PERMS);
+                }
             }
 
             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission p) {
@@ -1035,8 +1040,15 @@ public final class GeckoBrowserActivity extends Activity {
                     return GeckoResult.fromValue(on("no_autoplay", true) ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW);
                 if (p.permission == PERMISSION_AUTOPLAY_INAUDIBLE)
                     return GeckoResult.fromValue(ContentPermission.VALUE_ALLOW);
-                if (p.value != ContentPermission.VALUE_PROMPT) return GeckoResult.fromValue(p.value);
+                // A saved choice is ALLOW (1) or DENY (2). A first request arrives with 0 (nothing saved yet), not PROMPT (3):
+                // passing that 0 back made Gecko refuse every site permission (location, protected video, storage) unasked.
+                if (p.value == ContentPermission.VALUE_ALLOW || p.value == ContentPermission.VALUE_DENY) return GeckoResult.fromValue(p.value);
+                if (p.permission == PERMISSION_XR) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);   // no VR on phones here
                 if (p.permission == PERMISSION_TRACKING) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+                // This app shows no web notifications (no notification delegate), so allowing them would do nothing.
+                if (p.permission == PERMISSION_DESKTOP_NOTIFICATION) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+                // A tab in the background must not ask over the site you are looking at (its name would be easy to miss).
+                if (cur == null || cur.session != session || isFinishing() || isDestroyed()) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
                 if (p.privateMode && p.permission == PERMISSION_PERSISTENT_STORAGE) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
                 GeckoResult<Integer> result = new GeckoResult<>(ui);
                 String label = permissionLabel(p.permission);
@@ -1056,6 +1068,7 @@ public final class GeckoBrowserActivity extends Activity {
                 String host = Uri.parse(uri).getHost();
                 boolean v = video != null && video.length > 0, a = audio != null && audio.length > 0;
                 if (!v && !a) { callback.reject(); return; }
+                if (cur == null || cur.session != session || isFinishing() || isDestroyed()) { callback.reject(); return; }
                 String what = (v ? "camera" : "") + (v && a ? " and " : "") + (a ? "microphone" : "");
                 new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle("Allow camera or microphone?")
                         .setMessage(host + " wants to use your " + what + ".")
@@ -1066,11 +1079,49 @@ public final class GeckoBrowserActivity extends Activity {
         };
     }
 
+    /** Menu → Site permissions: every choice Gecko keeps (location, storage, protected media), each can be reset. */
+    private void sitePermissions() {
+        runtime.getStorageController().getAllPermissions().accept(all -> {
+            final List<GeckoSession.PermissionDelegate.ContentPermission> kept = new ArrayList<>();
+            if (all != null) for (GeckoSession.PermissionDelegate.ContentPermission c : all) {
+                if (c.privateMode || c.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING
+                        || c.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE
+                        || c.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE) continue;
+                if (c.value != GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW && c.value != GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY) continue;
+                kept.add(c);
+            }
+            if (isFinishing() || isDestroyed()) return;
+            if (kept.isEmpty()) { toast("No site has saved permissions"); return; }
+            String[] rows = new String[kept.size()];
+            boolean[] reset = new boolean[kept.size()];
+            for (int i = 0; i < rows.length; i++) {
+                GeckoSession.PermissionDelegate.ContentPermission c = kept.get(i);
+                String h = Uri.parse(c.uri).getHost();
+                rows[i] = (h == null ? c.uri : h) + " · " + permissionLabel(c.permission) + " · " + (c.value == GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW ? "Allowed" : "Blocked");
+            }
+            new AlertDialog.Builder(this).setTitle("Site permissions · tick to reset")
+                    .setMultiChoiceItems(rows, reset, (d, w, on) -> reset[w] = on)
+                    .setNeutralButton("Reset all", (d, w) -> {
+                        for (GeckoSession.PermissionDelegate.ContentPermission c : kept) runtime.getStorageController().setPermission(c, GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT);
+                        toast("Sites will ask again");
+                    })
+                    .setPositiveButton("Reset ticked", (d, w) -> {
+                        int n = 0;
+                        for (int i = 0; i < reset.length; i++) if (reset[i]) { runtime.getStorageController().setPermission(kept.get(i), GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT); n++; }
+                        toast(n == 0 ? "Nothing changed" : n == 1 ? "That site will ask again" : n + " permissions reset");
+                    })
+                    .setNegativeButton("Close", null).show();
+        }, e -> toast("Could not read site permissions"));
+    }
+
     private static String permissionLabel(int p) {
         if (p == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION) return "Location";
         if (p == GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION) return "Notifications";
         if (p == GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE) return "Persistent site storage";
         if (p == GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS) return "Protected media playback";
+        if (p == GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS) return "Its cookies inside other sites";
+        if (p == GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS) return "Devices on your network";
+        if (p == GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS) return "Apps on this phone";
         return "This site permission";
     }
 
@@ -1925,6 +1976,7 @@ public final class GeckoBrowserActivity extends Activity {
             case "otherbrowser": playbackOptions(false, null); break;
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
+            case "siteperms": hidePanel(); sitePermissions(); break;
             case "ytlibrary":
                 // Sign in to YouTube here, then land on your Library. Already signed in: straight to the Library.
                 if (t != null) { hidePanel(); go(YOUTUBE_SIGN_IN); }

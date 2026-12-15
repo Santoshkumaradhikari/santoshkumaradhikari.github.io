@@ -1,4 +1,4 @@
-# Nepal Browser — GeckoView preview 0.3.6
+# Nepal Browser — GeckoView preview 0.3.7
 
 This is a separate experimental Android app target. Since 0.2.0 it has the same look, layout and design as the WebView release, and since 0.3.0 the same features as Nepal Browser 1.9.0-beta.28 (build 46), while web pages render in Mozilla GeckoView. It is intentionally isolated from the shipping WebView app and installs alongside it.
 
@@ -20,6 +20,26 @@ This is a separate experimental Android app target. Since 0.2.0 it has the same 
 - Gecko Enhanced Tracking Protection still runs as an extra layer (strict lists from Aggressive up).
 - The native player uses ExoPlayer 2.13.3 from Google Maven (the release ships SmartTube's ExoPlayer 2.10 fork, which is not on a public Maven repository).
 - Signed update check: `GeckoUpdate` looks for the newest `nepal-browser-gecko-preview-v*` release, downloads it after you confirm, and checks its SHA-256 against the release's `SHA256.txt`, its package, its build number and its signer before saving it for manual installation.
+
+## Second audit fixes (0.3.7)
+
+- **Android 8, 9 and 10 could not run the app.** The status-bar spacing used `WindowInsets.Type` (Android 11+)
+  without a version check, so the app stopped at its first layout there; it is now used from Android 11 only. (So
+  the Android 8–9 download path added in 0.3.5 could not run until now.) Android lint's version check (NewApi,
+  InlinedApi) now reports nothing; it reported 17 errors before.
+- **Site permissions were always refused.** A first request arrives with value 0 (nothing saved), not PROMPT (3),
+  and the app passed that 0 back, which Gecko took as "deny": location, protected (DRM) video and persistent
+  storage never worked and were never asked. Sites are now asked.
+- **Site permissions can be reset.** Menu → *Site permissions* lists every saved Allow or Block (location,
+  storage, protected media, cookies in other sites) with *Reset ticked* and *Reset all*; before, only *Delete all
+  data* removed them.
+- A tab in the background can no longer ask for location, camera or microphone over the site you are viewing; web
+  notifications are refused at once (this app cannot show them); VR is refused; overlapping Android permission
+  questions no longer leave the first one unanswered.
+- **Update check:** it crashed on Android 8.x (Android 9-only `getLongVersionCode` and `signingInfo`, and the
+  error was not caught); it now works there. An update signed with a different key is now refused outright
+  instead of offered with an "uninstall first" note.
+- Camera and microphone are declared optional hardware; a stray byte-order mark was removed from HlsStream.java.
 
 ## Security audit fixes (0.3.6)
 
