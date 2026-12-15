@@ -563,10 +563,19 @@ public class MainActivity extends Activity implements Hub.Listener {
             pred.sub.setText(predictText());
             pred.sub.setVisibility(View.VISIBLE);
             Ui.add(c, pred.view);
+            String[] acc;
+            try { acc = AapLink.socketAccess(android.bluetooth.BluetoothAdapter.getDefaultAdapter()); }
+            catch (Throwable t) { acc = new String[]{"Unknown", t.getClass().getSimpleName()}; }
+            Ui.Row access = Ui.row(MainActivity.this, "Socket access", acc[0], false, null);
+            access.sub.setText(acc[1]);
+            access.sub.setVisibility(View.VISIBLE);
+            Ui.add(c, access.view);
+            android.util.Log.i("BudBridge.AAP", "socket access: " + acc[0] + " – " + acc[1]);
             Ui.Row last = Ui.row(MainActivity.this, "Last attempt", "", false, null);
             String lr = prefs.getString("last_aap_result", null);
             last.value.setText(lr == null ? "Not tried yet" : lr.startsWith("OK") ? "Worked" : "Failed");
-            last.sub.setText(hub.channelStatus + (lr != null && !lr.startsWith("OK") ? "\n" + lr : ""));
+            String st = hub.channelStatus == null ? "" : hub.channelStatus;
+            last.sub.setText(lr != null && !lr.startsWith("OK") && !st.contains(lr) ? (st.isEmpty() ? lr : st + "\n" + lr) : st);
             last.sub.setVisibility(View.VISIBLE);
             Ui.add(c, last.view);
             Ui.Row retry = Ui.row(MainActivity.this, "Try control channel again", null, false, v -> {
@@ -733,6 +742,7 @@ public class MainActivity extends Activity implements Hub.Listener {
                             + "• LibrePods (GPL-3.0) – the AAP control-channel packet formats, the Android Bluetooth notes and the list of phones where the channel works without root. github.com/librepods-org/librepods\n\n"
                             + "• CAPod (GPL-3.0) and OpenPods – the layout of the BLE battery broadcast.\n\n"
                             + "• tyalie's AAP protocol definition.\n\n"
+                            + "• HiddenApiBypass by LSPosed (Apache-2.0) – lets the app open the Bluetooth socket Android hides from apps.\n\n"
                             + "AirPods and Beats are trademarks of Apple Inc. BudBridge is not made by, endorsed by or affiliated with Apple. It has no ads, no account and sends nothing to the internet.",
                     15, Ui.TEXT, false);
             t.setLineSpacing(0, 1.15f);

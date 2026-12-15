@@ -21,9 +21,9 @@ import java.lang.reflect.Method;
  * the stock Bluetooth stack also fails to talk to the earbuds on this channel (Google issue
  * 371713238, fixed for Android 17; LibrePods reports Pixel on Android 16 QPR3 and ColorOS /
  * OxygenOS 16 / realme UI 7 already work). So we try, in order:
- *   1. the public BluetoothSocketSettings API (Android 16+), with socket type L2CAP;
- *   2. BluetoothSocket's own constructors through reflection (the shapes differ per Android
- *      version; hidden-API rules may block this, which we detect and report);
+ *   1. BluetoothSocket's own constructors through reflection, after exempting the Bluetooth
+ *      classes from Android's hidden-API rules (the shapes differ per Android version);
+ *   2. the public BluetoothSocketSettings API (Android 16+), which so far rejects classic L2CAP;
  * and if both fail we stay in BLE-only mode. Nothing here needs root.
  */
 public final class AapLink {
@@ -52,27 +52,36 @@ public final class AapLink {
         StringBuilder why = new StringBuilder();
         BluetoothSocket s = null;
         String route = null;
+        String exempt = exemptBluetoothClasses();
 
-        if (Build.VERSION.SDK_INT >= 36) {
-            try {
-                s = viaSocketSettings(device);
-                route = "Android 16+ public socket API";
-                s.connect();
-            } catch (Throwable t) {
-                why.append("Public API: ").append(shortErr(t)).append(". ");
-                closeQuietly(s); s = null;
-            }
-        } else {
-            why.append("Public API: needs Android 16. ");
-        }
-
-        if (s == null) {
+        // 1. BluetoothSocket's own L2CAP constructor (the route LibrePods uses on Android 17).
+        //    The earbuds sometimes refuse the first try right after they connect, so try 3 times.
+        for (int attempt = 1; attempt <= 3 && s == null; attempt++) {
             try {
                 s = viaReflection(adapter, device);
-                route = "BluetoothSocket constructor (reflection)";
+                route = "Bluetooth L2CAP socket";
                 s.connect();
             } catch (Throwable t) {
-                why.append("Reflection: ").append(shortErr(t)).append('.');
+                closeQuietly(s); s = null;
+                if (attempt == 3 || t instanceof NoSuchMethodException) {
+                    why.append("L2CAP socket: ").append(shortErr(t)).append(". ");
+                    if (t instanceof NoSuchMethodException) { why.append(exempt).append(' ').append(constructorList()).append(". "); break; }
+                } else sleep(1200);
+            }
+        }
+
+        // 2. The public BluetoothSocketSettings API (Android 16+). Today it only accepts RFCOMM and
+        //    LE sockets, but a future Android may add classic L2CAP, so it costs nothing to try.
+        if (s == null && Build.VERSION.SDK_INT >= 36) {
+            try {
+                s = viaSocketSettings(device);
+                route = "Android public socket API";
+                s.connect();
+            } catch (IllegalArgumentException e) {
+                why.append("Public API: no classic L2CAP on this Android yet.");
+                closeQuietly(s); s = null;
+            } catch (Throwable t) {
+                why.append("Public API: ").append(shortErr(t)).append('.');
                 closeQuietly(s); s = null;
             }
         }
@@ -128,6 +137,72 @@ public final class AapLink {
         socket = null; out = null;
     }
 
+
+    private static volatile boolean exempted;
+
+    /**
+     * Android hides BluetoothSocket's constructors from apps ("hidden API" rules), which is why a
+     * plain reflection call finds nothing. Like LibrePods does on Android 17, we ask the runtime to
+     * exempt just these two classes; LSPosed's HiddenApiBypass (Apache-2.0) does that from Java,
+     * without root.
+     */
+    static synchronized String exemptBluetoothClasses() {
+        if (exempted || Build.VERSION.SDK_INT < 28) return "";
+        try {
+            exempted = org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions(
+                    "Landroid/bluetooth/BluetoothSocket;", "Landroid/bluetooth/BluetoothDevice;");
+            return exempted ? "" : "(Exemption refused.)";
+        } catch (Throwable t) {
+            Log.w(TAG, "exemption failed", t);
+            return "(Exemption failed: " + t.getClass().getSimpleName() + ".)";
+        }
+    }
+
+    /** For the "What works" screen: can the app see BluetoothSocket's constructors now? */
+    @SuppressLint("MissingPermission")
+    static String[] socketAccess(BluetoothAdapter adapter) {
+        String ex = exemptBluetoothClasses();
+        if (adapter != null) {
+            BluetoothSocket s = null;
+            try {
+                // Only builds the socket object for a made-up address; nothing is sent.
+                s = viaReflection(adapter, adapter.getRemoteDevice("00:11:22:33:44:55"));
+                return new String[]{"Allowed", "The app can create the Bluetooth L2CAP socket the earbuds use."};
+            } catch (Throwable t) {
+                return new String[]{"Blocked", shortErr(t) + ". " + (ex.isEmpty() ? "" : ex + " ") + constructorList()};
+            } finally { closeQuietly(s); }
+        }
+        try {
+            for (Constructor<?> c : BluetoothSocket.class.getDeclaredConstructors())
+                for (Class<?> t : c.getParameterTypes())
+                    if (t == ParcelUuid.class) return new String[]{"Allowed", "The L2CAP socket is visible to the app (no Bluetooth adapter to fully check)."};
+            return new String[]{"Blocked", (ex.isEmpty() ? "" : ex + " ") + constructorList()};
+        } catch (Throwable t) {
+            return new String[]{"Blocked", shortErr(t)};
+        }
+    }
+
+    /** The constructors Android really has, so a screenshot tells us what to try next. */
+    private static String constructorList() {
+        StringBuilder b = new StringBuilder("Constructors seen: ");
+        try {
+            java.util.List<?> all = Build.VERSION.SDK_INT >= 28
+                    ? org.lsposed.hiddenapibypass.HiddenApiBypass.getDeclaredMethods(BluetoothSocket.class)
+                    : java.util.Arrays.asList(BluetoothSocket.class.getDeclaredConstructors());
+            int n = 0;
+            for (Object o : all) {
+                if (!(o instanceof Constructor)) continue;
+                if (n++ > 0) b.append("; ");
+                b.append('(');
+                Class<?>[] ps = ((Constructor<?>) o).getParameterTypes();
+                for (int i = 0; i < ps.length; i++) b.append(i > 0 ? "," : "").append(ps[i].getSimpleName());
+                b.append(')');
+            }
+            if (n == 0) b.append("none");
+        } catch (Throwable t) { b.append(t.getClass().getSimpleName()); }
+        return b.toString();
+    }
+
     private static BluetoothSocket viaSocketSettings(BluetoothDevice device) throws Exception {
         Class<?> b = Class.forName("android.bluetooth.BluetoothSocketSettings$Builder");
         Object builder = b.getConstructor().newInstance();
@@ -160,7 +235,11 @@ public final class AapLink {
                 Constructor<BluetoothSocket> c = BluetoothSocket.class.getDeclaredConstructor(types);
                 c.setAccessible(true);
                 return c.newInstance(args);
-            } catch (Exception e) { last = e; }
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                last = e; // the constructor exists but refused these values
+            } catch (Exception e) {
+                if (last == null || last instanceof NoSuchMethodException) last = e;
+            }
         }
         throw last != null ? last : new IllegalStateException("no constructor");
     }

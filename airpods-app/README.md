@@ -35,4 +35,4 @@ adb shell am broadcast -p np.com.santoshkumaradhikari.budbridge -a np.com.santos
 
 ## Credits
 
-Protocol knowledge from LibrePods (GPL-3.0, github.com/librepods-org/librepods), CAPod (GPL-3.0) and OpenPods, and tyalie's AAP protocol definition. The code here is original. AirPods and Beats are Apple trademarks; BudBridge is not affiliated with Apple, and uses no Apple logos or product images (the earbuds are drawn in code).
+Protocol knowledge from LibrePods (GPL-3.0, github.com/librepods-org/librepods), CAPod (GPL-3.0) and OpenPods, and tyalie's AAP protocol definition. The code here is original. It uses one library, LSPosed's HiddenApiBypass (Apache-2.0), to exempt BluetoothSocket from Android's hidden-API rules, as LibrePods does natively. AirPods and Beats are Apple trademarks; BudBridge is not affiliated with Apple, and uses no Apple logos or product images (the earbuds are drawn in code).

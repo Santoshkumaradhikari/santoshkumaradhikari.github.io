@@ -202,7 +202,7 @@ public class PodService extends Service implements Hub.Listener {
             hub.prefs.edit().putString("last_aap_result", (res.ok ? "OK via " + res.route : res.detail))
                     .putLong("last_aap_time", System.currentTimeMillis()).apply();
             if (res.ok) hub.setChannel(link::send, res.route);
-            else hub.channelFailed("Not available on this phone without root. " + res.detail);
+            else hub.channelFailed("The control channel did not open. " + res.detail);
         });
     }
 
