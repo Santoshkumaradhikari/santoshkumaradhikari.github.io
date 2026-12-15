@@ -50,6 +50,8 @@ public final class MonitorService extends Service {
     // 30-min screen-off drain window for the anomaly alert
     private final ArrayDeque<long[]> offWin = new ArrayDeque<>(); // [ts, counterUah, level]
 
+    static volatile String lastLine2;
+
     public static void start(Context c) {
         Intent i = new Intent(c, MonitorService.class);
         try { c.startForegroundService(i); } catch (RuntimeException ignored) { /* background start not allowed now */ }
@@ -203,7 +205,7 @@ public final class MonitorService extends Service {
         }
 
         // --- notification / widgets / overlay ---
-        liveLine2 = line2(s);
+        liveLine2 = line2(s); lastLine2 = liveLine2;
         getSystemService(NotificationManager.class).notify(Notif.ID_LIVE, Notif.live(this, s, liveLine2));
         if (s.ts - lastWidget > 30_000 || prev == null || prev.level != s.level || prev.plugged != s.plugged) {
             Widgets.updateAll(this, s); lastWidget = s.ts;
