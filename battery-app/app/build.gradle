@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'np.com.santoshkumaradhikari.battery'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'np.com.santoshkumaradhikari.battery'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    // The release key never lives in the repository (local copy: ~/nepal-browser-keys/battery-monitor.jks).
+    signingConfigs {
+        release {
+            def ks = System.getenv("BATTERY_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("BATTERY_KEYSTORE_PASSWORD")
+                keyAlias "battery-monitor"
+                keyPassword System.getenv("BATTERY_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("BATTERY_KEYSTORE")) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    // Only for the optional DashClock extension (item 43). Tiny, no transitive deps.
+    implementation 'com.google.android.apps.dashclock:dashclock-api:2.0.0'
+    testImplementation 'junit:junit:4.13.2'
+}
