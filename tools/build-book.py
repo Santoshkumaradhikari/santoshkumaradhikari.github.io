@@ -53,7 +53,7 @@ def build_structure(idx):
             yield ("chapter", m.group("file"), m.group("num"), m.group("title"))
 
 
-def extract_article(path):
+def extract_article(path, anchors):
     """Pull a chapter's <article> body, minus anything that is page furniture."""
     c = read(path)
     m = re.search(r'<article class="chapter">(.*?)</article>', c, re.S)
@@ -70,11 +70,15 @@ def extract_article(path):
     body = re.sub(r"<h1>(.*?)</h1>", r'<h2 class="bk-ch-title">\1</h2>', body, flags=re.S)
     # Chapters link to each other by filename. Inside the merged book those
     # relative paths do not resolve, so point them at the in-page anchors.
-    body = re.sub(
-        r'href="(ch-[0-9-]+)-[^"#]*\.html"',
-        lambda mm: 'href="#' + mm.group(1).rstrip("-") + '"',
-        body,
-    )
+    # Heading ids were stripped above, so a #fragment goes to the chapter.
+    def to_anchor(mm):
+        anchor = anchors.get(mm.group(1))
+        return 'href="#' + anchor + '"' if anchor else mm.group(0)
+
+    body = re.sub(r'href="(ch-[^"#/]+\.html)(?:#[^"]*)?"', to_anchor, body)
+    # Chapters live in chapters/, the book one folder up, so "../x" from a
+    # chapter is plain "x" from book.html.
+    body = re.sub(r"""((?:href|src)=["'])\.\./""", r"\1", body)
     return body.strip()
 
 
@@ -86,8 +90,14 @@ def main():
     pieces = []
     toc = []
     n_ch = n_vol = n_part = 0
+    structure = list(build_structure(idx))
+    anchors = {
+        item[1]: "ch-" + item[2].replace(".", "-")
+        for item in structure
+        if item[0] == "chapter"
+    }
 
-    for item in build_structure(idx):
+    for item in structure:
         if item[0] == "volume":
             n_vol += 1
             title = html.unescape(item[1])
@@ -115,12 +125,12 @@ def main():
         else:
             _, fname, num, title = item
             path = os.path.join(CANON, "chapters", fname)
-            body = extract_article(path)
+            body = extract_article(path, anchors)
             if body is None:
                 print("  skipped (no article): " + fname)
                 continue
             n_ch += 1
-            anchor = "ch-" + num.replace(".", "-")
+            anchor = anchors[fname]
             pieces.append(
                 f'<article class="chapter bk-chapter" id="{anchor}">\n{body}\n</article>'
             )
