@@ -3,28 +3,6 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<style>html.pinlock body>*:not(#pinGate){display:none!important}
-#pinGate{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:#7a0a1c;color:#fff;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-#pinGate form{width:100%;max-width:340px;text-align:center}#pinGate h1{font-size:1.4rem;margin:10px 0 4px}#pinGate p{margin:0 0 16px;opacity:.9}
-#pinGate input{display:block;width:100%;box-sizing:border-box;padding:14px;border-radius:16px;border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.14);color:#fff;font-size:1.6rem;text-align:center;letter-spacing:.35em}
-#pinGate button{margin-top:12px;width:100%;padding:13px;border:0;border-radius:999px;background:#fff;color:#7a0a1c;font-weight:800;font-size:1rem;cursor:pointer}
-#pinGate .m{min-height:1.5em;margin:10px 0 0;color:#ffd7dc;font-size:.92rem}#pinGate a{color:#fff}</style>
-<script>(function(){var S="75d3206081fdcfecf0aa1ac3af0ba7fa",H="676b07b438204c15948c1bcd5280ecfef48117e52b0b6d27c270b718f5b1e66a",K="sk-pin-ok";
-try{if(sessionStorage.getItem(K)==="1")return}catch(e){}
-if(/NepalRadioPatro\//.test(navigator.userAgent)||window.NRPApp||window.NepalStream)return;
-if(!(window.crypto&&crypto.subtle&&window.TextEncoder))return;
-var d=document.documentElement;d.classList.add("pinlock");
-function hex(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
-function bytes(h){var a=new Uint8Array(h.length/2);for(var i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a}
-function check(p){return crypto.subtle.importKey("raw",new TextEncoder().encode(p),"PBKDF2",false,["deriveBits"]).then(function(k){return crypto.subtle.deriveBits({name:"PBKDF2",salt:bytes(S),iterations:150000,hash:"SHA-256"},k,256)}).then(function(b){return hex(b)===H})}
-function build(){if(document.getElementById("pinGate"))return;var g=document.createElement("div");g.id="pinGate";
-g.innerHTML='<form autocomplete="off"><div style="font-size:42px">🔒</div><h1>This page is locked</h1><p>Enter the PIN to continue · पिन हाल्नुहोस्</p><input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="PIN" autofocus><button type="submit">Open · खोल्नुहोस्</button><p class="m" role="status"></p><p style="font-size:.85rem;opacity:.8;margin-top:14px"><a href="/patro/">Nepali Patro</a> · <a href="/investors-canon/">The Investor\'s Canon</a></p></form>';
-document.body.appendChild(g);var f=g.querySelector("form"),i=g.querySelector("input"),m=g.querySelector(".m"),tries=0,until=0;i.focus();
-f.addEventListener("submit",function(e){e.preventDefault();var now=Date.now();if(now<until){m.textContent="Too many tries. Wait "+Math.ceil((until-now)/1000)+" seconds.";return}
-var p=i.value.trim();i.value="";if(!/^[0-9]{4,8}$/.test(p)){m.textContent="The PIN is 4 to 8 digits.";return}m.textContent="Checking…";
-check(p).then(function(ok){if(ok){try{sessionStorage.setItem(K,"1")}catch(e){}d.classList.remove("pinlock");g.remove();return}
-tries++;if(tries>=5){tries=0;until=Date.now()+30000;m.textContent="Too many tries. Wait 30 seconds."}else m.textContent="Wrong PIN. · गलत पिन"})})}
-if(document.body)build();else document.addEventListener("DOMContentLoaded",build)})();</script>
 <title>Santosh Kumar Adhikari | Nepal Capital Markets Research &amp; The Investor&rsquo;s Canon</title>
 <meta name="description" content="Author of The Investor&rsquo;s Canon, a 121-chapter guide to NEPSE investing: valuation, financial statements, taxation and the Canon Score.">
 <link rel="canonical" href="https://santoshkumaradhikari.com.np/">
@@ -67,21 +45,17 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
 <meta name="theme-color" content="#c8102e">
 <link rel="stylesheet" href="style.css">
 <style>
-/* Phones: only the Nepali pages and the apps */
-.phone-only{display:none}
+/* Apps section: Nepali pages and my apps, on every screen size */
+#apps .apps-h{font-family:var(--font-sans);font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);margin:22px 0 10px}
+#apps .feature-card .fc-body{display:flex;flex-direction:column;gap:4px;min-width:0}
+/* Desktop menu: the main sections inline; the full list lives in the menu panel */
+@media (min-width:1100px){.site-nav a.nav-more{display:none}}
 @media (max-width:720px){
-  .phone-only{display:block}
-  main>section:not(.phone-only){display:none!important}
-  .site-nav a:not(.keep-m){display:none!important}
-  .print-toggle{display:none!important}
-  #apps{padding-top:22px}
-  #apps h1{font-size:1.45rem;margin:0 0 4px}
-  #apps .apps-sub{color:var(--ink-soft);margin:0 0 16px;font-size:.92rem}
-  #apps .apps-h{font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);margin:18px 0 10px}
   #apps .feature-grid{grid-template-columns:1fr;gap:10px}
   #apps .feature-card{flex-direction:row;align-items:center;gap:12px;padding:14px}
-  #apps .feature-card .fc-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+  #apps .feature-card .fc-body{gap:2px}
   #apps .feature-card .fc-go{margin:0 0 0 auto;padding:0;font-size:1.2rem}
+  .print-toggle{display:none!important}
 }
 @media (max-width:380px){.site-header .brand{font-size:1rem;white-space:nowrap}.header-inner{gap:8px}.header-actions{gap:6px}.site-header .wrap{padding-left:14px;padding-right:14px}}
 </style>
@@ -101,14 +75,15 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
       <a href="#background" data-nav-link>Background</a>
       <a href="#work" data-nav-link>Projects &amp; Writing</a>
       <a href="/investors-canon/">Canon</a>
-      <a href="/investors-canon/first-purchase.html">First Purchase</a>
-      <a class="keep-m" href="/radio/">Radio</a>
-      <a class="keep-m" href="/patro/">Nepali Patro</a>
-      <a class="keep-m" href="/stream/">Nepal Stream</a>
-      <a class="keep-m" href="/browser/">Nepal Browser</a>
-      <a class="keep-m" href="/battery/">Battery Monitor</a>
-      <a class="keep-m" href="/budbridge/">BudBridge</a>
-      <a class="keep-m" href="/ember/">Ember</a>
+      <a href="#apps" data-nav-link>Apps</a>
+      <a class="nav-more" href="/investors-canon/first-purchase.html">First Purchase</a>
+      <a class="nav-more" href="/radio/">Radio</a>
+      <a class="nav-more" href="/patro/">Nepali Patro</a>
+      <a class="nav-more" href="/stream/">Nepal Stream</a>
+      <a class="nav-more" href="/browser/">Nepal Browser</a>
+      <a class="nav-more" href="/battery/">Battery Monitor</a>
+      <a class="nav-more" href="/budbridge/">BudBridge</a>
+      <a class="nav-more" href="/ember/">Ember</a>
       <a href="#contact" data-nav-link>Contact</a>
     </nav>
 
@@ -129,26 +104,6 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
 
 <main id="main" tabindex="-1">
 
-  <section id="apps" class="section phone-only" aria-labelledby="appsTitle">
-    <div class="wrap">
-      <h1 id="appsTitle">नेपाली र मेरा एपहरू</h1>
-      <p class="apps-sub">Nepali pages and my apps</p>
-      <h2 class="apps-h">नेपाली · Nepali</h2>
-      <div class="feature-grid">
-<a class="feature-card c-crimson" href="/patro/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="fc-body"><span class="fc-title">नेपाली पात्रो · Nepali Patro</span><span class="fc-text">आजको मिति, बिदा र मिति रूपान्तरण</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-<a class="feature-card c-blue" href="/radio/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><span class="fc-body"><span class="fc-title">नेपाल एफएम रेडियो · Nepal FM Radio</span><span class="fc-text">४१५ नेपाली स्टेसन, सिधै</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-      </div>
-      <h2 class="apps-h">मेरा एपहरू · My apps</h2>
-      <div class="feature-grid">
-<a class="feature-card c-rhodo" href="/browser/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="fc-body"><span class="fc-title">Nepal Browser</span><span class="fc-text">Private browser that blocks ads and trackers</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-<a class="feature-card c-marigold" href="/stream/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></span><span class="fc-body"><span class="fc-title">Nepal Stream</span><span class="fc-text">Free media app for Android phones and TV</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-<a class="feature-card c-green" href="/battery/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2M11 9l-2 3h4l-2 3"/></svg></span><span class="fc-body"><span class="fc-title">Battery Monitor</span><span class="fc-text">Battery health, charging and usage</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-<a class="feature-card c-violet" href="/budbridge/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4a3 3 0 0 1 3 3v3a2 2 0 0 1-2 2v6a1.5 1.5 0 0 1-3 0V7a3 3 0 0 1 2-3zM17 4a3 3 0 0 0-3 3v3a2 2 0 0 0 2 2v6a1.5 1.5 0 0 0 3 0V7a3 3 0 0 0-2-3z"/></svg></span><span class="fc-body"><span class="fc-title">BudBridge</span><span class="fc-text">Works with AirPods on Android</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-<a class="feature-card c-crimson" href="/ember/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><circle cx="17.5" cy="17.5" r="3.5"/></svg></span><span class="fc-body"><span class="fc-title">Ember</span><span class="fc-text">Clean red-accent icons for Samsung Galaxy</span></span><span class="fc-go" aria-hidden="true">›</span></a>
-      </div>
-    </div>
-  </section>
-
   <section id="home" class="hero">
     <div class="wrap">
       <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Independent Finance Researcher &middot; Nepal Capital Markets &middot; MBA</p>
@@ -164,10 +119,8 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
         <li>Originally from Sarlahi, Nepal</li>
       </ul>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://santoshkumaradhikari.com.np/investors-canon/">Read The Investor&rsquo;s Canon</a>
+        <a class="btn btn-primary" href="/investors-canon/">Read The Investor&rsquo;s Canon</a>
         <a class="btn btn-ghost" href="#work">See my work</a>
-        <a class="btn btn-ghost" href="https://santoshkumaradhikari.com.np/cv-website/" target="_blank" rel="noopener">View my CV</a>
-        <a class="btn btn-ghost" href="https://santoshkumaradhikari.com.np/gosaikunda-website/" target="_blank" rel="noopener">Gosaikunda Field Atlas</a>
         <a class="btn btn-ghost" href="#contact">Get in touch</a>
       </div>
     </div>
@@ -198,11 +151,31 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
 <a class="feature-card c-teal" href="/investors-canon/explore.html#tools"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg></span><span class="fc-title">Search · Listen · नेपाली</span><span class="fc-text">Search chapters, hear pages read aloud, or read them in Nepali.</span><span class="fc-go">See the tools →</span></a>
 <a class="feature-card c-sky" href="/investors-canon/explore.html#data"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg></span><span class="fc-title">Open NEPSE data</span><span class="fc-text">Six free datasets: daily turnover, IPOs, circuit runs, funds and debentures.</span><span class="fc-go">Download →</span></a>
 <a class="feature-card c-green" href="/research/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17 9 11l4 4 8-9"/><path d="M15 6h6v6"/></svg></span><span class="fc-title">Company research</span><span class="fc-text">Nabil Bank and Chilime Hydropower, fully scored.</span><span class="fc-go">Read research →</span></a>
-<a class="feature-card c-violet" href="https://santoshkumaradhikari.com.np/cv-website/" target="_blank" rel="noopener"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h6M9 15.5h6M9 8.5h3"/></svg></span><span class="fc-title">CV</span><span class="fc-text">My full CV on its own site.</span><span class="fc-go">View the CV →</span></a>
-<a class="feature-card c-rhodo" href="https://santoshkumaradhikari.com.np/gosaikunda-website/" target="_blank" rel="noopener"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20 10 7l4 7 2-3 5 9z"/><path d="M8.5 10l1.5 1.5L11.5 10"/></svg></span><span class="fc-title">Gosaikunda Field Atlas</span><span class="fc-text">A separate project site.</span><span class="fc-go">Open the atlas →</span></a>
+<a class="feature-card c-violet" href="/cv-website/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h6M9 15.5h6M9 8.5h3"/></svg></span><span class="fc-title">CV</span><span class="fc-text">My full CV on its own site.</span><span class="fc-go">View the CV →</span></a>
+<a class="feature-card c-rhodo" href="/gosaikunda-website/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20 10 7l4 7 2-3 5 9z"/><path d="M8.5 10l1.5 1.5L11.5 10"/></svg></span><span class="fc-title">Gosaikunda Field Atlas</span><span class="fc-text">A separate project site.</span><span class="fc-go">Open the atlas →</span></a>
       </div>
       <div class="cta-row features-more">
         <a class="btn btn-primary" href="/investors-canon/explore.html">Take the full tour &rarr;</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="apps" class="section" aria-labelledby="appsTitle">
+    <div class="wrap">
+      <h2 id="appsTitle">Nepali Pages &amp; My Apps</h2>
+      <p class="section-intro apps-sub">नेपाली र मेरा एपहरू · A Nepali calendar, live FM radio, and small apps I build for Android.</p>
+      <h3 class="apps-h">नेपाली · Nepali</h3>
+      <div class="feature-grid">
+<a class="feature-card c-crimson" href="/patro/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="fc-body"><span class="fc-title">नेपाली पात्रो · Nepali Patro</span><span class="fc-text">आजको मिति, बिदा र मिति रूपान्तरण</span></span><span class="fc-go" aria-hidden="true">›</span></a>
+<a class="feature-card c-blue" href="/radio/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg></span><span class="fc-body"><span class="fc-title">नेपाल एफएम रेडियो · Nepal FM Radio</span><span class="fc-text">४१५ नेपाली स्टेसन, सिधै</span></span><span class="fc-go" aria-hidden="true">›</span></a>
+      </div>
+      <h3 class="apps-h">मेरा एपहरू · My apps</h3>
+      <div class="feature-grid">
+<a class="feature-card c-rhodo" href="/browser/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="fc-body"><span class="fc-title">Nepal Browser</span><span class="fc-text">Private browser that blocks ads and trackers</span></span><span class="fc-go" aria-hidden="true">›</span></a>
+<a class="feature-card c-marigold" href="/stream/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></span><span class="fc-body"><span class="fc-title">Nepal Stream</span><span class="fc-text">Free media app for Android phones and TV</span></span><span class="fc-go" aria-hidden="true">›</span></a>
+<a class="feature-card c-green" href="/battery/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 11v2M11 9l-2 3h4l-2 3"/></svg></span><span class="fc-body"><span class="fc-title">Battery Monitor</span><span class="fc-text">Battery health, charging and usage</span></span><span class="fc-go" aria-hidden="true">›</span></a>
+<a class="feature-card c-violet" href="/budbridge/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4a3 3 0 0 1 3 3v3a2 2 0 0 1-2 2v6a1.5 1.5 0 0 1-3 0V7a3 3 0 0 1 2-3zM17 4a3 3 0 0 0-3 3v3a2 2 0 0 0 2 2v6a1.5 1.5 0 0 0 3 0V7a3 3 0 0 0-2-3z"/></svg></span><span class="fc-body"><span class="fc-title">BudBridge</span><span class="fc-text">Works with AirPods on Android</span></span><span class="fc-go" aria-hidden="true">›</span></a>
+<a class="feature-card c-crimson" href="/ember/"><span class="fc-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><circle cx="17.5" cy="17.5" r="3.5"/></svg></span><span class="fc-body"><span class="fc-title">Ember</span><span class="fc-text">Clean red-accent icons for Samsung Galaxy</span></span><span class="fc-go" aria-hidden="true">›</span></a>
       </div>
     </div>
   </section>
@@ -235,7 +208,7 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
           </span>
           <span class="tag">Cross-Disciplinary</span>
           <h3>Healthcare, Finance &amp; Technology</h3>
-          <p>Comfortable moving between hands-on patient care, MBA-level business analysis, and hands-on technical systems work.</p>
+          <p>Comfortable moving between hands-on patient care, MBA-level business analysis, and practical technical systems work.</p>
         </article>
 
         <article class="card fade-in">
@@ -259,7 +232,7 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
       <h2>Career &amp; Academic Background</h2>
       <p class="section-intro">A digital resume of my professional trajectory and academic credentials.</p>
 
-      <div class="cards">
+      <div class="cards cards-3">
         <article class="card fade-in">
           <span class="icon-badge rose" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -319,7 +292,7 @@ if(document.body)build();else document.addEventListener("DOMContentLoaded",build
             A complete, 121-chapter guide covering financial statement analysis, macroeconomic
             credit cycles, and Nepal Stock Exchange (NEPSE) market mechanics.
           </p>
-          <a class="work-link" href="https://santoshkumaradhikari.com.np/investors-canon/" target="_blank" rel="noopener">Read the book →</a>
+          <a class="work-link" href="/investors-canon/">Read the book →</a>
         </article>
 
         <article class="work-item fade-in">
