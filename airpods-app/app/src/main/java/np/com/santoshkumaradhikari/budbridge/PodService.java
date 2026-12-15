@@ -380,10 +380,52 @@ public class PodService extends Service implements Hub.Listener {
 
     @Override public void onChanged(PodState s) {
         String t = text(s);
-        if (t.equals(lastNotifText)) return;
-        lastNotifText = t;
+        // Rebuild only when something shown changes (the pictures cost a little to draw).
+        String key = t + "|" + status(s) + "|" + detail(s) + "|" + s.leftInEar + s.rightInEar + s.leftInCase + s.rightInCase + s.lid + s.caseStale;
+        if (key.equals(lastNotifText)) return;
+        lastNotifText = key;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.notify(NOTIF_ID, build(t, s));
+    }
+
+    /** Light/dark mode or font size changed: draw the notification again. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        lastNotifText = null;
+        if (hub != null) onChanged(hub.snapshot());
+    }
+
+    static String modeName(int m) {
+        switch (m) {
+            case Aap.MODE_OFF: return "Noise control off";
+            case Aap.MODE_ANC: return "Noise Cancellation";
+            case Aap.MODE_TRANSPARENCY: return "Transparency";
+            case Aap.MODE_ADAPTIVE: return "Adaptive";
+            default: return null;
+        }
+    }
+
+    /** One line under the name: how we know, and the noise mode. */
+    static String status(PodState s) {
+        if (s.source == PodState.Source.NONE) return "Looking for your earbuds";
+        String how = s.aapConnected ? "Connected" : s.address != null ? "Connected for audio" : s.ours ? "Your earbuds, nearby" : "Nearby";
+        String m = s.aapConnected ? modeName(s.listeningMode) : null;
+        return m != null ? how + "  ·  " + m : how;
+    }
+
+    /** The small print at the bottom of the expanded notification. */
+    static String detail(PodState s) {
+        if (s.source == PodState.Source.NONE) return "Open the case near the phone, or connect the earbuds in Bluetooth settings.";
+        StringBuilder b = new StringBuilder();
+        if (s.aapConnected) {
+            if (s.caEnabled >= 0) b.append("Conversational Awareness ").append(s.caEnabled == 1 ? "on" : "off");
+            if (s.firmware != null) b.append(b.length() > 0 ? "  ·  " : "").append("Firmware ").append(s.firmware);
+            if (b.length() == 0) b.append("Exact battery from the earbuds");
+        } else {
+            b.append("Battery in steps of 10 %, from the earbuds' broadcast");
+        }
+        if (s.rssi != 0 && s.source != PodState.Source.SIMULATED) b.append("  ·  Signal ").append(s.rssi).append(" dBm");
+        return b.toString();
     }
 
     static String text(PodState s) {
@@ -400,15 +442,68 @@ public class PodService extends Service implements Hub.Listener {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String title = s.source == PodState.Source.NONE ? "BudBridge" : s.displayName();
-        return new Notification.Builder(this, CH_STATUS)
+        Notification.Builder nb = new Notification.Builder(this, CH_STATUS)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(title)
                 .setContentText(text)
+                .setSubText(s.source == PodState.Source.NONE ? null : status(s))
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setOnlyAlertOnce(true)
-                .build();
+                .setColor(0xFF0A84FF)
+                .setCategory(Notification.CATEGORY_STATUS);
+        if (s.source != PodState.Source.NONE) {
+            try {
+                NotifArt.Item[] items = NotifArt.items(s);
+                android.widget.RemoteViews small = new android.widget.RemoteViews(getPackageName(), R.layout.notif_small);
+                android.widget.RemoteViews big = new android.widget.RemoteViews(getPackageName(), R.layout.notif_big);
+                small.setTextViewText(R.id.n_title, title);
+                big.setTextViewText(R.id.n_title, title);
+                int[] pill = {R.id.p1, R.id.p2, R.id.p3}, pLabel = {R.id.p1_label, R.id.p2_label, R.id.p3_label},
+                        pBat = {R.id.p1_bat, R.id.p2_bat, R.id.p3_bat}, pPct = {R.id.p1_pct, R.id.p2_pct, R.id.p3_pct};
+                int[] col = {R.id.c1, R.id.c2, R.id.c3}, cRing = {R.id.c1_ring, R.id.c2_ring, R.id.c3_ring},
+                        cPct = {R.id.c1_pct, R.id.c2_pct, R.id.c3_pct}, cLabel = {R.id.c1_label, R.id.c2_label, R.id.c3_label},
+                        cStatus = {R.id.c1_status, R.id.c2_status, R.id.c3_status};
+                for (int i = 0; i < 3; i++) {
+                    boolean on = i < items.length;
+                    small.setViewVisibility(pill[i], on ? android.view.View.VISIBLE : android.view.View.GONE);
+                    big.setViewVisibility(col[i], on ? android.view.View.VISIBLE : android.view.View.GONE);
+                    if (!on) continue;
+                    NotifArt.Item x = items[i];
+                    String pct = x.level < 0 ? "—" : x.level + "%";
+                    String shortLabel = x.label.equals("Left") ? "L" : x.label.equals("Right") ? "R" : x.label;
+                    small.setTextViewText(pLabel[i], shortLabel);
+                    small.setImageViewBitmap(pBat[i], NotifArt.battery(this, x.level, x.charging));
+                    small.setTextViewText(pPct[i], pct);
+                    small.setContentDescription(pill[i], x.label + " " + pct + (x.charging ? ", charging" : ""));
+                    big.setImageViewBitmap(cRing[i], NotifArt.ring(this, x.level, x.charging));
+                    big.setTextViewText(cPct[i], pct);
+                    big.setViewPadding(cPct[i], 0, 0, 0, x.charging ? Math.round(9 * getResources().getDisplayMetrics().density) : 0);
+                    big.setTextViewText(cLabel[i], x.label);
+                    big.setTextViewText(cStatus[i], x.status.isEmpty() ? " " : x.status);
+                }
+                big.setTextViewText(R.id.n_detail, detail(s));
+                nb.setStyle(new Notification.DecoratedCustomViewStyle())
+                        .setCustomContentView(small)
+                        .setCustomBigContentView(big);
+            } catch (Throwable t) {
+                android.util.Log.w("BudBridge", "custom notification failed; using plain text", t);
+            }
+            // Quick noise control, as in Control Centre, when the earbuds can do it.
+            if (s.aapConnected && s.model.has(Models.ANC)) {
+                int[] modes = s.model.has(Models.ADAPTIVE)
+                        ? new int[]{Aap.MODE_ANC, Aap.MODE_TRANSPARENCY, Aap.MODE_ADAPTIVE}
+                        : new int[]{Aap.MODE_ANC, Aap.MODE_TRANSPARENCY, Aap.MODE_OFF};
+                for (int m : modes) {
+                    String name = m == Aap.MODE_ANC ? "Noise Cancel" : m == Aap.MODE_TRANSPARENCY ? "Transparency" : m == Aap.MODE_ADAPTIVE ? "Adaptive" : "Off";
+                    Intent i = new Intent(this, NotifActions.class).setAction(NotifActions.SET_MODE).putExtra("mode", m);
+                    PendingIntent api = PendingIntent.getBroadcast(this, 10 + m, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                    nb.addAction(new Notification.Action.Builder(null, (s.listeningMode == m ? "✓ " : "") + name, api).build());
+                }
+            }
+        }
+        return nb.build();
     }
 
     /** @return false if Android refused, in which case the service must stop. */
