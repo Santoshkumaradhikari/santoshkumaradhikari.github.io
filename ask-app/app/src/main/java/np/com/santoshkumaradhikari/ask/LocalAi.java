@@ -12,8 +12,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The on-phone AI model (MediaPipe LLM Inference). The user adds a model file (.task or .litertlm)
- * once; after that every answer is made on the phone, with no internet.
+ * The on-phone AI model (MediaPipe LLM Inference). The app downloads a model once (ModelFetcher), or the user
+ * imports one; after that answers are made on the phone, with no internet.
  */
 final class LocalAi {
     interface Listener {
@@ -31,7 +31,7 @@ final class LocalAi {
             + "Keep answers short unless the question needs detail. Show steps for maths and reasoning.\n"
             + "If the question needs live or recent information (news, prices, share prices, weather, results, "
             + "events after your training), or you do not know the answer for sure, reply with only " + UNSURE + " and nothing else.\n"
-            + "Never invent facts, names, numbers or sources.\n\nQuestion: ";
+            + "Never invent facts, names, numbers or sources.\n";
 
     private static LocalAi instance;
     private final Context app;
@@ -51,10 +51,22 @@ final class LocalAi {
 
     static File modelDir(Context c) { File d = new File(c.getFilesDir(), "model"); d.mkdirs(); return d; }
 
-    /** The installed model file, or null. */
+    /** The installed model file, or null. Imported models live in app storage; downloaded ones in the app's external folder. */
     static File model(Context c) {
-        File[] fs = modelDir(c).listFiles((dir, n) -> n.endsWith(".task") || n.endsWith(".litertlm") || n.endsWith(".bin"));
-        return fs != null && fs.length > 0 ? fs[0] : null;
+        for (File d : new File[]{modelDir(c), ModelFetcher.externalModelDir(c)}) {
+            if (d == null) continue;
+            File[] fs = d.listFiles((dir, n) -> n.endsWith(".task") || n.endsWith(".litertlm") || n.endsWith(".bin"));
+            if (fs != null && fs.length > 0) return fs[0];
+        }
+        return null;
+    }
+
+    /** Deletes every installed model (before a new one is put in place). */
+    static void removeAll(Context c) {
+        for (File d : new File[]{modelDir(c), ModelFetcher.externalModelDir(c)}) {
+            File[] fs = d == null ? null : d.listFiles();
+            if (fs != null) for (File f : fs) if (!f.getName().endsWith(".part")) f.delete();
+        }
     }
 
     boolean installed() { return model(app) != null; }
@@ -69,7 +81,7 @@ final class LocalAi {
         });
     }
 
-    void ask(String question, boolean gpu, Listener l) {
+    void ask(String question, java.util.List<OnlineAi.Turn> context, String today, boolean gpu, Listener l) {
         File f = model(app);
         if (f == null) { l.onError("No offline AI model yet."); return; }
         busy = true;
@@ -90,7 +102,14 @@ final class LocalAi {
                 if (session != null) session.close();
                 session = LlmInferenceSession.createFromOptions(engine,
                         LlmInferenceSession.LlmInferenceSessionOptions.builder().setTopK(40).setTopP(0.95f).setTemperature(0.3f).build());
-                session.addQueryChunk(INSTRUCTIONS + question.trim());
+                StringBuilder prompt = new StringBuilder(INSTRUCTIONS);
+                if (today != null && !today.isEmpty()) prompt.append("Today: ").append(today.replace('\n', ' ')).append("\n");
+                if (context != null && !context.isEmpty()) {
+                    prompt.append("\nEarlier in this chat (for follow-up questions):\n");
+                    for (OnlineAi.Turn t : context) prompt.append("Q: ").append(clip(t.q, 300)).append("\nA: ").append(clip(t.a, 500)).append("\n");
+                }
+                prompt.append("\nQuestion: ").append(question.trim());
+                session.addQueryChunk(prompt.toString());
                 StringBuilder out = new StringBuilder();
                 session.generateResponseAsync((partial, done) -> {
                     if (partial != null) out.append(partial);
@@ -111,6 +130,8 @@ final class LocalAi {
             }
         });
     }
+
+    private static String clip(String s, int n) { return s.length() <= n ? s : s.substring(0, n) + "…"; }
 
     void stop() {
         worker.execute(() -> { try { if (session != null) session.cancelGenerateResponseAsync(); } catch (Exception ignored) {} busy = false; });

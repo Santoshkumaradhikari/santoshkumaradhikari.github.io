@@ -2,12 +2,9 @@ package np.com.santoshkumaradhikari.ask;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
@@ -36,22 +33,24 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Locale;
 
-/** Offline AI model, online search options, voice, chat history and about. */
+/** Online AI inside the app, offline AI model, voice, chat history and about. */
 public class SettingsActivity extends Activity {
     private static final int REQ_IMPORT = 11;
     private static final String MODEL_PAGE = "https://huggingface.co/litert-community";
 
     private Ui ui;
-    private SharedPreferences prefs;
+    private SharedPreferences prefs, keys;
+    private TextView keyState;
     private TextView modelState;
     private ProgressBar bar;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private long downloadId = -1;
+    private final Runnable poll = new Runnable() { @Override public void run() { refreshModel(); if (ModelFetcher.pending(SettingsActivity.this)) main.postDelayed(this, 2000); } };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ui = new Ui(this);
         prefs = getSharedPreferences("ask", MODE_PRIVATE);
+        keys = getSharedPreferences("keys", MODE_PRIVATE);
         getWindow().setStatusBarColor(ui.bg);
         if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
@@ -70,39 +69,73 @@ public class SettingsActivity extends Activity {
 
         col.addView(ui.text("Settings", 24, ui.ink, true));
 
+        // ---- Online AI
+        LinearLayout on = card(col, "Online answers inside the app");
+        on.addView(para("With a free Google Gemini key, I answer any question right here, and use Google Search for news, prices, "
+                + "results and anything recent, with links to the sources. Without a key I give short answers from Wikipedia.\n\n"
+                + "Get your key (free, about 1 minute):\n1. Tap \"Get a free key\" and sign in with your Google account.\n"
+                + "2. Tap \"Create API key\", then copy it.\n3. Paste it below and tap \"Save and test\".\n\n"
+                + "The key is kept only on this phone and sent only to Google. Google's free tier has daily limits, and Google may use "
+                + "free-tier questions to improve its products, so don't ask about private matters."));
+        on.addView(btn("Get a free key (opens your browser)", false, v -> openLink(OnlineAi.GEMINI_KEY_PAGE)));
+        EditText key = field("Paste your Gemini API key", true);
+        key.setText(keys.getString("gemini", ""));
+        on.addView(key);
+        keyState = ui.text("", 14, ui.muted, false);
+        keyState.setPadding(0, ui.dp(6), 0, 0);
+        on.addView(keyState);
+        on.addView(btn("Save and test", true, v -> testKey(key.getText().toString().trim())));
+        on.addView(btn("Remove key", false, v -> { keys.edit().remove("gemini").remove("geminiModel").apply(); key.setText(""); showKey(); }));
+        showKey();
+
+        TextView other = ui.text("Other AI service (optional)", 15, ui.ink, true);
+        other.setPadding(0, ui.dp(16), 0, 0);
+        on.addView(other);
+        on.addView(para("Any service with an OpenAI-compatible API, such as Groq or OpenRouter (both have free keys). Used only when no Gemini key is saved. "
+                + "It can't search the web, so it may not know recent news."));
+        EditText cName = field("Name, e.g. Groq", false); cName.setText(keys.getString("customName", ""));
+        EditText cUrl = field("API address, e.g. https://api.groq.com/openai/v1", false); cUrl.setText(keys.getString("customUrl", ""));
+        EditText cKey = field("API key", true); cKey.setText(keys.getString("customKey", ""));
+        EditText cModel = field("Model name, from the service's website", false); cModel.setText(keys.getString("customModel", ""));
+        on.addView(cName); on.addView(cUrl); on.addView(cKey); on.addView(cModel);
+        on.addView(btn("Save other service", false, v -> {
+            String u = cUrl.getText().toString().trim();
+            if (!u.isEmpty() && !u.startsWith("https://")) { Toast.makeText(this, "The API address must start with https://", Toast.LENGTH_LONG).show(); return; }
+            keys.edit().putString("customName", cName.getText().toString().trim().isEmpty() ? "Online AI" : cName.getText().toString().trim())
+                    .putString("customUrl", u).putString("customKey", cKey.getText().toString().trim())
+                    .putString("customModel", cModel.getText().toString().trim()).apply();
+            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+        }));
+        on.addView(toggle("Open web links and websites in my own browser instead of inside this app", "browser", false));
+
         // ---- Offline AI
         LinearLayout card = card(col, "Offline AI (on your phone)");
-        card.addView(para("An AI model that runs on your phone, with no internet. It understands almost any question, "
-                + "but small models can make mistakes. It needs a 64-bit phone with at least 6 GB of RAM, and the model file takes 0.5–3 GB of storage."));
+        card.addView(para("An AI model that runs on your phone with no internet: Qwen 2.5 Instruct (Apache-2.0), about 0.6 GB on phones with "
+                + "4–5 GB of memory and 1.6 GB on phones with 6 GB or more. It downloads by itself the first time you're on Wi-Fi. "
+                + "Small models can make mistakes, so check important answers online."));
         modelState = ui.text("", 15, ui.ink, true);
         modelState.setPadding(0, ui.dp(8), 0, ui.dp(4));
         card.addView(modelState);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setVisibility(View.GONE);
         card.addView(bar);
-        card.addView(para("How to add one:\n1. Tap \"Find a model\". On that page, open a model such as Gemma 3 1B (about 550 MB, fast) "
-                + "or Qwen 2.5 1.5B (about 1.5 GB, better answers), accept its licence if asked, and download the file that ends in .task.\n"
-                + "2. Tap \"Import model file\" and choose the file you downloaded.\n"
-                + "Or paste a direct download link to a .task file below."));
+        card.addView(btn("Download now (Wi-Fi)", true, v -> startDownload(false)));
+        card.addView(btn("Download now, mobile data allowed", false, v -> startDownload(true)));
+        card.addView(btn("Cancel download", false, v -> { ModelFetcher.cancel(this); refreshModel(); }));
+        card.addView(toggle("Download the offline AI automatically", "autoModel", true));
+        card.addView(toggle("Use the phone's graphics chip (GPU). Faster on newer phones; turn off if answers fail.", "gpu", false));
+        card.addView(btn("Remove offline AI", false, v -> removeModel()));
+        TextView more = ui.text("Other models", 15, ui.ink, true);
+        more.setPadding(0, ui.dp(14), 0, 0);
+        card.addView(more);
+        card.addView(para("You can use another model made for MediaPipe (a .task file), such as Gemma 3 1B: download it from the "
+                + "model site, then import it, or paste a direct https link to the .task file."));
         card.addView(btn("Find a model (opens website)", false, v -> openLink(MODEL_PAGE)));
-        card.addView(btn("Import model file", true, v -> pickFile()));
-        EditText link = new EditText(this);
-        link.setHint("https://…/model.task");
-        link.setHintTextColor(ui.muted);
-        link.setTextColor(ui.ink);
-        link.setSingleLine(true);
+        card.addView(btn("Import model file", false, v -> pickFile()));
+        EditText link = field("https://…/model.task", false);
         link.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         card.addView(link);
         card.addView(btn("Download from link", false, v -> download(link.getText().toString().trim())));
-        card.addView(toggle("Use the phone's graphics chip (GPU). Faster on newer phones; turn off if answers fail.", "gpu", false));
-        card.addView(btn("Remove model", false, v -> removeModel()));
-
-        // ---- Online
-        LinearLayout on = card(col, "Online answers");
-        on.addView(para("When I can't answer offline, you choose where to search each time: Google AI Mode, ChatGPT, Perplexity, "
-                + "Microsoft Copilot or DuckDuckGo AI. They are free websites run by those companies; your question is sent "
-                + "to the one you pick, and their own terms, privacy policy, sign-in and daily limits apply."));
-        on.addView(toggle("Open answers in my own browser instead of inside this app", "browser", false));
 
         // ---- Voice
         LinearLayout vo = card(col, "Voice questions");
@@ -120,10 +153,10 @@ public class SettingsActivity extends Activity {
 
         // ---- Chat
         LinearLayout ch = card(col, "Chat history");
-        ch.addView(para("Your questions and answers are saved only on this phone (the last 200)."));
-        ch.addView(btn("Clear chat history", false, v -> new AlertDialog.Builder(this)
+        ch.addView(para("Your chat (the last 200 messages) and answers found online (the last 400, so I can repeat them offline) are saved only on this phone."));
+        ch.addView(btn("Clear chat and saved answers", false, v -> new AlertDialog.Builder(this)
                 .setMessage("Delete all saved questions and answers?")
-                .setPositiveButton("Delete", (d, w) -> { prefs.edit().remove("chat").putBoolean("cleared", true).apply(); Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show(); })
+                .setPositiveButton("Delete", (d, w) -> { prefs.edit().remove("chat").putBoolean("cleared", true).putBoolean("clearMemory", true).apply(); Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show(); })
                 .setNegativeButton("Cancel", null).show()));
 
         // ---- About
@@ -133,22 +166,88 @@ public class SettingsActivity extends Activity {
         ab.addView(para("Nepal Ask " + ver + " by Santosh Kumar Adhikari. Free, no account, no ads, collects nothing.\n\n"
                 + "Offline knowledge: Nepali dates and festivals from the Nepali Patro, and share-market terms from The Investor's Canon "
                 + "(santoshkumaradhikari.com.np). Built-in answers are checked by hand, but always confirm important facts.\n\n"
-                + "Uses MediaPipe LLM Inference by Google (Apache License 2.0). AI models you add come with their own licences.\n\n"
-                + "Google, ChatGPT, Perplexity, Microsoft Copilot and DuckDuckGo are trademarks of their owners. "
+                + "Uses MediaPipe LLM Inference by Google (Apache License 2.0). The offline model is Qwen 2.5 Instruct by Alibaba Cloud "
+                + "(Apache License 2.0), converted by the LiteRT community and downloaded from Hugging Face. Other models you add come with their own licences.\n\n"
+                + "Online answers come from Google Gemini (using your own key, under Google's terms) or the service you set up, and from "
+                + "Wikipedia (text under CC BY-SA 4.0; each answer links to its article).\n\n"
+                + "Google, Gemini, ChatGPT, Perplexity, Microsoft Copilot and DuckDuckGo are trademarks of their owners. "
                 + "Nepal Ask is not made by, endorsed by or affiliated with them."));
         ab.addView(btn("Website and updates", false, v -> openLink("https://santoshkumaradhikari.com.np/ask/")));
 
         setContentView(sv);
         refreshModel();
+        if ("online".equals(getIntent().getStringExtra("focus"))) key.requestFocus();
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); try { unregisterReceiver(done); } catch (Exception ignored) {} }
+    @Override protected void onResume() { super.onResume(); main.post(poll); }
+    @Override protected void onPause() { super.onPause(); main.removeCallbacks(poll); }
+
+    // ------------------------------------------------------------------ online key
+
+    private void showKey() {
+        if (OnlineAi.hasGemini(keys)) {
+            String m = keys.getString("geminiModel", "");
+            keyState.setText("✓ Key saved" + (m.isEmpty() ? "" : " · using " + m.replace("models/", "")));
+        } else keyState.setText(OnlineAi.hasCustom(keys) ? "No Gemini key · using " + keys.getString("customName", "your other service") : "No key yet · online answers come from Wikipedia");
+    }
+
+    private void testKey(String k) {
+        if (k.isEmpty()) { Toast.makeText(this, "Paste your key first.", Toast.LENGTH_SHORT).show(); return; }
+        keyState.setText("Testing…");
+        OnlineAi o = new OnlineAi(keys);
+        new Thread(() -> {
+            try {
+                String model = o.testGemini(k);
+                keys.edit().putString("gemini", k).putString("geminiModel", model).putLong("geminiModelAt", System.currentTimeMillis()).apply();
+                main.post(() -> { showKey(); Toast.makeText(this, "Working! Ask me anything.", Toast.LENGTH_LONG).show(); });
+            } catch (OnlineAi.Fail f) {
+                main.post(() -> keyState.setText("✗ " + f.getMessage()));
+            } catch (Exception e) {
+                main.post(() -> keyState.setText("✗ Could not reach Google. Check your internet and try again."));
+            }
+        }).start();
+    }
+
+    private EditText field(String hint, boolean secret) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(ui.muted);
+        e.setTextColor(ui.ink);
+        e.setSingleLine(true);
+        e.setTextSize(15);
+        e.setInputType(secret ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        return e;
+    }
+
+    private void startDownload(boolean mobile) {
+        if (LocalAi.model(this) != null) { Toast.makeText(this, "The offline AI is already installed.", Toast.LENGTH_SHORT).show(); return; }
+        prefs.edit().putBoolean("modelMobile", mobile).putInt("modelTries", 0).apply();
+        modelState.setText("Starting…");
+        new Thread(() -> {
+            String r;
+            if (ModelFetcher.pending(this)) { if (mobile) ModelFetcher.useMobileData(this); r = "pending"; }
+            else r = ModelFetcher.autoStart(this, mobile);
+            String res = r;
+            main.post(() -> {
+                if (!"pending".equals(res) && !"installed".equals(res)) Toast.makeText(this, res, Toast.LENGTH_LONG).show();
+                refreshModel();
+                main.removeCallbacks(poll);
+                main.post(poll);
+            });
+        }).start();
+    }
 
     // ------------------------------------------------------------------ model
 
     private void refreshModel() {
         File f = LocalAi.model(this);
-        modelState.setText(f == null ? "No model added yet" : "✓ " + f.getName() + " · " + size(f.length()));
+        if (f != null) { modelState.setText("✓ Ready: " + f.getName() + " · " + size(f.length())); bar.setVisibility(View.GONE); return; }
+        long[] st = ModelFetcher.progress(this);
+        String d = ModelFetcher.describe(this);
+        modelState.setText(d != null ? d : "Not downloaded yet");
+        if (st[0] >= 0 && st[2] > 0) { bar.setVisibility(View.VISIBLE); bar.setProgress((int) (st[1] * 100 / st[2])); }
+        else if (st[0] < 0) bar.setVisibility(View.GONE);
+        if (ModelFetcher.pending(this)) new Thread(() -> ModelFetcher.check(this)).start();
     }
 
     private void pickFile() {
@@ -189,8 +288,8 @@ public class SettingsActivity extends Activity {
 
     private void install(File part, String name) {
         LocalAi.get(this).unload();
-        File[] old = LocalAi.modelDir(this).listFiles();
-        if (old != null) for (File f : old) if (!f.equals(part)) f.delete();
+        ModelFetcher.cancel(this);
+        LocalAi.removeAll(this);
         File dest = new File(LocalAi.modelDir(this), name);
         if (!part.renameTo(dest)) { Toast.makeText(this, "Could not save the model.", Toast.LENGTH_LONG).show(); return; }
         bar.setVisibility(View.GONE);
@@ -205,54 +304,20 @@ public class SettingsActivity extends Activity {
             Toast.makeText(this, "Paste an https link that ends in .task", Toast.LENGTH_LONG).show();
             return;
         }
-        File dir = getExternalFilesDir("download");
-        if (dir == null) { Toast.makeText(this, "No storage available.", Toast.LENGTH_LONG).show(); return; }
-        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-        DownloadManager.Request r = new DownloadManager.Request(u)
-                .setTitle("Nepal Ask offline AI")
-                .setDescription(last)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, "download", last);
-        downloadId = dm.enqueue(r);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(done, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED);
-        else registerReceiver(done, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
-        modelState.setText("Downloading " + last + "… (see the notification)");
-    }
-
-    private final BroadcastReceiver done = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            if (i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -2) != downloadId) return;
-            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            try (Cursor cur = dm.query(new DownloadManager.Query().setFilterById(downloadId))) {
-                if (cur != null && cur.moveToFirst() && cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL) {
-                    Uri local = Uri.parse(cur.getString(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI)));
-                    File f = new File(local.getPath());
-                    File part = new File(LocalAi.modelDir(SettingsActivity.this), f.getName() + ".part");
-                    new Thread(() -> {
-                        boolean ok = f.renameTo(part) || copy(f, part);
-                        main.post(() -> { if (ok) install(part, f.getName()); else Toast.makeText(SettingsActivity.this, "Could not save the model.", Toast.LENGTH_LONG).show(); });
-                    }).start();
-                } else {
-                    modelState.setText("Download failed. Check the link and try again.");
-                }
-            }
-        }
-    };
-
-    private static boolean copy(File from, File to) {
-        try (InputStream in = new java.io.FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
-            byte[] b = new byte[1 << 20]; int n;
-            while ((n = in.read(b)) > 0) out.write(b, 0, n);
-            from.delete();
-            return true;
-        } catch (Exception e) { to.delete(); return false; }
+        ModelFetcher.cancel(this);
+        ModelFetcher.enqueue(this, url, last.replaceAll("[^A-Za-z0-9._-]", "_"), 0, last, prefs.getBoolean("modelMobile", false));
+        refreshModel();
+        main.removeCallbacks(poll);
+        main.post(poll);
+        Toast.makeText(this, "Downloading. It's added by itself when done.", Toast.LENGTH_LONG).show();
     }
 
     private void removeModel() {
         File f = LocalAi.model(this);
         if (f == null) return;
         new AlertDialog.Builder(this).setMessage("Remove " + f.getName() + " (" + size(f.length()) + ")?")
-                .setPositiveButton("Remove", (d, w) -> { LocalAi.get(this).unload(); f.delete(); refreshModel(); })
+                .setPositiveButton("Remove", (d, w) -> { LocalAi.get(this).unload(); f.delete(); prefs.edit().putBoolean("autoModel", false).apply(); refreshModel();
+                    Toast.makeText(this, "Removed. Automatic download is now off.", Toast.LENGTH_LONG).show(); })
                 .setNegativeButton("Cancel", null).show();
     }
 
