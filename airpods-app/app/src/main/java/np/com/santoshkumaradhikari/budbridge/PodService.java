@@ -379,6 +379,8 @@ public class PodService extends Service implements Hub.Listener {
     // ------------------------------------------------------------------ notification
 
     @Override public void onChanged(PodState s) {
+        if (!hub.simulated) LowBattery.check(this, hub.prefs, s);
+        PodWidget.update(this, s);
         String t = text(s);
         // Rebuild only when something shown changes (the pictures cost a little to draw).
         String key = t + "|" + status(s) + "|" + detail(s) + "|" + s.leftInEar + s.rightInEar + s.leftInCase + s.rightInCase + s.lid + s.caseStale;
@@ -528,7 +530,7 @@ public class PodService extends Service implements Hub.Listener {
         NotificationChannel st = new NotificationChannel(CH_STATUS, "Battery status", NotificationManager.IMPORTANCE_LOW);
         st.setShowBadge(false);
         nm.createNotificationChannel(st);
-        nm.createNotificationChannel(new NotificationChannel(CH_POPUP, "Case opened pop-up", NotificationManager.IMPORTANCE_HIGH));
+        nm.createNotificationChannel(new NotificationChannel(CH_POPUP, "Case opened pop-up", NotificationManager.IMPORTANCE_HIGH));        LowBattery.channel(c);
     }
 
     @Override public void onDestroy() {

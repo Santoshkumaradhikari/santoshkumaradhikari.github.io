@@ -363,6 +363,29 @@ public class MainActivity extends Activity implements Hub.Listener {
             Ui.add(g, name.view);
             l.addView(g);
 
+            // ---- low battery
+            l.addView(Ui.header(MainActivity.this, "Low battery"));
+            LinearLayout lb = Ui.card(MainActivity.this);
+            Ui.add(lb, Ui.toggleRow(MainActivity.this, "Warn when an earbud or the case is low",
+                    "Once per charge, when the left or right earbud (while worn) or the case drops to the level below.",
+                    prefs.getBoolean(LowBattery.PREF_ON, true), on -> prefs.edit().putBoolean(LowBattery.PREF_ON, on).apply()).view);
+            LinearLayout lvls = new LinearLayout(MainActivity.this);
+            int[] levels = {10, 20, 30};
+            TextView[] lbs = new TextView[levels.length];
+            for (int k = 0; k < levels.length; k++) {
+                int pct = levels[k];
+                TextView b = Ui.text(MainActivity.this, "Warn at " + pct + " %", 15, prefs.getInt(LowBattery.PREF_PCT, 20) == pct ? Ui.ACCENT : Ui.SUB, true);
+                b.setPadding(Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12));
+                b.setOnClickListener(v -> {
+                    prefs.edit().putInt(LowBattery.PREF_PCT, pct).apply();
+                    for (int j = 0; j < lbs.length; j++) lbs[j].setTextColor(levels[j] == pct ? Ui.ACCENT : Ui.SUB);
+                });
+                lbs[k] = b;
+                lvls.addView(b);
+            }
+            Ui.add(lb, lvls);
+            l.addView(lb);
+
             // ---- pop-up: everything it needs, in one place
             l.addView(Ui.header(MainActivity.this, "Case pop-up"));
             LinearLayout pu = Ui.card(MainActivity.this);

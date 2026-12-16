@@ -215,4 +215,17 @@ public class ParserTest {
         assertEquals(Aap.toHex(irkAsSent), Aap.toHex(Aap.irkFrom(p)));
         assertEquals("04 00 04 00 30 00 05 00", Aap.toHex(Aap.requestKeys()));
     }
+
+    @Test public void lowBatteryWarnsOnceAndRearmsAfterCharging() {
+        int U = PodState.UNKNOWN;
+        org.junit.Assert.assertEquals(0, LowBattery.decide(true, U, false, true, 20));
+        org.junit.Assert.assertEquals(0, LowBattery.decide(true, 30, false, true, 20));
+        org.junit.Assert.assertEquals(1, LowBattery.decide(true, 20, false, true, 20));
+        org.junit.Assert.assertEquals(0, LowBattery.decide(true, 10, true, true, 20));   // charging: no warning
+        org.junit.Assert.assertEquals(0, LowBattery.decide(true, 10, false, false, 20)); // bud not worn
+        org.junit.Assert.assertEquals(0, LowBattery.decide(false, 10, false, true, 20)); // already warned
+        org.junit.Assert.assertEquals(0, LowBattery.decide(false, 25, false, true, 20)); // small bounce: stay quiet
+        org.junit.Assert.assertEquals(-1, LowBattery.decide(false, 30, false, true, 20));
+        org.junit.Assert.assertEquals(-1, LowBattery.decide(false, 10, true, true, 20));
+    }
 }

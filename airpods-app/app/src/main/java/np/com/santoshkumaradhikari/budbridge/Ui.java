@@ -69,7 +69,7 @@ final class Ui {
 
     /** Small grey caps title above a group. */
     static TextView header(Context c, String s) {
-        TextView t = text(c, s.toUpperCase(), 13, SUB, false);
+        TextView t = text(c, s.toUpperCase(java.util.Locale.ROOT), 13, SUB, false);
         t.setLetterSpacing(0.02f);
         t.setPadding(dp(c, 32), dp(c, 22), dp(c, 32), dp(c, 7));
         return t;
