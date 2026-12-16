@@ -1494,14 +1494,27 @@ public final class GeckoBrowserActivity extends Activity {
         prefs.edit().remove("history").remove("bookmarks").remove("session").apply();
         // Offline pages too, as the button says (their list and the saved files were left behind before).
         savedId = null; savedHtml = null; savedTitle = null;
-        io.execute(() -> {
-            Store.clear(this, "offline.txt");
-            File[] saved = new File(getFilesDir(), "offline").listFiles();
-            if (saved != null) for (File f : saved) f.delete();
-        });
         runtime.getStorageController().clearData(StorageController.ClearFlags.ALL).then(v -> {
-            ui.post(() -> { toast("All browsing data deleted"); newTab(null, false); }); return null;
-        }, e -> { ui.post(() -> { toast("Could not delete all browsing data"); newTab(null, false); }); return null; });
+            finishBurn(true); return null;
+        }, e -> { finishBurn(false); return null; });
+    }
+
+    private void finishBurn(boolean engineCleared) {
+        io.execute(() -> {
+            boolean offlineCleared = Store.clear(this, "offline.txt");
+            File directory = new File(getFilesDir(), "offline");
+            File[] saved = directory.listFiles();
+            if (saved != null) {
+                for (File file : saved) if (!file.delete() && file.exists()) offlineCleared = false;
+            } else if (directory.exists()) {
+                offlineCleared = false;
+            }
+            final boolean completed = engineCleared && offlineCleared;
+            ui.post(() -> {
+                toast(completed ? "All browsing data deleted" : "Some browsing data could not be deleted");
+                if (cur == null) newTab(null, false);
+            });
+        });
     }
 
     private void refreshToday() {
