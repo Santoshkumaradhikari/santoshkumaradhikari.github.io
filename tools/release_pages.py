@@ -39,11 +39,11 @@ APPS = {
     ),
     "ganana": dict(
         dir="ganana", name="ganana", suffix="",
-        notes="10 new tools: income tax and take-home salary (FY 2083/84 rates), NEA electricity bill, savings / RD / "
-              "SIP, bonus and right share price and dividend after tax, percent and discount, BMI and daily needs, "
-              "pregnancy due date in BS, add days and count working days, world time, and SEE / NEB GPA. Search on the "
-              "home screen. Fixes: typed values survive rotating the phone; very long loan or FD terms no longer freeze "
-              "the screen; one bad NRB rate no longer hides the rest; better TalkBack labels.",
+        notes="203 more calculators in four groups, all offline: Financial (75: mortgage, refinance, rent vs buy, auto "
+              "loan, investment, TVM, IRR, bond, retirement, 401(k) and other US tools, debt payoff, depreciation, price, "
+              "remittance comparison), Fitness & Health (30: calories, body fat, macros, ovulation, period, eGFR, BAC), "
+              "Math (38: scientific, fractions, matrices, statistics, geometry) and Other (60: time card, concrete and "
+              "house cost, BTU, voltage drop, subnet, passwords, weather, fuel and tire size). Search finds them all.",
     ),
     "ask": dict(
         dir="ask", name="nepal-ask", suffix=" Beta",

@@ -87,9 +87,16 @@ abstract class Tool {
             new Entry("Measures · नापतौल", "words", "🔤", "In words", "Numbers & dates · अक्षरमा", 0xFF7A4FB3),
     };
 
-    static Entry entry(String id) { for (Entry e : ALL) if (e.id.equals(id)) return e; return ALL[0]; }
+    static Entry entry(String id) {
+        if (id.startsWith("calc:")) { Calc c = Catalog.get(id.substring(5)); if (c != null) return Catalog.entry(c); }
+        if (id.startsWith("cat:")) { String cat = id.substring(4); int i = Catalog.catIndex(cat); return new Entry(cat, id, Catalog.CAT_ICON[i], cat, Catalog.count(cat) + " calculators · " + Catalog.CAT_NE[i], Catalog.CAT_TINT[i]); }
+        for (Entry e : ALL) if (e.id.equals(id)) return e;
+        return ALL[0];
+    }
 
     static Tool make(String id) {
+        if (id.startsWith("calc:")) { Calc c = Catalog.get(id.substring(5)); if (c != null) return new CalcTool(c); }
+        if (id.startsWith("cat:")) return new CatalogTool(id.substring(4));
         switch (id) {
             case "convert": return new ConverterTool();
             case "panchang": return new PanchangTool();

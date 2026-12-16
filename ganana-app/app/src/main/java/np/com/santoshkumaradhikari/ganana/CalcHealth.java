@@ -1,0 +1,296 @@
+package np.com.santoshkumaradhikari.ganana;
+
+import static np.com.santoshkumaradhikari.ganana.Calc.*;
+
+import java.util.List;
+
+/** Fitness, pregnancy, nutrition and medical calculators. None of them is medical advice. */
+final class CalcHealth {
+    private CalcHealth() {}
+
+    static Calc c(List<Calc> l, String g, String id, String t, String s) { Calc c = new Calc(Catalog.HEALTH, g, id, t, s); l.add(c); return c; }
+
+    static final String[] ACT = {"Little or no exercise", "Light: 1–3 days a week", "Moderate: 3–5 days", "Hard: 6–7 days", "Very hard / physical job"};
+    static final String DOCTOR = "A guide only, not medical advice. Ask a doctor or health worker about your own case.";
+
+    static double tdee(Calc.V v) { return Everyday.bmr(v.n0("kg"), v.n0("cm"), v.n0("age"), v.c("sex") == 0) * Everyday.ACTIVITY[v.c("act")]; }
+
+    static Calc body(Calc c) { return c.choice("sex", "", 0, "Male", "Female").num("age", "Age (years)", "30").num("cm", "Height (cm)", "168").num("kg", "Weight (kg)", "65"); }
+
+    /** US Navy body fat % from cm measurements. */
+    static double navy(boolean male, double cm, double neck, double waist, double hip) {
+        double in = 1 / 2.54;
+        return male ? 86.010 * Math.log10((waist - neck) * in) - 70.041 * Math.log10(cm * in) + 36.76
+                : 163.205 * Math.log10((waist + hip - neck) * in) - 97.684 * Math.log10(cm * in) - 78.387;
+    }
+
+    /** eGFR, CKD-EPI 2021 (race-free). Creatinine in mg/dL. */
+    static double egfr(double scr, double age, boolean female) {
+        double k = female ? 0.7 : 0.9, a = female ? -0.241 : -0.302;
+        return 142 * Math.pow(Math.min(scr / k, 1), a) * Math.pow(Math.max(scr / k, 1), -1.200) * Math.pow(0.9938, age) * (female ? 1.012 : 1);
+    }
+
+    static void add(List<Calc> l) {
+        String g = "Fitness";
+        c(l, g, "bmi", "BMI calculator", "Body mass index, WHO and Asian").link("body");
+        body(c(l, g, "calorie", "Calorie calculator", "Calories a day to keep, lose or gain weight")).choice("act", "Activity", 1, ACT)
+                .note("Mifflin–St Jeor BMR × activity factor. 0.5 kg a week is about 500 kcal a day. Don't go below 1,200 (women) or 1,500 (men) kcal a day without medical advice.")
+                .f((v, o) -> {
+                    double t = tdee(v); if (t <= 0) { o.err("Enter age, height and weight."); return; }
+                    o.hero("To keep your weight", i(t) + " kcal a day", "");
+                    o.row("Lose 0.25 kg a week", i(t - 250) + " kcal").row("Lose 0.5 kg a week", i(t - 500) + " kcal").row("Lose 1 kg a week", i(t - 1000) + " kcal (hard; see a doctor)").row("Gain 0.25 kg a week", i(t + 250) + " kcal").row("Gain 0.5 kg a week", i(t + 500) + " kcal");
+                });
+        body(c(l, g, "bodyfat", "Body fat calculator", "US Navy tape method and BMI method")).num("neck", "Neck (cm)", "38").num("waist", "Waist at the navel (cm)", "85").num("hip", "Hips, women only (cm)", "95")
+                .note("US Navy circumference method (Hodgdon & Beckett); the BMI method is Deurenberg's formula. Measure in the morning, relaxed.")
+                .f((v, o) -> {
+                    boolean m = v.c("sex") == 0; double bf = navy(m, v.n0("cm"), v.n0("neck"), v.n0("waist"), v.n0("hip"));
+                    if (Double.isNaN(bf) || bf <= 0 || bf > 70) { o.err("Check the measurements: the waist must be larger than the neck."); return; }
+                    double bmi = Everyday.bmi(v.n0("kg"), v.n0("cm")), deur = 1.20 * bmi + 0.23 * v.n0("age") - 10.8 * (m ? 1 : 0) - 5.4;
+                    String cat = m ? (bf < 6 ? "Essential fat" : bf < 14 ? "Athlete" : bf < 18 ? "Fit" : bf < 25 ? "Average" : "Obese") : (bf < 14 ? "Essential fat" : bf < 21 ? "Athlete" : bf < 25 ? "Fit" : bf < 32 ? "Average" : "Obese");
+                    o.hero("Body fat (Navy)", pct(bf), cat + " (American Council on Exercise ranges)");
+                    o.row("Fat mass", n2(v.n0("kg") * bf / 100) + " kg").row("Lean mass", n2(v.n0("kg") * (1 - bf / 100)) + " kg").row("BMI method estimate", pct(deur));
+                });
+        body(c(l, g, "bmr", "BMR calculator", "Basal metabolic rate, three formulas")).num("bf", "Body fat % (for Katch–McArdle, optional)", "")
+                .f((v, o) -> {
+                    boolean m = v.c("sex") == 0; double kg = v.n0("kg"), cm = v.n0("cm"), a = v.n0("age");
+                    double mif = Everyday.bmr(kg, cm, a, m), hb = m ? 88.362 + 13.397 * kg + 4.799 * cm - 5.677 * a : 447.593 + 9.247 * kg + 3.098 * cm - 4.330 * a;
+                    o.hero("BMR (Mifflin–St Jeor)", i(mif) + " kcal a day", "Energy your body uses at complete rest");
+                    o.row("Harris–Benedict (revised)", i(hb) + " kcal");
+                    if (v.has("bf")) o.row("Katch–McArdle", i(370 + 21.6 * kg * (1 - v.n0("bf") / 100)) + " kcal");
+                });
+        c(l, g, "idealweight", "Ideal weight calculator", "Four clinical formulas and BMI range")
+                .choice("sex", "", 0, "Male", "Female").num("cm", "Height (cm)", "168")
+                .note("Robinson (1983), Miller (1983), Devine (1974) and Hamwi (1964) formulas; designed for adults over 152 cm (5 ft).")
+                .f((v, o) -> {
+                    boolean m = v.c("sex") == 0; double in = v.n0("cm") / 2.54 - 60;
+                    double rob = (m ? 52 : 49) + (m ? 1.9 : 1.7) * in, mil = (m ? 56.2 : 53.1) + (m ? 1.41 : 1.36) * in, dev = (m ? 50 : 45.5) + 2.3 * in, ham = (m ? 48 : 45.5) + (m ? 2.7 : 2.2) * in;
+                    o.hero("Ideal weight", n2((rob + mil + dev + ham) / 4) + " kg", "Average of four formulas");
+                    o.row("Robinson", n2(rob) + " kg").row("Miller", n2(mil) + " kg").row("Devine", n2(dev) + " kg").row("Hamwi", n2(ham) + " kg")
+                            .row("Healthy BMI range (WHO)", n2(Everyday.weightFor(18.5, v.n0("cm"))) + "–" + n2(Everyday.weightFor(24.9, v.n0("cm"))) + " kg");
+                });
+        c(l, g, "pace", "Pace calculator", "Running pace, time and race splits")
+                .choice("solve", "Find", 0, "Pace", "Time", "Distance").num("km", "Distance (km)", "10").num("h", "Time: hours", "0").num("m", "Time: minutes", "55").num("s", "Time: seconds", "0").num("pm", "Pace: minutes per km", "5").num("ps", "Pace: seconds per km", "30")
+                .f((v, o) -> {
+                    double t = v.n0("h") * 3600 + v.n0("m") * 60 + v.n0("s"), pace = v.n0("pm") * 60 + v.n0("ps"), km = v.n0("km");
+                    if (v.c("solve") == 0) { if (km <= 0) { o.err("Enter the distance."); return; } pace = t / km; }
+                    else if (v.c("solve") == 1) t = pace * km;
+                    else { if (pace <= 0) { o.err("Enter the pace."); return; } km = t / pace; }
+                    if (pace <= 0 || t <= 0) { o.err("Enter the time and distance."); return; }
+                    o.hero(v.c("solve") == 0 ? "Pace" : v.c("solve") == 1 ? "Time" : "Distance", v.c("solve") == 0 ? clock(pace) + " /km" : v.c("solve") == 1 ? clock(t) : n2(km) + " km", "Speed " + n2(km / (t / 3600)) + " km/h");
+                    o.row("Pace per mile", clock(pace * 1.609344)).rule();
+                    double[] race = {5, 10, 21.0975, 42.195}; String[] nm = {"5 km", "10 km", "Half marathon", "Marathon"};
+                    for (int k = 0; k < 4; k++) o.row(nm[k] + " at this pace", clock(pace * race[k]));
+                });
+        c(l, g, "heartzones", "Heart rate zones", "Training zones by Karvonen")
+                .num("age", "Age", "30").num("rest", "Resting heart rate (beats/min)", "65").num("max", "Max heart rate if known (blank = 220 − age)", "")
+                .f((v, o) -> {
+                    double mx = v.has("max") ? v.n0("max") : 220 - v.n0("age"), r = v.n0("rest"), res = mx - r;
+                    o.hero("Max heart rate", i(mx) + " bpm", "Heart rate reserve " + i(res));
+                    String[] z = {"Zone 1 · very light (50–60 %)", "Zone 2 · light, fat burn (60–70 %)", "Zone 3 · moderate, aerobic (70–80 %)", "Zone 4 · hard, threshold (80–90 %)", "Zone 5 · maximum (90–100 %)"};
+                    for (int k = 0; k < 5; k++) o.row(z[k], i(r + res * (0.5 + k * 0.1)) + "–" + i(r + res * (0.6 + k * 0.1)) + " bpm");
+                });
+        c(l, g, "armybf", "Army body fat calculator", "US Army one-site tape test (2023)")
+                .choice("sex", "", 0, "Male", "Female").num("age", "Age", "25").num("kg", "Weight (kg)", "75").num("waist", "Abdomen at the navel (cm)", "86")
+                .note("US Army Directive 2023-11: %BF = −26.97 − 0.12 × weight (lb) + 1.99 × abdomen (in) for men; −9.15 − 0.015 × weight + 1.27 × abdomen for women. Limits: men 17–20: 20 %, 21–27: 22 %, 28–39: 24 %, 40+: 26 %; women 30 / 32 / 34 / 36 %.")
+                .f((v, o) -> {
+                    boolean m = v.c("sex") == 0; double lb = v.n0("kg") * 2.20462, in = v.n0("waist") / 2.54, a = v.n0("age");
+                    double bf = m ? -26.97 - 0.12 * lb + 1.99 * in : -9.15 - 0.015 * lb + 1.27 * in;
+                    int lim = (a < 21 ? 20 : a < 28 ? 22 : a < 40 ? 24 : 26) + (m ? 0 : 10);
+                    o.hero("Body fat", pct(bf), bf <= lim ? "Meets the " + lim + " % standard" : "Over the " + lim + " % standard");
+                });
+        c(l, g, "lbm", "Lean body mass calculator", "Boer, James and Hume equations")
+                .choice("sex", "", 0, "Male", "Female").num("cm", "Height (cm)", "170").num("kg", "Weight (kg)", "70")
+                .f((v, o) -> {
+                    boolean m = v.c("sex") == 0; double h = v.n0("cm"), w = v.n0("kg");
+                    double boer = m ? 0.407 * w + 0.267 * h - 19.2 : 0.252 * w + 0.473 * h - 48.3;
+                    double james = m ? 1.1 * w - 128 * (w / h) * (w / h) : 1.07 * w - 148 * (w / h) * (w / h);
+                    double hume = m ? 0.32810 * w + 0.33929 * h - 29.5336 : 0.29569 * w + 0.41813 * h - 43.2933;
+                    o.hero("Lean body mass (Boer)", n2(boer) + " kg", "Body fat about " + pct((1 - boer / w) * 100));
+                    o.row("James", n2(james) + " kg").row("Hume", n2(hume) + " kg");
+                });
+        c(l, g, "healthyweight", "Healthy weight calculator", "WHO and Asian ranges for your height")
+                .num("cm", "Height (cm)", "165").num("kg", "Your weight (kg, optional)", "")
+                .note("WHO: BMI 18.5–24.9. For South Asian adults WHO's expert consultation (2004) suggests acting from a BMI of 23.")
+                .f((v, o) -> {
+                    double h = v.n0("cm"); if (h <= 0) { o.err("Enter your height."); return; }
+                    o.hero("Healthy weight (WHO)", n2(Everyday.weightFor(18.5, h)) + "–" + n2(Everyday.weightFor(24.9, h)) + " kg", "");
+                    o.row("Asian range (BMI 18.5–22.9)", n2(Everyday.weightFor(18.5, h)) + "–" + n2(Everyday.weightFor(22.9, h)) + " kg");
+                    if (v.has("kg")) { double b = Everyday.bmi(v.n0("kg"), h); o.row("Your BMI", n2(b)).row("WHO", Everyday.bmiWho(b)).row("Asian", Everyday.bmiAsian(b)); }
+                });
+        c(l, g, "burned", "Calories burned calculator", "By activity (MET values)")
+                .choice("act", "Activity", 2, "Walking, slow (2.8 MET)", "Walking, brisk (4.3)", "Running 8 km/h (8.3)", "Running 10 km/h (9.8)", "Cycling, moderate (8.0)", "Swimming, laps (7.0)", "Hiking uphill (7.8)", "Yoga (2.5)", "Dancing (5.0)", "Football (7.0)", "Cricket (4.8)", "Housework (3.3)", "Weight lifting (5.0)", "Skipping rope (11.8)")
+                .num("kg", "Your weight (kg)", "65").num("min", "Minutes", "30")
+                .note("kcal = MET × 3.5 × weight (kg) ÷ 200 × minutes. MET values from the 2024 Adult Compendium of Physical Activities.")
+                .f((v, o) -> {
+                    double[] met = {2.8, 4.3, 8.3, 9.8, 8.0, 7.0, 7.8, 2.5, 5.0, 7.0, 4.8, 3.3, 5.0, 11.8};
+                    double k = met[v.c("act")] * 3.5 * v.n0("kg") / 200 * v.n0("min");
+                    o.hero("Calories burned", i(k) + " kcal", "");
+                    o.row("Per hour", i(k / Math.max(1, v.n0("min")) * 60) + " kcal");
+                });
+        c(l, g, "onerep", "One rep max calculator", "1RM and training loads")
+                .num("w", "Weight lifted (kg)", "80").num("reps", "Repetitions done", "6")
+                .f((v, o) -> {
+                    double w = v.n0("w"), r = v.n0("reps"); if (r < 1 || r > 12) { o.err("Use a set of 1 to 12 reps for a good estimate."); return; }
+                    double ep = r == 1 ? w : w * (1 + r / 30), br = w * 36 / (37 - r), rm = (ep + br) / 2;
+                    o.hero("One rep max", n2(rm) + " kg", "Epley " + n2(ep) + " · Brzycki " + n2(br));
+                    int[] p = {95, 90, 85, 80, 75, 70, 65, 60};
+                    int[] reps = {2, 4, 6, 8, 10, 12, 15, 20};
+                    for (int k = 0; k < p.length; k++) o.row(p[k] + " % · about " + reps[k] + " reps", n2(rm * p[k] / 100) + " kg");
+                });
+
+        g = "Pregnancy";
+        c(l, g, "pregcalc", "Pregnancy calculator", "Week, trimester and due date").link("pregnancy");
+        c(l, g, "pregconception", "Pregnancy conception calculator", "When conception probably happened")
+                .date("due", "Due date", 200)
+                .f((v, o) -> {
+                    int d = v.c("due"), c0 = d - 266;
+                    o.hero("Likely conception", Patro.adText(v.p.ad(c0)), "Range " + Patro.adText(v.p.ad(c0 - 3)) + " to " + Patro.adText(v.p.ad(c0 + 3)));
+                    o.row("In BS", v.p.bsText(c0, false)).row("Last period started about", day(v.p, d - 280)).note("Intercourse up to 5 days before ovulation can lead to pregnancy, so the act may be a few days earlier.");
+                });
+        c(l, g, "duedate", "Due date calculator", "From last period, conception, IVF or ultrasound")
+                .choice("m", "Based on", 0, "Last period", "Conception", "IVF day-3 transfer", "IVF day-5 transfer", "Ultrasound").date("d", "Date", -60).num("cycle", "Cycle length (days)", "28").num("uw", "Ultrasound: weeks", "8").num("ud", "Ultrasound: days", "0")
+                .f((v, o) -> {
+                    int d = v.c("d"); int due;
+                    switch (v.c("m")) {
+                        case 0: due = d + 280 + (int) Math.round(v.n0("cycle") - 28); break;
+                        case 1: due = d + 266; break;
+                        case 2: due = d + 263; break;
+                        case 3: due = d + 261; break;
+                        default: due = d + 280 - (int) Math.round(v.n0("uw") * 7 + v.n0("ud"));
+                    }
+                    int today = v.p.nOf(Tool.todayNepal()), ga = 280 - (due - today);
+                    o.hero("Due date", Patro.adText(v.p.ad(due)), v.p.bsText(due, false));
+                    if (ga >= 0 && ga <= 300) o.row("Pregnant today", ga / 7 + " weeks " + ga % 7 + " days").row("Trimester", ga < 98 ? "First" : ga < 196 ? "Second" : "Third");
+                    o.note("Only about 1 baby in 25 arrives on the due date; most come between 37 and 42 weeks.");
+                });
+        c(l, g, "pregweight", "Pregnancy weight gain calculator", "IOM 2009 guidelines")
+                .num("cm", "Height (cm)", "158").num("kg", "Weight before pregnancy (kg)", "55").num("week", "Week of pregnancy now", "20").choice("twins", "", 0, "One baby", "Twins")
+                .note("Institute of Medicine (2009). Total gain: BMI under 18.5: 12.5–18 kg; 18.5–24.9: 11.5–16; 25–29.9: 7–11.5; 30+: 5–9. Twins: 17–25 / 14–23 / 11–19 kg. About 0.5–2 kg in the first trimester. " + DOCTOR)
+                .f((v, o) -> {
+                    double b = Everyday.bmi(v.n0("kg"), v.n0("cm")); if (Double.isNaN(b)) { o.err("Enter height and weight."); return; }
+                    int k = b < 18.5 ? 0 : b < 25 ? 1 : b < 30 ? 2 : 3;
+                    double[][] tot = {{12.5, 18}, {11.5, 16}, {7, 11.5}, {5, 9}}, tw = {{17, 25}, {17, 25}, {14, 23}, {11, 19}}, wk = {{0.44, 0.58}, {0.35, 0.50}, {0.23, 0.33}, {0.17, 0.27}};
+                    double[] t = v.c("twins") == 1 ? tw[k] : tot[k];
+                    double w = v.n0("week"), lo = w <= 13 ? 0.5 * w / 13 : 0.5 + (w - 13) * wk[k][0], hi = w <= 13 ? 2 * w / 13 : 2 + (w - 13) * wk[k][1];
+                    o.hero("Total gain recommended", g(t[0]) + "–" + g(t[1]) + " kg", "BMI before pregnancy " + n2(b));
+                    if (v.c("twins") == 0) o.row("Gain by week " + i(w), n2(lo) + "–" + n2(hi) + " kg").row("Weight by week " + i(w), n2(v.n0("kg") + lo) + "–" + n2(v.n0("kg") + hi) + " kg");
+                });
+        c(l, g, "ovulation", "Ovulation calculator", "Fertile window and ovulation dates")
+                .date("lmp", "First day of last period", -10).num("cycle", "Cycle length (days)", "28").num("luteal", "Luteal phase (days, usually 14)", "14")
+                .note("Ovulation is about 14 days before the next period. The fertile window is the 5 days before ovulation and the day itself. Not a method of contraception.")
+                .f((v, o) -> {
+                    int cy = (int) Math.round(v.n0("cycle")); if (cy < 20 || cy > 45) { o.err("Enter a cycle of 20 to 45 days."); return; }
+                    int ov = v.c("lmp") + cy - (int) Math.round(v.n0("luteal"));
+                    o.hero("Next ovulation", Patro.adText(v.p.ad(ov)), v.p.bsText(ov, false));
+                    for (int k = 0; k < 3; k++) { int x = ov + k * cy; o.row("Cycle " + (k + 1) + " fertile window", Patro.adText(v.p.ad(x - 5)) + " – " + Patro.adText(v.p.ad(x + 1))); }
+                });
+        c(l, g, "conception", "Conception calculator", "Best days to conceive and the due date")
+                .date("lmp", "First day of last period", 0).num("cycle", "Cycle length (days)", "28")
+                .f((v, o) -> {
+                    int cy = (int) Math.round(v.n0("cycle")); if (cy < 20 || cy > 45) { o.err("Enter a cycle of 20 to 45 days."); return; }
+                    int ov = v.c("lmp") + cy - 14;
+                    o.hero("Best days", Patro.adText(v.p.ad(ov - 2)) + " – " + Patro.adText(v.p.ad(ov)), "Most fertile: the 2 days before ovulation and ovulation day");
+                    o.row("Fertile window", Patro.adText(v.p.ad(ov - 5)) + " – " + Patro.adText(v.p.ad(ov + 1))).row("Due date if you conceive", day(v.p, ov + 266));
+                });
+        c(l, g, "period", "Period calculator", "Next six periods")
+                .date("lmp", "First day of last period", -5).num("cycle", "Cycle length (days)", "28").num("len", "Period lasts (days)", "5")
+                .f((v, o) -> {
+                    int cy = (int) Math.round(v.n0("cycle")), len = (int) Math.round(v.n0("len")); if (cy < 20 || cy > 45) { o.err("Enter a cycle of 20 to 45 days."); return; }
+                    int next = v.c("lmp") + cy;
+                    o.hero("Next period", Patro.adText(v.p.ad(next)), v.p.bsText(next, false));
+                    for (int k = 0; k < 6; k++) { int s = next + k * cy; o.row(Patro.adText(v.p.ad(s)), "to " + Patro.adText(v.p.ad(s + len - 1)) + "\novulation ~" + Patro.adText(v.p.ad(s + cy - 14))); }
+                });
+
+        g = "Nutrition and medical";
+        c(l, g, "water", "Water intake calculator", "How much to drink a day")
+                .num("kg", "Weight (kg)", "65").num("min", "Exercise minutes a day", "30").choice("hot", "Weather", 1, "Cool", "Warm", "Hot")
+                .note("About 33 ml per kg of body weight, plus 350 ml per 30 minutes of exercise and more in hot weather. Food gives about a fifth of your water. People with kidney or heart disease should follow their doctor.")
+                .f((v, o) -> {
+                    double ml = v.n0("kg") * 33 + v.n0("min") / 30 * 350 + v.c("hot") * 500;
+                    o.hero("Water a day", n2(ml / 1000) + " litres", "about " + i(ml / 250) + " glasses of 250 ml");
+                });
+        c(l, g, "quit", "Quit addiction calculator", "Money and health since you stopped")
+                .choice("what", "", 0, "Smoking", "Drinking").date("since", "Quit date", -30).num("perday", "Cigarettes or drinks a day", "10").num("cost", "Cost of one (Rs)", "25")
+                .f((v, o) -> {
+                    int days = v.p.nOf(Tool.todayNepal()) - v.c("since"); if (days < 0) { o.err("The quit date is in the future."); return; }
+                    double n = days * v.n0("perday");
+                    o.hero("Money saved", rs(n * v.n0("cost")), days + " days free");
+                    o.row(v.c("what") == 0 ? "Cigarettes not smoked" : "Drinks not taken", i(n)).row("Saved in a year at this rate", rs(365 * v.n0("perday") * v.n0("cost")));
+                    if (v.c("what") == 0) o.row("Life regained (about 11 min a cigarette)", hm(n * 11)).note(days < 1 ? "" : days < 14 ? "Within 2 weeks: circulation and breathing improve." : days < 365 ? "1–9 months: coughing and shortness of breath fall." : "After a year your extra risk of heart disease is about half a smoker's (WHO).");
+                });
+        Calc macro = body(c(l, g, "macro", "Macro calculator", "Protein, carbs and fat by goal")).choice("act", "Activity", 1, ACT).choice("goal", "Goal", 1, "Lose", "Keep", "Gain").choice("diet", "Diet", 0, "Balanced", "Low carb", "High protein", "Low fat");
+        macro.f((v, o) -> {
+            double t = tdee(v) + (v.c("goal") - 1) * 500; if (t <= 0) { o.err("Enter age, height and weight."); return; }
+            int[][] sp = {{25, 50, 25}, {30, 25, 45}, {40, 35, 25}, {25, 60, 15}}; int[] s = sp[v.c("diet")];
+            o.hero("Calories", i(t) + " kcal a day", "Protein " + s[0] + " % · carbs " + s[1] + " % · fat " + s[2] + " %");
+            o.row("Protein", i(t * s[0] / 400) + " g").row("Carbohydrate", i(t * s[1] / 400) + " g").row("Fat", i(t * s[2] / 900) + " g").note("1 g protein or carbohydrate = 4 kcal; 1 g fat = 9 kcal.");
+        });
+        body(c(l, g, "carbs", "Carbohydrate calculator", "Daily carbs by activity and goal")).choice("act", "Activity", 1, ACT).choice("goal", "Goal", 1, "Lose", "Keep", "Gain")
+                .note("The Dietary Reference Intakes put carbs at 45–65 % of energy; at least 130 g a day for the brain.")
+                .f((v, o) -> {
+                    double t = tdee(v) + (v.c("goal") - 1) * 500; if (t <= 0) { o.err("Enter age, height and weight."); return; }
+                    o.hero("Carbohydrate a day", i(t * 0.45 / 4) + "–" + i(t * 0.65 / 4) + " g", "of " + i(t) + " kcal");
+                    o.row("40 % (lower-carb)", i(t * 0.40 / 4) + " g").row("55 % (middle)", i(t * 0.55 / 4) + " g").note("A plate of rice (1 cup cooked, ~200 g) has about 55 g of carbohydrate.");
+                });
+        c(l, g, "protein", "Protein calculator", "RDA, active and muscle-building targets")
+                .num("kg", "Weight (kg)", "65").choice("who", "You are", 0, "Not very active", "Active / sports", "Building muscle", "Pregnant", "Over 65")
+                .note("RDA 0.8 g per kg; active people 1.2–1.6; strength training 1.6–2.2 (ISSN); pregnancy RDA 1.1; older adults 1.0–1.2 (PROT-AGE).")
+                .f((v, o) -> {
+                    double[][] r = {{0.8, 0.8}, {1.2, 1.6}, {1.6, 2.2}, {1.1, 1.1}, {1.0, 1.2}}; double[] x = r[v.c("who")]; double k = v.n0("kg");
+                    o.hero("Protein a day", (x[0] == x[1] ? i(k * x[0]) : i(k * x[0]) + "–" + i(k * x[1])) + " g", "");
+                    o.note("About 7 g in one egg, 9 g in a cup of cooked dal, 25 g in 100 g of chicken.");
+                });
+        body(c(l, g, "fat", "Fat intake calculator", "Total and saturated fat limits")).choice("act", "Activity", 1, ACT)
+                .note("WHO: total fat 20–35 % of energy (Dietary Guidelines), saturated fat under 10 %, trans fat under 1 %.")
+                .f((v, o) -> {
+                    double t = tdee(v); if (t <= 0) { o.err("Enter age, height and weight."); return; }
+                    o.hero("Total fat a day", i(t * 0.20 / 9) + "–" + i(t * 0.35 / 9) + " g", "of " + i(t) + " kcal");
+                    o.row("Saturated fat, under", i(t * 0.10 / 9) + " g").row("Trans fat, under", n2(t * 0.01 / 9) + " g").note("One tablespoon of ghee or oil is about 14 g of fat.");
+                });
+        body(c(l, g, "tdee", "TDEE calculator", "Total daily energy expenditure")).choice("act", "Activity", 1, ACT)
+                .f((v, o) -> {
+                    double b = Everyday.bmr(v.n0("kg"), v.n0("cm"), v.n0("age"), v.c("sex") == 0); if (b <= 0) { o.err("Enter age, height and weight."); return; }
+                    o.hero("TDEE", i(b * Everyday.ACTIVITY[v.c("act")]) + " kcal a day", "BMR " + i(b));
+                    for (int k = 0; k < ACT.length; k++) o.row(ACT[k], i(b * Everyday.ACTIVITY[k]) + " kcal");
+                });
+        c(l, g, "gfr", "GFR calculator", "Kidney function, CKD-EPI 2021")
+                .choice("sex", "", 0, "Male", "Female").num("age", "Age", "50").num("scr", "Serum creatinine", "1.0").choice("unit", "Unit", 0, "mg/dL", "µmol/L")
+                .note("CKD-EPI 2021 race-free equation (NKF/ASN). Stages: G1 ≥ 90, G2 60–89, G3a 45–59, G3b 30–44, G4 15–29, G5 under 15 mL/min/1.73 m². " + DOCTOR)
+                .f((v, o) -> {
+                    double s = v.n0("scr") / (v.c("unit") == 1 ? 88.4 : 1); if (s <= 0 || v.n0("age") < 18) { o.err("Enter creatinine; for adults (18+) only."); return; }
+                    double e = egfr(s, v.n0("age"), v.c("sex") == 1);
+                    String st = e >= 90 ? "G1 · normal or high" : e >= 60 ? "G2 · mildly decreased" : e >= 45 ? "G3a · mild to moderate" : e >= 30 ? "G3b · moderate to severe" : e >= 15 ? "G4 · severely decreased" : "G5 · kidney failure";
+                    o.hero("eGFR", i(e) + " mL/min/1.73 m²", st);
+                });
+        c(l, g, "bodytype", "Body type calculator", "Waist-to-hip and waist-to-height ratios")
+                .choice("sex", "", 0, "Male", "Female").num("waist", "Waist (cm)", "86").num("hip", "Hips (cm)", "98").num("cm", "Height (cm)", "168")
+                .note("WHO (2008): health risk rises from waist-to-hip 0.90 (men) / 0.85 (women). Keep your waist under half your height.")
+                .f((v, o) -> {
+                    boolean m = v.c("sex") == 0; double whr = v.n0("waist") / v.n0("hip"), whtr = v.n0("waist") / v.n0("cm");
+                    String shape = whr >= (m ? 0.95 : 0.85) ? "Apple (more around the middle)" : whr < (m ? 0.85 : 0.75) ? "Pear (more around the hips)" : "Balanced";
+                    o.hero("Waist-to-hip ratio", g(Math.round(whr * 100) / 100.0), whr > (m ? 0.90 : 0.85) ? "Above the WHO risk level" : "Below the WHO risk level");
+                    o.row("Body shape", shape).row("Waist-to-height ratio", g(Math.round(whtr * 100) / 100.0) + (whtr >= 0.5 ? " (0.5 or more: higher risk)" : " (healthy)"));
+                });
+        c(l, g, "bsa", "Body surface area calculator", "Mosteller, Du Bois and Haycock")
+                .num("cm", "Height (cm)", "170").num("kg", "Weight (kg)", "70")
+                .f((v, o) -> {
+                    double h = v.n0("cm"), w = v.n0("kg"); if (h <= 0 || w <= 0) { o.err("Enter height and weight."); return; }
+                    o.hero("BSA (Mosteller)", g(Math.round(Math.sqrt(h * w / 3600) * 1000) / 1000.0) + " m²", "");
+                    o.row("Du Bois", g(Math.round(0.007184 * Math.pow(h, 0.725) * Math.pow(w, 0.425) * 1000) / 1000.0) + " m²").row("Haycock", g(Math.round(0.024265 * Math.pow(h, 0.3964) * Math.pow(w, 0.5378) * 1000) / 1000.0) + " m²");
+                });
+        c(l, g, "bac", "BAC calculator", "Blood alcohol content (Widmark)")
+                .choice("sex", "", 0, "Male", "Female").num("kg", "Weight (kg)", "70").num("drinks", "Standard drinks (10 g alcohol each)", "3").num("hours", "Hours since the first drink", "2")
+                .note("Widmark: BAC = alcohol (g) ÷ (body weight (g) × r) × 100 − 0.015 × hours, with r = 0.68 for men and 0.55 for women. A 650 ml beer at 5 % has about 26 g of alcohol; 30 ml of 40 % spirit about 10 g. Nepal Police use a zero-tolerance rule for drink driving. An estimate only: never use it to decide whether you can drive.")
+                .f((v, o) -> {
+                    double r = v.c("sex") == 0 ? 0.68 : 0.55, b = v.n0("drinks") * 10 / (v.n0("kg") * 1000 * r) * 100 - 0.015 * v.n0("hours");
+                    b = Math.max(0, b);
+                    o.hero("Estimated BAC", g(Math.round(b * 1000) / 1000.0) + " %", b == 0 ? "Probably cleared" : "About " + hm(b / 0.015 * 60) + " until zero");
+                    o.row("In g/L (‰)", g(Math.round(b * 10 * 100) / 100.0));
+                });
+    }
+
+    static String clock(double sec) {
+        long s = Math.round(sec);
+        return s >= 3600 ? String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60);
+    }
+}

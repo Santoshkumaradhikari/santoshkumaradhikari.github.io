@@ -104,6 +104,32 @@ public class MainActivity extends Activity {
             tile((LinearLayout) row.getChildAt(col % 3), e);
             col++;
         }
+        // The calculator catalogue: four categories, or matching calculators when searching.
+        if (q.isEmpty()) {
+            u.section(tiles, "All calculators · सबै हिसाब");
+            LinearLayout cg = u.vbox(tiles);
+            cg.setPadding(u.dp(10), 0, u.dp(10), 0);
+            LinearLayout crow = null;
+            for (int i = 0; i < Catalog.CATS.length; i++) {
+                if (i % 2 == 0) { crow = u.hbox(cg); crow.setGravity(Gravity.TOP); }
+                LinearLayout cell = new LinearLayout(this);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+                cp.setMargins(u.dp(4), u.dp(8), u.dp(4), 0);
+                crow.addView(cell, cp);
+                String cat = Catalog.CATS[i];
+                tile(cell, new Tool.Entry(cat, "cat:" + cat, Catalog.CAT_ICON[i], cat, Catalog.count(cat) + " calculators · " + Catalog.CAT_NE[i], Catalog.CAT_TINT[i]));
+            }
+        } else {
+            LinearLayout card = null;
+            int n = 0;
+            for (Calc c : Catalog.all()) {
+                if (!(c.title + " " + c.sub + " " + c.group + " " + c.cat).toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
+                if (card == null) { card = u.card(tiles); u.title(card, "Calculators"); }
+                if (++n > 40) { u.sub(card, "More: open a category below the search."); break; }
+                CatalogTool.row(this, u, card, c);
+                found++;
+            }
+        }
         if (found == 0) { TextView t = u.sub(tiles, "No tool matches “" + query.trim() + "”."); t.setPadding(u.dp(22), u.dp(16), u.dp(22), 0); }
     }
 
