@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.29";
+    public static final String VERSION = "1.9.0-beta.30";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -2763,7 +2763,8 @@ public class BrowserActivity extends Activity {
         try {
             String name = NavigationPolicy.filename(URLUtil.guessFileName(u, cd, mime));
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
-            if (mime != null) r.setMimeType(mime);
+            String fileType=DownloadActions.type(this,null,name,mime);
+            if (!"*/*".equals(fileType)) r.setMimeType(fileType);
             // DownloadManager handles redirects independently of the WebView cookie store.
             if (ua != null) r.addRequestHeader("User-Agent", ua);
             String origin = MediaPolicy.referrer(referer, u);
