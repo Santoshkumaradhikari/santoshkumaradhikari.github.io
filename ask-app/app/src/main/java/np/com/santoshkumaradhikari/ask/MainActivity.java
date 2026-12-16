@@ -307,12 +307,22 @@ public class MainActivity extends Activity {
     private void askLocal(String q, boolean wikiIfUnsure) {
         TextView[] holder = new TextView[1];
         View bubble = botBubble(q, "Thinking on your phone…", "Offline AI", false, holder, null);
+        boolean[] stopped = {false};
+        String[] partial = {""};
+        ((LinearLayout) bubble).addView(action("Stop", v -> {
+            if (stopped[0]) return;
+            stopped[0] = true;
+            ai.stop();
+            list.removeView(bubble);
+            addBot(q, partial[0].isEmpty() ? "Stopped." : partial[0] + "\n\n(stopped)", "Offline AI · on your phone, may make mistakes", null, true);
+        }));
         list.addView(bubble);
         scrollDown();
         boolean gpu = prefs.getBoolean("gpu", false);
         ai.ask(q, context(), today(), gpu, new LocalAi.Listener() {
-            @Override public void onText(String soFar) { holder[0].setText(Md.render(soFar)); scrollDown(); }
+            @Override public void onText(String soFar) { if (stopped[0]) return; partial[0] = soFar; holder[0].setText(Md.render(soFar)); scrollDown(); }
             @Override public void onDone(String full, boolean unsure) {
+                if (stopped[0]) return;
                 list.removeView(bubble);
                 if (!unsure) { addBot(q, full, "Offline AI · on your phone, may make mistakes", null, true); return; }
                 if (wikiIfUnsure && online()) { askWiki(q); return; }
@@ -320,6 +330,7 @@ public class MainActivity extends Activity {
                 else addBot(q, "The offline AI isn't sure about this, and you're offline. Connect to the internet and ask again.", "Offline AI", null, true);
             }
             @Override public void onError(String message) {
+                if (stopped[0]) return;
                 list.removeView(bubble);
                 if (online()) { if (wikiIfUnsure) askWiki(q); else addPicker(q, "The offline AI couldn't run (" + message + "). Ask a website:", true); }
                 else addBot(q, "The offline AI couldn't run: " + message + "\nTry turning GPU off in Settings, or connect to the internet.", "Offline AI", null, true);
@@ -398,6 +409,14 @@ public class MainActivity extends Activity {
             box.addView(src);
         }
 
+        if (withEngines && q != null && !q.isEmpty()) {
+            LinearLayout acts = new LinearLayout(this);
+            acts.setPadding(0, ui.dp(6), 0, 0);
+            acts.addView(action("Copy", v -> copy(text)));
+            acts.addView(action("Share", v -> share(q, text, source)));
+            if (text.startsWith("⚠")) acts.addView(action("Ask again", v -> { if (!asking && !ai.busy()) { addUser(q, true); route(q); } }));
+            box.addView(acts);
+        }
         if (withEngines && q != null && !q.isEmpty()) {
             TextView lab = ui.text("Open on a website:", 12, ui.muted, true);
             lab.setPadding(0, ui.dp(8), 0, ui.dp(4));
@@ -572,6 +591,19 @@ public class MainActivity extends Activity {
         ClipboardManager cb = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cb.setPrimaryClip(ClipData.newPlainText("Answer", s));
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+    }
+
+    private TextView action(String label, View.OnClickListener l) {
+        TextView b = ui.text(label, 13.5f, ui.accent, true);
+        b.setPadding(0, ui.dp(8), ui.dp(18), ui.dp(8));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private void share(String q, String text, String source) {
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "Q: " + q + "\n\n" + text + (source.isEmpty() ? "" : "\n\n— " + source) + "\n(Nepal Ask)");
+        try { startActivity(Intent.createChooser(i, "Share answer")); } catch (ActivityNotFoundException ignored) { }
     }
 
     private void scrollDown() { scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)); }
