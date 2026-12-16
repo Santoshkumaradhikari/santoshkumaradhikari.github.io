@@ -193,7 +193,9 @@ public class MainActivity extends Activity {
         missingBox = new LinearLayout(this);
         missingBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(missingBox);
-        c.addView(button("Copy the list of apps without an icon", false, v -> copyMissing()));
+        c.addView(button("Browse all Ember icons", true, v -> startActivity(new Intent(this, PickActivity.class).putExtra(PickActivity.EXTRA_BROWSE, true))));
+        c.addView(button("Copy the list of apps without an icon", false, v -> copyMissing(false)));
+        c.addView(button("Share the list (icon request)", false, v -> copyMissing(true)));
     }
 
     private void note() {
@@ -206,7 +208,15 @@ public class MainActivity extends Activity {
 
     private void refreshCoverage() {
         if (coverage == null) return;
-        List<Pack.App> apps = Pack.installed(this);
+        coverage.setText("Checking the apps on this phone…");
+        // Reading every app's label can take a moment on phones with many apps: do it off the main thread.
+        new Thread(() -> {
+            List<Pack.App> apps = Pack.installed(this);
+            new Handler(Looper.getMainLooper()).post(() -> { if (!isFinishing()) showCoverage(apps); });
+        }).start();
+    }
+
+    private void showCoverage(List<Pack.App> apps) {
         int themed = 0;
         for (Pack.App a : apps) if (a.drawable != null) themed++;
         coverage.setText(themed + " of " + apps.size() + " apps have an Ember icon. The others keep their own icon.");
@@ -219,12 +229,19 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void copyMissing() {
+    private void copyMissing(boolean share) {
         StringBuilder sb = new StringBuilder("Ember Icons: apps without an icon\n");
         for (Pack.App a : Pack.installed(this)) {
             if (a.drawable != null) continue;
             sb.append(a.label).append("  ComponentInfo{").append(a.cn.getPackageName()).append('/')
                     .append(a.cn.getClassName()).append("}\n");
+        }
+        if (share) {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Ember Icons: icon request")
+                    .putExtra(Intent.EXTRA_TEXT, sb.toString());
+            try { startActivity(Intent.createChooser(send, "Send the icon request")); } catch (ActivityNotFoundException e) { toast("No app to share with"); }
+            return;
         }
         ClipboardManager cm = getSystemService(ClipboardManager.class);
         cm.setPrimaryClip(ClipData.newPlainText("Ember missing icons", sb.toString()));
