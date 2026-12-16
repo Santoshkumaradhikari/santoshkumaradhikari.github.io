@@ -1,0 +1,102 @@
+package np.com.santoshkumaradhikari.ganana;
+
+import android.app.Activity;
+import android.content.Context;
+import android.widget.LinearLayout;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.time.LocalDate;
+import java.time.ZoneId;
+
+/** One screen of the app. Subclasses fill root and recalculate when an input changes. */
+abstract class Tool {
+    static final ZoneId NEPAL = ZoneId.of("Asia/Kathmandu");
+
+    Ui u;
+    Activity a;
+    LinearLayout root;
+
+    abstract void build();
+
+    void init(Activity a, Ui u, LinearLayout root) { this.a = a; this.u = u; this.root = root; }
+
+    static Patro patro;
+
+    static synchronized Patro patro(Context c) {
+        if (patro == null) {
+            try (InputStream in = c.getAssets().open("patro.txt")) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
+                long t0 = System.nanoTime();
+                patro = new Patro(bo.toString("UTF-8"));
+                android.util.Log.i("Ganana", "patro parsed in " + (System.nanoTime() - t0) / 1000000 + " ms");
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }
+        return patro;
+    }
+
+    Patro p() { return patro(a); }
+
+    static LocalDate todayNepal() { return LocalDate.now(NEPAL); }
+
+    static String money(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? "—" : Nepali.rs(v); }
+    static String pct(double v) { return Double.isNaN(v) ? "—" : Nepali.group(v, 2) + " %"; }
+    static String n2(double v) { return Double.isNaN(v) ? "—" : Nepali.group(v, 2); }
+    static String n4(double v) {
+        if (Double.isNaN(v)) return "—";
+        String s = Nepali.group(v, 4);
+        if (s.contains(".")) { s = s.replaceAll("0+$", ""); if (s.endsWith(".")) s = s.substring(0, s.length() - 1); }
+        return s;
+    }
+
+    // ---------- Registry ----------
+    static final class Entry {
+        final String id, icon, title, sub; final int tint; final String group;
+        Entry(String group, String id, String icon, String title, String sub, int tint) { this.group = group; this.id = id; this.icon = icon; this.title = title; this.sub = sub; this.tint = tint; }
+    }
+
+    static final Entry[] ALL = {
+            new Entry("Calendar · पात्रो", "calendar", "📅", "Patro", "BS calendar · पात्रो", 0xFF0E5C61),
+            new Entry("Calendar · पात्रो", "convert", "🔁", "Date converter", "BS ↔ AD · मिति", 0xFF2F6FB0),
+            new Entry("Calendar · पात्रो", "panchang", "🌙", "Panchang", "Tithi, nakshatra · पञ्चाङ्ग", 0xFF6B4FB3),
+            new Entry("Calendar · पात्रो", "festivals", "🪔", "Festivals", "Holidays · चाडपर्व", 0xFFC4362C),
+            new Entry("Calendar · पात्रो", "age", "🎂", "Age & days", "Age, date gap · उमेर", 0xFFB3478A),
+            new Entry("Money · पैसा", "emi", "🏦", "Loan EMI", "Bank loan · किस्ता", 0xFF1F7A45),
+            new Entry("Money · पैसा", "meter", "⚖️", "Meter byaj", "Village lending · मिटर ब्याज", 0xFFB5451B),
+            new Entry("Money · पैसा", "interest", "📈", "Interest", "Simple & compound · ब्याज", 0xFF2E7D8C),
+            new Entry("Money · पैसा", "fd", "💰", "Fixed deposit", "FD with TDS · मुद्दती", 0xFF8A6D1F),
+            new Entry("Money · पैसा", "share", "📊", "Share & IPO", "NEPSE profit · सेयर", 0xFF2F4FB0),
+            new Entry("Money · पैसा", "vat", "🧾", "VAT 13 %", "Add or remove · भ्याट", 0xFF5E6670),
+            new Entry("Money · पैसा", "forex", "💱", "Exchange rates", "NRB, live · विदेशी मुद्रा", 0xFF0F7B6C),
+            new Entry("Measures · नापतौल", "land", "🏞️", "Land area", "Ropani · Bigha · जग्गा", 0xFF4E7A1F),
+            new Entry("Measures · नापतौल", "gold", "🪙", "Gold & silver", "Tola, lal · सुन चाँदी", 0xFFC08A12),
+            new Entry("Measures · नापतौल", "units", "📏", "Units", "Mana-pathi, length, °C · एकाइ", 0xFF8B5A2B),
+            new Entry("Measures · नापतौल", "words", "🔤", "In words", "Numbers & dates · अक्षरमा", 0xFF7A4FB3),
+    };
+
+    static Entry entry(String id) { for (Entry e : ALL) if (e.id.equals(id)) return e; return ALL[0]; }
+
+    static Tool make(String id) {
+        switch (id) {
+            case "convert": return new ConverterTool();
+            case "panchang": return new PanchangTool();
+            case "festivals": return new FestivalsTool();
+            case "age": return new AgeTool();
+            case "emi": return new EmiTool();
+            case "meter": return new MeterByajTool();
+            case "interest": return new InterestTool();
+            case "fd": return new FdTool();
+            case "share": return new ShareTool();
+            case "vat": return new VatTool();
+            case "forex": return new ForexTool();
+            case "land": return new LandTool();
+            case "gold": return new GoldTool();
+            case "units": return new UnitsTool();
+            case "words": return new WordsTool();
+            default: return new CalendarTool();
+        }
+    }
+}

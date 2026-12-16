@@ -1,0 +1,67 @@
+package np.com.santoshkumaradhikari.ganana;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Hosts one tool: a coloured top bar with a back button, and the tool's scrolling content. */
+public class ToolActivity extends Activity {
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Ui.edgeToEdge(this);
+        String id = getIntent().getStringExtra("tool");
+        Tool.Entry e = Tool.entry(id == null ? "calendar" : id);
+        Ui u = new Ui(this);
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(u.bg);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(e.tint);
+        page.addView(bar, u.matchWrap());
+        TextView back = u.text(null, "←", 24, 0xFFFFFFFF, true);
+        back.setGravity(Gravity.CENTER);
+        back.setContentDescription("Back");
+        u.tappable(back, e.tint, 24, v -> finish());
+        bar.addView(back, new LinearLayout.LayoutParams(u.dp(52), u.dp(52)));
+        LinearLayout tt = new LinearLayout(this);
+        tt.setOrientation(LinearLayout.VERTICAL);
+        bar.addView(tt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        u.text(tt, e.title, 20, 0xFFFFFFFF, true);
+        TextView s = u.text(tt, e.sub, 13, 0xFFFFFFFF, false);
+        s.setAlpha(0.85f);
+        TextView icon = u.text(null, e.icon, 24, 0xFFFFFFFF, false);
+        icon.setPadding(u.dp(8), 0, u.dp(16), 0);
+        bar.addView(icon);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, 0, 0, u.dp(28));
+        sv.addView(content);
+        page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        getWindow().setStatusBarColor(e.tint);
+        page.setOnApplyWindowInsetsListener((v, in) -> {
+            int[] ins = Ui.insets(in);
+            int top = ins[0], bottom = ins[1];
+            bar.setPadding(u.dp(4), top + u.dp(4), 0, u.dp(10));
+            sv.setPadding(0, 0, 0, bottom);
+            sv.setClipToPadding(false);
+            return in;
+        });
+        setContentView(page);
+
+        Tool t = Tool.make(e.id);
+        t.init(this, u, content);
+        t.build();
+    }
+}

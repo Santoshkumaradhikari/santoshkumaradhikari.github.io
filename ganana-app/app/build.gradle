@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'np.com.santoshkumaradhikari.ganana'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'np.com.santoshkumaradhikari.ganana'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    // The release key never lives in the repository (local copy: ~/nepal-browser-keys/ganana.jks).
+    signingConfigs {
+        release {
+            def ks = System.getenv("GANANA_KEYSTORE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("GANANA_KEYSTORE_PASSWORD")
+                keyAlias "ganana"
+                keyPassword System.getenv("GANANA_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
