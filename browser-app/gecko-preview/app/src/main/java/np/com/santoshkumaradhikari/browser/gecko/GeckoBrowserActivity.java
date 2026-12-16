@@ -382,6 +382,12 @@ public final class GeckoBrowserActivity extends Activity {
         io.shutdown();
         ui.removeCallbacksAndMessages(null);       // timers (calendar refresh, battery tip, recovery) must not outlive the screen
         if (updates != null) updates.discard();
+        if (downloadPrompt != null) downloadPrompt.dismiss();
+        closeQuietly(confirmingDownloadBody);
+        confirmingDownloadBody = null;
+        closeQuietly(storageBody);
+        storageBody = null;
+        storageWaiting = null;
         for (Tab t : tabs) closeSession(t);
         tabs.clear();
         if (panel != null) { try { panel.destroy(); } catch (Throwable ignored) { } }
@@ -1537,7 +1543,11 @@ public final class GeckoBrowserActivity extends Activity {
 
     // ================= downloads =================
 
+    private AlertDialog downloadPrompt;
+    private InputStream confirmingDownloadBody;
+
     private void saveResponse(WebResponse response, boolean priv) {
+        if (exiting || isFinishing() || isDestroyed()) { closeQuietly(response.body); return; }
         if (priv) { toast("Downloads are blocked in private tabs"); closeQuietly(response.body); return; }
         String filename = dispositionName(header(response, "content-disposition"));
         if (filename == null) filename = Uri.parse(response.uri).getLastPathSegment();
@@ -1547,11 +1557,30 @@ public final class GeckoBrowserActivity extends Activity {
         final String name = withExtension(safeName(filename), mime);
         final InputStream body = response.body;
         if (body == null) { toast("This download could not be saved"); return; }
+        if (downloadPrompt != null) {
+            closeQuietly(body);
+            toast("Finish the current download prompt, then try this link again");
+            return;
+        }
         final long size = total;
-        new AlertDialog.Builder(this).setTitle("Download file?").setMessage(name + (size > 0 ? "\n" + Downloads.bytes(size) : ""))
-                .setNegativeButton("Cancel", (d, w) -> closeQuietly(body))
-                .setPositiveButton("Download", (d, w) -> writeDownload(body, name, mime, size))
-                .setOnCancelListener(d -> closeQuietly(body)).show();
+        confirmingDownloadBody = body;
+        AlertDialog prompt = new AlertDialog.Builder(this).setTitle("Download file?")
+                .setMessage(name + (size > 0 ? "\n" + Downloads.bytes(size) : ""))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Download", (d, w) -> {
+                    if (confirmingDownloadBody != body) return;
+                    confirmingDownloadBody = null; // The transfer now owns the stream.
+                    writeDownload(body, name, mime, size);
+                }).create();
+        downloadPrompt = prompt;
+        prompt.setOnDismissListener(d -> {
+            if (confirmingDownloadBody == body) {
+                confirmingDownloadBody = null;
+                closeQuietly(body);
+            }
+            if (downloadPrompt == prompt) downloadPrompt = null;
+        });
+        prompt.show();
     }
 
     private long popupToastAt;
@@ -1634,10 +1663,20 @@ public final class GeckoBrowserActivity extends Activity {
         // public Downloads folder with the storage permission, then let the media scanner list the file.
         if (Build.VERSION.SDK_INT < 29) {
             if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                if (storageBody != null) closeQuietly(storageBody);
+                if (storageWaiting != null) {
+                    closeQuietly(body);
+                    toast("Finish the storage permission prompt, then try this download again");
+                    return;
+                }
                 storageBody = body;
                 storageWaiting = () -> writeDownload(body, name, mime, total);
-                requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+                try {
+                    requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+                } catch (RuntimeException e) {
+                    storageBody = null; storageWaiting = null;
+                    closeQuietly(body);
+                    toast("Could not request storage permission");
+                }
                 return;
             }
             legacyDownload(body, name, type, total);
@@ -1678,8 +1717,8 @@ public final class GeckoBrowserActivity extends Activity {
             } catch (Throwable e) {
                 if (dest != null) { try { getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { } }
                 closeQuietly(body);
-                entry.state = DownloadManager.STATUS_FAILED;
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
+                entry.state = DownloadManager.STATUS_FAILED;
                 DownloadStore.finish(this, entry);
                 ui.post(() -> toast(entry.cancel ? "Download cancelled" : "Download failed"));
             } finally { new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> DownloadService.end(getApplicationContext())); }
@@ -1695,7 +1734,7 @@ public final class GeckoBrowserActivity extends Activity {
             boolean reserved = false;
             try {
                 java.io.File dir = new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nepal Browser");
-                if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("Storage unavailable");
+                if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IllegalStateException("Storage unavailable");
                 file = new java.io.File(dir, name);
                 int dot = name.lastIndexOf('.');
                 String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
@@ -1723,8 +1762,8 @@ public final class GeckoBrowserActivity extends Activity {
             } catch (Throwable e) {
                 if (file != null && reserved) file.delete();
                 closeQuietly(body);
-                entry.state = DownloadManager.STATUS_FAILED;
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
+                entry.state = DownloadManager.STATUS_FAILED;
                 DownloadStore.finish(this, entry);
                 ui.post(() -> toast(entry.cancel ? "Download cancelled" : "Download failed"));
             } finally { new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> DownloadService.end(getApplicationContext())); }
