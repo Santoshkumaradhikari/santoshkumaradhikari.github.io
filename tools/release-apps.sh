@@ -2,10 +2,10 @@
 # Build, test and sign the Android apps on your Mac, put them on their download pages and push the site live.
 #
 #   cd ~/santoshkumaradhikari.github.io && git pull && bash tools/release-apps.sh
-#   bash tools/release-apps.sh battery ember     # only some apps (battery, budbridge, ember, ask)
+#   bash tools/release-apps.sh battery ember     # only some apps (battery, budbridge, ember, ask, ganana)
 #
 # Keys stay on your Mac in ~/nepal-browser-keys (never in the repository):
-#   battery-monitor.jks, budbridge.jks, ember-icons.jks, nepal-ask.jks
+#   battery-monitor.jks, budbridge.jks, ember-icons.jks, nepal-ask.jks, ganana.jks
 # The password for each is read from <key>-password.txt next to it, or asked for.
 # Each APK must be signed by the same key as the version already on the website, or phones can't update it:
 # the script checks this and stops if a key doesn't match.
@@ -24,11 +24,12 @@ fail() { printf '\n\033[31mStopped: %s\033[0m\n' "$*" >&2; exit 1; }
 APPS="battery|battery-app|BATTERY|battery-monitor|battery-monitor|${PIN_battery:-5c6d45b77efeaf8bb7d6556114d13dd8bea36ccc7e7d01a3dbd1b6ba9d2b7213}
 budbridge|airpods-app|BUDBRIDGE|budbridge|budbridge|${PIN_budbridge:-8aef10a464f0e03335f2f7645ca6897f18b5a7834a6ef1ac306056322a3aebf0}
 ember|theme-app|EMBER|ember-icons|ember-icons|${PIN_ember:-8be93dd02fb85668dd7cf108a6096f2e4b814ef8941f0e35792dece5b29b18fb}
-ask|ask-app|ASK|nepal-ask|nepal-ask|${PIN_ask:-}"
+ask|ask-app|ASK|nepal-ask|nepal-ask|${PIN_ask:-}
+ganana|ganana-app|GANANA|ganana|ganana|${PIN_ganana:-cdae406958f6e6d8e1458184360d0270c22f9bdaffa72885196c72224fe8731d}"
 
-WANT="${*:-battery budbridge ember ask}"
+WANT="${*:-battery budbridge ember ask ganana}"
 for w in $WANT; do
-  echo "$APPS" | grep -q "^$w|" || fail "unknown app '$w' (use: battery budbridge ember ask)"
+  echo "$APPS" | grep -q "^$w|" || fail "unknown app '$w' (use: battery budbridge ember ask ganana)"
 done
 
 # ---------- tools ----------
@@ -58,7 +59,7 @@ BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort | tail -1)"
 command -v python3 >/dev/null || fail "python3 not found (run: xcode-select --install)"
 command -v keytool >/dev/null || fail "keytool not found (it comes with Java)"
 
-[ -z "$(git status --porcelain -- battery budbridge ember ask)" ] ||
+[ -z "$(git status --porcelain -- battery budbridge ember ask ganana)" ] ||
   fail "the download-page folders have uncommitted changes. Commit or undo them first (git status)."
 
 GRADLE="$ROOT/ask-app/gradlew"
@@ -128,7 +129,7 @@ done
 
 # ---------- publish ----------
 say "Built and signed:$DONE"
-git add battery budbridge ember ask ask-app/app/src/main/assets 2>/dev/null || true
+git add battery budbridge ember ask ganana ask-app/app/src/main/assets 2>/dev/null || true
 git diff --cached --quiet && { echo "Nothing new to publish."; exit 0; }
 git diff --cached --stat | tail -15
 printf '\nPush these to GitHub so they go live? [Y/n] '
@@ -137,4 +138,4 @@ case "$ok" in n|N|no|No) echo "Not pushed. The changes are staged: git commit, t
 git commit -q -m "Signed releases:$DONE"
 git pull -q --rebase origin main
 git push origin main
-say "Done. The site updates in 1-2 minutes: https://santoshkumaradhikari.com.np/battery/ /budbridge/ /ember/ /ask/"
+say "Done. The site updates in 1-2 minutes: https://santoshkumaradhikari.com.np/battery/ /budbridge/ /ember/ /ask/ /ganana/"

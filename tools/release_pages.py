@@ -37,6 +37,11 @@ APPS = {
               "choose an icon) has search and sharper icons. Request icons: share the list of your apps that have no "
               "Ember icon. Themed app icon on Android 13+. The coverage check no longer freezes the screen.",
     ),
+    "ganana": dict(
+        dir="ganana", name="ganana", suffix="",
+        notes="First release: calendar, converter, panchang, festivals, age, EMI, meter byaj, interest, FD, "
+              "share/IPO, VAT, NRB rates, land, gold, units and numbers in words.",
+    ),
     "ask": dict(
         dir="ask", name="nepal-ask", suffix=" Beta",
         notes="Answers appear inside the app. Online: Google Gemini with Google Search and source links (free key), "
