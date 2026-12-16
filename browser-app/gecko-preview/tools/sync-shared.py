@@ -34,7 +34,7 @@ PATCHES = {
     ],
 }
 
-ASSETS = ["blocklist.txt", "public_suffix_list.dat", "brave-query-filter.json",
+ASSETS = ["patro.txt", "blocklist.txt", "public_suffix_list.dat", "brave-query-filter.json",
           "Brave-query-MPL-2.0.txt", "ExoPlayer-LICENSE.txt", "SmartTube-LICENSE.txt"]
 
 
