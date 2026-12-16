@@ -22,10 +22,22 @@ ASSETS_DST = ROOT / "browser-app/gecko-preview/app/src/main/assets"
 
 CLASSES = ["PipPlayback", "Shields", "Filters", "SiteDomains", "Store", "SponsorSegments", "CrashLog", "Extras", "MediaPolicy",
            "NavigationPolicy", "AccountRoute", "Res", "TrackLabel", "VideoSize", "MediaService", "ScreenCast",
-           "NativePlayback", "WatchPlayer", "StyleExtensions", "Patro", "Downloads"]
+           "NativePlayback", "WatchPlayer", "StyleExtensions", "Patro", "Downloads", "DownloadActions"]
 
 # Exact replacements per file: (old, new). Each old text must occur at least once.
 PATCHES = {
+    "NativePlayback": [
+        ('        if(downloadId>=0){',
+         '        long geckoDownloadId=getIntent().getLongExtra("geckoDownloadId",-1);\n'
+         '        if(geckoDownloadId>=0){\n'
+         '            DownloadStore.load(this);\n'
+         '            DownloadStore.Entry entry=DownloadStore.live(geckoDownloadId);\n'
+         '            downloaded=entry!=null && entry.state==android.app.DownloadManager.STATUS_SUCCESSFUL\n'
+         '                ? LegacyDownloads.resolve(this,entry.uri) : null;\n'
+         '            if(!DownloadActions.readable(this,downloaded)){failure();return;}\n'
+         '        }else if(downloadId>=0){'),
+        ('getIntent().hasExtra("downloadId")?', '(getIntent().hasExtra("downloadId") || getIntent().hasExtra("geckoDownloadId"))?'),
+    ],
     "StyleExtensions": [
         ("for (Tab tab : app.tabs) {\n            if (host.equals(tab.host)) apply(tab, tab.web.getUrl());",
          "for (GeckoBrowserActivity.Tab tab : app.tabs) {\n            if (host.equals(tab.host)) apply(tab, tab.url);"),
