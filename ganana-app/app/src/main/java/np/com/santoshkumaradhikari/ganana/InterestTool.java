@@ -34,6 +34,7 @@ class InterestTool extends Tool {
         double p = Ui.num0(amt), r = Ui.num0(rate);
         double t = Ui.num0(years) + Ui.num0(months) / 12 + Ui.num0(days) / 365;
         out.clear();
+        if (t > 100) { hero[1].setText("—"); hero[2].setText("The longest time here is 100 years."); return; }
         if (p <= 0 || t <= 0) { hero[1].setText("—"); hero[2].setText("Enter the principal and time."); return; }
         double si = Money.simple(p, r, t);
         double ca = Money.compoundAmount(p, r, t, PER[comp.sel]);

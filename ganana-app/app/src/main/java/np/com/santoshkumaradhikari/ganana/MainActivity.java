@@ -56,14 +56,39 @@ public class MainActivity extends Activity {
         int n = p.nOf(today);
         header(p, today, n);
         upcoming(p, n);
+        android.widget.EditText q = u.field(content, "", "", null);
+        q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        q.setHint("🔍  Find a tool · खोज्नुहोस्");
+        q.setContentDescription("Find a tool");
+        q.setSelectAllOnFocus(false);
+        android.view.View qbox = (android.view.View) q.getParent();
+        ((LinearLayout.LayoutParams) qbox.getLayoutParams()).setMargins(u.dp(14), u.dp(14), u.dp(14), 0);
+        ((android.view.ViewGroup) qbox).getChildAt(0).setVisibility(android.view.View.GONE);
+        tiles = u.vbox(content);
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(android.text.Editable s) { tiles(s.toString()); }
+        });
+        tiles("");
+        about();
+    }
+
+    LinearLayout tiles;
+
+    void tiles(String query) {
+        tiles.removeAllViews();
+        String q = query.trim().toLowerCase(java.util.Locale.ROOT);
         String group = null;
         LinearLayout grid = null, row = null;
-        int col = 0;
+        int col = 0, found = 0;
         for (Tool.Entry e : Tool.ALL) {
+            if (!q.isEmpty() && !(e.title + " " + e.sub + " " + e.id).toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
+            found++;
             if (!e.group.equals(group)) {
                 group = e.group;
-                u.section(content, group);
-                grid = u.vbox(content);
+                u.section(tiles, group);
+                grid = u.vbox(tiles);
                 grid.setPadding(u.dp(10), 0, u.dp(10), 0);
                 col = 0;
             }
@@ -79,7 +104,7 @@ public class MainActivity extends Activity {
             tile((LinearLayout) row.getChildAt(col % 3), e);
             col++;
         }
-        about();
+        if (found == 0) { TextView t = u.sub(tiles, "No tool matches “" + query.trim() + "”."); t.setPadding(u.dp(22), u.dp(16), u.dp(22), 0); }
     }
 
     void header(Patro p, LocalDate today, int n) {
@@ -92,8 +117,8 @@ public class MainActivity extends Activity {
         h.setPadding(u.dp(22), (top instanceof Integer ? (Integer) top : u.dp(24)) + u.dp(18), u.dp(22), u.dp(22));
         content.addView(h, u.matchWrap());
         getWindow().setStatusBarColor(0x00000000);
-        u.tappable(h, 0x00000000, 0, v -> open("calendar"));
-        h.setBackground(g);
+        h.setOnClickListener(v -> open("calendar"));
+        h.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, null));
 
         LinearLayout brand = u.hbox(h);
         TextView name = u.text(brand, "Ganana · गणना", 14, 0xFFF2B654, true);
@@ -165,7 +190,7 @@ public class MainActivity extends Activity {
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
         cell.setPadding(u.dp(6), u.dp(14), u.dp(6), u.dp(12));
         u.tappable(cell, u.surface, 20, v -> open(e.id));
-        cell.setBackground(cell.getBackground());
+        cell.setContentDescription(e.title + ". " + e.sub);
         cell.setElevation(u.dp(1));
         TextView ic = u.text(null, e.icon, 24, u.ink, false);
         ic.setGravity(Gravity.CENTER);

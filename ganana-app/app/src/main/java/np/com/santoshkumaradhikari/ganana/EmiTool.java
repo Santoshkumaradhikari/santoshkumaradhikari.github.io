@@ -43,6 +43,7 @@ class EmiTool extends Tool {
         double p = Ui.num0(amt), r = Ui.num0(rate), f = Ui.num0(fee);
         int m = (int) Math.round(Ui.num0(years) * 12 + Ui.num0(months));
         out.clear(); sched.clear();
+        if (m > Money.MAX_MONTHS) { hero[1].setText("—"); hero[2].setText("The longest term here is 50 years."); return; }
         if (p <= 0 || m <= 0) { hero[1].setText("—"); hero[2].setText("Enter the amount and the term."); return; }
         boolean flat = kind.sel == 1;
         double effRate = flat ? Money.flatToReducing(r, m) : r;

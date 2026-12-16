@@ -166,6 +166,8 @@ final class Ui {
         e.setBackground(round(surface2, dp(12), line, dp(1)));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         e.setSelectAllOnFocus(true);
+        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        e.setContentDescription(label);
         LinearLayout.LayoutParams p = matchWrap();
         p.topMargin = dp(4);
         box.addView(e, p);

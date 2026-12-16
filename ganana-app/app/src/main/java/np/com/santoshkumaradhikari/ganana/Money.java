@@ -187,4 +187,130 @@ public final class Money {
 
     /** Months until simple interest equals the principal (the debt has doubled). */
     public static double monthsToDouble(double annualPct) { return annualPct <= 0 ? Double.POSITIVE_INFINITY : 1200 / annualPct; }
+
+    // ---------- Income tax (individuals, FY 2083/84) ----------
+    /**
+     * Finance Act 2083 (Nepal Gazette 30 Asar 2083), from 1 Shrawan 2083 (July 2026): one schedule for single people and
+     * couples. Width of each band (Rs) and its rate; the first band's 1 % is the social security tax (SST), which is not
+     * charged to contributors to the Social Security Fund or an approved pension fund. Checked against IRD's rate summary
+     * as reported by tax publications (Khatapana, Vidhica, Nexus Advisory), Dec 2026.
+     */
+    public static final double[] TAX_BAND = {1_000_000, 500_000, 1_000_000, 1_500_000, Double.POSITIVE_INFINITY};
+    public static final double[] TAX_RATE = {1, 10, 20, 27, 29};
+    public static final String TAX_YEAR = "FY 2083/84";
+    /** Deduction caps (Income Tax Act 2058 as amended by the Finance Act 2083). */
+    public static final double RETIRE_CAP = 500_000, LIFE_INS_CAP = 40_000, HEALTH_INS_CAP = 20_000;
+    /** Remote area allowance deduction by area class A–E. */
+    public static final double[] REMOTE = {0, 50_000, 40_000, 30_000, 20_000, 10_000};
+    public static final double FEMALE_REBATE = 10;
+
+    public static final class Tax { public double taxable, sst, incomeTax, rebate, total, effectivePct, marginalPct; public double[] perBand = new double[TAX_BAND.length]; }
+
+    public static Tax incomeTax(double taxable, boolean ssfContributor, boolean femaleRebate) {
+        Tax t = new Tax();
+        t.taxable = Math.max(0, taxable);
+        double left = t.taxable;
+        for (int i = 0; i < TAX_BAND.length && left > 0; i++) {
+            double part = Math.min(left, TAX_BAND[i]);
+            double tax = i == 0 && ssfContributor ? 0 : part * TAX_RATE[i] / 100;
+            t.perBand[i] = tax;
+            if (i == 0) t.sst = tax; else t.incomeTax += tax;
+            t.marginalPct = i == 0 && ssfContributor ? 0 : TAX_RATE[i];
+            left -= part;
+        }
+        double gross = t.sst + t.incomeTax;
+        t.rebate = femaleRebate ? gross * FEMALE_REBATE / 100 : 0;
+        t.total = gross - t.rebate;
+        t.effectivePct = t.taxable > 0 ? t.total / t.taxable * 100 : 0;
+        return t;
+    }
+
+    /** Retirement contribution you may deduct: the lowest of what you paid, one-third of assessable income and Rs 5 lakh. */
+    public static double retirementDeduction(double paid, double assessable) { return Math.max(0, Math.min(paid, Math.min(assessable / 3, RETIRE_CAP))); }
+
+    // ---------- NEA electricity bill (domestic, single phase) ----------
+    /** Units at which each block ends: 0–20, 21–30, 31–50, 51–100, 101–250, above 250. */
+    public static final double[] NEA_TOP = {20, 30, 50, 100, 250, Double.POSITIVE_INFINITY};
+    public static final String[] NEA_METER = {"5 A", "15 A", "30 A", "60 A"};
+    /** Monthly service charge by meter (row) and the block the month's total falls in (column). */
+    public static final double[][] NEA_SERVICE = {{30, 50, 50, 75, 100, 150}, {50, 75, 75, 100, 125, 175}, {75, 100, 100, 125, 150, 200}, {125, 125, 125, 150, 200, 250}};
+    /** Rs per unit for units 21 and up, by block (same for every meter). */
+    public static final double[] NEA_RATE = {0, 6.5, 8, 9.5, 9.5, 11};
+    /** Rs per unit for the first 20 units by meter; a 5 A meter pays nothing up to 20 units, else 3. */
+    public static final double[] NEA_FIRST = {3, 4, 5, 6};
+    public static final double NEA_VAT = 5, NEA_VAT_FREE_UNITS = 50;
+
+    public static final class Bill { public double energy, service, subtotal, vat, total; public double[] perBlock = new double[NEA_TOP.length]; public int block; }
+
+    public static Bill nea(int meter, double units) {
+        Bill b = new Bill();
+        units = Math.max(0, units);
+        double prev = 0;
+        for (int i = 0; i < NEA_TOP.length; i++) {
+            if (units > prev) {
+                double inBlock = Math.min(units, NEA_TOP[i]) - prev;
+                double rate = i == 0 ? (meter == 0 && units <= 20 ? 0 : NEA_FIRST[meter]) : NEA_RATE[i];
+                b.perBlock[i] = inBlock * rate;
+                b.energy += b.perBlock[i];
+            }
+            if (units <= NEA_TOP[i]) { b.block = i; break; }
+            prev = NEA_TOP[i];
+        }
+        b.service = NEA_SERVICE[meter][b.block];
+        b.subtotal = b.energy + b.service;
+        // VAT on household energy above 50 units (from Shrawan 2083); publications differ on the base, this uses energy above 50 units.
+        double above = 0;
+        for (int i = 3; i < NEA_TOP.length; i++) above += b.perBlock[i];
+        b.vat = units > NEA_VAT_FREE_UNITS ? above * NEA_VAT / 100 : 0;
+        b.total = b.subtotal + b.vat;
+        return b;
+    }
+
+    // ---------- Savings: recurring deposit / SIP ----------
+    /** Future value of a lump sum plus a deposit at the start of every month, compounded monthly. */
+    public static double savingsFv(double lump, double monthly, double annualPct, int months) {
+        double i = annualPct / 1200;
+        if (i == 0) return lump + monthly * months;
+        double f = Math.pow(1 + i, months);
+        return lump * f + monthly * (f - 1) / i * (1 + i);
+    }
+
+    /** Monthly deposit (at the start of each month) needed to reach goal. */
+    public static double savingsNeeded(double goal, double lump, double annualPct, int months) {
+        if (months <= 0) return Double.NaN;
+        double i = annualPct / 1200;
+        double fromLump = i == 0 ? lump : lump * Math.pow(1 + i, months);
+        double per = i == 0 ? months : (Math.pow(1 + i, months) - 1) / i * (1 + i);
+        return Math.max(0, (goal - fromLump) / per);
+    }
+
+    // ---------- Bonus, right shares and dividends ----------
+    /** Tax on dividends from a resident company, final withholding (Income Tax Act 2058, withheld by the company as a final tax). Bonus shares are taxed at the same rate on their face value. */
+    public static final double DIVIDEND_TAX = 5;
+    public static final double FACE_VALUE = 100;
+
+    /** NEPSE adjusts the price on book closure: price / (1 + bonus%). */
+    public static double bonusAdjusted(double price, double bonusPct) { return price / (1 + bonusPct / 100); }
+
+    /** (price + right% × the right share's price) / (1 + right%). */
+    public static double rightAdjusted(double price, double rightPct, double issuePrice) { return (price + rightPct / 100 * issuePrice) / (1 + rightPct / 100); }
+
+    public static final class Dividend { public double cash, cashTax, bonusShares, bonusTax, netCash; }
+
+    /** Cash and bonus percentages are of the face value. Tax on the bonus is usually paid out of the cash dividend. */
+    public static Dividend dividend(double shares, double cashPct, double bonusPct, double face, double taxPct) {
+        Dividend d = new Dividend();
+        d.cash = shares * face * cashPct / 100;
+        d.cashTax = d.cash * taxPct / 100;
+        d.bonusShares = shares * bonusPct / 100;
+        d.bonusTax = d.bonusShares * face * taxPct / 100;
+        d.netCash = d.cash - d.cashTax - d.bonusTax;
+        return d;
+    }
+
+    /** Cash dividend % a company must add so it covers the tax on a bonus: bonus% × tax / (100 − tax). */
+    public static double cashToCoverBonusTax(double bonusPct, double taxPct) { return bonusPct * taxPct / (100 - taxPct); }
+
+    /** Longest term the calculators accept (also keeps the screens fast). */
+    public static final int MAX_MONTHS = 600;
 }

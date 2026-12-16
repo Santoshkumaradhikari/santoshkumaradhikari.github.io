@@ -18,7 +18,7 @@ class ConverterTool extends Tool {
         LinearLayout c = u.card(root);
         u.title(c, "Convert a date · मिति रूपान्तरण");
         u.sub(c, "Works for BS " + p.y0 + "–" + p.y1 + " (AD " + p.ad(0).getYear() + "–" + p.ad(p.total - 1).getYear() + "). You can type Nepali digits too.");
-        dir = u.seg(c, new String[]{"BS → AD", "AD → BS"}, 0, i -> { fill(p.nOf(todayNepal())); calc(); });
+        dir = u.seg(c, new String[]{"BS → AD", "AD → BS"}, 0, i -> { fill(last >= 0 ? last : p.nOf(todayNepal())); calc(); });
         LinearLayout r = u.row(c);
         ey = u.fieldIn(r, "Year", "", this::calc);
         em = u.fieldIn(r, "Month (1–12)", "", this::calc);
@@ -51,6 +51,8 @@ class ConverterTool extends Tool {
     void set(int y, int m, int d) { ey.setText(String.valueOf(y)); em.setText(String.valueOf(m)); ed.setText(String.valueOf(d)); }
 
     /** Day number from the fields, or -1 with a reason in the hero. */
+    int last = -1;
+
     int current() {
         Patro p = p();
         double y = Ui.num(ey), m = Ui.num(em), d = Ui.num(ed);
@@ -73,6 +75,7 @@ class ConverterTool extends Tool {
             hero[2].setText(n == -1 ? "Enter year, month and day." : dir.sel == 0 ? "No such BS date. Check the month length in the calendar." : "Date outside the supported range.");
             return;
         }
+        last = n;
         int[] b = p.fromN(n);
         LocalDate d = p.ad(n);
         if (dir.sel == 0) {

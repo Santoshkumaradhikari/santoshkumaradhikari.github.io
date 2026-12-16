@@ -40,6 +40,7 @@ class FdTool extends Tool {
         double p = Ui.num0(amt), r = Ui.num0(rate), t = Ui.num0(tds);
         int m = (int) Math.round(Ui.num0(months));
         out.clear();
+        if (m > Money.MAX_MONTHS) { hero[1].setText("—"); hero[2].setText("The longest term here is 600 months."); return; }
         if (p <= 0 || m <= 0) { hero[1].setText("—"); hero[2].setText("Enter the deposit and the term."); return; }
         boolean re = pay.sel == 0;
         Money.Fd f = Money.fd(p, r, m, t, re);

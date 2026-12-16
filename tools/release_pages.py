@@ -39,8 +39,11 @@ APPS = {
     ),
     "ganana": dict(
         dir="ganana", name="ganana", suffix="",
-        notes="First release: calendar, converter, panchang, festivals, age, EMI, meter byaj, interest, FD, "
-              "share/IPO, VAT, NRB rates, land, gold, units and numbers in words.",
+        notes="10 new tools: income tax and take-home salary (FY 2083/84 rates), NEA electricity bill, savings / RD / "
+              "SIP, bonus and right share price and dividend after tax, percent and discount, BMI and daily needs, "
+              "pregnancy due date in BS, add days and count working days, world time, and SEE / NEB GPA. Search on the "
+              "home screen. Fixes: typed values survive rotating the phone; very long loan or FD terms no longer freeze "
+              "the screen; one bad NRB rate no longer hides the rest; better TalkBack labels.",
     ),
     "ask": dict(
         dir="ask", name="nepal-ask", suffix=" Beta",

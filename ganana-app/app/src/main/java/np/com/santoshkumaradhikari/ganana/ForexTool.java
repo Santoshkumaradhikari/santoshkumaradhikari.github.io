@@ -54,8 +54,9 @@ class ForexTool extends Tool {
         LocalDate t = todayNepal();
         String url = String.format(API, t.minusDays(10), t);
         new Thread(() -> {
+            HttpURLConnection c = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c = (HttpURLConnection) new URL(url).openConnection();
                 c.setConnectTimeout(15000); c.setReadTimeout(20000);
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("User-Agent", "Ganana-Android");
@@ -64,6 +65,7 @@ class ForexTool extends Tool {
                     byte[] buf = new byte[8192]; int r;
                     while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
                     JSONObject o = new JSONObject(bo.toString("UTF-8"));
+                    if (a.isFinishing()) return;
                     a.runOnUiThread(() -> {
                         try {
                             parse(o);
@@ -73,7 +75,9 @@ class ForexTool extends Tool {
                     });
                 }
             } catch (Exception e) {
-                a.runOnUiThread(() -> status.setText(rates.isEmpty() ? "No internet, or NRB's site is not answering. Try again later." : "Offline: showing the saved rates of " + date + "."));
+                if (!a.isFinishing()) a.runOnUiThread(() -> status.setText(rates.isEmpty() ? "No internet, or NRB's site is not answering. Try again later." : "Offline: showing the saved rates of " + date + "."));
+            } finally {
+                if (c != null) c.disconnect();
             }
         }).start();
     }
@@ -92,10 +96,13 @@ class ForexTool extends Tool {
         for (int i = 0; i < rs.length(); i++) {
             JSONObject r = rs.getJSONObject(i), cur = r.getJSONObject("currency");
             Rate x = new Rate();
-            x.iso = cur.getString("iso3"); x.name = cur.getString("name"); x.unit = cur.getInt("unit");
-            x.buy = Double.parseDouble(r.getString("buy")); x.sell = Double.parseDouble(r.getString("sell"));
-            l.add(x);
+            try {
+                x.iso = cur.getString("iso3"); x.name = cur.getString("name"); x.unit = Math.max(1, cur.getInt("unit"));
+                x.buy = Double.parseDouble(r.getString("buy")); x.sell = Double.parseDouble(r.getString("sell"));
+            } catch (Exception skip) { continue; } // one bad row should not hide the others
+            if (x.buy > 0 && x.sell > 0) l.add(x);
         }
+        if (l.isEmpty()) throw new Exception("no rates");
         rates = l;
         date = last.getString("date");
         published = last.optString("published_on", "");

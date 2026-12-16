@@ -64,13 +64,23 @@ abstract class Tool {
             new Entry("Calendar · पात्रो", "panchang", "🌙", "Panchang", "Tithi, nakshatra · पञ्चाङ्ग", 0xFF6B4FB3),
             new Entry("Calendar · पात्रो", "festivals", "🪔", "Festivals", "Holidays · चाडपर्व", 0xFFC4362C),
             new Entry("Calendar · पात्रो", "age", "🎂", "Age & days", "Age, date gap · उमेर", 0xFFB3478A),
+            new Entry("Calendar · पात्रो", "datecalc", "🗓️", "Add days", "Working days · मिति हिसाब", 0xFF3D6A8A),
+            new Entry("Calendar · पात्रो", "worldtime", "🌍", "World time", "Nepal & abroad · समय", 0xFF2C7A99),
             new Entry("Money · पैसा", "emi", "🏦", "Loan EMI", "Bank loan · किस्ता", 0xFF1F7A45),
             new Entry("Money · पैसा", "meter", "⚖️", "Meter byaj", "Village lending · मिटर ब्याज", 0xFFB5451B),
+            new Entry("Money · पैसा", "salary", "💼", "Income tax", "Salary 2083/84 · आयकर", 0xFF7A3E9D),
             new Entry("Money · पैसा", "interest", "📈", "Interest", "Simple & compound · ब्याज", 0xFF2E7D8C),
+            new Entry("Money · पैसा", "savings", "🐷", "Savings & SIP", "RD, monthly saving · बचत", 0xFFB0527A),
             new Entry("Money · पैसा", "fd", "💰", "Fixed deposit", "FD with TDS · मुद्दती", 0xFF8A6D1F),
             new Entry("Money · पैसा", "share", "📊", "Share & IPO", "NEPSE profit · सेयर", 0xFF2F4FB0),
+            new Entry("Money · पैसा", "bonus", "🎁", "Bonus & dividend", "Book closure · लाभांश", 0xFF3B5CC4),
             new Entry("Money · पैसा", "vat", "🧾", "VAT 13 %", "Add or remove · भ्याट", 0xFF5E6670),
             new Entry("Money · पैसा", "forex", "💱", "Exchange rates", "NRB, live · विदेशी मुद्रा", 0xFF0F7B6C),
+            new Entry("Money · पैसा", "percent", "🏷️", "Percent", "Discount, margin · प्रतिशत", 0xFF8C5A1F),
+            new Entry("Home & health · घर र स्वास्थ्य", "nea", "💡", "Electricity bill", "NEA units · बिजुली", 0xFFB8860B),
+            new Entry("Home & health · घर र स्वास्थ्य", "body", "🩺", "BMI & health", "Weight, energy · स्वास्थ्य", 0xFF2E8B57),
+            new Entry("Home & health · घर र स्वास्थ्य", "pregnancy", "🤰", "Due date", "Pregnancy · गर्भ", 0xFFC2477A),
+            new Entry("Home & health · घर र स्वास्थ्य", "gpa", "🎓", "GPA", "SEE & NEB · ग्रेड", 0xFF4B5DB5),
             new Entry("Measures · नापतौल", "land", "🏞️", "Land area", "Ropani · Bigha · जग्गा", 0xFF4E7A1F),
             new Entry("Measures · नापतौल", "gold", "🪙", "Gold & silver", "Tola, lal · सुन चाँदी", 0xFFC08A12),
             new Entry("Measures · नापतौल", "units", "📏", "Units", "Mana-pathi, length, °C · एकाइ", 0xFF8B5A2B),
@@ -96,6 +106,16 @@ abstract class Tool {
             case "gold": return new GoldTool();
             case "units": return new UnitsTool();
             case "words": return new WordsTool();
+            case "datecalc": return new DateCalcTool();
+            case "worldtime": return new WorldTimeTool();
+            case "salary": return new SalaryTool();
+            case "savings": return new SavingsTool();
+            case "bonus": return new BonusTool();
+            case "percent": return new PercentTool();
+            case "nea": return new NeaTool();
+            case "body": return new BodyTool();
+            case "pregnancy": return new PregnancyTool();
+            case "gpa": return new GpaTool();
             default: return new CalendarTool();
         }
     }

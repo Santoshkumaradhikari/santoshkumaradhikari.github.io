@@ -107,6 +107,7 @@ class CalendarTool extends Tool {
             int bgc = n == todayN ? u.today : u.surface;
             u.tappable(cell, bgc, 14, v -> { sel = n; grid(); day(); });
             cell.setOnTouchListener((v, ev) -> { gd.onTouchEvent(ev); return false; });
+            cell.setContentDescription(p.bsText(n, false) + ", " + Patro.adText(p.ad(n)) + ", " + p.lunarDate(n, false) + (red ? ", holiday" : "") + (n == todayN ? ", today" : ""));
             if (n == sel) cell.setForeground(Ui.round(0x00000000, u.dp(14), u.primary, u.dp(2)));
             TextView big = u.text(cell, Nepali.digits(d), 19, red ? u.red : u.ink, true);
             big.setGravity(Gravity.CENTER);
