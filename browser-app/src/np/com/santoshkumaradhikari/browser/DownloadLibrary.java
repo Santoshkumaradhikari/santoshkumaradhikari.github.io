@@ -72,10 +72,7 @@ public final class DownloadLibrary extends Activity {
         LinearLayout top=line();
         top.addView(action("‹ Back",v->finish()));
         TextView title=text("Downloads",21,INK);title.setTypeface(Typeface.DEFAULT_BOLD);top.addView(title,flex());
-        top.addView(action("Folder",v->{
-            try {startActivity(new Intent(ACTION_VIEW_DOWNLOADS));}
-            catch(RuntimeException e){note("No Android downloads app found");}
-        }));
+        top.addView(action("Folder",v->DownloadActions.folder(this,false)));
         root.addView(top);
         LinearLayout tools=line();
         search=new EditText(this);search.setHint("Search downloads");search.setSingleLine(true);
@@ -116,6 +113,11 @@ public final class DownloadLibrary extends Activity {
         });
         list.setOnItemClickListener((p,v,i,id)->{Item x=visible.get(i);if(x.saved())open(x,false,false);else menu(x);});
         list.setOnItemLongClickListener((p,v,i,id)->{menu(visible.get(i));return true;});
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == DownloadActions.PICK_FILE && result == RESULT_OK && data != null)
+            DownloadActions.picked(this, data.getData());
     }
     @Override protected void onSaveInstanceState(Bundle state){
         state.putInt("section",section);state.putInt("order",order);state.putString("query",search.getText().toString());
@@ -215,7 +217,7 @@ public final class DownloadLibrary extends Activity {
             if(x.state==STATUS_PAUSED)label=reason(x.state,x.why);
             if(x.state==STATUS_FAILED)label+=" · "+reason(x.state,x.why);
             state.setTextColor(x.state==STATUS_FAILED?WARN:ACCENT);
-            state.setText(x.category+" · "+label+(x.saved()?(media(x)?" · ▶ Play":" · Open"):""));
+            state.setText(x.category+" · "+label+(x.saved()?(media(x)?" · ▶ Play":isApk(x.title,x.type)?" · Install":" · Open"):""));
             ProgressBar bar=(ProgressBar)detail.getChildAt(2);
             int p=percent(x.done,x.total);bar.setVisibility(x.active()?View.VISIBLE:View.GONE);
             bar.setIndeterminate(p<0);if(p>=0)bar.setProgress(p);
@@ -225,35 +227,32 @@ public final class DownloadLibrary extends Activity {
         }
     }
     private boolean media(Item x){return "Videos".equals(x.category)||"Audio".equals(x.category);}
+    private Uri fileUri(Item x) {
+        try { return dm.getUriForDownloadedFile(x.id); }
+        catch (RuntimeException error) { return null; }
+    }
     private void open(Item x,boolean external,boolean share){
-        try {
-            Uri uri=dm.getUriForDownloadedFile(x.id);
-            if(uri==null || !"content".equals(uri.getScheme()))throw new IllegalStateException();
-            if(!external && !share && media(x)){
-                startActivity(new Intent(this,NativePlayback.class).putExtra("downloadId",x.id));return;
-            }
-            String type=x.type==null || x.type.isEmpty()?"*/*":x.type;
-            Intent intent;
-            if(share) intent=new Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM,uri);
-            else intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,type);
-            if(share)intent.setClipData(ClipData.newRawUri("Download",uri));
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(intent,share?"Share file":"Open with"));
-        }catch(RuntimeException e){note("File unavailable or no compatible app");}
+        Uri uri=fileUri(x);
+        if(!external && !share && media(x)){
+            if (!DownloadActions.readable(this,uri)) { DownloadActions.unavailable(this); return; }
+            startActivity(new Intent(this,NativePlayback.class).putExtra("downloadId",x.id));return;
+        }
+        DownloadActions.open(this, uri, x.title, x.type, external, share);
     }
     private void menu(Item x){
-        String[] choices=x.saved()?new String[]{media(x)?"Play":"Open","Open with","Share","Details","Delete file"}:
+        String[] choices=x.saved()?new String[]{media(x)?"Play":isApk(x.title,x.type)?"Install":"Open","Open with","Share","Details","Delete file"}:
             x.active()?new String[]{"Details","Cancel download"}:new String[]{"Retry","Details","Remove failed entry"};
         new AlertDialog.Builder(this).setTitle(x.title).setItems(choices,(d,i)->{
             String choice=choices[i];
             switch(choice){
-                case "Play":case "Open":open(x,false,false);break;
+                case "Play":case "Install":case "Open":open(x,false,false);break;
                 case "Open with":open(x,true,false);break;
                 case "Share":open(x,true,true);break;
                 case "Details":
+                    Uri uri=x.saved()?fileUri(x):null;
                     new AlertDialog.Builder(this).setTitle(x.title).setMessage(x.size()+"\n"+status(x.state,x.done,x.total)
-                        +"\n"+(x.type==null?"Unknown type":x.type)+"\nUpdated "+java.text.DateFormat.getDateTimeInstance().format(new Date(x.changed))
-                        +"\nAndroid Downloads\n"+reason(x.state,x.why)).setPositiveButton("OK",null).show();break;
+                        +"\n"+DownloadActions.type(this,uri,x.title,x.type)+"\nUpdated "+java.text.DateFormat.getDateTimeInstance().format(new Date(x.changed))
+                        +"\nAndroid Downloads"+(x.saved()&&!DownloadActions.readable(this,uri)?"\nFile is no longer available here.":"")+"\n"+reason(x.state,x.why)).setPositiveButton("OK",null).show();break;
                 default:confirm(x,choice);
             }
         }).show();
@@ -261,7 +260,7 @@ public final class DownloadLibrary extends Activity {
     private void confirm(Item x,String choice){
         boolean retry="Retry".equals(choice);
         String warning=retry?"Restart from the original link using your current network? No cookies are sent.":
-            x.active()?"Cancel this transfer? Any partial or newly completed file will be deleted.":
+            x.active()?"Cancel this transfer? A partial file will be removed. If it already finished, it will be kept.":
             x.saved()?"Permanently delete this file from Android Downloads?":"Remove this failed record and any partial data?";
         new AlertDialog.Builder(this).setTitle(x.title).setMessage(warning).setNegativeButton("Back",null)
             .setPositiveButton(choice,(dialog,i)->io.execute(()->{
@@ -277,10 +276,11 @@ public final class DownloadLibrary extends Activity {
                         Request r=new Request(Uri.parse(url)).setTitle(name)
                             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,name)
                             .setNotificationVisibility(Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                        if(x.type!=null)r.setMimeType(x.type);
+                        String mime=DownloadActions.type(this,null,name,x.type);
+                        if(!"*/*".equals(mime))r.setMimeType(mime);
                         if(dm.enqueue(r)<0)throw new IllegalStateException();
                     }else if(dm.remove(x.id)==0)throw new IllegalStateException();
-                    ui.post(()->{if(foreground){note(retry?"New attempt queued":"Removed");read();}});
+                    ui.post(()->{if(foreground){note(retry?"New attempt queued":x.saved()?"File deleted":"Entry removed");read();}});
                 }catch(RuntimeException e){ui.post(()->{if(foreground){note("File changed or action unavailable");read();}});}
             })).show();
     }

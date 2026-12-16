@@ -6,11 +6,38 @@ import java.util.Locale;
 
 /** Transfer display policy. Unknown sizes must not show a fabricated percentage. */
 final class Downloads {
+    static final String APK = "application/vnd.android.package-archive";
+    interface ExtensionType { String type(String extension); }
+    static boolean isApkName(String name) {
+        return name != null && name.trim().toLowerCase(Locale.ROOT).endsWith(".apk");
+    }
+    static boolean isApk(String title, String type) {
+        return isApkName(title) || APK.equals(knownType(type));
+    }
+    static String openType(String name, String stored, String provider, ExtensionType extensions) {
+        if (isApkName(name)) return APK;
+        String fromResponse = knownType(stored);
+        String fromProvider = knownType(provider);
+        if (fromResponse != null) return fromResponse;
+        if (fromProvider != null) return fromProvider;
+        String base = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        int dot = base.lastIndexOf('.');
+        String fromName = dot < 0 || dot == base.length() - 1 ? null : knownType(extensions.type(base.substring(dot+1)));
+        return fromName == null || APK.equals(fromName) ? "*/*" : fromName;
+    }
+    private static String knownType(String value) {
+        if (value == null) return null;
+        String t = value.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        if (!t.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+") || t.equals("application/octet-stream")
+                || t.equals("application/download") || t.equals("binary/octet-stream")) return null;
+        return t;
+    }
     static boolean video(String title, String type) {
         return (type != null && type.toLowerCase(Locale.ROOT).startsWith("video/"))
             || title.toLowerCase(Locale.ROOT).matches(".*[.](mp4|m4v|mkv|webm|mov|avi|3gp|mpeg|mpg|ogv|ts)");
     }
     static String kind(String title,String type) {
+        if(isApk(title,type)) return "Files";
         if(video(title,type)) return "Videos";
         String t=type==null?"":type.toLowerCase(Locale.ROOT);
         String s=title.toLowerCase(Locale.ROOT);

@@ -111,7 +111,14 @@ public final class NativePlayback extends Activity implements MediaController.Me
         long downloadId=getIntent().getLongExtra("downloadId",-1);
         youtube=getIntent().getBooleanExtra("youtube",false);
         Uri downloaded=null;
-        if(downloadId>=0){
+        long geckoDownloadId=getIntent().getLongExtra("geckoDownloadId",-1);
+        if(geckoDownloadId>=0){
+            DownloadStore.load(this);
+            DownloadStore.Entry entry=DownloadStore.live(geckoDownloadId);
+            downloaded=entry!=null && entry.state==android.app.DownloadManager.STATUS_SUCCESSFUL
+                ? LegacyDownloads.resolve(this,entry.uri) : null;
+            if(!DownloadActions.readable(this,downloaded)){failure();return;}
+        }else if(downloadId>=0){
             try{
                 android.app.DownloadManager dm=(android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE);
                 downloaded=dm.getUriForDownloadedFile(downloadId);
@@ -277,7 +284,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private void failure(){
         if(failed || isFinishing()) return;
         failed=true;
-        Toast.makeText(this,getIntent().hasExtra("downloadId")?"Cannot play this file. Try Open with in Downloads.":"Native playback unavailable. Continue in the web player.",Toast.LENGTH_LONG).show();
+        Toast.makeText(this,(getIntent().hasExtra("downloadId") || getIntent().hasExtra("geckoDownloadId"))?"Cannot play this file. Try Open with in Downloads.":"Native playback unavailable. Continue in the web player.",Toast.LENGTH_LONG).show();
         finish();
     }
 

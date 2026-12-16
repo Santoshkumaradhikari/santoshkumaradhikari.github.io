@@ -1625,11 +1625,11 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void writeDownload(InputStream body, String name, String mime, long total) {
+        // Preserve extensions in MediaStore; in particular a generic server MIME must not hide APKs.
         String given = mime == null ? "application/octet-stream" : mime.split(";")[0].trim();
-        // The ending decides: Android adds its own ending when the type disagrees ("video.ts" became "video.ts.m2ts").
         int dot = name.lastIndexOf('.');
         String byName = dot > 0 ? android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT)) : null;
-        final String type = byName != null ? byName : given;
+        final String type = Downloads.isApkName(name) ? Downloads.APK : byName != null ? byName : given;
         // MediaStore.Downloads exists from Android 10. Android 8 and 9 (this app supports 8.0 and newer) save to the
         // public Downloads folder with the storage permission, then let the media scanner list the file.
         if (Build.VERSION.SDK_INT < 29) {
@@ -1668,8 +1668,9 @@ public final class GeckoBrowserActivity extends Activity {
                         entry.done += n;
                     }
                 }
+                if (entry.cancel) throw new InterruptedException("Cancelled");
                 ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
-                getContentResolver().update(dest, done, null, null);
+                if (getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
                 entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
                 DownloadStore.finish(this, entry);
                 final String shown = entry.title;
@@ -1691,14 +1692,18 @@ public final class GeckoBrowserActivity extends Activity {
         DownloadService.begin(this);
         new Thread(() -> {
             java.io.File file = null;
-            boolean written = false;
+            boolean reserved = false;
             try {
                 java.io.File dir = new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nepal Browser");
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("Storage unavailable");
                 file = new java.io.File(dir, name);
                 int dot = name.lastIndexOf('.');
                 String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
-                for (int i = 1; file.exists() && i < 1000; i++) file = new java.io.File(dir, stem + " (" + i + ")" + ext);
+                for (int i = 1; !file.createNewFile(); i++) {
+                    if (i >= 1000) throw new java.io.IOException("No unused file name available");
+                    file = new java.io.File(dir, stem + " (" + i + ")" + ext);
+                }
+                reserved = true;
                 try (InputStream in = body; OutputStream out = new java.io.FileOutputStream(file)) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) != -1) {
@@ -1707,18 +1712,16 @@ public final class GeckoBrowserActivity extends Activity {
                         entry.done += n;
                     }
                 }
-                written = true;
-                final java.util.concurrent.CountDownLatch scanned = new java.util.concurrent.CountDownLatch(1);
-                final Uri[] listed = new Uri[1];
-                android.media.MediaScannerConnection.scanFile(this, new String[]{file.getAbsolutePath()}, new String[]{type},
-                        (path, uri) -> { listed[0] = uri; scanned.countDown(); });
-                scanned.await(15, java.util.concurrent.TimeUnit.SECONDS);
-                entry.uri = (listed[0] != null ? listed[0] : Uri.fromFile(file)).toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                if (entry.cancel) throw new InterruptedException("Cancelled");
+                entry.title = file.getName();
+                entry.uri = LegacyDownloads.uri(this, file).toString(); entry.total = entry.done;
+                android.media.MediaScannerConnection.scanFile(this, new String[]{file.getAbsolutePath()}, new String[]{type}, null);
+                entry.state = DownloadManager.STATUS_SUCCESSFUL;
                 DownloadStore.finish(this, entry);
                 final String shown = file.getName();
                 ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + shown));
             } catch (Throwable e) {
-                if (file != null && !written) file.delete();
+                if (file != null && reserved) file.delete();
                 closeQuietly(body);
                 entry.state = DownloadManager.STATUS_FAILED;
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
