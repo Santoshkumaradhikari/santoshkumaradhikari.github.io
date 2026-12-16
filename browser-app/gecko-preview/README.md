@@ -160,13 +160,13 @@ The preview floats the whole app window, as the release does (0.3.0 used Gecko's
 
 - Offline pages are saved as one self-contained HTML file (text, pictures and styles; no scripts) instead of WebView's MHTML archive.
 - Dark pages follow the site's own dark design (Gecko has no forced-dark mode like WebView's algorithmic darkening).
-- Android installs a preview over an older one only when both are signed with the same key. Builds from CI use the key in the `GECKO_PREVIEW_*` secrets when they are set; without them each build has a new debug key, and the previous preview has to be uninstalled first.
+- Android installs a preview over an older one only when both are signed with the same key. Builds from CI use the key in the `GECKO_PREVIEW_*` secrets when they are set; without them the release is not signed for publication and cannot update the public preview.
 - Not verified on physical devices.
 
 Google's OAuth policy forbids directing authorization into an embedded user agent controlled by the app. GeckoView is embedded too, so the preview sends Google account authorization to a real browser Custom Tab. That browser tab has separate cookies from GeckoView.
 
 ## Build
 
-GitHub Actions (`.github/workflows/browser-gecko-preview.yml`) builds the ARM64 debug APK with JDK 17, Gradle 9.3.1 and Android SDK 37 and publishes it as the GitHub release `nepal-browser-gecko-preview-v<version>`. Locally, open this directory in Android Studio or run `gradle -p browser-app/gecko-preview assembleDebug`. GeckoView `162.0.20261204170453` comes from Mozilla Maven.
+GitHub Actions (`.github/workflows/browser-gecko-preview.yml`) builds the ARM64 non-debuggable release APK with JDK 17, Gradle 9.3.1 and Android SDK 37 and publishes it as the GitHub release `nepal-browser-gecko-preview-v<version>`. Locally, open this directory in Android Studio or run `gradle -p browser-app/gecko-preview assembleRelease`. GeckoView `162.0.20261204170453` comes from Mozilla Maven.
 
 Set the `GECKO_PREVIEW_KEYSTORE` (base64 JKS), `GECKO_PREVIEW_KEYSTORE_PASSWORD` and `GECKO_PREVIEW_KEY_ALIAS` secrets to sign every preview with one key; otherwise each preview may need the previous one uninstalled first. The package ID differs from the production app, so it cannot overwrite the production installation.
