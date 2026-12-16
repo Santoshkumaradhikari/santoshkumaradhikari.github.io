@@ -21,7 +21,7 @@ public final class Bt {
     static SharedPreferences cache(Context c) { return c.getSharedPreferences("bt", Context.MODE_PRIVATE); }
 
     public static boolean allowed(Context c) {
-        return Build.VERSION.SDK_INT < 31 || c.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == 0;
+        return Build.VERSION.SDK_INT < 31 || c.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     static void onBroadcast(Context c, Intent i) {

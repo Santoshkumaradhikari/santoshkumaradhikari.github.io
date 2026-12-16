@@ -75,7 +75,7 @@ public final class Features {
         l.add(new F(36, "Health failure alarm", WORKS, "Android's health flag, plus measured health under your threshold."));
         l.add(new F(37, "Quiet hours", WORKS, "Non-critical alarms go silent; critical (≤5 %, ≥48 °C, ≤0 °C, health failure) still sound."));
         l.add(new F(38, "Weekly summary notification", WORKS, "Sundays 19:00 (inexact, Android may shift it)."));
-        l.add(new F(39, "Home-screen widgets", WORKS, "Three styles: small, stats, detail."));
+        l.add(new F(39, "Home-screen widgets", WORKS, "Five styles: ring, live strip, dashboard, health and 24-hour history."));
         l.add(new F(40, "Status-bar icon with % or temp", WORKS, "Number drawn into the notification icon."));
         l.add(new F(41, "Ongoing notification with live stats", WORKS, ""));
         l.add(new F(42, "Floating stats overlay", overlay ? WORKS : PERM, "Needs 'Display over other apps'. Drag to move."));
