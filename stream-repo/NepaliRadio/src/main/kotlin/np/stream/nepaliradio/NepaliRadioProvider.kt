@@ -39,6 +39,8 @@ class NepaliRadioProvider : MainAPI() {
         val PROVINCES = listOf("", "Koshi", "Madhesh", "Bagmati", "Gandaki", "Lumbini", "Karnali", "Sudurpashchim")
         private val mapper = ObjectMapper()
         private var cache: List<Station>? = null
+        private var cacheAt = 0L
+        private const val CACHE_MS = 6 * 60 * 60 * 1000L // stations are fixed on the website; pick up changes without a restart
     }
 
     override val mainPage = mainPageOf(
@@ -54,10 +56,11 @@ class NepaliRadioProvider : MainAPI() {
         "p5" to "Lumbini Province",
         "p6" to "Karnali Province",
         "p7" to "Sudurpashchim Province",
+        "p0" to "Other local stations",
     )
 
     private suspend fun stations(): List<Station> {
-        cache?.let { return it }
+        cache?.let { if (System.currentTimeMillis() - cacheAt < CACHE_MS) return it }
         val root = mapper.readTree(app.get(DATA).text)
         val list = root.map { n ->
             Station(
@@ -72,6 +75,7 @@ class NepaliRadioProvider : MainAPI() {
             )
         }.filter { it.links.isNotEmpty() }
         cache = list
+        cacheAt = System.currentTimeMillis()
         return list
     }
 
@@ -90,7 +94,7 @@ class NepaliRadioProvider : MainAPI() {
             "popular" -> all.filter { it.popular }
             "ktm", "news", "music", "online" -> all.filter { it.group == key }
             else -> {
-                val p = key.removePrefix("p").toIntOrNull() ?: 0
+                val p = key.removePrefix("p").toIntOrNull() ?: -1
                 all.filter { it.province == p && it.group == "local" }
             }
         }

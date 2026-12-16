@@ -33,7 +33,14 @@ const assert = require('node:assert/strict');
     const failures=[];
     const start = await page.evaluate(()=>document.querySelector('video').currentTime);
     for(const portrait of [false,true]){
-      if(portrait) await page.setViewportSize({width:472,height:1024});
+      if(portrait){
+        // Headless Chromium can't resize a full-screen window: leave full screen, rotate, then enter it again.
+        await page.evaluate(()=>document.exitFullscreen());
+        await page.waitForFunction(()=>!document.fullscreenElement);
+        await page.setViewportSize({width:472,height:1024});
+        await page.click('#cc');
+        await page.waitForFunction(()=>!!document.fullscreenElement);
+      }
       for(const mode of modes){
         await page.evaluate(m=>window.__nbMedia.fit(m,m==='custom'?1.5:1,true),mode);
         const png=await page.screenshot();
