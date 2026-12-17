@@ -87,6 +87,60 @@ public class CatalogTest {
         assertTrue(Double.parseDouble(run("apr").heroBig.replace(" %", "")) > 10);
     }
 
+    @Test public void consolidationRequiresAnExistingPayoff() {
+        for (int payment : new int[]{2000, 1999}) {
+            Calc.Out o = run("consolidate", "d", "100000, 24, " + payment, "rate", 12, "months", 36, "fee", 1);
+            assertEquals("New loan: monthly payment", o.heroLabel);
+            assertEquals("Rs 3,354.65", o.heroBig);
+            assertEquals("Rs 20,767.23", o.get("New loan: interest and fee"));
+            assertEquals("36 months", o.get("New loan: term"));
+            assertNotNull(o.get("Now: payoff"));
+            assertNull(o.get("Now: interest to finish"));
+        }
+        Calc.Out o = run("consolidate", "d", "100000, 24, 5000", "rate", 12, "months", 36, "fee", 1);
+        assertEquals("Consolidating saves", o.heroLabel);
+        assertEquals("Rs 8,220.05", o.heroBig);
+        assertEquals("Rs 28,987.28", o.get("Now: interest to finish"));
+    }
+
+    @Test public void loanInputsAndPayoffLimit() {
+        assertEquals(1200, CalcFinance.payoff(java.util.Collections.singletonList(new double[]{1200, 0, 1}), 1, 0)[0], 0);
+        assertEquals(-1, CalcFinance.payoff(java.util.Collections.singletonList(new double[]{1201, 0, 1}), 1, 0)[0], 0);
+        assertNotNull(run("consolidate", "d", "1000, 0, 1\n3000, -1, 10").error);
+        assertNotNull(run("consolidate", "d", "1000, garbage, 0, 1").error);
+        assertNotNull(run("consolidate", "months", 601).error);
+        assertNotNull(run("consolidate", "months", 1.5).error);
+        assertNotNull(run("consolidate", "fee", -1).error);
+        assertEquals("Same lifetime borrowing cost", run("consolidate", "d", "1000, 0, 100", "months", 10, "rate", 0, "fee", 0).heroLabel);
+    }
+
+    @Test public void mortgageInsuranceUsesOnlyScheduledPmiMonths() {
+        Calc.Out o = run("mortgage", "price", 1000000, "down", 10, "rate", 0, "years", 1, "tax", 0, "ins", 0, "pmi", 6, "hoa", 0);
+        assertEquals("Rs 79,500.00", o.heroBig);
+        assertEquals("2 months", o.get("Estimated PMI term"));
+        assertEquals("Rs 75,000.00", o.get("Monthly cost after PMI"));
+        assertEquals("Rs 9,09,000.00", o.row2("Total monthly costs (excludes down payment)"));
+        assertNull(run("mortgage", "down", 100).error);
+        assertNotNull(run("mortgage", "down", -1).error);
+    }
+
+    @Test public void affordabilityNeverInventsANegativeLoan() {
+        Calc.Out o = run("afford", "income", 120000, "debts", 0, "down", 2000000, "tax", 12);
+        assertEquals("Rs 2,80,000.00", o.heroBig);
+        assertEquals("Rs 0.00", o.get("Loan payment"));
+        assertEquals("Rs 2,800.00", o.get("Tax and insurance"));
+    }
+
+    @Test public void irrDoesNotHideMultipleOrUndefinedAnswers() {
+        assertEquals("0.00 %", run("irr", "cf", "-100, 100").heroBig);
+        assertEquals("-10.00 %", run("irr", "cf", "-100, 90").heroBig);
+        assertEquals("10.00 %", run("irr", "cf", "0, -100, 110, 0").heroBig);
+        assertEquals("Not unique or not found", run("irr", "cf", "-100, 230, -132").heroBig); // Roots: 10 and 20 %.
+        assertEquals("No sign change", run("irr", "cf", "0, 0, 0").heroBig);
+        assertNotNull(run("irr", "rate", -100).error);
+        assertEquals(10, CalcFinance.irr(new double[]{-1e-250, 1.1e-250}), 1e-9);
+    }
+
     @Test public void health() {
         assertEquals("1320 kcal a day", run("bmr", "sex", 1, "age", 30, "cm", 165, "kg", 60).heroBig.replace(",", ""));
         // CKD-EPI 2021: man 50 y, creatinine 1.0 → 91.7

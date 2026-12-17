@@ -14,15 +14,16 @@ class SavingsTool extends Tool {
     @Override void build() {
         LinearLayout c = u.card(root);
         u.title(c, "Savings, RD and SIP · बचत");
-        u.sub(c, "Save every month in a recurring deposit, a saving account or a mutual fund SIP. Interest is compounded monthly here; banks may compound quarterly, which gives a little less.");
+        u.sub(c, "Model fixed monthly deposits and a constant return. Bank payout schedules vary; a SIP can lose value and is not a bank deposit.");
         mode = u.seg(c, new String[]{"What will I have?", "How much to save?"}, 0, i -> show());
         lump = u.field(c, "Starting amount (Rs)", "0", this::calc);
         monthly = u.field(c, "Saving every month (Rs)", "5000", this::calc);
         goal = u.field(c, "Goal (Rs)", "1000000", this::calc);
         LinearLayout r = u.row(c);
         rate = u.fieldIn(r, "Return % a year", "7", this::calc);
+        rate.setInputType(rate.getInputType() | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         years = u.fieldIn(r, "Years", "10", this::calc);
-        tds = u.field(c, "Tax on interest % (6 % TDS on bank interest for individuals; mutual fund gains differ)", n4(Money.TDS_INDIVIDUAL), this::calc);
+        tds = u.field(c, "Assumed tax on positive monthly interest (%)", n4(Money.TDS_INDIVIDUAL), this::calc);
         hero = u.hero(c);
         out = u.table(c);
         show();
@@ -36,13 +37,21 @@ class SavingsTool extends Tool {
 
     void calc() {
         if (out == null) return;
-        double l = Ui.num0(lump), r = Ui.num0(rate), tax = Ui.num0(tds);
-        int m = (int) Math.round(Ui.num0(years) * 12);
+        double l = Ui.num(lump), r = Ui.num(rate), tax = Ui.num(tds), y = Ui.num(years);
+        long months = Math.round(y * 12);
         out.clear();
-        if (m <= 0 || m > Money.MAX_MONTHS) { hero[1].setText("—"); hero[2].setText("Enter 1 month to 50 years."); return; }
-        double mo = mode.sel == 0 ? Ui.num0(monthly) : Money.savingsNeeded(Ui.num0(goal), l, r * (1 - tax / 100), m);
+        if (!(y > 0 && y <= 50) || months <= 0 || months > Money.MAX_MONTHS) { hero[1].setText("—"); hero[2].setText("Enter 1 month to 50 years."); return; }
+        int m = (int) months;
+        double input = Ui.num(mode.sel == 0 ? monthly : goal);
+        if (!(l >= 0 && l <= 1e15 && input >= 0 && input <= 1e15 && r >= -100 && r <= 100 && tax >= 0 && tax <= 100)) {
+            hero[0].setText("Savings estimate"); hero[1].setText("—");
+            hero[2].setText("Enter valid amounts, a return from −100% to 100% and tax from 0% to 100%."); return;
+        }
+        double netRate = r > 0 ? r * (1 - tax / 100) : r;
+        double mo = mode.sel == 0 ? input : Money.savingsNeeded(input, l, netRate, m);
+        if (mode.sel == 1) mo = Math.ceil(mo * 100) / 100;
         double fv = Money.savingsFv(l, mo, r, m), paid = l + mo * m, interest = fv - paid;
-        double netFv = Money.savingsFv(l, mo, r * (1 - tax / 100), m);
+        double netFv = Money.savingsFv(l, mo, netRate, m);
         if (mode.sel == 0) {
             hero[0].setText("After " + n4(m / 12.0) + " years, after tax");
             hero[1].setText(money(netFv));
@@ -57,6 +66,6 @@ class SavingsTool extends Tool {
         out.add("Value before tax", money(fv));
         out.add("Value after " + n4(tax) + " % tax", money(netFv), true);
         out.add("Growth on what you put in", paid > 0 ? pct((netFv - paid) / paid * 100) : "—");
-        out.note("Tax is treated as taken from each month's interest. Deposits are made at the start of each month.");
+        out.note("Deposits are made at the start of each month. This model applies tax only to positive interest, not investment gains taxes or fund fees.");
     }
 }

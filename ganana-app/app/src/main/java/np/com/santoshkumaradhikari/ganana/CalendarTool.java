@@ -146,7 +146,7 @@ class CalendarTool extends Tool {
         List<Patro.Festival> fs = p.festivalsOn(n);
         for (Patro.Festival f : fs) {
             u.heading(dayCard, "🪔 " + f.ne + " · " + f.en);
-            String kind = f.holiday() ? "Usually a public holiday" : "H".equals(f.type) ? "Holiday for some groups or places" : "M".equals(f.type) ? "Vrat / tithi day" : "W".equals(f.type) ? "World or national day" : "Festival";
+            String kind = f.officialNationwide ? "Nationwide public holiday (BS 2083)" : f.holiday() ? "Usually a public holiday" : "H".equals(f.type) ? "Holiday for some groups or places" : "M".equals(f.type) ? "Vrat / tithi day" : "W".equals(f.type) ? "World or national day" : "Festival";
             u.sub(dayCard, kind);
             if (!f.desc.isEmpty()) u.para(dayCard, f.desc);
         }

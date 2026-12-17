@@ -7,7 +7,7 @@ import android.widget.TextView;
 /** NEA household electricity bill from units used, by meter size. */
 class NeaTool extends Tool {
     EditText units, prev, now;
-    Ui.Seg meter;
+    Ui.Seg meter, vat;
     TextView[] hero;
     Ui.Table out;
     boolean busy;
@@ -21,6 +21,7 @@ class NeaTool extends Tool {
         LinearLayout r = u.row(c);
         prev = u.fieldIn(r, "Last reading", "", this::readings);
         now = u.fieldIn(r, "This reading", "", this::readings);
+        vat = u.seg(c, new String[]{"From Poush 1, 2083", "Earlier FY 2083/84"}, 0, i -> calc());
         hero = u.hero(c);
         out = u.table(c);
 
@@ -33,16 +34,20 @@ class NeaTool extends Tool {
             t.add(blocks[i], rate + "\nService: Rs " + n4(Money.NEA_SERVICE[0][i]) + " / " + n4(Money.NEA_SERVICE[1][i]) + " / " + n4(Money.NEA_SERVICE[2][i]) + " / " + n4(Money.NEA_SERVICE[3][i]));
         }
         u.para(n, "• Each unit is charged at the rate of its own block. The monthly service charge (5 A / 15 A / 30 A / 60 A above) depends on the meter and on which block the month's total reaches, and is added once.");
-        u.para(n, "• VAT of 5 % on household electricity above 50 units applies from Shrawan 2083. Publications differ on whether it is charged on the energy above 50 units (used here) or on the whole bill, so check your bill.");
+        u.para(n, "• Select the rule for the bill period, not the payment date. From Poush 1, 2083 the estimate uses 1% on energy above 150 units. The earlier FY 2083/84 model uses 5% on energy above 50 units. This model does not tax the service charge; verify the transition on your actual NEA bill.");
         u.para(n, "• NEA gives a discount for paying early and adds a surcharge for paying late; those are not included.");
-        u.sub(n, "Tariff as published for FY 2083/84 by consumer guides quoting NEA's tariff schedule. " + Money.CHECKED + ". Your NEA bill is the final word.");
+        u.sub(n, "Tariff: NEA Consumer Tariff Data, domestic single phase. Earlier VAT method: IRD guideline §3.1. See the Ganana audit for sources and the Poush update.");
         calc();
     }
 
     void readings() {
         if (busy) return;
         double a = Ui.num(prev), b = Ui.num(now);
-        if (Double.isNaN(a) || Double.isNaN(b) || b < a) return;
+        if (!Double.isFinite(a) || !Double.isFinite(b)) return;
+        if (a < 0 || b < a) {
+            if (out != null) { out.clear(); hero[1].setText("—"); hero[2].setText("Current reading cannot be below the previous reading."); }
+            return;
+        }
         busy = true;
         units.setText(n4(b - a).replace(",", ""));
         busy = false;
@@ -50,10 +55,11 @@ class NeaTool extends Tool {
 
     void calc() {
         if (out == null) return;
-        double un = Ui.num0(units);
+        double un = Ui.num(units);
         out.clear();
-        if (un < 0 || un > 100_000) { hero[1].setText("—"); hero[2].setText("Enter the units used."); return; }
-        Money.Bill b = Money.nea(meter.sel, un);
+        if (!(un >= 0 && un <= 100_000)) { hero[1].setText("—"); hero[2].setText("Enter the units used."); return; }
+        boolean earlier = vat.sel == 1;
+        Money.Bill b = Money.nea(meter.sel, un, earlier);
         hero[0].setText("Bill for the month · मासिक बिल");
         hero[1].setText(money(b.total));
         hero[2].setText(n4(un) + " units on a " + Money.NEA_METER[meter.sel] + " meter" + (b.vat > 0 ? ", with VAT" : ""));
@@ -61,7 +67,7 @@ class NeaTool extends Tool {
         for (int i = 0; i < names.length; i++) if (b.perBlock[i] > 0 || (i == 0 && un > 0)) out.add(names[i], money(b.perBlock[i]));
         out.add("Energy charge", money(b.energy));
         out.add("Service charge", money(b.service));
-        if (b.vat > 0) out.add("VAT 5 % (above 50 units)", money(b.vat));
+        if (b.vat > 0) out.add(earlier ? "VAT 5% (energy above 50 units)" : "VAT 1% (energy above 150 units)", money(b.vat));
         out.add("Total", money(b.total), true);
         if (un > 0) out.add("Average per unit", money(b.total / un));
         if (meter.sel == 0 && un > 20 && un <= 25) out.note("On a 5 A meter the first 20 units are free only when the month's total stays at 20 or less.");

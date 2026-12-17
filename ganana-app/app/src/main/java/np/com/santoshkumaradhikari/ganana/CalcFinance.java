@@ -38,11 +38,51 @@ final class CalcFinance {
     /** Net present value of cash flows at rate (%), the first at time 0. */
     static double npv(double[] cf, double ratePct) { double s = 0; for (int t = 0; t < cf.length; t++) s += cf[t] / Math.pow(1 + ratePct / 100, t); return s; }
 
+    static int cashFlowSignChanges(double[] cf) {
+        int changes = 0, previous = 0;
+        for (double value : cf) {
+            int sign = Double.compare(value == 0 ? 0 : value, 0);
+            if (sign != 0) {
+                if (previous != 0 && previous != sign) changes++;
+                previous = sign;
+            }
+        }
+        return changes;
+    }
+
     static double irr(double[] cf) {
+        // Only report a unique IRR for one sign change. Compare signs, not
+        // products (multiplication can overflow or underflow).
+        if (cashFlowSignChanges(cf) != 1) return Double.NaN;
+        int first = 0, last = cf.length - 1;
+        while (cf[first] == 0) first++;
+        while (cf[last] == 0) last--;
+        double scale = 0;
+        for (int i = first; i <= last; i++) scale = Math.max(scale, Math.abs(cf[i]));
+        if (!Double.isFinite(scale)) return Double.NaN;
+        double[] normalized = new double[last - first + 1];
+        for (int i = 0; i < normalized.length; i++) normalized[i] = cf[first + i] / scale;
         double lo = -99.99, hi = 10000;
-        if (npv(cf, lo) * npv(cf, hi) > 0) return Double.NaN;
-        for (int i = 0; i < 300; i++) { double mid = (lo + hi) / 2; if (npv(cf, lo) * npv(cf, mid) <= 0) hi = mid; else lo = mid; }
-        return (lo + hi) / 2;
+        boolean lowPositive = irrNpvSign(normalized, lo);
+        if (lowPositive == irrNpvSign(normalized, hi)) return Double.NaN;
+        for (int i = 0; i < 100; i++) {
+            double mid = (lo + hi) / 2;
+            if (irrNpvSign(normalized, mid) == lowPositive) lo = mid; else hi = mid;
+        }
+        double result = (lo + hi) / 2;
+        return Math.abs(result) < 1e-10 ? 0 : result;
+    }
+
+    private static boolean irrNpvSign(double[] cf, double ratePct) {
+        // At negative rates, rescale the NPV by (1 + r)^last, to avoid
+        // overflow both in the discount term and in intermediate sums.
+        double q = 1 + ratePct / 100, total = 0;
+        if (q < 1) {
+            for (double value : cf) total = q * total + value;
+        } else {
+            for (int i = cf.length - 1; i >= 0; i--) total = total / q + cf[i];
+        }
+        return total > 0;
     }
 
     /** US federal income tax 2026 (IRS Rev. Proc. 2025-32). status 0 single, 1 married filing jointly. */
@@ -75,7 +115,7 @@ final class CalcFinance {
             double avail = budget;
             for (double[] x : d) if (x[0] > 0.005) { double i = x[0] * x[1] / 1200; interest += i; x[0] += i; }
             for (double[] x : d) if (x[0] > 0.005) { double p = Math.min(x[2], x[0]); x[0] -= p; avail -= p; }
-            if (avail < 0) return new double[]{-1, interest};
+            if (avail < -0.00000001) return new double[]{-1, interest};
             while (avail > 0.005) {
                 double[] t = null;
                 for (double[] x : d) if (x[0] > 0.005 && (t == null || (order == 0 ? x[1] > t[1] : x[0] < t[0]))) t = x;
@@ -83,12 +123,19 @@ final class CalcFinance {
                 double p = Math.min(avail, t[0]); t[0] -= p; avail -= p;
             }
         }
-        return new double[]{m >= 1200 ? -1 : m, interest};
+        for (double[] x : d) if (x[0] > 0.005) return new double[]{-1, interest};
+        return new double[]{m, interest};
     }
 
     static List<double[]> debts(String s) {
         List<double[]> l = new ArrayList<>();
-        for (String line : s.split("\n")) { double[] n = nums(line); if (n.length >= 3 && n[0] > 0) l.add(new double[]{n[0], n[1], n[2]}); }
+        for (String line : s.split("\n")) { if (line.trim().isEmpty()) continue;
+            String[] fields = Nepali.ascii(line.trim()).split("[,;\\s]+");
+            if (fields.length != 3 || line.trim().endsWith(",") || line.trim().endsWith(";")) return new ArrayList<>();
+            double[] n = nums(line);
+            if (n.length != 3 || !(n[0] > 0) || n[1] < 0 || n[2] < 0
+                    || !Double.isFinite(n[0]) || !Double.isFinite(n[1]) || !Double.isFinite(n[2])) return new ArrayList<>();
+            l.add(n); }
         return l;
     }
 
@@ -97,15 +144,18 @@ final class CalcFinance {
         c(l, g, "mortgage", "Mortgage calculator", "Home loan with tax, insurance, PMI and HOA")
                 .num("price", "Home price", "15000000").num("down", "Down payment %", "20").num("rate", "Interest % a year", "9.5").num("years", "Years", "20")
                 .num("tax", "Property tax % a year", "0.5").num("ins", "Home insurance a year", "20000").num("pmi", "Mortgage insurance (PMI) % a year if down < 20 %", "0.5").num("hoa", "HOA / society fee a month", "0")
-                .note("Principal and interest use a reducing balance; tax, insurance and fees are added per month. PMI applies until you have 20 % equity.")
+                .note("Principal and interest use a reducing balance. This estimate assumes a fixed monthly PMI premium until the scheduled balance reaches 80 % of the original price; actual costs and cancellation rules depend on your lender and loan.")
                 .f((v, o) -> {
                     double price = v.n0("price"), dp = v.n0("down"), loan = price * (1 - dp / 100); int n = (int) Math.round(v.n0("years") * 12);
-                    if (loan <= 0 || n <= 0 || n > Money.MAX_MONTHS) { o.err("Enter price, down payment and years."); return; }
+                    if (price <= 0 || dp < 0 || dp > 100 || n <= 0 || n > Money.MAX_MONTHS || v.n0("rate") < 0 || v.n0("tax") < 0 || v.n0("ins") < 0 || v.n0("pmi") < 0 || v.n0("hoa") < 0) { o.err("Enter a positive price and term, a down payment between 0 and 100 %, and non-negative rates and costs."); return; }
                     double pi = pmt(loan, v.n0("rate"), n), tax = price * v.n0("tax") / 1200, ins = v.n0("ins") / 12, pmi = dp < 20 ? loan * v.n0("pmi") / 1200 : 0, hoa = v.n0("hoa");
-                    double total = pi + tax + ins + pmi + hoa;
-                    o.hero("Monthly payment", rs(total), "Principal and interest " + rs(pi));
+                    int pmiMonths = 0;
+                    while (pmi > 0 && pmiMonths < n && balance(loan, v.n0("rate"), n, pmiMonths) - 0.8 * price > 1e-7) pmiMonths++;
+                    double base = pi + tax + ins + hoa;
+                    o.hero("Initial monthly cost", rs(base + (pmiMonths > 0 ? pmi : 0)), "Principal and interest " + rs(pi));
                     o.row("Loan amount", rs(loan)).row("Property tax", rs(tax)).row("Insurance", rs(ins)).row("PMI", rs(pmi)).row("HOA / fees", rs(hoa));
-                    o.rule().strong("Total interest", rs(pi * n - loan)).row("Total of all payments", rs(total * n));
+                    if (pmiMonths > 0) o.row("Estimated PMI term", pmiMonths + " months").row("Monthly cost after PMI", rs(base));
+                    o.rule().strong("Total interest", rs(pi * n - loan)).row("Total monthly costs (excludes down payment)", rs(base * n + pmi * pmiMonths));
                 });
         c(l, g, "amortization", "Amortization calculator", "Schedule and extra payments")
                 .num("loan", "Loan amount", "5000000").num("rate", "Interest % a year", "10").num("years", "Years", "15").num("extra", "Extra payment every month", "0").num("yearly", "Extra payment once a year", "0")
@@ -140,13 +190,15 @@ final class CalcFinance {
                 .note("Lenders commonly cap housing costs at 28 % of gross income and all debts at 36 %. Nepali banks also limit the loan to a share of the property value and look at net income; ask your bank.")
                 .f((v, o) -> {
                     double inc = v.n0("income") / 12; int n = (int) Math.round(v.n0("years") * 12);
-                    if (inc <= 0 || n <= 0) { o.err("Enter income and loan years."); return; }
+                    if (inc <= 0 || n <= 0 || n > Money.MAX_MONTHS || v.n0("rate") < 0 || v.n0("tax") < 0 || v.n0("down") < 0 || v.n0("debts") < 0) { o.err("Enter a positive income and loan term, and non-negative rates, debts and cash available."); return; }
                     double max = Math.min(inc * v.n0("front") / 100, inc * v.n0("back") / 100 - v.n0("debts"));
                     if (max <= 0) { o.err("Your other debts already use the whole limit."); return; }
                     double k = pmt(1, v.n0("rate"), n), t = v.n0("tax") / 1200, down = v.n0("down");
                     double price = (max + k * down) / (k + t);
-                    o.hero("House price you can afford", rs(price), "Loan " + rs(price - down));
-                    o.row("Housing budget a month", rs(max)).row("Loan payment", rs(k * (price - down))).row("Tax and insurance", rs(price * t));
+                    if (price < down) price = max / t; // Cash purchase; never take a negative loan.
+                    double loan = Math.max(0, price - down);
+                    o.hero("House price you can afford", rs(price), "Loan " + rs(loan));
+                    o.row("Housing budget a month", rs(max)).row("Loan payment", rs(k * loan)).row("Tax and insurance", rs(price * t));
                 });
         c(l, g, "rent", "Rent calculator", "Affordable monthly rent")
                 .num("income", "Income before tax, a month", "100000").num("debts", "Debt payments a month", "0").num("share", "Share of income for rent %", "30")
@@ -408,8 +460,17 @@ final class CalcFinance {
                 .list("cf", "Cash flows by year, starting now (outflows negative)", "-1000000, 200000, 300000, 400000, 400000").num("rate", "Discount rate for NPV %", "10")
                 .f((v, o) -> {
                     double[] cf = nums(v.s("cf")); if (cf.length < 2) { o.err("Enter at least two cash flows."); return; }
+                    double rate = v.n0("rate");
+                    if (!Double.isFinite(rate) || rate <= -100) { o.err("Enter a finite discount rate above −100 %."); return; }
+                    for (double value : cf) if (!Double.isFinite(value)) { o.err("Enter finite cash flows."); return; }
+                    double net = npv(cf, rate);
+                    if (!Double.isFinite(net)) { o.err("The NPV exceeds the numeric range."); return; }
+                    int changes = cashFlowSignChanges(cf);
                     double irr = irr(cf);
-                    o.hero("IRR", Double.isNaN(irr) ? "none" : pct(irr), "NPV at " + g(v.n0("rate")) + " %: " + rs(npv(cf, v.n0("rate"))));
+                    String label = changes > 1 ? "Not unique or not found" : changes == 0 ? "No sign change" : Double.isNaN(irr) ? "Outside search range" : pct(irr);
+                    o.hero("IRR", label, "NPV at " + g(rate) + " %: " + rs(net));
+                    if (changes > 1) o.row("IRR not calculated", "Several changes of cash-flow sign may produce multiple IRRs; compare net present value instead.");
+                    if (changes == 1 && Double.isNaN(irr)) o.row("Search range", "−99.99 % to 10,000 %.");
                 });
         c(l, g, "payback", "Payback period calculator", "Simple and discounted payback")
                 .num("cost", "Initial investment", "1000000").list("cf", "Cash inflows by year", "250000, 300000, 350000, 400000").num("rate", "Discount rate %", "10")
@@ -610,7 +671,7 @@ final class CalcFinance {
                     if (v.c("mode") == 0) { int m = monthsToPay(v.n0("bal"), v.n0("apr"), v.n0("pay")); o.hero("Paid off in", years(m), m > 0 ? "Interest " + rs(interestToPay(v.n0("bal"), v.n0("apr"), v.n0("pay"))) : "The payment doesn't cover the interest"); }
                     else { int n = (int) Math.round(v.n0("months")); if (n <= 0) { o.err("Enter months."); return; } double e = pmt(v.n0("bal"), v.n0("apr"), n); o.hero("Pay each month", rs(e), "Interest " + rs(e * n - v.n0("bal"))); }
                 });
-        String debtHelp = "One debt per line: balance, interest % a year, minimum payment";
+        String debtHelp = "One debt per line: positive balance, non-negative annual interest %, non-negative minimum payment";
         c(l, g, "cards", "Credit cards payoff", "Several cards, highest rate first")
                 .list("d", debtHelp, "150000, 36, 7500\n80000, 30, 4000\n40000, 24, 2000").num("budget", "Total you can pay a month", "20000")
                 .f((v, o) -> {
@@ -626,19 +687,35 @@ final class CalcFinance {
                 .f((v, o) -> {
                     List<double[]> d = debts(v.s("d")); if (d.isEmpty()) { o.err(debtHelp + "."); return; }
                     double[] a = payoff(d, v.n0("budget"), 0), s = payoff(d, v.n0("budget"), 1);
-                    if (a[0] < 0) { o.err("The budget is below the minimum payments or too small to finish."); return; }
-                    o.hero("Avalanche saves", rs(s[1] - a[1]), "in interest");
-                    o.row("Avalanche", years((int) a[0]) + "\ninterest " + rs(a[1])).row("Snowball", years((int) s[0]) + "\ninterest " + rs(s[1]));
+                    if (a[0] < 0 && s[0] < 0) { o.err("The budget is below the minimum payments or too small to finish within 1,200 months."); return; }
+                    if (a[0] < 0 || s[0] < 0) o.hero("Comparison unavailable", "One payoff not found", "Cannot compare total interest.");
+                    else if (Math.abs(s[1] - a[1]) < 0.005) o.hero("Interest is the same", rs(0), "difference");
+                    else o.hero(s[1] > a[1] ? "Avalanche saves" : "Snowball saves", rs(Math.abs(s[1] - a[1])), "in interest");
+                    o.row("Avalanche", a[0] < 0 ? "No payoff within model" : years((int) a[0]) + "\ninterest " + rs(a[1]))
+                        .row("Snowball", s[0] < 0 ? "No payoff within model" : years((int) s[0]) + "\ninterest " + rs(s[1]));
                 });
         c(l, g, "consolidate", "Debt consolidation calculator", "One loan instead of several")
                 .list("d", debtHelp, "150000, 36, 7500\n200000, 18, 6000").num("rate", "New loan rate %", "14").num("months", "New loan months", "36").num("fee", "New loan fee %", "1")
                 .f((v, o) -> {
                     List<double[]> d = debts(v.s("d")); if (d.isEmpty()) { o.err(debtHelp + "."); return; }
                     double bal = 0, pay = 0; for (double[] x : d) { bal += x[0]; pay += x[2]; }
-                    double[] now = payoff(d, pay, 0); int n = (int) Math.round(v.n0("months")); if (n <= 0) { o.err("Enter months."); return; }
-                    double loan = bal * (1 + v.n0("fee") / 100), e = pmt(loan, v.n0("rate"), n), cost = e * n - bal;
-                    o.hero(cost < now[1] ? "Consolidating saves" : "Consolidating costs more by", rs(Math.abs(now[1] - cost)), "");
-                    o.row("Now: monthly", rs(pay)).row("Now: interest to finish", now[0] < 0 ? "never finishes" : rs(now[1])).row("New loan: monthly", rs(e)).row("New loan: interest and fee", rs(cost));
+                    double term = v.n0("months"), rate = v.n0("rate"), fee = v.n0("fee");
+                    if (term < 1 || term > Money.MAX_MONTHS || term != Math.rint(term) || !Double.isFinite(rate) || rate < 0 || !Double.isFinite(fee) || fee < 0) {
+                        o.err("Enter 1 to 600 whole months and non-negative rate and fee."); return;
+                    }
+                    double[] now = payoff(d, pay, 0); int n = (int) term;
+                    double loan = bal * (1 + fee / 100), e = pmt(loan, rate, n), cost = e * n - bal;
+                    if (!Double.isFinite(e) || !Double.isFinite(cost) || !(e > 0)) { o.err("The loan amount or borrowing cost exceeds the model."); return; }
+                    if (now[0] < 0) {
+                        o.hero("New loan: monthly payment", rs(e), "Lifetime savings cannot be compared.");
+                        o.row("Now: payoff", "No payoff found within the 1,200-month model limit.");
+                    } else {
+                        if (Math.abs(now[1] - cost) < 0.005) o.hero("Same lifetime borrowing cost", rs(0), "difference");
+                        else o.hero(cost < now[1] ? "Consolidating saves" : "Consolidating costs more by", rs(Math.abs(now[1] - cost)), "");
+                        o.row("Now: interest to finish", rs(now[1]));
+                    }
+                    o.row("Now: monthly", rs(pay)).row("New loan: monthly", rs(e))
+                            .row("New loan: term", n + " months").row("New loan: interest and fee", rs(cost));
                 });
         c(l, g, "repay", "Repayment calculator", "Monthly, fortnightly or weekly")
                 .num("loan", "Loan", "1000000").num("rate", "Interest %", "12").num("years", "Years", "5").choice("freq", "Pay", 0, "Monthly", "Every 2 weeks", "Weekly")

@@ -24,7 +24,7 @@ public final class Money {
     public static final double SEBON_FEE = 0.015;
     public static final double DP_CHARGE = 25;
     public static final double MIN_COMMISSION = 10;
-    /** Capital gains tax on listed shares, resident individual, from 22 Sep 2026 (Finance Ministry notice in the Nepal Gazette, after the 2083/84 budget had raised them to 7.5 % / 10 %). */
+    /** Capital gains tax on listed shares, resident individual, under the Finance Ministry remission notice (Nepal Gazette No. 40, BS 2083-05-31; see source audit). */
     public static final double CGT_LONG = 3.75, CGT_SHORT = 5, CGT_ENTITY = 10;
     /** National Civil Code 2074, lending chapter (s.478): interest on a private loan at most 10 % a year, simple; total interest never above the principal (s.481). */
     public static final double LEGAL_MAX_ANNUAL = 10;
@@ -49,8 +49,7 @@ public final class Money {
         if (months <= 0) return 0;
         double r = annualPct / 1200;
         if (r == 0) return principal / months;
-        double f = Math.pow(1 + r, months);
-        return principal * r * f / (f - 1);
+        return principal * (r / -Math.expm1(-months * Math.log1p(r)));
     }
 
     public static final class Row { public int month; public double payment, interest, principal, balance; }
@@ -238,11 +237,19 @@ public final class Money {
     public static final double[] NEA_RATE = {0, 6.5, 8, 9.5, 9.5, 11};
     /** Rs per unit for the first 20 units by meter; a 5 A meter pays nothing up to 20 units, else 3. */
     public static final double[] NEA_FIRST = {3, 4, 5, 6};
-    public static final double NEA_VAT = 5, NEA_VAT_FREE_UNITS = 50;
+    public static final double NEA_VAT = 1, NEA_VAT_FREE_UNITS = 150;
+    public static final double NEA_OLD_VAT = 5, NEA_OLD_VAT_FREE_UNITS = 50;
 
     public static final class Bill { public double energy, service, subtotal, vat, total; public double[] perBlock = new double[NEA_TOP.length]; public int block; }
 
     public static Bill nea(int meter, double units) {
+        return nea(meter, units, false);
+    }
+
+    public static Bill nea(int meter, double units, boolean oldVat) {
+        double threshold = oldVat ? NEA_OLD_VAT_FREE_UNITS : NEA_VAT_FREE_UNITS;
+        double vatPct = oldVat ? NEA_OLD_VAT : NEA_VAT;
+        double taxable = 0;
         Bill b = new Bill();
         units = Math.max(0, units);
         double prev = 0;
@@ -252,16 +259,15 @@ public final class Money {
                 double rate = i == 0 ? (meter == 0 && units <= 20 ? 0 : NEA_FIRST[meter]) : NEA_RATE[i];
                 b.perBlock[i] = inBlock * rate;
                 b.energy += b.perBlock[i];
+                taxable += Math.max(0, Math.min(units, NEA_TOP[i]) - Math.max(prev, threshold)) * rate;
             }
             if (units <= NEA_TOP[i]) { b.block = i; break; }
             prev = NEA_TOP[i];
         }
         b.service = NEA_SERVICE[meter][b.block];
         b.subtotal = b.energy + b.service;
-        // VAT on household energy above 50 units (from Shrawan 2083); publications differ on the base, this uses energy above 50 units.
-        double above = 0;
-        for (int i = 3; i < NEA_TOP.length; i++) above += b.perBlock[i];
-        b.vat = units > NEA_VAT_FREE_UNITS ? above * NEA_VAT / 100 : 0;
+        // Energy portion above the threshold only. Do not charge VAT on the service fee.
+        b.vat = taxable * vatPct / 100;
         b.total = b.subtotal + b.vat;
         return b;
     }
@@ -271,16 +277,17 @@ public final class Money {
     public static double savingsFv(double lump, double monthly, double annualPct, int months) {
         double i = annualPct / 1200;
         if (i == 0) return lump + monthly * months;
-        double f = Math.pow(1 + i, months);
-        return lump * f + monthly * (f - 1) / i * (1 + i);
+        double growth = months * Math.log1p(i);
+        return lump * Math.exp(growth) + monthly * (Math.expm1(growth) / i * (1 + i));
     }
 
     /** Monthly deposit (at the start of each month) needed to reach goal. */
     public static double savingsNeeded(double goal, double lump, double annualPct, int months) {
         if (months <= 0) return Double.NaN;
         double i = annualPct / 1200;
-        double fromLump = i == 0 ? lump : lump * Math.pow(1 + i, months);
-        double per = i == 0 ? months : (Math.pow(1 + i, months) - 1) / i * (1 + i);
+        double growth = months * Math.log1p(i);
+        double fromLump = lump * Math.exp(growth);
+        double per = i == 0 ? months : Math.expm1(growth) / i * (1 + i);
         return Math.max(0, (goal - fromLump) / per);
     }
 

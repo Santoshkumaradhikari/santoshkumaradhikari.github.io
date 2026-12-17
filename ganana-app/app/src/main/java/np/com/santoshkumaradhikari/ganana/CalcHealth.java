@@ -163,16 +163,18 @@ final class CalcHealth {
                     if (ga >= 0 && ga <= 300) o.row("Pregnant today", ga / 7 + " weeks " + ga % 7 + " days").row("Trimester", ga < 98 ? "First" : ga < 196 ? "Second" : "Third");
                     o.note("Only about 1 baby in 25 arrives on the due date; most come between 37 and 42 weeks.");
                 });
-        c(l, g, "pregweight", "Pregnancy weight gain calculator", "IOM 2009 guidelines")
+        c(l, g, "pregweight", "Pregnancy weight gain calculator", "Population guidance, not a personal target")
                 .num("cm", "Height (cm)", "158").num("kg", "Weight before pregnancy (kg)", "55").num("week", "Week of pregnancy now", "20").choice("twins", "", 0, "One baby", "Twins")
-                .note("Institute of Medicine (2009). Total gain: BMI under 18.5: 12.5–18 kg; 18.5–24.9: 11.5–16; 25–29.9: 7–11.5; 30+: 5–9. Twins: 17–25 / 14–23 / 11–19 kg. About 0.5–2 kg in the first trimester. " + DOCTOR)
+                .note("Population ranges for one baby (Institute of Medicine, 2009) or twins (CDC, 2024). Ask your maternity team about a personal target, especially with complications or three or more babies. " + DOCTOR)
                 .f((v, o) -> {
-                    double b = Everyday.bmi(v.n0("kg"), v.n0("cm")); if (Double.isNaN(b)) { o.err("Enter height and weight."); return; }
+                    double b = Everyday.bmi(v.n0("kg"), v.n0("cm")); if (!Double.isFinite(b)) { o.err("Enter height and weight."); return; }
                     int k = b < 18.5 ? 0 : b < 25 ? 1 : b < 30 ? 2 : 3;
-                    double[][] tot = {{12.5, 18}, {11.5, 16}, {7, 11.5}, {5, 9}}, tw = {{17, 25}, {17, 25}, {14, 23}, {11, 19}}, wk = {{0.44, 0.58}, {0.35, 0.50}, {0.23, 0.33}, {0.17, 0.27}};
+                    double[][] tot = {{12.5, 18}, {11.5, 16}, {7, 11.5}, {5, 9}}, tw = {{22.7, 28.1}, {16.8, 24.5}, {14.1, 22.7}, {11.3, 19.1}}, wk = {{0.44, 0.58}, {0.35, 0.50}, {0.23, 0.33}, {0.17, 0.27}};
                     double[] t = v.c("twins") == 1 ? tw[k] : tot[k];
-                    double w = v.n0("week"), lo = w <= 13 ? 0.5 * w / 13 : 0.5 + (w - 13) * wk[k][0], hi = w <= 13 ? 2 * w / 13 : 2 + (w - 13) * wk[k][1];
-                    o.hero("Total gain recommended", g(t[0]) + "–" + g(t[1]) + " kg", "BMI before pregnancy " + n2(b));
+                    double w = v.n0("week");
+                    if (w < 0 || w > 42) { o.err("Enter a week from 0 to 42."); return; }
+                    double lo = w <= 13 ? 0.5 * w / 13 : 0.5 + (w - 13) * wk[k][0], hi = w <= 13 ? 2 * w / 13 : 2 + (w - 13) * wk[k][1];
+                    o.hero("Population range for total gain", g(t[0]) + "–" + g(t[1]) + " kg", "BMI before pregnancy " + n2(b));
                     if (v.c("twins") == 0) o.row("Gain by week " + i(w), n2(lo) + "–" + n2(hi) + " kg").row("Weight by week " + i(w), n2(v.n0("kg") + lo) + "–" + n2(v.n0("kg") + hi) + " kg");
                 });
         c(l, g, "ovulation", "Ovulation calculator", "Fertile window and ovulation dates")
@@ -241,11 +243,11 @@ final class CalcHealth {
                     o.note("About 7 g in one egg, 9 g in a cup of cooked dal, 25 g in 100 g of chicken.");
                 });
         body(c(l, g, "fat", "Fat intake calculator", "Total and saturated fat limits")).choice("act", "Activity", 1, ACT)
-                .note("WHO: total fat 20–35 % of energy (Dietary Guidelines), saturated fat under 10 %, trans fat under 1 %.")
+                .note("WHO adult population guidance: generally at least 15 % of energy from fat, and 30 % or less may help prevent unhealthy weight gain. Saturated fat at most 10 %, trans fat at most 1 %. Not an individual diet prescription.")
                 .f((v, o) -> {
                     double t = tdee(v); if (t <= 0) { o.err("Enter age, height and weight."); return; }
-                    o.hero("Total fat a day", i(t * 0.20 / 9) + "–" + i(t * 0.35 / 9) + " g", "of " + i(t) + " kcal");
-                    o.row("Saturated fat, under", i(t * 0.10 / 9) + " g").row("Trans fat, under", n2(t * 0.01 / 9) + " g").note("One tablespoon of ghee or oil is about 14 g of fat.");
+                    o.hero("Total fat a day", i(t * 0.15 / 9) + "–" + i(t * 0.30 / 9) + " g", "of " + i(t) + " kcal");
+                    o.row("Saturated fat, approximate upper limit", i(t * 0.10 / 9) + " g").row("Trans fat, approximate upper limit", n2(t * 0.01 / 9) + " g").note("One tablespoon of ghee or oil is about 14 g of fat.");
                 });
         body(c(l, g, "tdee", "TDEE calculator", "Total daily energy expenditure")).choice("act", "Activity", 1, ACT)
                 .f((v, o) -> {
@@ -255,12 +257,13 @@ final class CalcHealth {
                 });
         c(l, g, "gfr", "GFR calculator", "Kidney function, CKD-EPI 2021")
                 .choice("sex", "", 0, "Male", "Female").num("age", "Age", "50").num("scr", "Serum creatinine", "1.0").choice("unit", "Unit", 0, "mg/dL", "µmol/L")
-                .note("CKD-EPI 2021 race-free equation (NKF/ASN). Stages: G1 ≥ 90, G2 60–89, G3a 45–59, G3b 30–44, G4 15–29, G5 under 15 mL/min/1.73 m². " + DOCTOR)
+                .note("CKD-EPI 2021 creatinine equation for adults with stable kidney function. A single result does not diagnose chronic kidney disease; interpretation also uses trends, urine albumin and other clinical evidence. Do not use during pregnancy or when creatinine is changing rapidly. " + DOCTOR)
                 .f((v, o) -> {
-                    double s = v.n0("scr") / (v.c("unit") == 1 ? 88.4 : 1); if (s <= 0 || v.n0("age") < 18) { o.err("Enter creatinine; for adults (18+) only."); return; }
+                    double s = v.n0("scr") / (v.c("unit") == 1 ? 88.4 : 1); if (!Double.isFinite(s) || !Double.isFinite(v.n0("age")) || s <= 0 || v.n0("age") < 18) { o.err("Enter creatinine; for adults (18+) only."); return; }
                     double e = egfr(s, v.n0("age"), v.c("sex") == 1);
-                    String st = e >= 90 ? "G1 · normal or high" : e >= 60 ? "G2 · mildly decreased" : e >= 45 ? "G3a · mild to moderate" : e >= 30 ? "G3b · moderate to severe" : e >= 15 ? "G4 · severely decreased" : "G5 · kidney failure";
-                    o.hero("eGFR", i(e) + " mL/min/1.73 m²", st);
+                    if (!Double.isFinite(e) || e <= 0) { o.err("The estimated result is outside the numeric range."); return; }
+                    o.hero("eGFR", i(e) + " mL/min/1.73 m²", "Estimate, not a diagnosis")
+                        .note("Discuss unexpected results with a clinician. Do not use this estimate for medication dosing.");
                 });
         c(l, g, "bodytype", "Body type calculator", "Waist-to-hip and waist-to-height ratios")
                 .choice("sex", "", 0, "Male", "Female").num("waist", "Waist (cm)", "86").num("hip", "Hips (cm)", "98").num("cm", "Height (cm)", "168")
@@ -280,11 +283,17 @@ final class CalcHealth {
                 });
         c(l, g, "bac", "BAC calculator", "Blood alcohol content (Widmark)")
                 .choice("sex", "", 0, "Male", "Female").num("kg", "Weight (kg)", "70").num("drinks", "Standard drinks (10 g alcohol each)", "3").num("hours", "Hours since the first drink", "2")
-                .note("Widmark: BAC = alcohol (g) ÷ (body weight (g) × r) × 100 − 0.015 × hours, with r = 0.68 for men and 0.55 for women. A 650 ml beer at 5 % has about 26 g of alcohol; 30 ml of 40 % spirit about 10 g. Nepal Police use a zero-tolerance rule for drink driving. An estimate only: never use it to decide whether you can drive.")
+                .note("Widmark: BAC = alcohol (g) ÷ (body weight (g) × r) × 100 − 0.015 × hours, with r = 0.68 for men and 0.55 for women. A 650 mL beer at 5 % ABV has about 26 g of alcohol; 30 mL of 40 % ABV spirits has about 9.5 g. The model does not measure BAC or establish sobriety. Never use it to decide whether to drive or operate machinery.")
                 .f((v, o) -> {
-                    double r = v.c("sex") == 0 ? 0.68 : 0.55, b = v.n0("drinks") * 10 / (v.n0("kg") * 1000 * r) * 100 - 0.015 * v.n0("hours");
+                    double kg = v.n0("kg"), drinks = v.n0("drinks"), hours = v.n0("hours");
+                    if (!Double.isFinite(kg) || !Double.isFinite(drinks) || !Double.isFinite(hours) || kg <= 0 || drinks < 0 || hours < 0) {
+                        o.err("Enter positive weight, non-negative drinks and non-negative hours."); return;
+                    }
+                    double r = v.c("sex") == 0 ? 0.68 : 0.55;
+                    double b = drinks / kg / r - 0.015 * hours;
+                    if (!Double.isFinite(b) || b > 1) { o.err("Check input units; the estimate is outside the model range."); return; }
                     b = Math.max(0, b);
-                    o.hero("Estimated BAC", g(Math.round(b * 1000) / 1000.0) + " %", b == 0 ? "Probably cleared" : "About " + hm(b / 0.015 * 60) + " until zero");
+                    o.hero("Model BAC estimate", g(Math.round(b * 1000) / 1000.0) + " %", "Not a sobriety or driving test");
                     o.row("In g/L (‰)", g(Math.round(b * 10 * 100) / 100.0));
                 });
     }

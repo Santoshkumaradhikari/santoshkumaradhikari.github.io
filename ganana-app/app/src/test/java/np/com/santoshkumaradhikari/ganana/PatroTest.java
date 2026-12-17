@@ -36,6 +36,27 @@ public class PatroTest {
         assertEquals(84, years);
     }
 
+    private Patro.Festival findFestival(int n, String key) {
+        return p.festivalsOn(n).stream().filter(f -> key.equals(f.key)).findFirst().orElseThrow();
+    }
+
+    @Test public void gazetteHolidayOverridesAreScopedToTheDateAndEvent() {
+        int christmas = p.toN(2083, 9, 10), womens = p.toN(2083, 11, 24);
+        assertEquals(LocalDate.of(2026, 12, 25), p.ad(christmas));
+        assertEquals(LocalDate.of(2027, 3, 8), p.ad(womens));
+        assertTrue(findFestival(christmas, "christmas").officialNationwide);
+        assertTrue(findFestival(womens, "womens").officialNationwide);
+        assertTrue(p.redDay(christmas));
+        assertTrue(p.redDay(womens));
+        assertEquals("H", findFestival(p.nOf(LocalDate.of(2025, 12, 25)), "christmas").type);
+        assertEquals("H", findFestival(p.nOf(LocalDate.of(2026, 3, 8)), "womens").type);
+        assertFalse(findFestival(p.toN(2083, 5, 19), "gaura").holiday());
+        assertTrue(p.redDay(p.toN(2083, 5, 19)));
+        assertTrue(p.redDay(p.toN(2083, 6, 3)));
+        assertTrue(p.redDay(p.toN(2083, 10, 1)));
+        assertFalse(p.redDay(p.nOf(LocalDate.of(2026, 12, 28))));
+    }
+
     @Test public void everyYearIsSaneLength() {
         for (int y = p.y0; y <= p.y1; y++) {
             int len = p.yearLength(y);

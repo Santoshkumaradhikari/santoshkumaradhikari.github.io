@@ -32,7 +32,14 @@ public final class Patro {
 
     public static final class Festival {
         public final String key, en, ne, type, desc;
-        Festival(String key, String en, String ne, String type, String desc) { this.key = key; this.en = en; this.ne = ne; this.type = type; this.desc = desc; }
+        public final boolean officialNationwide;
+        Festival(String key, String en, String ne, String type, String desc) {
+            this(key, en, ne, type, desc, false);
+        }
+        private Festival(String key, String en, String ne, String type, String desc, boolean officialNationwide) {
+            this.key = key; this.en = en; this.ne = ne; this.type = type; this.desc = desc;
+            this.officialNationwide = officialNationwide;
+        }
         /** P = usually a public holiday, H = holiday for some groups or places, O = festival, M = vrat/tithi day, W = world or national day. */
         public boolean holiday() { return "P".equals(type); }
         public boolean minor() { return "M".equals(type) || "W".equals(type); }
@@ -186,7 +193,20 @@ public final class Patro {
     public List<Festival> festivalsOn(int n) {
         List<Festival> r = new ArrayList<>();
         if (!hasN(n) || evByDay[n] == null) return r;
-        for (int i : evByDay[n]) if (i >= 0 && i < festivals.size()) r.add(festivals.get(i));
+        int[] bs = fromN(n);
+        for (int i : evByDay[n]) if (i >= 0 && i < festivals.size()) {
+            Festival f = festivals.get(i);
+            // 2083 Nepal Gazette, sections 2.1 (Christmas) and 6.1 (Women's Day).
+            // https://moha.gov.np/en/page/government-and-public-holidays-in-2083
+            if (bs[0] == 2083 && ((bs[1] == 9 && bs[2] == 10 && "christmas".equals(f.key))
+                    || (bs[1] == 11 && bs[2] == 24 && "womens".equals(f.key)))) {
+                String desc = "womens".equals(f.key)
+                        ? "A day to celebrate women and call for equal rights. Nationwide public holiday in Nepal for BS 2083."
+                        : f.desc;
+                f = new Festival(f.key, f.en, f.ne, "P", desc, true);
+            }
+            r.add(f);
+        }
         return r;
     }
 
