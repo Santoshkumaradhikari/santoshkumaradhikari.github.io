@@ -2213,11 +2213,11 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true};
+                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
@@ -2325,7 +2325,7 @@ public final class GeckoBrowserActivity extends Activity {
                     if (!v && mediaTab != null) mediaGone(mediaTab);
                     for (Tab t : GeckoBrowserActivity.this.tabs) if (t.offlineFile == null) t.session.getSettings().setAllowJavascript(v && !t.scriptsOff);
                 }
-                if ("netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                if ("yt_ads_enabled".equals(key) || "netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
                     for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
                 if ("no_images".equals(key)) pushConfig();
@@ -2728,7 +2728,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private String eligibleVideo(Tab t) {
-        if (t.priv || t.home || !on("js", true) || !on("yt_sponsors", false) || !protectedPage(t)) return null;
+        if (t.priv || t.home || !on("js", true) || !on("yt_ads_enabled", true) || !on("yt_sponsors", false) || !protectedPage(t)) return null;
         return SponsorSegments.video(t.url);
     }
 
@@ -2737,9 +2737,10 @@ public final class GeckoBrowserActivity extends Activity {
         String host = Shields.site(t.host);
         if (t.sponsorId == null && !videoToolsHost(host)) return;
         boolean shields = protectedPage(t);
-        boolean cards = shields && on("yt_cards", true);
-        boolean skip = shields && t == cur && (hasWindowFocus() || inPip) && on("yt_skip", true);
-        boolean mute = shields && (host.equals("netflix.com") ? on("netflix_mute", true) : on("yt_mute", true));
+        boolean youtubeAds = shields && on("yt_ads_enabled", true);
+        boolean cards = youtubeAds && on("yt_cards", true);
+        boolean skip = youtubeAds && t == cur && (hasWindowFocus() || inPip) && on("yt_skip", true);
+        boolean mute = host.equals("netflix.com") ? shields && on("netflix_mute", true) : youtubeAds && on("yt_mute", true);
         page(t, "cards", null, cards, skip, mute);
         String id = eligibleVideo(t);
         if (id != null && id.equals(t.sponsorId)) return;
@@ -2750,7 +2751,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.sponsorId = id;
         String document = t.doc;
         segmentWorker.execute(() -> {
-            if (!on("yt_sponsors", false) || generation != t.sponsorGeneration) return;
+            if (!on("yt_ads_enabled", true) || !on("yt_sponsors", false) || generation != t.sponsorGeneration) return;
             String ranges = SponsorSegments.fetch(id);
             ui(() -> {
                 if (isDestroyed() || exiting || !tabs.contains(t) || generation != t.sponsorGeneration
