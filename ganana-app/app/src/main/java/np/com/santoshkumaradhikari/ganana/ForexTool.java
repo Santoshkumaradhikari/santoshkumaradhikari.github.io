@@ -27,6 +27,7 @@ class ForexTool extends Tool {
     TextView status;
     EditText amount;
     int pick;
+    int requestId;
     Ui.Seg dir;
     Ui.Table convT;
 
@@ -42,7 +43,7 @@ class ForexTool extends Tool {
         convT = u.table(conv);
         list = u.card(root);
         LinearLayout n = u.card(root);
-        u.sub(n, "Source: Nepal Rastra Bank's public forex API (nrb.org.np/forex). NRB fixes these rates every morning; banks and money changers may use slightly different ones. INR is per 100 rupees, JPY per 10 yen, and so on, as NRB lists them. The converter uses NRB's buying rate when you sell foreign money and the selling rate when you buy it.");
+        u.sub(n, "Source: Nepal Rastra Bank's public forex API (nrb.org.np/forex). NRB posts dated reference rates; banks and money changers may use slightly different ones. INR is per 100 rupees, JPY per 10 yen, and so on, as NRB lists them. The converter uses NRB's buying rate when you sell foreign money and the selling rate when you buy it.");
         SharedPreferences sp = a.getPreferences(0);
         String cached = sp.getString("fx", null);
         if (cached != null) { try { parse(new JSONObject(cached)); show(true); } catch (Exception ignored) {} }
@@ -50,23 +51,29 @@ class ForexTool extends Tool {
     }
 
     void load() {
-        status.setText("Loading from Nepal Rastra Bank…");
+        final int id = ++requestId;
+        status.setText(date.isEmpty() ? "Loading from Nepal Rastra Bank…" : "Refreshing · showing rates for " + date);
         LocalDate t = todayNepal();
         String url = String.format(API, t.minusDays(10), t);
         new Thread(() -> {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(15000); c.setReadTimeout(20000);
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("User-Agent", "Ganana-Android");
                 try (InputStream in = c.getInputStream()) {
                     ByteArrayOutputStream bo = new ByteArrayOutputStream();
                     byte[] buf = new byte[8192]; int r;
-                    while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
+                    while ((r = in.read(buf)) != -1) {
+                        if (bo.size() + r > 1_048_576) throw new java.io.IOException("Rates response exceeds limit");
+                        bo.write(buf, 0, r);
+                    }
                     JSONObject o = new JSONObject(bo.toString("UTF-8"));
-                    if (a.isFinishing()) return;
+                    if (a.isFinishing() || a.isDestroyed()) return;
                     a.runOnUiThread(() -> {
+                        if (id != requestId || a.isFinishing() || a.isDestroyed()) return;
                         try {
                             parse(o);
                             a.getPreferences(0).edit().putString("fx", o.toString()).apply();
@@ -75,7 +82,10 @@ class ForexTool extends Tool {
                     });
                 }
             } catch (Exception e) {
-                if (!a.isFinishing()) a.runOnUiThread(() -> status.setText(rates.isEmpty() ? "No internet, or NRB's site is not answering. Try again later." : "Offline: showing the saved rates of " + date + "."));
+                a.runOnUiThread(() -> {
+                    if (id != requestId || a.isFinishing() || a.isDestroyed()) return;
+                    status.setText(rates.isEmpty() ? "No connection to NRB. Try again later." : "Could not refresh. Showing rates for " + date + ".");
+                });
             } finally {
                 if (c != null) c.disconnect();
             }
@@ -84,28 +94,44 @@ class ForexTool extends Tool {
 
     void parse(JSONObject o) throws Exception {
         JSONArray days = o.getJSONObject("data").getJSONArray("payload");
-        JSONObject last = null;
+        LocalDate newest = null;
+        List<Rate> best = null;
+        String pub = "";
         for (int i = 0; i < days.length(); i++) {
-            JSONObject d = days.getJSONObject(i);
-            if (d.optJSONArray("rates") == null || d.getJSONArray("rates").length() == 0) continue;
-            if (last == null || d.getString("date").compareTo(last.getString("date")) > 0) last = d;
+            JSONObject day = days.optJSONObject(i);
+            if (day == null) continue;
+            LocalDate when;
+            try { when = LocalDate.parse(day.optString("date")); }
+            catch (java.time.format.DateTimeParseException ex) { continue; }
+            if (when.isAfter(todayNepal()) || (newest != null && !when.isAfter(newest))) continue;
+            JSONArray entries = day.optJSONArray("rates");
+            if (entries == null) continue;
+            List<Rate> valid = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int j = 0; j < entries.length(); j++) {
+                JSONObject row = entries.optJSONObject(j);
+                JSONObject currency = row == null ? null : row.optJSONObject("currency");
+                if (currency == null) continue;
+                Rate x = new Rate();
+                x.iso = currency.optString("iso3"); x.name = currency.optString("name", x.iso);
+                x.unit = currency.optInt("unit", 0);
+                x.buy = row.optDouble("buy", Double.NaN); x.sell = row.optDouble("sell", Double.NaN);
+                if (x.iso.matches("[A-Z]{3}") && x.unit > 0 && Double.isFinite(x.buy) && Double.isFinite(x.sell)
+                        && x.buy > 0 && x.sell >= x.buy && seen.add(x.iso)) valid.add(x);
+            }
+            if (valid.isEmpty()) continue;
+            newest = when;
+            best = valid;
+            pub = day.optString("published_on", "");
         }
-        if (last == null) throw new Exception("no rates");
-        List<Rate> l = new ArrayList<>();
-        JSONArray rs = last.getJSONArray("rates");
-        for (int i = 0; i < rs.length(); i++) {
-            JSONObject r = rs.getJSONObject(i), cur = r.getJSONObject("currency");
-            Rate x = new Rate();
-            try {
-                x.iso = cur.getString("iso3"); x.name = cur.getString("name"); x.unit = Math.max(1, cur.getInt("unit"));
-                x.buy = Double.parseDouble(r.getString("buy")); x.sell = Double.parseDouble(r.getString("sell"));
-            } catch (Exception skip) { continue; } // one bad row should not hide the others
-            if (x.buy > 0 && x.sell > 0) l.add(x);
-        }
-        if (l.isEmpty()) throw new Exception("no rates");
-        rates = l;
-        date = last.getString("date");
-        published = last.optString("published_on", "");
+        if (best == null) throw new Exception("no valid rates");
+        if (!date.isEmpty() && newest.isBefore(LocalDate.parse(date))) throw new Exception("older rate date");
+        String selected = pick >= 0 && pick < rates.size() ? rates.get(pick).iso : "USD";
+        rates = best;
+        pick = 0;
+        for (int i = 0; i < rates.size(); i++) if (selected.equals(rates.get(i).iso)) pick = i;
+        date = newest.toString();
+        published = pub;
     }
 
     void show(boolean cached) {
@@ -118,9 +144,8 @@ class ForexTool extends Tool {
         Ui.Table t = u.table(list);
         for (Rate r : rates) t.add(r.unit + " " + r.iso + " · " + r.name, "Buy " + n2(r.buy) + "\nSell " + n2(r.sell));
         String[] names = new String[rates.size()];
-        int usd = 0;
-        for (int i = 0; i < names.length; i++) { names[i] = rates.get(i).iso + " · " + rates.get(i).name; if ("USD".equals(rates.get(i).iso)) usd = i; }
-        if (pick == 0) pick = usd;
+        for (int i = 0; i < names.length; i++) names[i] = rates.get(i).iso + " · " + rates.get(i).name;
+        final int selection = pick;
         android.widget.Spinner sp = conv.findViewWithTag("cur");
         if (sp == null) {
             sp = new android.widget.Spinner(a);
@@ -132,7 +157,7 @@ class ForexTool extends Tool {
             });
         }
         sp.setAdapter(new android.widget.ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item, names));
-        sp.setSelection(Math.min(pick, names.length - 1));
+        sp.setSelection(Math.min(selection, names.length - 1));
         calc();
     }
 
@@ -141,7 +166,8 @@ class ForexTool extends Tool {
         convT.clear();
         if (rates.isEmpty() || pick >= rates.size()) return;
         Rate r = rates.get(pick);
-        double v = Ui.num0(amount);
+        double v = Ui.num(amount);
+        if (!Double.isFinite(v) || v < 0 || v > 1e15) { convT.note("Enter a non-negative amount up to 10¹⁵."); return; }
         if (dir.sel == 0) {
             convT.add("You get when you sell (NRB buying)", money(v * r.buy / r.unit), true);
             convT.add("It costs when you buy (NRB selling)", money(v * r.sell / r.unit));

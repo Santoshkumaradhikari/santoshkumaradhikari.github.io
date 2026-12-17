@@ -30,7 +30,12 @@ public class EverydayTest {
         Money.Bill b = Money.nea(1, 180);                  // 15 A: 80+65+160+475+760 = 1540, service 125
         assertEquals(1540, b.energy, E);
         assertEquals(125, b.service, E);
-        assertEquals(61.75, b.vat, E);                     // 5 % of energy above 50 units (1235)
+        assertEquals(2.85, b.vat, E);                      // 1% × 30 × Rs 9.50
+        assertEquals(61.75, Money.nea(1, 180, true).vat, E); // earlier 5% × (130 × 9.50)
+        assertEquals(0, Money.nea(1, 150).vat, E);
+        assertEquals(0.095, Money.nea(1, 151).vat, 1e-9);
+        assertEquals(9.50, Money.nea(1, 250).vat, E);
+        assertEquals(9.61, Money.nea(1, 251).vat, E);
         assertEquals(0, Money.nea(2, 50).vat, E);
     }
 
@@ -39,6 +44,13 @@ public class EverydayTest {
         double fv = Money.savingsFv(0, 1000, 12, 12);      // annuity due at 1 %/month: 1000 * 12.6825 * 1.01
         assertEquals(12_809.33, fv, 0.01);
         assertEquals(1000, Money.savingsNeeded(fv, 0, 12, 12), 0.01);
+        assertEquals(13_000, Money.savingsFv(1000, 1000, 1e-12, 12), E);
+        assertEquals(1000, Money.savingsNeeded(13_000, 1000, 1e-12, 12), E);
+        double monthlyBalance = 4000;
+        for (int i = 0; i < 24; i++) monthlyBalance = (monthlyBalance + 500) * 0.99;
+        assertEquals(monthlyBalance, Money.savingsFv(4000, 500, -12, 24), E);
+        assertEquals(500, Money.savingsNeeded(monthlyBalance, 4000, -12, 24), E);
+        assertEquals(2000, Money.emi(24_000, 1e-12, 12), E);
     }
 
     @Test public void bonusAndDividend() {

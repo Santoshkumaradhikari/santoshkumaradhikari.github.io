@@ -199,7 +199,7 @@ final class Ui {
     static double num(EditText e) {
         String s = Nepali.ascii(e.getText().toString()).replace(",", "").trim();
         if (s.isEmpty() || s.equals(".")) return Double.NaN;
-        try { return Double.parseDouble(s); } catch (NumberFormatException x) { return Double.NaN; }
+        try { double v = Double.parseDouble(s); return Double.isFinite(v) ? v : Double.NaN; } catch (NumberFormatException x) { return Double.NaN; }
     }
 
     static double num0(EditText e) { double v = num(e); return Double.isNaN(v) ? 0 : v; }

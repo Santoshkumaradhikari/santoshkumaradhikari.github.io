@@ -27,21 +27,23 @@ class PregnancyTool extends Tool {
         out = u.table(c);
         LinearLayout n = u.card(root);
         u.title(n, "Good to know");
-        u.para(n, "• The due date is 280 days (40 weeks) after the last period for a 28-day cycle (Naegele's rule), moved by the difference for longer or shorter cycles. Only about 1 in 20 babies arrive on the day; most come within two weeks either side.");
+        u.para(n, "• The due date is 280 days (40 weeks) after the last period for a 28-day cycle (Naegele's rule), moved by the difference for longer or shorter cycles. This is an estimate, not a delivery appointment.");
         u.para(n, "• An early ultrasound dates a pregnancy more accurately than the last period. If your health worker gives a different date, use theirs.");
-        u.para(n, "• WHO recommends at least eight antenatal contacts, the first in the first 12 weeks. Antenatal care and delivery at government health facilities are free in Nepal, and the Aama programme pays a transport incentive for delivering at a facility.");
+        u.para(n, "• WHO recommends at least eight antenatal contacts, the first in the first 12 weeks. Ask your local health facility what services and support are available.");
         u.callout(n, "Go to a health facility at once for bleeding, severe headache or blurred vision, fits, high fever, severe belly pain, water breaking early, or if the baby moves less.", 1);
         calc();
     }
 
     void calc() {
         Patro p = p();
-        int cy = (int) Math.round(Ui.num0(cycle));
+        double cycleDays = Ui.num(cycle);
         out.clear();
         lmpT.setText("Last period: " + p.bsText(lmp, true) + "\n" + Patro.adText(p.ad(lmp)));
-        if (cy < 20 || cy > 45) { hero[1].setText("—"); hero[2].setText("Enter a cycle of 20 to 45 days."); return; }
-        int due = lmp + Everyday.dueDays(cy);
+        if (!(cycleDays >= 20 && cycleDays <= 45) || cycleDays != Math.rint(cycleDays)) { hero[1].setText("—"); hero[2].setText("Enter a cycle of 20 to 45 days."); return; }
+        int cy = (int) cycleDays;
         int today = p.nOf(todayNepal());
+        if (!p.hasN(today) || lmp > today) { hero[1].setText("—"); hero[2].setText("Choose a last-period date on or before today."); return; }
+        int due = lmp + Everyday.dueDays(cy);
         if (!p.hasN(due)) { hero[1].setText("—"); hero[2].setText("Date out of range."); return; }
         hero[0].setText("Due date · अनुमानित मिति");
         hero[1].setText(p.bsText(due, true));
@@ -51,15 +53,16 @@ class PregnancyTool extends Tool {
             out.add("Today you are", (ga / 7) + " weeks " + (ga % 7) + " days", true);
             out.add("Trimester", ga < 14 * 7 ? "First (to week 13)" : ga < 28 * 7 ? "Second (weeks 14–27)" : "Third (week 28 on)");
             out.add("Days to the due date", (due - today) >= 0 ? String.valueOf(due - today) : "passed " + (today - due) + " days ago");
-        } else if (ga < 0) out.note("That date is in the future.");
+        }
         out.rule();
         int shift = cy - 28;
         add("Likely conception", lmp + 14 + shift);
         add("End of first trimester (13 w 6 d)", lmp + 13 * 7 + 6 + shift);
         add("Anomaly scan window opens (18 w)", lmp + 18 * 7 + shift);
         add("Third trimester starts (28 w)", lmp + 28 * 7 + shift);
-        add("Full term (37 w)", lmp + 37 * 7 + shift);
-        add("42 weeks", lmp + 42 * 7 + shift);
+        add("Early term begins (37 w)", lmp + 37 * 7 + shift);
+        add("Full term begins (39 w)", lmp + 39 * 7 + shift);
+        add("Postterm begins (42 w)", lmp + 42 * 7 + shift);
     }
 
     void add(String k, int n) {
