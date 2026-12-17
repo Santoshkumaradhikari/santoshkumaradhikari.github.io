@@ -29,9 +29,13 @@ public final class Stats {
         return capCache;
     }
 
+    static final String METHOD_START = "capacity_method_20261217_start";
+
     static CapacityModel.Result computeCapacity(Context c) {
         List<CapacityModel.Point> pts = new ArrayList<>();
-        for (Db.Session s : Db.get(c).sessions(null, 0)) {
+        long start = new Prefs(c).l(METHOD_START, Long.MAX_VALUE);
+        for (Db.Session s : Db.get(c).sessions(null, start)) {
+            if (!s.charge()) continue;
             if (!Double.isNaN(s.capCoulomb) || !Double.isNaN(s.capCounter)) pts.add(new CapacityModel.Point(s.capCoulomb, s.capCounter, s.span));
         }
         return CapacityModel.combine(pts);
@@ -57,8 +61,7 @@ public final class Stats {
             h.cycles = CapacityModel.cycles(p.f(Prefs.MAH_TOTAL, 0), capRef);
         }
         h.hotFraction = Db.get(c).hotFraction(System.currentTimeMillis() - 30 * DAY, 40);
-        double hp = !Double.isNaN(h.healthPct) ? h.healthPct : (h.sohPct > 0 ? h.sohPct : Double.NaN);
-        h.score = CapacityModel.healthScore(hp, h.hotFraction, h.cycles);
+        h.score = -1; // no device-independent health score
         return h;
     }
 

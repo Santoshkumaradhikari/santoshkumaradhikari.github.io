@@ -70,16 +70,18 @@ public final class BatteryReader {
         if (i != null) {
             s.level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
             s.scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-            if (s.scale > 0 && s.scale != 100 && s.level >= 0) s.level = Math.round(s.level * 100f / s.scale);
+            if (s.scale <= 0 || s.level < 0 || s.level > s.scale) s.level = -1;
+            else if (s.scale != 100) s.level = Math.round(s.level * 100f / s.scale);
             s.status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0);
             s.plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
             s.health = i.getIntExtra(BatteryManager.EXTRA_HEALTH, 0);
             s.present = i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
-            s.technology = String.valueOf(i.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY));
+            String tech = i.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY);
+            s.technology = tech == null ? "" : tech;
             int t = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
             if (t != Integer.MIN_VALUE) s.tempC = t / 10.0;
             int v = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
-            if (v > 0) s.voltageMv = v < 20 ? v * 1000.0 : v > 100_000 ? v / 1000.0 : v; // V or µV on a few phones
+            if (v >= 1_000 && v <= 20_000) s.voltageMv = v; // documented millivolts; omit implausible values
             if (Build.VERSION.SDK_INT >= 28) s.batteryLow = i.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false);
             int cyc = i.getIntExtra(EXTRA_CYCLE_COUNT, -1);
             if (cyc >= 0) s.cycleCount = cyc;
@@ -94,7 +96,7 @@ public final class BatteryReader {
             s.rawCurrent = prop(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
             s.rawCurrentAvg = prop(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
             long cc = prop(bm, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
-            if (cc != NONE && cc > 0) s.counterUah = (cc < 30_000 && s.level >= 5) ? cc * 1000 : cc; // a few phones give mAh
+            if (cc >= 0 && cc <= 30_000_000L) s.counterUah = cc; // documented µAh; never rescale using charge %
             long en = prop(bm, BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER);
             if (en != NONE && en > 0) s.energyNwh = en;
             if (Build.VERSION.SDK_INT >= 28) s.chargeTimeRemainingMs = bm.computeChargeTimeRemaining();

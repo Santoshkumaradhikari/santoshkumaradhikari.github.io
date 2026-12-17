@@ -11,9 +11,9 @@ public final class Reports {
         StringBuilder b = new StringBuilder();
         b.append(d.startLevel).append(" → ").append(d.endLevel).append(" % in ").append(Stats.dur(d.endTs - d.startTs))
                 .append(" · ").append(Stats.f0(d.mah)).append(" mAh in\n")
-                .append("Peak ").append(Stats.f1(d.peakPowerMw / 1000)).append(" W, average ").append(Stats.f1(d.avgPowerMw / 1000)).append(" W\n")
-                .append("Peak temperature ").append(Stats.f1(d.peakTemp)).append(" °C · Score ").append(d.score).append("/100");
-        if (!Double.isNaN(d.capCoulomb)) b.append("\nMeasured capacity this time: ").append(Stats.f0(d.capCoulomb)).append(" mAh");
+                .append("Peak sampled net power ").append(Stats.f1(d.peakPowerMw / 1000)).append(" W, mean ").append(Stats.f1(d.avgPowerMw / 1000)).append(" W\n")
+                .append("Peak temperature ").append(Stats.f1(d.peakTemp)).append(" °C");
+        if (!Double.isNaN(d.capCoulomb)) b.append("\nCapacity estimate for this session: ").append(Stats.f0(d.capCoulomb)).append(" mAh");
         Notif.report(c, Notif.ID_REPORT + 1, "Charge summary · " + (d.charger == null ? "" : d.charger), b.toString(), 3);
     }
 
@@ -59,7 +59,7 @@ public final class Reports {
         b.append("Drain: ").append(Stats.f1(r.onPctH)).append(" %/h screen on, ").append(Stats.f2(r.offPctH)).append(" %/h screen off\n");
         if (peakT > -100) b.append("Hottest while charging: ").append(Stats.f1(peakT)).append(" °C\n");
         b.append("Capacity: ").append(Stats.f0(h.cap.capacityMah)).append(" mAh (").append(h.cap.confidence).append(")");
-        if (!Double.isNaN(h.healthPct)) b.append(", health ").append(Stats.f0(h.healthPct)).append(" %");
+        if (!Double.isNaN(h.healthPct)) b.append(", estimated capacity ratio ").append(Stats.f0(h.healthPct)).append(" %");
         return b.toString();
     }
 }

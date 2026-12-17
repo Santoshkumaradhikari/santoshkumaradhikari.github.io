@@ -25,7 +25,9 @@ public final class Views {
     public static int alpha(int color, int a) { return (color & 0x00FFFFFF) | (a << 24); }
 
     static float dp(View v, float x) { return x * v.getResources().getDisplayMetrics().density; }
-    static float sp(View v, float x) { return x * v.getResources().getDisplayMetrics().scaledDensity; }
+    static float sp(View v, float x) {
+        return android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, x, v.getResources().getDisplayMetrics());
+    }
 
     // ---------------------------------------------------------------- ring gauge
     /** 270° gauge with the level, an optional marker (alarm level) and two centre lines. ticks = dotted style. */
@@ -33,18 +35,34 @@ public final class Views {
         int level, marker = -1, track, textColor, subColor; boolean ticks, charging; String big, small, under;
         int[] colors; float sizeDp = 210;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        public Ring(Context c) { super(c); }
+        public Ring(Context c) { super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES); }
         public Ring set(int level, boolean charging, int marker, String big, String small, String under) {
-            this.level = Math.max(0, Math.min(100, level)); this.charging = charging; this.marker = marker; this.big = big; this.small = small; this.under = under; invalidate(); return this;
+            this.level = Math.max(0, Math.min(100, level)); this.charging = charging; this.marker = marker; this.big = big; this.small = small; this.under = under;
+            String description = (big == null ? "Battery reading unavailable" : big)
+                    + (small == null || small.isEmpty() ? "" : ", " + small)
+                    + (under == null || under.isEmpty() ? "" : ", " + under)
+                    + (marker > 0 && marker < 100 ? ", alert at " + marker + " percent" : "");
+            setContentDescription(description); invalidate(); return this;
         }
         public Ring style(int track, int textColor, int subColor, boolean ticks, float sizeDp) {
             this.track = track; this.textColor = textColor; this.subColor = subColor; this.ticks = ticks; this.sizeDp = sizeDp; return this;
         }
         public Ring colors(int... c) { colors = c; return this; }
-        @Override protected void onMeasure(int w, int h) { int s = (int) dp(this, sizeDp); setMeasuredDimension(Math.min(s, MeasureSpec.getSize(w)), s); }
+        @Override protected void onMeasure(int w, int h) {
+            int desired = (int) dp(this, sizeDp);
+            int width = resolveSize(desired, w);
+            setMeasuredDimension(width, resolveSize(Math.min(width, desired), h));
+        }
+        private void centered(Canvas canvas, String label, float x, float y, float size, float maxWidth) {
+            p.setTextSize(size);
+            float measured = p.measureText(label);
+            if (measured > maxWidth && measured > 0) p.setTextSize(size * maxWidth / measured);
+            canvas.drawText(label, x, y, p);
+        }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, stroke = dp(this, ticks ? 3 : 14);
             float r = Math.min(w, h) / 2 - dp(this, ticks ? 14 : 18);
+            if (r <= dp(this, 10)) return;
             RectF o = new RectF(cx - r, cy - r, cx + r, cy + r);
             int[] cols = colors != null ? colors : charging ? new int[]{TEAL, GREEN, LIME} : new int[]{CORAL, ORANGE, AMBER, GREEN};
             // gradient along the arc (starts at 135°)
@@ -57,7 +75,7 @@ public final class Views {
                 int n = 60; p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeWidth(stroke); p.setStyle(Paint.Style.STROKE);
                 for (int i = 0; i <= n; i++) {
                     double a = Math.toRadians(135 + 270.0 * i / n);
-                    boolean on = i * 100 / n < level || (level > 0 && i == 0);
+                    boolean on = level > 0 && i * 100.0 / n <= level;
                     p.setShader(on ? g : null); p.setColor(on ? 0xFFFFFFFF : track);
                     float r1 = r - dp(this, 7), r2 = r + dp(this, 7);
                     c.drawLine(cx + (float) Math.cos(a) * r1, cy + (float) Math.sin(a) * r1, cx + (float) Math.cos(a) * r2, cy + (float) Math.sin(a) * r2, p);
@@ -76,9 +94,12 @@ public final class Views {
                 c.drawText(marker + "%", mx, my + sp(this, 3), p); p.setFakeBoldText(false);
             }
             p.setStyle(Paint.Style.FILL); p.setTextAlign(Paint.Align.CENTER);
-            if (big != null) { p.setColor(textColor); p.setTextSize(sp(this, sizeDp / 4.2f)); p.setFakeBoldText(true); c.drawText(big, cx, cy + sp(this, sizeDp / 14f), p); p.setFakeBoldText(false); }
-            if (small != null) { p.setColor(charging ? GREEN : subColor); p.setTextSize(sp(this, 12)); p.setLetterSpacing(0.12f); c.drawText(small, cx, cy + sp(this, sizeDp / 14f) + sp(this, 20), p); p.setLetterSpacing(0); }
-            if (under != null) { p.setColor(subColor); p.setTextSize(sp(this, 12)); c.drawText(under, cx, h - dp(this, 6), p); }
+            float inner = (r - stroke / 2) * 1.55f;
+            float numberSize = Math.min(sp(this, sizeDp / 4.4f), r * .78f);
+            float numberY = cy + numberSize * .22f;
+            if (big != null) { p.setColor(textColor); p.setFakeBoldText(true); centered(c, big, cx, numberY, numberSize, inner); p.setFakeBoldText(false); }
+            if (small != null) { p.setColor(subColor); p.setLetterSpacing(.10f); centered(c, small, cx, numberY + r * .25f, Math.min(sp(this, 12), r * .20f), inner); p.setLetterSpacing(0); }
+            if (under != null) { p.setColor(subColor); centered(c, under, cx, h - dp(this, 7), Math.min(sp(this, 12), r * .20f), w - dp(this, 8)); }
         }
     }
 
