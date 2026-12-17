@@ -167,6 +167,16 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>
   </div>
   <hr>
+  <div class="card" id="menuAdControls">
+    <div class="row"><span class="tx"><b>Ad controls</b><small id="menuAdStatus" aria-live="polite"></small></span></div>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <button class="pill" data-level="6">Pro Max</button>
+      <button class="pill ghost" data-level="0">Shields off</button>
+      <button class="pill ghost" data-go="shields">Other levels</button>
+    </div>
+    <label class="row"><span class="tx"><b>YouTube ad tools</b><small>Hide recognised cards, use visible Skip buttons and hide or mute detected video ads, according to your YouTube settings. Off pauses these tools without changing those settings.</small></span><span class="sw"><input type="checkbox" data-set="yt_ads_enabled" aria-label="YouTube ad tools"><i></i></span></label>
+    <label class="row"><span class="tx"><b>Netflix ad masking</b><small>Experimental: hide and mute recognised web-player ad breaks. The break still takes time.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute" aria-label="Netflix ad masking"><i></i></span></label>
+  </div>
   <div class="list">
     <button data-go="newtab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New tab</button>
     <button data-go="newpriv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>New private tab</button>
@@ -300,6 +310,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     </div>
     <h2>YouTube</h2>
     <div class="card">
+      <label class="row"><span class="tx"><b>YouTube ad tools</b><small>Pause these tools without changing the individual ad and sponsor settings below. General Shields filters are separate.</small></span><span class="sw"><input type="checkbox" data-set="yt_ads_enabled" aria-label="YouTube ad tools"><i></i></span></label>
       <label class="row"><span class="tx"><b>Allow YouTube page zoom</b><small>Off by default to prevent accidental page magnification. Full-screen video pinch and text size are separate. Reload to reset an enlarged page.</small></span><span class="sw"><input type="checkbox" data-set="yt_page_zoom"><i></i></span></label>
       <label class="row"><span class="tx"><b>Hide YouTube ad cards</b><small>Hides recognised promoted cards and banner slots when Shields is on. In-stream ads may still play.</small></span><span class="sw"><input type="checkbox" data-set="yt_cards"><i></i></span></label>
       <label class="row"><span class="tx"><b>Use YouTube’s Skip button</b><small>Press a recognised, visible Skip button when YouTube makes it available. On by default. Ads without this button will still play. Requires Shields.</small></span><span class="sw"><input type="checkbox" data-set="yt_skip"><i></i></span></label>
@@ -468,7 +479,19 @@ function paintHome(){
   $("sbIn").value = ""; $("sbIn2").value = "";
 }
 
+function paintAdControls(){
+  const s = S.set || {};
+  const section = $("menuAdControls");
+  section.querySelectorAll("[data-set]").forEach(i => i.checked = !!s[i.dataset.set]);
+  $("menuAdStatus").textContent = S.level === 0
+    ? "Shields are off. Turn them on to use the site ad tools."
+    : S.pausedHere || S.siteOn === false
+      ? "Shields are paused or off for this site. The site ad tools need Shields."
+      : "Shields: " + (LVNAME[S.level] || "on") + ". No setting blocks every ad.";
+  paintLevels();
+}
 function paintMenu(){
+  paintAdControls();
   const page = !S.home;
   $("mBack").disabled = !S.canBack || !page; $("mFwd").disabled = !S.canFwd || !page;
   $("mReload").disabled = !page; $("mShare").disabled = !page; $("mStar").disabled = !page; $("mFind").disabled = !page;
@@ -598,7 +621,7 @@ document.addEventListener("click", e => {
   }
   const ct = e.target.closest("[data-closetab]"); if (ct) { e.stopPropagation(); NB.closeTab(+ct.dataset.closetab); return; }
   const tb = e.target.closest("[data-tab]"); if (tb) { if (tb.dataset.swiped) return; NB.switchTab(+tb.dataset.tab); return; }
-  const lv = e.target.closest("[data-level]"); if (lv) { NB.setLevel(+lv.dataset.level); S.level = +lv.dataset.level; paintLevels(); if (mode === "shields") setTimeout(UI.refresh, 300); return; }
+  const lv = e.target.closest("[data-level]"); if (lv) { NB.setLevel(+lv.dataset.level); S.level = +lv.dataset.level; if (mode === "menu") paintAdControls(); else paintLevels(); if (mode === "shields") setTimeout(UI.refresh, 300); return; }
   const dl = e.target.closest("[data-dl]"); if (dl) { dl.disabled = true; dl.textContent = "Downloading…"; NB.downloadList(dl.dataset.dl); return; }
   const rb=e.target.closest("[data-rollback]"); if(rb){NB.rollback(rb.dataset.rollback);return;}
   const rm = e.target.closest("[data-rm]"); if (rm) { rm.disabled = true; NB.removeList(rm.dataset.rm); return; }
@@ -612,7 +635,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => {
   const i = e.target;
-  if (i.dataset && i.dataset.set) { NB.set(i.dataset.set, i.checked); S.set[i.dataset.set] = i.checked; }
+  if (i.dataset && i.dataset.set) { NB.set(i.dataset.set, i.checked); (S.set || (S.set = {}))[i.dataset.set] = i.checked; }
   if (i.name === "eng") NB.setEngine(i.value);
   if (i.id === "shSite") { NB.siteShields(i.checked); setTimeout(UI.refresh, 300); }
 });

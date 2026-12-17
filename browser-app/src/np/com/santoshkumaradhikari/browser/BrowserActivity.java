@@ -1086,7 +1086,7 @@ public class BrowserActivity extends Activity {
     }
 
     String eligibleVideo(Tab t) {
-        if (t.priv || t.home || !on("js",true) || !on("yt_sponsors",false) || !protectedPage(t)) return null;
+        if (t.priv || t.home || !on("js",true) || !on("yt_ads_enabled", true) || !on("yt_sponsors",false) || !protectedPage(t)) return null;
         return SponsorSegments.video(t.web.getUrl());
     }
 
@@ -1101,9 +1101,10 @@ public class BrowserActivity extends Activity {
         String host=Shields.site(t.host);
         if(t.sponsorId==null && !videoToolsHost(host)) return;
         boolean shields = protectedPage(t);
-        boolean cards = shields && on("yt_cards",true);
-        boolean skip = shields && t == cur && (hasWindowFocus() || (inPip && pipTab==t)) && on("yt_skip",true);
-        boolean mute = shields && (host.equals("netflix.com") ? on("netflix_mute",true) : on("yt_mute",true));
+        boolean youtubeAds = shields && on("yt_ads_enabled", true);
+        boolean cards = youtubeAds && on("yt_cards",true);
+        boolean skip = youtubeAds && t == cur && (hasWindowFocus() || (inPip && pipTab==t)) && on("yt_skip",true);
+        boolean mute = host.equals("netflix.com") ? shields && on("netflix_mute", true) : youtubeAds && on("yt_mute", true);
         t.web.evaluateJavascript("window.__nbMedia&&__nbMedia.cards("+cards+","+skip+","+mute+")",null);
         String id = eligibleVideo(t);
         if (id != null && id.equals(t.sponsorId)) return;
@@ -1115,7 +1116,7 @@ public class BrowserActivity extends Activity {
         WebView web = t.web;
         String document = t.mediaId;
         segmentWorker.execute(() -> {
-            if (Thread.currentThread().isInterrupted() || !on("yt_sponsors",false) || generation != t.sponsorGeneration) return;
+            if (Thread.currentThread().isInterrupted() || !on("yt_ads_enabled", true) || !on("yt_sponsors",false) || generation != t.sponsorGeneration) return;
             String ranges = SponsorSegments.fetch(id);
             runOnUiThread(() -> {
                 if (isDestroyed() || exiting || !tabs.contains(t) || web != t.web ||
@@ -2859,9 +2860,9 @@ public class BrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled"};
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, false, true, false, false, true, true, false, true};
+                true, true, true, false, false, on("save_history", true), on("save_history", true), true, true, false, false, true, false, false, true, true, false, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(Store.q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"engine\":").append(Store.q(prefs().getString("engine", "ddg"))).append(",\"zoom\":").append(prefs().getInt("text_zoom", 100))
                 .append(",\"fit\":").append(Store.q(videoFit)).append(",\"speed\":").append(Store.q(speedName())).append('}');
@@ -2995,7 +2996,7 @@ public class BrowserActivity extends Activity {
                         }
                     }
                 }
-                if ("netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                if ("yt_ads_enabled".equals(key) || "netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
                     for (Tab tab : tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : tabs) if (!t.home) applyYouTubeHeader(t.web);
                 if ("no_autoplay".equals(key)) for (Tab t : tabs) t.web.getSettings().setMediaPlaybackRequiresUserGesture(v);
