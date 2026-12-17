@@ -20,7 +20,7 @@ import android.widget.TextView;
 final class Ui {
     final Activity a;
     final float density;
-    final int bg, surface, surface2, line, ink, muted, primary, primaryDeep, onPrimary, accent, red, green, today;
+    final int bg, surface, surface2, line, ink, muted, primary, primaryDeep, onPrimary, accent, red, green, today, blue, gold;
 
     Ui(Activity a) {
         this.a = a;
@@ -28,6 +28,7 @@ final class Ui {
         bg = c(R.color.bg); surface = c(R.color.surface); surface2 = c(R.color.surface2); line = c(R.color.line);
         ink = c(R.color.ink); muted = c(R.color.muted); primary = c(R.color.primary); primaryDeep = c(R.color.primaryDeep);
         onPrimary = c(R.color.onPrimary); accent = c(R.color.accent); red = c(R.color.red); green = c(R.color.green); today = c(R.color.today);
+        blue = c(R.color.blue); gold = c(R.color.gold);
     }
 
     int c(int id) { return a.getColor(id); }
@@ -85,6 +86,24 @@ final class Ui {
         l.setGravity(Gravity.CENTER_VERTICAL);
         if (parent != null) parent.addView(l, matchWrap());
         return l;
+    }
+
+    /** Fixed crimson used for headers in both themes (dark mode keeps the flag colour). */
+    static final int CRIMSON = 0xFFB0102C, CRIMSON_DEEP = 0xFF6E0A1C, FLAG_BLUE = 0xFF1C3F94, GOLD = 0xFFE8B04A;
+
+    /** Crimson header background with a faint dhaka texture and a woven band along the bottom. */
+    android.graphics.drawable.Drawable header(boolean roundBottom) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFFC4142F, CRIMSON_DEEP});
+        if (roundBottom) g.setCornerRadii(new float[]{0, 0, 0, 0, dp(28), dp(28), dp(28), dp(28)});
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{g, new Dhaka(dp(1), Dhaka.TEXTURE, roundBottom ? dp(28) : 0)});
+    }
+
+    /** A thin woven dhaka band, as on a dhaka topi. */
+    View band(ViewGroup parent, int heightDp) {
+        View v = new View(a);
+        v.setBackground(new Dhaka(dp(1), Dhaka.BAND, 0));
+        if (parent != null) parent.addView(v, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp)));
+        return v;
     }
 
     LinearLayout card(ViewGroup parent) {

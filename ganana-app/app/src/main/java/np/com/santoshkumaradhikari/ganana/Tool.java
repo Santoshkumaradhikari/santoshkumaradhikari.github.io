@@ -66,6 +66,10 @@ abstract class Tool {
             new Entry("Calendar · पात्रो", "age", "🎂", "Age & days", "Age, date gap · उमेर", 0xFFB3478A),
             new Entry("Calendar · पात्रो", "datecalc", "🗓️", "Add days", "Working days · मिति हिसाब", 0xFF3D6A8A),
             new Entry("Calendar · पात्रो", "worldtime", "🌍", "World time", "Nepal & abroad · समय", 0xFF2C7A99),
+            new Entry("Culture · संस्कृति", "fguide", "🪔", "Festival guide", "Stories, rituals · चाडपर्व", 0xFFB0102C),
+            new Entry("Culture · संस्कृति", "rashifal", "♈", "Rashi & saait", "Chandra bal, Rahu kaal · राशि", 0xFF6B4FB3),
+            new Entry("Culture · संस्कृति", "facts", "🏔️", "Nepal facts", "Provinces, symbols · नेपाल", 0xFF1C3F94),
+            new Entry("Culture · संस्कृति", "ukhan", "📜", "Ukhan & words", "Proverbs, words · उखान", 0xFF8C5A1F),
             new Entry("Money · पैसा", "emi", "🏦", "Loan EMI", "Bank loan · किस्ता", 0xFF1F7A45),
             new Entry("Money · पैसा", "meter", "⚖️", "Meter byaj", "Village lending · मिटर ब्याज", 0xFFB5451B),
             new Entry("Money · पैसा", "salary", "💼", "Income tax", "Salary 2083/84 · आयकर", 0xFF7A3E9D),
@@ -89,6 +93,7 @@ abstract class Tool {
 
     static Entry entry(String id) {
         if (id.startsWith("calc:")) { Calc c = Catalog.get(id.substring(5)); if (c != null) return Catalog.entry(c); }
+        if (id.startsWith("fest:")) { Culture.Fest f = Culture.fest(id.substring(5)); return new Entry("Culture · संस्कृति", id, f.icon, f.en, f.ne + " · Festival guide", 0xFFB0102C); }
         if (id.startsWith("cat:")) { String cat = id.substring(4); int i = Catalog.catIndex(cat); return new Entry(cat, id, Catalog.CAT_ICON[i], cat, Catalog.count(cat) + " calculators · " + Catalog.CAT_NE[i], Catalog.CAT_TINT[i]); }
         for (Entry e : ALL) if (e.id.equals(id)) return e;
         return ALL[0];
@@ -97,7 +102,12 @@ abstract class Tool {
     static Tool make(String id) {
         if (id.startsWith("calc:")) { Calc c = Catalog.get(id.substring(5)); if (c != null) return new CalcTool(c); }
         if (id.startsWith("cat:")) return new CatalogTool(id.substring(4));
+        if (id.startsWith("fest:")) return new CultureTools.Detail(id.substring(5));
         switch (id) {
+            case "fguide": return new CultureTools.Guide();
+            case "rashifal": return new CultureTools.Rashi();
+            case "facts": return new CultureTools.Facts();
+            case "ukhan": return new CultureTools.Ukhan();
             case "convert": return new ConverterTool();
             case "panchang": return new PanchangTool();
             case "festivals": return new FestivalsTool();

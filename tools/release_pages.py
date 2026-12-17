@@ -39,11 +39,11 @@ APPS = {
     ),
     "ganana": dict(
         dir="ganana", name="ganana", suffix="",
-        notes="203 more calculators in four groups, all offline: Financial (75: mortgage, refinance, rent vs buy, auto "
-              "loan, investment, TVM, IRR, bond, retirement, 401(k) and other US tools, debt payoff, depreciation, price, "
-              "remittance comparison), Fitness & Health (30: calories, body fat, macros, ovulation, period, eGFR, BAC), "
-              "Math (38: scientific, fractions, matrices, statistics, geometry) and Other (60: time card, concrete and "
-              "house cost, BTU, voltage drop, subnet, passwords, weather, fuel and tire size). Search finds them all.",
+        notes="New look and a Culture section. Nepali crimson design with a dhaka-weave band, light and dark, and "
+              "bottom tabs: Home, Patro, Tools, Culture, More. Home shows today's saait, a proverb, word and fact of the "
+              "day. New: a festival guide (20 festivals with story, each day's customs, food, greeting and next dates), "
+              "Rashi and saait (moon sign, chandra bal for all 12 rashis, name to rashi, Rahu kaal; calculated, not "
+              "predictions), Nepal facts, and 36 ukhan with 41 words.",
     ),
     "ask": dict(
         dir="ask", name="nepal-ask", suffix=" Beta",

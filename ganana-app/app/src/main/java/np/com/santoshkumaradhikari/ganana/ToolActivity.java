@@ -24,12 +24,13 @@ public class ToolActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(e.tint);
+        bar.setBackground(u.header(false));
         page.addView(bar, u.matchWrap());
+        u.band(page, 10);
         TextView back = u.text(null, "←", 24, 0xFFFFFFFF, true);
         back.setGravity(Gravity.CENTER);
         back.setContentDescription("Back");
-        u.tappable(back, e.tint, 24, v -> finish());
+        u.tappable(back, 0x00000000, 24, v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(u.dp(52), u.dp(52)));
         LinearLayout tt = new LinearLayout(this);
         tt.setOrientation(LinearLayout.VERTICAL);
@@ -37,9 +38,12 @@ public class ToolActivity extends Activity {
         u.text(tt, e.title, 20, 0xFFFFFFFF, true);
         TextView s = u.text(tt, e.sub, 13, 0xFFFFFFFF, false);
         s.setAlpha(0.85f);
-        TextView icon = u.text(null, e.icon, 24, 0xFFFFFFFF, false);
-        icon.setPadding(u.dp(8), 0, u.dp(16), 0);
-        bar.addView(icon);
+        TextView icon = u.text(null, e.icon, 22, 0xFFFFFFFF, false);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(Ui.round(0x26FFFFFF, u.dp(14), 0x40FFFFFF, u.dp(1)));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(u.dp(44), u.dp(44));
+        ip.setMargins(u.dp(8), 0, u.dp(14), 0);
+        bar.addView(icon, ip);
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -49,7 +53,7 @@ public class ToolActivity extends Activity {
         sv.addView(content);
         page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        getWindow().setStatusBarColor(e.tint);
+        getWindow().setStatusBarColor(0x00000000);
         page.setOnApplyWindowInsetsListener((v, in) -> {
             int[] ins = Ui.insets(in);
             int top = ins[0], bottom = ins[1];
