@@ -82,13 +82,13 @@ jobs:
           "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/gecko-signer.txt"
           grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/gecko-signer.txt"
           "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/gecko-badging.txt"
-          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='16' versionName='0.3.13-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='17' versionName='0.3.14-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "minSdkVersion:'26'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/gecko-badging.txt"
           ! grep -q 'application-debuggable' "$RUNNER_TEMP/gecko-badging.txt"
           python3 browser-app/tests/check-patro-release.py "$apk"
           mkdir -p "$RUNNER_TEMP/gecko-release"
-          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.13.apk"
+          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.14.apk"
           cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview.apk"
           (cd "$RUNNER_TEMP/gecko-release" && sha256sum *.apk > SHA256.txt)
       - uses: actions/upload-artifact@v4
@@ -102,7 +102,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create nepal-browser-gecko-preview-v0.3.13 "$RUNNER_TEMP/gecko-release/"* \
+          gh release create nepal-browser-gecko-preview-v0.3.14 "$RUNNER_TEMP/gecko-release/"* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Nepal Browser GeckoView Preview 0.3.13" \
-            --notes "Android 8+ ARM64 preview. Non-debuggable update with the existing preview signer. Downloads now identifies APKs and hands installation to Android only after an explicit tap; includes better Open with, Share and Files integration, in-browser playback for local audio/video, and honest deletion feedback. Physical-device playback and real-account sign-in have not been verified. Installs separately from the regular WebView app."
+            --title "Nepal Browser GeckoView Preview 0.3.14" \
+            --notes "Android 8+ ARM64 preview signed with the existing preview key. Fixes competing download confirmations, restores predictable Android 8–9 storage permission handling, and cleans up pending download streams when the activity closes. Physical-device behavior is not yet verified. Installs separately from the regular WebView app."
