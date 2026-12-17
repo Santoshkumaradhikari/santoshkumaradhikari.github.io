@@ -1115,9 +1115,11 @@ public class BrowserActivity extends Activity {
         t.sponsorId = id;
         WebView web = t.web;
         String document = t.mediaId;
+        int[] sponsorModes = SponsorSegments.modes(prefs);
+        double sponsorMinimum = SponsorSegments.minimum(prefs)/2.0;
         segmentWorker.execute(() -> {
             if (Thread.currentThread().isInterrupted() || !on("yt_ads_enabled", true) || !on("yt_sponsors",false) || generation != t.sponsorGeneration) return;
-            String ranges = SponsorSegments.fetch(id);
+            String ranges = SponsorSegments.fetch(id, sponsorModes, sponsorMinimum);
             runOnUiThread(() -> {
                 if (isDestroyed() || exiting || !tabs.contains(t) || web != t.web ||
                     generation != t.sponsorGeneration || !document.equals(t.mediaId) || !id.equals(eligibleVideo(t))) return;
@@ -3508,6 +3510,13 @@ public class BrowserActivity extends Activity {
     }
 
     void doAction(String a) {
+        if ("sponsorcategories".equals(a)) {
+            if (cur == null || cur.priv || inPip) { toast("Open a regular tab to configure SponsorBlock"); return; }
+            SponsorSegments.settings(this, prefs, () -> {
+                for (Tab tab : tabs) { tab.sponsorId=null; youtubeTools(tab); }
+            });
+            return;
+        }
         if ("bookmarkimport".equals(a) || "bookmarkexport".equals(a)) {
             if (cur == null || cur.priv) { toast("Open a regular tab to transfer bookmarks"); return; }
             if (pickingBookmarks || inPip) return;
