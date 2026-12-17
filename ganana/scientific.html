@@ -3,53 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Ganana · Scientific Calculator</title>
 <style>
-*{box-sizing:border-box} :root{color-scheme:dark;--quiet:#b4bbc8;--ink:#f6f5fb;--red:#ff677e;--line:#343742} body{margin:0;background:#14151a;color:var(--ink);font:15px system-ui,sans-serif}
-.wrap{margin:auto;max-width:452px;padding:12px 10px 22px}
-.device{border:1px solid #4c3c46;border-radius:26px;background:linear-gradient(153deg,#30232b,#1d1f29 46%);padding:14px;box-shadow:0 12px 35px #0007}
-.mast{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:12px}.mast h1{margin:0;font-size:clamp(16px,5vw,21px);letter-spacing:.015em}.brand{color:#ffa7b5;display:block;font-size:11px;font-weight:800;letter-spacing:.16em;margin-bottom:2px}.grade{color:#e4c3ce;font:700 10px ui-monospace,monospace;white-space:nowrap}
-.screen{background:#d4e1cf;color:#132923;border-radius:12px;padding:9px 10px 10px;border:3px solid #11141b;box-shadow:inset 0 3px 8px #19301525;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
-.readout{display:flex;justify-content:space-between;font-weight:bold;font-size:12px;gap:4px}.readout span:first-child{letter-spacing:.13em}.entry{display:block;width:100%;border:0;background:transparent;border-radius:4px;color:#22362c;text-align:right;font:inherit;font-size:18px;margin-top:5px;min-height:36px;padding:0 1px}.entry::placeholder{color:#3f5549}.result{display:block;text-align:right;min-height:48px;line-height:1.2;font-size:clamp(24px,8vw,38px);font-weight:700;overflow-wrap:anywhere;user-select:text}.result.error{font:700 15px/1.3 system-ui,sans-serif;color:#812b35}.notice{color:#cbd0da;min-height:20px;margin:5px 1px;font-size:12px}
-.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.keys + .keys{margin-top:8px} button{cursor:pointer;border:1px solid #494d5c;border-radius:9px;background:#313545;color:var(--ink);font:650 clamp(12px,3.7vw,16px) system-ui,sans-serif;min-height:48px;padding:2px;touch-action:manipulation;box-shadow:inset 0 1px 0 #ffffff18,0 2px 0 #101116}.main button{font-size:clamp(15px,4.7vw,23px);background:#454957;min-height:49px}.main button.small{font-size:clamp(11px,3.6vw,15px)} button:active{filter:brightness(1.2);transform:translateY(1px);box-shadow:none} button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ff9eb0;outline-offset:2px}.entry:focus-visible{outline-color:#3d6550;outline-offset:0}
-button.op,.main button.op{background:#492c3d;border-color:#6e485e;color:#ffd9e3} .main button.equals{background:#f45973;color:#210d16;border-color:#fd8498}.actions button{font-size:clamp(10px,3.5vw,14px);background:#222531}.actions button:first-child{color:#ffd0da}.foot{display:flex;justify-content:space-between;gap:8px;margin-top:11px;flex-wrap:wrap;color:var(--quiet);font-size:12px}
-details{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#1d2029;padding:10px 12px}summary{min-height:34px;display:list-item;cursor:pointer;font-weight:700;padding:5px 0} details p,details li{color:#d4d8e2;line-height:1.55;margin:7px 0} .try{min-height:42px;margin:3px 3px 4px 0;padding:3px 7px} ol{padding-left:22px} .history button{width:100%;overflow-wrap:anywhere;text-align:left;padding:7px}
-@media(max-width:345px){.wrap{padding:8px 5px 18px}.device{padding:10px}.keys{gap:4px}}
-@media(prefers-reduced-motion:reduce){button:active{transform:none}}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#11141e;--panel:#171b2a;--line:#42495e;--text:#f6f7fd;--muted:#bfc8dc;--quiet:#a8b3cc;--digits:#2c3348;--fn:#20283b;--accent:#ff788e;--op:#432c43;--op-ink:#ffe1e8;--screen:#cfe8dc;--lcd:#122d2a;--lcd-muted:#35544e;--error:#8d163e;--focus:#ffb6c2;--gap:6px;--keyheight:clamp(46px,7.1dvh,75px)}
+:root[data-theme="light"]{color-scheme:light;--bg:#edf0f7;--panel:#f8faff;--line:#adb6cc;--text:#15213b;--muted:#314263;--quiet:#516284;--digits:#fff;--fn:#e5eafa;--accent:#b32250;--op:#f4dfeb;--op-ink:#671238;--screen:#d4ece0;--lcd:#112e2a;--lcd-muted:#35544e;--focus:#97304f}
+html,body{min-height:100%;margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+.wrap{max-width:820px;margin:auto}
+.device{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(118px,1fr) auto auto auto auto;grid-template-areas:"mast" "display" "tools" "science" "main" "footer";gap:var(--gap);min-height:100vh;min-height:100dvh;background:var(--panel);padding:10px clamp(8px,2.7vw,24px);max-width:600px;margin:auto}
+.mast{grid-area:mast;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:2px 1px 4px}
+.brand{display:flex;align-items:center;gap:5px;flex-wrap:wrap;color:var(--accent);font-size:.67rem;font-weight:850;letter-spacing:.14em;text-transform:uppercase}.brand:before{content:"";width:7px;height:7px;background:var(--accent);border-radius:2px;transform:rotate(45deg);margin:0 2px}
+.mast h1{font-size:clamp(1.15rem,5.1vw,1.85rem);line-height:1.1;margin:2px 0 0;letter-spacing:-.022em}.mast-actions{display:flex;gap:5px;flex:none}
+.screen{grid-area:display;position:relative;min-width:0;background:var(--screen);color:var(--lcd);border:2px solid #52746d;border-radius:15px;padding:9px 12px 8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;display:grid;grid-template-rows:auto auto minmax(34px,1fr) auto;box-shadow:inset 0 2px 7px #061c2140}
+.readout{display:flex;justify-content:space-between;gap:6px;font:800 .69rem system-ui,sans-serif;letter-spacing:.12em;color:var(--lcd-muted)}
+.entry{width:100%;min-width:0;min-height:30px;background:transparent;border:0;border-radius:4px;color:var(--lcd);font:inherit;font-size:clamp(.93rem,4.8vw,1.25rem);text-align:right;padding:2px 0}
+.entry::placeholder{color:var(--lcd-muted)}.result{overflow-wrap:anywhere;align-self:end;max-width:100%;min-width:0;color:var(--lcd);text-align:right;font-size:clamp(1.35rem,8.1vw,3.25rem);font-weight:700;line-height:1.06;letter-spacing:-.045em;user-select:text}
+.result.long{font-size:clamp(1.15rem,5.4vw,2.4rem)}.result.error{color:var(--error);font:bold 14px/1.2 system-ui,sans-serif;letter-spacing:0}
+.notice{font:600 .71rem/1.25 system-ui,sans-serif;color:var(--lcd-muted);min-width:0;overflow-wrap:anywhere;margin-top:4px}
+.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--gap);min-width:0}
+.actions{grid-area:tools}.science{grid-area:science}.main{grid-area:main}.foot{grid-area:footer}
+.keys button,.quiet,.sheet button{background:var(--fn);border:1px solid var(--line);border-radius:10px;min-height:44px;min-width:0;padding:2px;font-weight:750;font-size:clamp(.72rem,3.85vw,1rem);box-shadow:inset 0 1px 0 #ffffff12}
+.keys button:disabled,.quiet:disabled{opacity:.55;cursor:default}.keys button:active,.quiet:active,.sheet button:active{transform:translateY(1px);filter:brightness(1.15)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}.entry:focus-visible{outline-color:var(--lcd-muted)}
+.keys .op{background:var(--op);color:var(--op-ink)}.main button{min-height:46px;min-height:var(--keyheight);background:var(--digits);font-size:clamp(1.08rem,5.3vw,1.8rem)}.main .small{font-size:clamp(.75rem,3.65vw,1.1rem)}
+.main .equals{background:var(--accent);color:#27101c;border-color:transparent}.main .equals small{display:block;font-size:.58em;font-weight:850;letter-spacing:.05em;margin-top:-1px}
+:root[data-theme="light"] .main .equals{color:white}
+.actions button[aria-pressed="true"],.quiet[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
+.quiet{padding:3px 8px;font-size:.72rem;color:var(--muted)}
+.foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 6px}.foot .quiet{flex:1}.foot span{font:.6rem system-ui,sans-serif;letter-spacing:.09em;color:var(--quiet)}
+[hidden]{display:none!important}.device.basic{grid-template-rows:auto minmax(118px,1fr) auto 0fr auto auto}
+.sheet{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:18px;width:min(calc(100% - 20px),520px);max-width:100%;max-height:calc(100vh - 24px);padding:14px;box-shadow:0 20px 60px #0007;overflow:auto}
+.sheet::backdrop{background:#080a14ba}.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.sheet h2{font-size:1.16rem;margin:6px 0}.sheet p,.sheet li{color:var(--muted);line-height:1.55;font-size:.9rem}.sheet strong{color:var(--text)}.sheet .try{padding:4px 8px;margin:0 3px 4px 0}.history{padding:0;list-style:none}.history button{width:100%;overflow-wrap:anywhere;text-align:left;padding:7px 9px;margin-bottom:4px}.history button span{display:block}.history button strong{font-family:ui-monospace,monospace}.sheet button:disabled{opacity:.55;cursor:default}
+@media (max-width:350px){:root{--gap:4px}.device{padding:7px 6px}.mast h1{font-size:1.08rem}.quiet{padding-inline:5px}.screen{padding-inline:8px}}
+@media (min-width:625px) and (orientation:landscape){.device,.device.basic{max-width: none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(114px,1fr) auto auto;grid-template-areas:"mast mast" "display main" "science main" "tools footer";column-gap:12px}.device.basic{grid-template-rows:auto minmax(114px,1fr) 0fr auto}.main{grid-auto-rows:minmax(46px,1fr)}.main button{min-height:46px}.screen{min-height:114px}.mast h1{font-size:1.25rem}.result{font-size:clamp(1.25rem,5vw,2.6rem)}}
+@media (min-width:1050px) and (min-height:620px){.device{min-height: min(900px,100dvh);border:1px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 16px 55px #0005}.wrap{padding:10px}}
+@media(prefers-reduced-motion:reduce){button:active{transform:none!important}}
 </style>
 </head>
-<body><main class="wrap">
-<section class="device" aria-labelledby="title">
-<header class="mast"><div><span class="brand">GANANA · गणना</span><h1 id="title">Scientific Calculator</h1></div><span class="grade">SC−01</span></header>
-<div class="screen"><div class="readout"><span id="indicators">DEG</span><span>REAL</span></div>
-<input class="entry" id="entry" aria-label="Expression" placeholder="0" inputmode="none" maxlength="240" autocomplete="off" autocapitalize="off" spellcheck="false">
-<output class="result" id="result" aria-live="polite" for="entry">0</output></div>
-<div class="notice" id="notice" role="status">Angles in degrees</div>
-<div class="keys actions" id="actions"></div><div class="keys" id="science"></div><div class="keys main" id="mainKeys"></div>
-<div class="foot"><span>REAL NUMBER MODE</span><span>OFFLINE · गणना</span></div>
+<body>
+<main class="wrap"><section class="device" id="device" aria-labelledby="title">
+<header class="mast">
+  <div><div class="brand">GANANA <span lang="ne">गणना</span></div><h1 id="title">Scientific Calculator</h1></div>
+  <div class="mast-actions"><button type="button" class="quiet" id="keyset" aria-pressed="true">SCI</button><button type="button" class="quiet" id="openHelp" aria-label="Help and examples">Help</button></div>
+</header>
+<div class="screen">
+  <div class="readout"><span id="indicators">DEG</span><span id="formatLabel">DEC · REAL</span></div>
+  <input class="entry" id="entry" aria-label="Expression" placeholder="0" inputmode="none" maxlength="240" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <output class="result" id="result" aria-live="polite" for="entry">0</output>
+  <div class="notice" id="notice" role="status">Angles in degrees</div>
+</div>
+<div class="keys actions" id="actions" role="group" aria-label="Angle, functions and memory"></div>
+<div class="keys science" id="science" role="group" aria-label="Scientific keys"></div>
+<div class="keys main" id="mainKeys" role="group" aria-label="Number and operation keys"></div>
+<div class="foot">
+  <button class="quiet" type="button" id="openHistory" aria-label="Calculation history">History</button>
+  <button class="quiet" type="button" id="formatButton" aria-label="Change result notation">DEC</button>
+  <button class="quiet" type="button" id="copyButton" aria-label="Copy current result">Copy</button>
+  <button class="quiet" type="button" id="themeButton" aria-label="Switch colour theme">Light</button>
+  <span>SC‑02 · OFFLINE</span>
+</div>
 </section>
-<details id="history"><summary>Calculation history · इतिहास</summary><p id="historyEmpty">No calculations yet.</p><ol class="history" id="historyList"></ol><button type="button" class="try" id="clearHistory">Clear history</button></details>
-<details><summary>How to use it · प्रयोग विधि</summary>
-<button type="button" class="try" data-example="sin(30)+sqrt(81)">Try sin(30) + √81</button>
-<button type="button" class="try" data-example="250×12%">Try 12% of 250</button>
-<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) = 0.5. In RAD, sin(π ÷ 6) = 0.5. The inverse functions give an angle in the selected unit.</p>
-<p><strong>Powers and roots:</strong> xʸ raises a number to a power. √x is the nonnegative square root; ∛x also accepts negatives. To calculate the fifth root of 32, enter 32^(1÷5). Powers group to the right; −2² means −(2²).</p>
-<p><strong>Logs and factorials:</strong> log is base 10; ln is base e. Both require positive input. x! multiplies whole numbers from 1 through x, with 0! = 1. |x| gives absolute value.</p>
-<p><strong>Percent:</strong> 12% means 12 ÷ 100. For a 12% increase use 250 × (1 + 12%), not 250 + 12%.</p>
-<p><strong>EXP and Ans:</strong> EXP enters scientific notation: 1.2 EXP 6 means 1.2 × 10⁶. Ans recalls the last successful answer. Use an integer exponent after EXP. The e key inserts Euler's constant.</p>
-<p><strong>Memory:</strong> M+ adds the current result to memory; MR inserts the memory value; MC clears it. History is kept on this device when storage is available. It can be cleared here; no sign-in or network is needed.</p>
-<p><strong>Limits:</strong> Approximate floating-point results, shown with up to 15 significant digits. Not a symbolic or arbitrary-precision calculator. Implicit multiplication and division have equal precedence and read left to right; add parentheses for clarity.</p>
-<p><strong>Keyboard:</strong> Type or paste numbers (including ०–९), operators and functions. Enter calculates; Escape clears. On a phone, use the built-in keypad.</p>
-</details>
-</main>
+<dialog class="sheet" id="history" aria-labelledby="historyTitle">
+<div class="sheet-head"><h2 id="historyTitle">Calculation history · इतिहास</h2><button type="button" class="try" data-close="history">Close</button></div>
+<p id="historyEmpty">No calculations yet.</p><ol class="history" id="historyList"></ol>
+<button type="button" class="try" id="clearHistory">Clear history</button>
+</dialog>
+<dialog class="sheet" id="help" aria-labelledby="helpTitle">
+<div class="sheet-head"><h2 id="helpTitle">Keys and examples · प्रयोग विधि</h2><button type="button" class="try" data-close="help">Close</button></div>
+<button type="button" class="try" data-example="sin(30)+sqrt(81)">sin(30) + √81</button>
+<button type="button" class="try" data-example="250×12%">12% of 250</button>
+<button type="button" class="try" data-example="ncr(10,3)">10 choose 3</button>
+<p><strong>SCI / BASIC:</strong> Show or hide the extra scientific keys. Tap <strong>2nd</strong> to switch among Standard, Advanced and Combinations. Type or paste expressions with English or Nepali digits. On a hardware keyboard, Enter calculates and Escape clears.</p>
+<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) = 0.5; in RAD, sin(π ÷ 6) = 0.5. Inverse trig returns the selected angle unit. Hyperbolic functions do not use angle mode.</p>
+<p><strong>Powers and roots:</strong> xʸ raises to a power. √x is the nonnegative square root and ∛x accepts negative numbers. For the fifth root of 32, use 32^(1÷5). Powers group to the right; −2² means −(2²).</p>
+<p><strong>Logs and factorials:</strong> log is base 10; ln is base e. Both need positive input. x! multiplies whole numbers from 1 through x, with 0! = 1. |x| gives absolute value.</p>
+<p><strong>nCr / nPr:</strong> Choose or arrange r items from n distinct items without replacement. nPr = n! ÷ (n−r)!; nCr = nPr ÷ r!. For example, nCr(10,3) = 120 and nPr(10,3) = 720. Inputs must be whole numbers with 0 ≤ r ≤ n ≤ 170.</p>
+<p><strong>Remainder:</strong> rem(17,5) = 2. The result follows the sign of the first number; rem(−17,5) = −2. The divisor cannot be zero.</p>
+<p><strong>Percent:</strong> 12% means 0.12. For a 12% increase enter 250 × (1 + 12%), not 250 + 12%. EXP enters a power of ten: 1.2 EXP 6 means 1.2 × 10⁶.</p>
+<p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. The copy button copies the displayed result. Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
+<p><strong>Limits:</strong> This is a real-number floating-point calculator, not a symbolic solver. Displayed answers are approximate, with up to 15 significant digits. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
+</dialog></main>
 <script>
 'use strict';
 function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
   const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
-  const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%()\-]/gy;
+  const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%(),\-]/gy;
   const t=[]; let pos=0;
   while(pos<s.length){
     lex.lastIndex=pos; const m=lex.exec(s);
@@ -80,14 +122,33 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   const funcs={
     sin:x=>trig('sin',x),cos:x=>trig('cos',x),tan:x=>trig('tan',x),
     asin:x=>fromRad(Math.asin(x)),acos:x=>fromRad(Math.acos(x)),atan:x=>fromRad(Math.atan(x)),
-    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,
+    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,
+    inv:x=>{if(x===0)throw Error('Cannot divide by zero.');return 1/x;},
     ln:x=>{if(x<=0)throw Error('ln requires a number greater than zero.');return Math.log(x);},
     log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
+  };
+  function combos(n,r,ordered){
+    if(!Number.isInteger(n)||!Number.isInteger(r)||n<0||r<0||r>n||n>170)
+      throw Error('Use whole numbers with 0 ≤ r ≤ n ≤ 170.');
+    if(!ordered)r=Math.min(r,n-r);
+    let v=1;
+    for(let j=1;j<=r;j++)v*=ordered?n-j+1:(n-j+1)/j;
+    return Math.round(v);
+  }
+  const binary={
+    ncr:(n,r)=>combos(n,r,false),npr:(n,r)=>combos(n,r,true),
+    rem:(x,y)=>{if(y===0)throw Error('Remainder needs a nonzero divisor.');return x%y;}
   };
   function primary(){
     if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
     const a=t[i++]; if(a && num.test(a)) return check(Number(a));
     if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
+    if(a && Object.prototype.hasOwnProperty.call(binary,a)){
+      if(!take('('))throw Error('Use parentheses after '+a+'.');
+      const x=sum();if(!take(','))throw Error('Separate the two arguments with a comma.');
+      const y=sum();if(!take(')'))throw Error('Close the parenthesis.');
+      return check(binary[a](x,y));
+    }
     if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
       if(!take('(')) throw Error('Use parentheses after '+a+'.');
       const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
@@ -121,7 +182,14 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
   return v===0?0:v;
 }
-const format=x=>String(Number(x.toPrecision(15)));
+function format(x,notation='DEC'){
+  if(notation==='DEC')return String(Number(x.toPrecision(15)));
+  if(x===0)return '0e+0';
+  const parts=x.toExponential(14).split('e'), power=Number(parts[1]);
+  const exponent=notation==='ENG'?Math.floor(power/3)*3:power;
+  const coeff=Number((Number(parts[0])*10**(power-exponent)).toPrecision(15));
+  return coeff+'e'+(exponent>=0?'+':'')+exponent;
+}
 if(typeof module!=='undefined')module.exports={calculate,format};
 
 </script>
@@ -129,93 +197,166 @@ if(typeof module!=='undefined')module.exports={calculate,format};
 'use strict';
 const $=x=>document.getElementById(x);
 const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientific.v1';
-let state={mode:'DEG',ans:0,mem:0,history:[]};
+const modes=['DEG','RAD'], notations=['DEC','SCI','ENG'];
+let state={mode:'DEG',ans:0,mem:0,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
 try {
   const s=JSON.parse(localStorage.getItem(key));
-  if(s && ['DEG','RAD'].includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
-    state={mode:s.mode,ans:s.ans,mem:s.mem,history:s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&['DEG','RAD'].includes(h.mode)).slice(0,20)};
+  if(s && modes.includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
+    state.mode=s.mode; state.ans=s.ans;state.mem=s.mem;
+    state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&modes.includes(h.mode)).slice(0,30);
+    if(typeof s.draft==='string'&&s.draft.length<=240){state.draft=s.draft;state.done=s.done===true&&s.draft.length>0;}
+    if(s.theme==='light')state.theme='light';
+    if(notations.includes(s.notation))state.notation=s.notation;
+    if(typeof s.keyset==='boolean')state.keyset=s.keyset;
+    if([0,1,2].includes(s.bank))state.bank=s.bank;
   }
 }catch(e){}
-let after=false;
-function save(){try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}}
+const short=matchMedia('(max-height: 665px) and (orientation: portrait)');
+let after=state.done, displayed=state.done?state.ans:null, bad=false;
+entry.value=state.draft; entry.setSelectionRange(entry.value.length,entry.value.length);
+function save(){
+  state.draft=entry.value;state.done=after;
+  try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}
+}
 function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
-function flags(){$('indicators').textContent=state.mode+(state.mem!==0?' · M':'');$('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');}
-function setResult(v,err=false){out.textContent=v;out.classList.toggle('error',err);}
-function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;setResult('0');}
-function history(){
+function flags(){
+  $('indicators').textContent=state.mode+(state.mem!==0?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
+  $('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');
+  $('formatLabel').textContent=state.notation+' · REAL';$('formatButton').textContent=state.notation;
+  $('formatButton').setAttribute('aria-label','Result notation '+state.notation+'. Change notation');
+}
+function write(text,err=false){
+  out.textContent=text;out.classList.toggle('error',err);
+  out.classList.toggle('long',!err&&text.length>13);
+  bad=err;$('copyButton').disabled=err||displayed===null;
+}
+function result(v){displayed=v;write(format(v,state.notation));}
+function clearResult(){displayed=null;write('0');}
+function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;clearResult();}
+function hist(){
   const list=$('historyList');list.textContent='';$('historyEmpty').hidden=state.history.length>0;$('clearHistory').disabled=state.history.length===0;
   for(const h of state.history){
-    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=h.expr+' = '+format(h.value)+' · '+h.mode;
-    b.addEventListener('click',()=>{state.mode=h.mode;loadExpr(h.expr);flags();save();status('Expression recalled; Ans and memory use their current values.');});
+    const li=document.createElement('li'),b=document.createElement('button'),expr=document.createElement('span'),answer=document.createElement('strong');
+    b.type='button';expr.textContent=h.expr+' · '+h.mode;answer.textContent='= '+format(h.value,state.notation);
+    b.append(expr,answer);
+    b.addEventListener('click',()=>{state.mode=h.mode;loadExpr(h.expr);flags();save();closeSheet('history');status('Expression recalled. Ans and memory use their current values.');});
     li.append(b);list.append(li);
   }
 }
 function run(mem){
   const expr=entry.value.trim();
   try{
-    const v=mem && (after || !expr)?state.ans:calculate(expr,state);
+    const v=(after || (mem&&!expr))?state.ans:calculate(expr,state);
     if(mem){
       const updated=state.mem+v;
       if(!Number.isFinite(updated))throw Error('Memory total is outside the supported range.');
-      state.mem=updated;status('Added to memory: '+format(state.mem));
+      state.mem=updated;status('Memory: '+format(state.mem,state.notation));
     }else{
       const previous=state.history[0];
       if(!previous||previous.expr!==expr||previous.value!==v||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
-      state.history=state.history.slice(0,20);state.ans=v;after=true;status();history();
+      state.history=state.history.slice(0,30);state.ans=v;after=true;status();hist();
     }
-    setResult(format(v));flags();save();
-  } catch(e){setResult(e.message,true);after=false;}
+    result(v);flags();save();
+  }catch(e){displayed=null;write(e.message,true);after=false;save();}
 }
 function press(k){
-  if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;setResult('0');flags();status();save();return;}
-  if(k==='clear'){loadExpr('');status();return;}
+  if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;clearResult();flags();status();save();return;}
+  if(k==='clear'){loadExpr('');status();save();return;}
   if(k==='equals'||k==='mplus'){run(k==='mplus');return;}
   if(k==='mc'){state.mem=0;flags();save();status('Memory cleared');return;}
   if(k==='shift'){
-    const on=$('shift').getAttribute('aria-pressed')==='true';
-    $('shift').setAttribute('aria-pressed',String(!on));
-    $('shift').textContent=on?'2nd':'2nd ON';
-    renderScience(!on);return;
+    state.bank=(state.bank+1)%3;renderScience();flags();save();status(['Standard functions','Advanced functions','Combinations and remainders'][state.bank]);return;
   }
-  if(after && k!=='del'){loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');}
+  if(after && k==='E'){
+    const mantissa=format(state.ans);
+    if(mantissa.includes('e')){status('Enter a plain mantissa before EXP.');return;}
+    loadExpr(mantissa);
+  }else if(after && k!=='del')loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');
   after=false;
-  let start=entry.selectionStart, end=entry.selectionEnd;
-  // A phone keypad tap should not summon the software keyboard.
+  let start=entry.selectionStart,end=entry.selectionEnd;
   if(k==='del'){if(start===end)start=Math.max(0,start-1);k='';}
   if(entry.value.length-(end-start)+k.length>240){status('Expression is too long.');return;}
   entry.setRangeText(k,start,end,'end');
-  if(out.classList.contains('error'))setResult('0');
-  status();
+  if(bad)clearResult();
+  status();save();
 }
 const make=(parent,defs)=>{
   const p=$(parent);p.textContent='';
   for(const [label,k,name,cls] of defs){
     const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.key=k;
     if(name)b.setAttribute('aria-label',name);if(cls)b.className=cls;
-    if(k==='angle'||k==='shift')b.id=k;if(k==='shift'){b.setAttribute('aria-label','Second functions');b.setAttribute('aria-pressed','false');}
+    if(k==='angle'||k==='shift')b.id=k;
+    if(k==='equals'){const hint=document.createElement('small');hint.textContent='EXE';b.append(hint);}
     b.addEventListener('mousedown',e=>{if(document.activeElement===entry)e.preventDefault();});
     b.addEventListener('click',()=>press(k));p.append(b);
   }
 };
-function renderScience(s){make('science',[
-  ...(s?[['sin⁻¹','asin(','Inverse sine'],['cos⁻¹','acos(','Inverse cosine'],['tan⁻¹','atan(','Inverse tangent'],['∛','cbrt(','Cube root'],['|x|','abs(','Absolute value']]:
-  [['sin','sin(','Sine'],['cos','cos(','Cosine'],['tan','tan(','Tangent'],['√','sqrt(','Square root'],['x²','^2','Power of two']]),
-  ['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial'],['EXP','E','Scientific notation exponent'],
-  ['π','π','Pi'],['e','ℯ','Euler’s number'],['(', '(','Open parenthesis'],[')',')','Close parenthesis'],['%','%','Percent']
-]);}
+function renderScience(){
+  const d=[[
+    ['sin','sin(','Sine'],['cos','cos(','Cosine'],['tan','tan(','Tangent'],['√','sqrt(','Square root'],['x²','^2','Square'],
+    ['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial'],['EXP','E','Scientific notation exponent']
+  ],[
+    ['sin⁻¹','asin(','Inverse sine'],['cos⁻¹','acos(','Inverse cosine'],['tan⁻¹','atan(','Inverse tangent'],['∛','cbrt(','Cube root'],['|x|','abs(','Absolute value'],
+    ['sinh','sinh(','Hyperbolic sine'],['cosh','cosh(','Hyperbolic cosine'],['tanh','tanh(','Hyperbolic tangent'],['eˣ','exp(','Exponential function'],['1/x','inv(','Reciprocal']
+  ],[
+    ['nCr','ncr(','Combinations'],['nPr','npr(','Permutations'],['rem','rem(','Remainder'],[',',',','Separate function arguments'],['EXP','E','Scientific notation exponent'],
+    ['√','sqrt(','Square root'],['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial']
+  ]];
+  make('science',d[state.bank].concat([['π','π','Pi'],['e','ℯ','Euler’s number'],['(', '(','Open parenthesis'],[')',')','Close parenthesis'],['%','%','Percent']]));
+  const sh=$('shift');
+  sh.textContent=['2nd','ADV','COMB'][state.bank];
+  sh.setAttribute('aria-pressed',String(state.bank!==0));
+  sh.setAttribute('aria-label',['Standard','Advanced','Combinations'][state.bank]+' functions. Next function bank');
+}
+function applyKeyset(){
+  const enabled=state.keyset===null?!short.matches:state.keyset;
+  $('science').hidden=!enabled;$('device').classList.toggle('basic',!enabled);
+  $('keyset').textContent=enabled?'SCI':'BASIC';$('keyset').setAttribute('aria-pressed',String(enabled));
+  $('keyset').setAttribute('aria-label',enabled?'Scientific keys visible. Switch to basic keypad':'Basic keypad. Show scientific keys');
+  $('shift').disabled=!enabled;
+}
+function theme(){
+  document.documentElement.dataset.theme=state.theme;
+  $('themeButton').textContent=state.theme==='dark'?'Light':'Dark';
+  $('themeButton').setAttribute('aria-label','Switch to '+(state.theme==='dark'?'light':'dark')+' theme');
+}
+function openSheet(id){const el=$(id);if(typeof el.showModal==='function')el.showModal();else el.setAttribute('open','');}
+function closeSheet(id){const el=$(id);if(typeof el.close==='function')el.close();else el.removeAttribute('open');}
+async function copy(){
+  if(bad||displayed===null)return;
+  const value=out.textContent;
+  try{if(navigator.clipboard){await navigator.clipboard.writeText(value);status('Result copied');return;}}catch(e){}
+  if(document.execCommand){
+    const field=document.createElement('textarea');field.value=value;field.setAttribute('readonly','');
+    field.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.append(field);field.select();
+    let ok=false;try{ok=document.execCommand('copy');}catch(e){}field.remove();$('copyButton').focus();
+    if(ok){status('Result copied');return;}
+  }
+  status('Select and hold the result to copy.');
+}
 make('actions',[['DEG','angle'],['2nd','shift'],['MC','mc','Clear memory'],['MR','Mem','Recall memory'],['M+','mplus','Add current value to memory']]);
-renderScience(false);
+renderScience();
 make('mainKeys',[['7','7'],['8','8'],['9','9'],['÷','÷','Divide','op'],['DEL','del','Delete','op small'],
 ['4','4'],['5','5'],['6','6'],['×','×','Multiply','op'],['AC','clear','Clear expression','op small'],
 ['1','1'],['2','2'],['3','3'],['−','−','Minus','op'],['Ans','Ans','Last answer','small'],
 ['0','0'],['.','.','Decimal point'],['00','00'],['+','+','Plus','op'],['=','equals','Calculate','equals']]);
 document.addEventListener('keydown',e=>{
+  if($('help').open||$('history').open)return;
   if(e.key==='Enter'&&(e.target===entry||e.target===document.body)){e.preventDefault();press('equals');}
   else if(e.key==='Escape'){e.preventDefault();press('clear');}
 });
-entry.addEventListener('input',()=>{after=false;if(out.classList.contains('error'))setResult('0');});
-document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);window.scrollTo(0,0);}));
-$('clearHistory').addEventListener('click',()=>{state.history=[];save();history();status('History cleared');});
-flags();history();status();
+entry.addEventListener('input',()=>{after=false;if(bad)clearResult();save();});
+document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);closeSheet('help');}));
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeSheet(b.dataset.close)));
+$('clearHistory').addEventListener('click',()=>{state.history=[];save();hist();status('History cleared');});
+$('openHistory').addEventListener('click',()=>openSheet('history'));
+$('openHelp').addEventListener('click',()=>openSheet('help'));
+$('keyset').addEventListener('click',()=>{state.keyset=$('science').hidden;applyKeyset();save();});
+if(short.addEventListener)short.addEventListener('change',applyKeyset);else short.addListener(applyKeyset);
+$('themeButton').addEventListener('click',()=>{state.theme=state.theme==='dark'?'light':'dark';theme();save();});
+$('formatButton').addEventListener('click',()=>{state.notation=notations[(notations.indexOf(state.notation)+1)%notations.length];flags();if(displayed!==null&&!bad)result(displayed);hist();save();});
+$('copyButton').addEventListener('click',copy);
+applyKeyset();theme();flags();hist();status();
+if(after)result(state.ans);else clearResult();
 </script>
 </body></html>
