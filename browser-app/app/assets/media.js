@@ -399,33 +399,76 @@
     var matches = (window.location.search || '').match(/[?&]v=[^&]*/g);
     return matches && matches.length === 1 ? matches[0].slice(3) : '';
   }
+  var sponsorLayer=null, sponsorTrack=null, sponsorRenderKey='';
+  var sponsorColors=['#22d363','#28e6ed','#8098ff','#ec65f7','#f1d347','#ffab4f','#55addb','#ff5895','#ac78fa'];
+  function clearSponsorTrack() {
+    if (sponsorLayer && sponsorLayer.parentNode) sponsorLayer.parentNode.removeChild(sponsorLayer);
+    sponsorLayer=null; sponsorTrack=null; sponsorRenderKey='';
+  }
+  function paintSponsorTrack(m) {
+    if (!isFinite(m.duration) || m.duration<=0 || sponsorId!==watchId() || !markers.length ||
+        m.closest(adSelector) || m.closest('.ad-showing, .ad-interrupting')) { clearSponsorTrack(); return; }
+    var track=document.querySelector('.ytp-progress-bar-container .ytp-progress-bar, .ytm-progress-bar, ytm-progress-bar .progress-bar-line');
+    // Never change the player's layout or cover controls. Unsupported player layouts have no overlay.
+    if (!track || !track.getBoundingClientRect().width || window.getComputedStyle(track).position==='static') {
+      clearSponsorTrack(); return;
+    }
+    var stamp=sponsorId+'/'+m.duration;
+    if (track===sponsorTrack && sponsorLayer && sponsorLayer.parentNode===track && stamp===sponsorRenderKey) return;
+    clearSponsorTrack();
+    var layer=document.createElement('span');
+    layer.setAttribute('aria-hidden','true');
+    layer.style.cssText='position:absolute;left:0;right:0;top:0;height:4px;pointer-events:none;z-index:4;';
+    markers.forEach(function(r){
+      if (Math.abs(r.duration-m.duration)>2 || r.start>m.duration || r.end>m.duration+.25) return;
+      var mark=document.createElement('span');
+      mark.style.cssText='position:absolute;top:0;height:100%;min-width:2px;pointer-events:none;background:'+sponsorColors[r.category]+';';
+      mark.style.left=(100*r.start/m.duration)+'%';
+      mark.style.width=(100*(r.end-r.start)/m.duration)+'%';
+      layer.appendChild(mark);
+    });
+    if (!layer.firstChild) return;
+    track.appendChild(layer); sponsorLayer=layer; sponsorTrack=track; sponsorRenderKey=stamp;
+  }
   function sponsors(id, ranges) {
     markers = [];
     replay=null;
     sponsorId = '';
-    if (!id || id !== watchId()) return;
+    clearSponsorTrack();
+    if (!id || id !== watchId() || !Array.isArray(ranges)) return;
     sponsorId = id;
-    ranges.forEach(function (r) {
-      if (r.length !== 3 || !r.every(function(n){return typeof n === 'number' && isFinite(n);})) return;
-      if (r[0] >= 0 && r[1]-r[0] >= 1 && r[1]-r[0] <= 600 && r[1] <= r[2]+1 && r[1]-r[0] < .8*r[2])
-        markers.push({start:r[0],end:r[1],duration:r[2],done:false});
+    ranges.slice(0,60).forEach(function (r) {
+      if (!Array.isArray(r) || r.length!==5 ||
+          !r.slice(0,4).every(function(n){return typeof n==='number' && isFinite(n);}) ||
+          typeof r[4]!=='boolean' || r[3]%1!==0 || r[3]<0 || r[3]>=sponsorColors.length) return;
+      var point=r[3]===7, len=r[1]-r[0];
+      if (r[0]>=0 && r[2]>0 && r[2]<=86400 && r[1]<=r[2]+1 &&
+          (point ? len===0 : len>=.5 && len<=600 && len<.8*r[2]))
+        markers.push({start:r[0],end:r[1],duration:r[2],category:r[3],auto:!point && r[4],done:false});
     });
     markers.sort(function (a,b) {return a.start-b.start;});
+    var m=best();
+    if (m && mainPlayer(m)) paintSponsorTrack(m);
   }
   function skipSponsor(event) {
-    if (!markers.length || sponsorId !== watchId()) return;
+    if (!markers.length || sponsorId !== watchId()) { clearSponsorTrack(); return; }
     var m = event.target;
-    if (!mainPlayer(m) || !active(m) || m.seeking || m.error || !isFinite(m.duration) || !(m.duration > 0) ||
-        m.closest(adSelector) || m.closest('.ad-showing, .ad-interrupting') || m !== best()) return;
+    if (!mainPlayer(m) || m !== best()) return;
+    paintSponsorTrack(m);
+    if (!active(m) || m.seeking || m.error || !isFinite(m.duration) || !(m.duration > 0) ||
+        m.closest(adSelector) || m.closest('.ad-showing, .ad-interrupting')) return;
     var t = m.currentTime;
     for (var i=0;i<markers.length;i++) {
       var r = markers[i];
-      if (r.done || Math.abs(r.duration-m.duration)>2 || t<r.start || t>=r.end ||
+      if (!r.auto || r.done || Math.abs(r.duration-m.duration)>2 || t<r.start || t>=r.end ||
           t-r.start>2*Math.max(1,m.playbackRate) || r.end>m.duration) continue;
-      var end = r.end, j=i+1;
-      while (j<markers.length && markers[j].start<=end && markers[j].duration===r.duration &&
-             markers[j].end<=m.duration && !markers[j].done && markers[j].end-r.start<.8*m.duration) {
-        end=Math.max(end,markers[j++].end);
+      var end = r.end, joined=[r];
+      for (var j=i+1;j<markers.length && markers[j].start<=end;j++) {
+        var next=markers[j];
+        if (next.auto && !next.done && next.duration===r.duration && next.end<=m.duration &&
+            next.end-r.start<.8*m.duration && next.end-r.start<=600) {
+          end=Math.max(end,next.end); joined.push(next);
+        }
       }
       var seekable=m.seekable, ok=false;
       if (seekable) for (var k=0;k<seekable.length;k++)
@@ -434,7 +477,7 @@
       try {
         m.currentTime=end;
         replay={id:sponsorId,m:m,start:r.start};
-        for (var n=i;n<j;n++) markers[n].done=true;
+        joined.forEach(function(part){part.done=true;});
       } catch (unavailable) { /* Playback continues without a skip. */ }
       return;
     }

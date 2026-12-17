@@ -61,23 +61,35 @@ final class UserAddons implements WebExtensionController.PromptDelegate {
         if (active()) Toast.makeText(activity, line, Toast.LENGTH_LONG).show();
     }
 
-    void show(Runnable styles) {
+    void show(Runnable styles, java.util.function.Consumer<String> open) {
         if (installing) { tell("Finish the current add-on installation first."); return; }
         boolean enabled = optedIn();
         ArrayList<String> actions = new ArrayList<>(Arrays.asList("Manage CSS site styles", "Manage installed Firefox add-ons",
                 enabled ? "Disable experimental installs" : "Enable experimental installs"));
+        actions.add("Browse official ad and video add-ons");
         if (enabled) actions.add("Install signed Firefox add-on");
         new AlertDialog.Builder(activity).setTitle("Site styles and add-ons")
                 .setItems(actions.toArray(new String[0]), (d, i) -> {
                     if (i == 0) styles.run();
                     else if (i == 1) list();
-                    else if (i == 3 && optedIn()) choosePackage();
-                    else if (i == 2 && enabled) { setOptIn(false); show(styles); }
+                    else if (i == 3) recommended(open);
+                    else if (i == 4 && optedIn()) choosePackage();
+                    else if (i == 2 && enabled) { setOptIn(false); show(styles, open); }
                     else if (i == 2) new AlertDialog.Builder(activity).setTitle("Enable experimental add-on installs?")
                             .setMessage("Add-ons can read or change pages according to the permissions you grant. Not all Firefox add-ons work in this preview. Turning installs off later does not disable installed add-ons; you can manage them separately.")
                             .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Enable", (x, y) -> { setOptIn(true); show(styles); }).show();
+                            .setPositiveButton("Enable", (x, y) -> { setOptIn(true); show(styles, open); }).show();
                 }).setNegativeButton("Close", null).show();
+    }
+
+    private void recommended(java.util.function.Consumer<String> open) {
+        String[] labels={"uBlock Origin · ad and tracker filtering",
+                "DeArrow · YouTube titles and thumbnails",
+                "SponsorBlock · official alternative to built-in skipping"};
+        String[] paths={"ublock-origin","dearrow","sponsorblock"};
+        new AlertDialog.Builder(activity).setTitle("Official Mozilla Add-ons listings")
+                .setItems(labels, (d,i) -> open.accept("https://addons.mozilla.org/en-US/android/addon/"+paths[i]+"/"))
+                .setNegativeButton("Close", null).show();
     }
 
     private void choosePackage() {
