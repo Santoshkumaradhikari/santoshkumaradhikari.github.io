@@ -1329,17 +1329,20 @@ public class BrowserActivity extends Activity {
     /** Only the current playing video is eligible for automatic PiP. */
     boolean nativeOpen, openingCast;
     boolean pipWanted() {
-        if (nativeOpen || openingCast) return false;
-        if (Build.VERSION.SDK_INT < 24 || !on("pip", true)) return false;
-        if (cur != null && cur.priv && !on("private_pip", false)) return false;
-        if (fileOwner != null || exiting || isFinishing()) return false;
+        if (Build.VERSION.SDK_INT < 24 || !pipAllowed()) return false;
         return getPackageManager().hasSystemFeature("android.software.picture_in_picture")
                 && MediaPolicy.autoPip(cur != null && !cur.home, cur == mediaTab,
                         pipPlayback.eligible(cur, mediaPlaying, android.os.SystemClock.elapsedRealtime()), mediaVideo);
     }
 
+    private boolean pickingBookmarks;
+    private boolean pipAllowed() {
+        return MediaPolicy.pipAllowed(on("pip", true), cur != null && cur.priv, on("private_pip", false),
+                nativeOpen || openingCast || pickingBookmarks || fileOwner != null || exiting || isFinishing() || isDestroyed());
+    }
+
     boolean enterPip() {
-        if (Build.VERSION.SDK_INT < 24) return false;
+        if (Build.VERSION.SDK_INT < 24 || !pipAllowed()) return false;
         try {
             preparePip();
             if (Build.VERSION.SDK_INT >= 26) {
@@ -2708,6 +2711,25 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == BookmarkTransfer.IMPORT || req == BookmarkTransfer.EXPORT) {
+            pickingBookmarks = false;
+            updatePip();
+            BookmarkTransfer.finish(this, req, res, data, new BookmarkTransfer.Shelf() {
+                public org.json.JSONArray read() throws Exception {
+                    return new org.json.JSONArray(Store.rows(Store.load(BrowserActivity.this, "bookmarks.txt")));
+                }
+                public boolean save(org.json.JSONArray merged) throws Exception {
+                    java.util.List<String[]> list = new java.util.ArrayList<>();
+                    for (int i = 0; i < merged.length(); i++) {
+                        org.json.JSONObject row = merged.getJSONObject(i);
+                        list.add(new String[]{row.getString("url"), row.getString("title"), Long.toString(row.optLong("t"))});
+                    }
+                    Store.save(BrowserActivity.this, "bookmarks.txt", list);
+                    return Store.load(BrowserActivity.this, "bookmarks.txt").size() == list.size();
+                }
+            }, this::notifyPanel);
+            return;
+        }
         if (req == 43) {
             nativeOpen = false;
             returnYoutube(data);
@@ -3486,6 +3508,17 @@ public class BrowserActivity extends Activity {
     }
 
     void doAction(String a) {
+        if ("bookmarkimport".equals(a) || "bookmarkexport".equals(a)) {
+            if (cur == null || cur.priv) { toast("Open a regular tab to transfer bookmarks"); return; }
+            if (pickingBookmarks || inPip) return;
+            pickingBookmarks = true;
+            updatePip();
+            if (!BookmarkTransfer.pick(this, "bookmarkexport".equals(a))) {
+                pickingBookmarks = false;
+                updatePip();
+            }
+            return;
+        }
         if ("tabscripts".equals(a) || "tabcookies".equals(a)) {
             if(cur==null || cur.home) return;
             if("tabscripts".equals(a)) {
@@ -3561,6 +3594,7 @@ public class BrowserActivity extends Activity {
         if ("pip".equals(a)) {
             hidePanel();
             if (Build.VERSION.SDK_INT < 24 || !getPackageManager().hasSystemFeature("android.software.picture_in_picture")) { toast("This device does not support floating video"); return; }
+            if (!pipAllowed()) { toast("Floating video is off or unavailable for this tab"); return; }
             if (customView == null && (mediaTab == null || mediaTab != cur || !mediaVideo)) { toast("Play a video first, then tap Floating video"); return; }
             if (!enterPip()) toast("This phone did not open the floating window. Check Settings → Apps → Nepal Browser → Picture-in-picture.");
             return;

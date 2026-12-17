@@ -33,6 +33,10 @@ class Checks {
         check(NavigationPolicy.external("MAILTO"));
         check(!NavigationPolicy.external(null));
         check(!NavigationPolicy.external("content"));
+        for (int i=0;i<16;i++) {
+            boolean on=(i&1)!=0, priv=(i&2)!=0, privOn=(i&4)!=0, busy=(i&8)!=0;
+            check(MediaPolicy.pipAllowed(on,priv,privOn,busy)==(i==1 || i==5 || i==7));
+        }
         for(int i=0;i<16;i++)check(MediaPolicy.autoPip((i&1)!=0,(i&2)!=0,(i&4)!=0,(i&8)!=0)==(i==15));
         for (String name : new String[]{"localhost","[::1]","10.0.0.1","192.168.0.2","172.16.0.1","172.31.255.255","PRINTER.local"})
             check(NavigationPolicy.localHost(name));

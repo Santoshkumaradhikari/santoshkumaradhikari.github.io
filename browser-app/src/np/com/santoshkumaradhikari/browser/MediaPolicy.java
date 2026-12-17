@@ -51,6 +51,10 @@ final class MediaPolicy {
         }catch(IllegalArgumentException invalid){return false;}
     }
 
+    static boolean pipAllowed(boolean enabled, boolean privateTab, boolean privateEnabled, boolean busy) {
+        return enabled && (!privateTab || privateEnabled) && !busy;
+    }
+
     static boolean autoPip(boolean page, boolean current, boolean playing, boolean video) {
         return page && current && playing && video;
     }
