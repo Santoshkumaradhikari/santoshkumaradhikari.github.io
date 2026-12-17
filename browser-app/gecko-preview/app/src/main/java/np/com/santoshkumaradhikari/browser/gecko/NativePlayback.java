@@ -69,13 +69,20 @@ public final class NativePlayback extends Activity implements MediaController.Me
                     if(item!=null && item[0]==r) settings.setSelectionOverride(r,info.getTrackGroups(r),
                         new DefaultTrackSelector.SelectionOverride(item[1],item[2]));
                 }
-                if(type==C.TRACK_TYPE_TEXT) subtitles.setText("");
+                if(type==C.TRACK_TYPE_TEXT) { subtitles.setText(""); applyCaptionStyle(); }
                 selector.setParameters(settings.build());
             }).setNegativeButton("Cancel",null).show();
     }
     private MediaSession session;
     private float aspect=16f/9, scale=1;
-    private boolean crop, pip, failed, moved, youtube, rendered;
+    private boolean pip, failed, moved, youtube, rendered;
+    private int pictureMode, pictureRatio, captionSize=1, captionBackdrop;
+    private static final String[] PICTURES={"Fit","Crop","Stretch"};
+    private static final String[] RATIO_NAMES={"Original","4:3","16:9","16:10","21:9","5:4"};
+    private static final float[] RATIOS={0,4f/3,16f/9,16f/10,21f/9,5f/4};
+    private static final int[] CAPTION_SP={14,18,22,26};
+    private static final int[] CAPTION_BG={Color.TRANSPARENT,0x80000000,0xD9000000};
+    private final String[] rateLabels={"0.25×","0.5×","0.75×","1×","1.25×","1.5×","1.75×","2×"};
     private final Runnable startupTimeout=()->{if(!rendered && !isDestroyed() && !isFinishing()) failure();};
     @Override public void finish(){
         if(youtube) setResult(RESULT_OK,new android.content.Intent()
@@ -88,10 +95,11 @@ public final class NativePlayback extends Activity implements MediaController.Me
             if(player==null || pip || isFinishing()) return;
             controls.hide();
             tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Video tracks")
-                .setItems(new String[]{"Quality","Audio","Subtitles (CC)"},(d,i)->{
+                .setItems(new String[]{"Quality","Audio","Subtitles (CC)","Caption appearance"},(d,i)->{
                     if(i==0) tracks(C.TRACK_TYPE_VIDEO,"Quality");
                     else if(i==1) tracks(C.TRACK_TYPE_AUDIO,"Audio");
-                    else tracks(C.TRACK_TYPE_TEXT,"Subtitles");
+                    else if(i==2) tracks(C.TRACK_TYPE_TEXT,"Subtitles");
+                    else showCaptionStyle();
                 }).setNegativeButton("Cancel",null).show();
     }
     @Override public boolean onKeyDown(int code, KeyEvent e){
@@ -101,8 +109,60 @@ public final class NativePlayback extends Activity implements MediaController.Me
         }
         return super.onKeyDown(code,e);
     }
-    private int rateIndex=1;
-    private final float[] rates={.75f,1f,1.25f,1.5f,2f};
+    private int rateIndex=3;
+    private final float[] rates={.25f,.5f,.75f,1f,1.25f,1.5f,1.75f,2f};
+
+    private interface Choice { void accept(int index); }
+    private void choose(String title,String[] options,int selected,Choice change) {
+        if(player==null||pip||isFinishing()||isDestroyed()) return;
+        controls.hide();
+        tracksDialog=new android.app.AlertDialog.Builder(this).setTitle(title)
+            .setSingleChoiceItems(options,selected,(d,i)->{d.dismiss(); change.accept(i); reveal();})
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void showRate() {
+        choose("Playback speed",rateLabels,rateIndex,i->{
+            if(player==null) return;
+            rateIndex=i;
+            player.setPlaybackParameters(new PlaybackParameters(rates[i]));
+            rate.setText(rateLabels[i]);
+        });
+    }
+    private void showPicture() {
+        if(player==null||pip||isFinishing()) return;
+        controls.hide();
+        tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Picture")
+            .setItems(new String[]{"Display · "+PICTURES[pictureMode],"Aspect ratio · "+RATIO_NAMES[pictureRatio],"Reset picture"},(d,i)->{
+                if(i==0) choose("Display",PICTURES,pictureMode,n->{pictureMode=n;scale=1;size();});
+                else if(i==1) {
+                    if(pictureMode==2) {Toast.makeText(this,"Choose Fit or Crop to set an aspect ratio",Toast.LENGTH_SHORT).show();reveal();}
+                    else choose("Aspect ratio",RATIO_NAMES,pictureRatio,n->{pictureRatio=n;scale=1;size();});
+                }
+                else {pictureMode=0;pictureRatio=0;scale=1;size();reveal();}
+            }).setNegativeButton("Close",null).show();
+    }
+    private void showCaptionMenu() {
+        if(player==null||pip||isFinishing()) return;
+        controls.hide();
+        tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Captions")
+            .setItems(new String[]{"Subtitle tracks","Caption appearance"},(d,i)->{
+                if(i==0) tracks(C.TRACK_TYPE_TEXT,"Subtitles"); else showCaptionStyle();
+            }).setNegativeButton("Close",null).show();
+    }
+    private void showCaptionStyle() {
+        if(player==null||pip||isFinishing()) return;
+        tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Caption appearance")
+            .setItems(new String[]{"Text size","Background"},(d,i)->{
+                if(i==0) choose("Caption size",new String[]{"Small","Normal","Large","Extra large"},captionSize,n->{captionSize=n;applyCaptionStyle();});
+                else choose("Caption background",new String[]{"None","Dim","Dark"},captionBackdrop,n->{captionBackdrop=n;applyCaptionStyle();});
+            }).setNegativeButton("Close",null).show();
+    }
+    private void applyCaptionStyle() {
+        if(subtitles==null)return;
+        subtitles.setTextSize(pip?11:CAPTION_SP[captionSize]);
+        subtitles.setBackgroundColor(CAPTION_BG[captionBackdrop]);
+        subtitles.setVisibility(subtitles.length()>0?View.VISIBLE:View.INVISIBLE);
+    }
     private final Runnable hide=()->{ if (tools!=null) tools.setVisibility(View.GONE); };
 
     @Override protected void onCreate(Bundle state) {
@@ -133,7 +193,15 @@ public final class NativePlayback extends Activity implements MediaController.Me
         subtitles=new TextView(this);
         subtitles.setTextColor(Color.WHITE);
         subtitles.setShadowLayer(5,1,2,Color.BLACK);
-        subtitles.setTextSize(18);
+        if(state!=null){
+            pictureMode=Math.max(0,Math.min(PICTURES.length-1,state.getInt("pictureMode",0)));
+            pictureRatio=Math.max(0,Math.min(RATIOS.length-1,state.getInt("pictureRatio",0)));
+            captionSize=Math.max(0,Math.min(CAPTION_SP.length-1,state.getInt("captionSize",1)));
+            captionBackdrop=Math.max(0,Math.min(CAPTION_BG.length-1,state.getInt("captionBackdrop",0)));
+            rateIndex=Math.max(0,Math.min(rates.length-1,state.getInt("rateIndex",3)));
+            scale=VideoSize.limit(state.getFloat("pictureScale",1));
+        }
+        applyCaptionStyle();
         subtitles.setGravity(Gravity.CENTER);
         subtitles.setMaxLines(4);
         FrameLayout.LayoutParams cc=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
@@ -145,14 +213,11 @@ public final class NativePlayback extends Activity implements MediaController.Me
         tools.addView(row);
         root.addView(tools,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         button(row,"Back",v->finish());
-        button(row,"Tracks",v->showTracks());
-        fit=button(row,"Fit",v->{ crop=scale==1 && !crop; scale=1; size(); });
-        rate=button(row,"1×",v->{
-            if(player==null) return;
-            rateIndex=(rateIndex+1)%rates.length;
-            player.setPlaybackParameters(new PlaybackParameters(rates[rateIndex]));
-            rate.setText(rates[rateIndex]+"×");
-        });
+        fit=button(row,"Picture",v->showPicture());
+        rate=button(row,rateLabels[rateIndex],v->showRate());
+        button(row,"Quality",v->tracks(C.TRACK_TYPE_VIDEO,"Quality"));
+        button(row,"Audio",v->tracks(C.TRACK_TYPE_AUDIO,"Audio"));
+        button(row,"CC",v->showCaptionMenu());
         if(Build.VERSION.SDK_INT>=26 && floatingVideoEnabled()
                 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             button(row,"PiP",v->enterVideoPip());
@@ -198,6 +263,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
                     text.append(cue.text);
                 }
                 subtitles.setText(text.toString());
+                applyCaptionStyle();
             });
             player.setAudioAttributes(AudioAttributes.DEFAULT,true);
             player.setVideoSurfaceView(screen);
@@ -265,6 +331,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
             }
             if(youtube) root.postDelayed(startupTimeout,12000);
             player.prepare(source);
+            player.setPlaybackParameters(new PlaybackParameters(rates[rateIndex]));
             long pos=state!=null?state.getLong("pos"):getIntent().getLongExtra("position",0);
             if(pos>0 && source instanceof ProgressiveMediaSource) player.seekTo(pos);
             player.setPlayWhenReady(state==null || state.getBoolean("play"));
@@ -301,11 +368,13 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private void size(){
         int w=root.getWidth(),h=root.getHeight();
         if(w<=0 || h<=0 || aspect<=0) return;
-        float height=(crop && !pip?Math.max(h,w/aspect):Math.min(h,w/aspect))*(pip?1:scale);
-        int width=Math.max(1,Math.round(height*aspect)), high=Math.max(1,Math.round(height));
+        float shape=(pip||pictureRatio==0)?aspect:RATIOS[pictureRatio];
+        float height=(pictureMode==1 && !pip?Math.max(h,w/shape):Math.min(h,w/shape))*(pip?1:scale);
+        int width=Math.max(1,Math.round(height*shape)), high=Math.max(1,Math.round(height));
+        if(pictureMode==2&&!pip){width=Math.max(1,Math.round(w*scale));high=Math.max(1,Math.round(h*scale));}
         if(screen.getLayoutParams().width!=width || screen.getLayoutParams().height!=high)
             screen.setLayoutParams(new FrameLayout.LayoutParams(width,high,Gravity.CENTER));
-        fit.setText(scale==1?(crop?"Crop":"Fit"):Math.round(scale*100)+"%");
+        if(fit!=null) fit.setText(scale==1?PICTURES[pictureMode]:Math.round(scale*100)+"%");
     }
 
     private void reveal(){
@@ -320,12 +389,15 @@ public final class NativePlayback extends Activity implements MediaController.Me
         super.onPictureInPictureModeChanged(value,c);
         pip=value;
         if(pip && tracksDialog!=null) tracksDialog.dismiss();
-        if(subtitles!=null) subtitles.setTextSize(pip?11:18);
+        applyCaptionStyle();
         if(pip) {controls.hide();hide.run();} else reveal();
         if(root!=null)size();
     }
     @Override protected void onSaveInstanceState(Bundle b){
-        b.putLong("pos",getCurrentPosition()); b.putBoolean("play",isPlaying()); super.onSaveInstanceState(b);
+        b.putLong("pos",getCurrentPosition()); b.putBoolean("play",isPlaying());
+        b.putInt("pictureMode",pictureMode);b.putInt("pictureRatio",pictureRatio);b.putFloat("pictureScale",scale);
+        b.putInt("captionSize",captionSize);b.putInt("captionBackdrop",captionBackdrop);b.putInt("rateIndex",rateIndex);
+        super.onSaveInstanceState(b);
     }
     private boolean hasVideo, openingCast;
     private boolean floatingVideoEnabled() { return Shields.prefs(this).getBoolean("pip",true); }
