@@ -1,0 +1,74 @@
+diff --git a/airpods-app/app/build.gradle b/airpods-app/app/build.gradle
+index c3a1106..abced1d 100644
+--- a/airpods-app/app/build.gradle
++++ b/airpods-app/app/build.gradle
+@@ -1,16 +1,20 @@
+ plugins { id 'com.android.application' }
+ 
++def standalonePreview = providers.gradleProperty('budbridgeStandalonePreview').map { it == 'true' }.getOrElse(false)
++
+ android {
+     namespace 'np.com.santoshkumaradhikari.budbridge'
+     compileSdk 37
+     buildToolsVersion "37.0.0"
+ 
+     defaultConfig {
+-        applicationId 'np.com.santoshkumaradhikari.budbridge'
++        applicationId standalonePreview ? 'np.com.santoshkumaradhikari.budbridge.preview' : 'np.com.santoshkumaradhikari.budbridge'
++        manifestPlaceholders = [budbridgeLabel: standalonePreview ? 'BudBridge Preview' : 'BudBridge']
++        buildConfigField 'boolean', 'STANDALONE_PREVIEW', standalonePreview.toString()
+         minSdk 26
+         targetSdk 35
+         versionCode 8
+-        versionName '0.2.1'
++        versionName standalonePreview ? '0.2.1-preview' : '0.2.1'
+     }
+     // The release key never lives in the repository (local copy: ~/nepal-browser-keys/budbridge.jks).
+     signingConfigs {
+@@ -28,7 +32,7 @@ android {
+         release {
+             debuggable false
+             minifyEnabled false
+-            if (System.getenv("BUDBRIDGE_KEYSTORE")) signingConfig signingConfigs.release
++            if (!standalonePreview && System.getenv("BUDBRIDGE_KEYSTORE")) signingConfig signingConfigs.release
+         }
+     }
+     buildFeatures { buildConfig true }
+diff --git a/airpods-app/app/src/main/AndroidManifest.xml b/airpods-app/app/src/main/AndroidManifest.xml
+index b0fc952..844dc41 100644
+--- a/airpods-app/app/src/main/AndroidManifest.xml
++++ b/airpods-app/app/src/main/AndroidManifest.xml
+@@ -29,7 +29,7 @@
+ 
+     <application
+         android:name=".App"
+-        android:label="BudBridge"
++        android:label="${budbridgeLabel}"
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher"
+         android:allowBackup="false"
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java
+index 4793b35..5c7097d 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java
+@@ -21,6 +21,7 @@ public class App extends Application {
+     /** Starts the service after a reboot, and when Bluetooth audio connects while it is stopped. */
+     public static class Starter extends BroadcastReceiver {
+         @Override public void onReceive(Context c, Intent i) {
++            if (BuildConfig.STANDALONE_PREVIEW) return; // open the preview explicitly
+             String a = i.getAction();
+             if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)
+                     && !"android.bluetooth.device.action.ACL_CONNECTED".equals(a)) return;
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java
+index 6061adc..69bca9a 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java
+@@ -68,7 +68,7 @@ public final class Reactions {
+ 
+         // ---- conversational awareness: the earbuds only tell us; the host lowers the volume
+         if (!simulated && !hub.simulated && ReadingPolicy.trusted(b)
+-                && e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
++                && e != null && e.convoLevel && p().getBoolean("ca_duck", !BuildConfig.STANDALONE_PREVIEW)) duck(b.caVolumeLevel);
+         if (e != null && e.control && e.controlId == Aap.C_CONVO && b.caEnabled == 0) restoreVolume();
+ 
+         // ---- case opened: pop-up
