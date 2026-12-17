@@ -39,8 +39,9 @@ public final class Sim implements Hub.Channel {
 
     public void start(boolean channel) {
         withChannel = channel;
-        hub.clear();
+        h.removeCallbacksAndMessages(null);
         hub.simulated = true;
+        hub.clear();
         hub.channelStatus = channel ? "Simulated control channel" : "Simulated: no control channel (like a phone without root)";
         lidOpen = false; lIn = rIn = true; lEar = rEar = false;
         advert();
@@ -164,7 +165,7 @@ public final class Sim implements Hub.Channel {
         push(Aap.packet(Aap.OP_EAR, ls, rs));
     }
 
-    private void push(byte[] p) { if (p != null) h.post(() -> hub.onAapPacket(p)); }
+    private void push(byte[] p) { if (p != null) h.post(() -> { if (hub.simulated) hub.onAapPacket(p); }); }
 
     /** The "earbuds" answer every setting with the same packet, as the real ones do. */
     @Override public boolean send(byte[] p) {

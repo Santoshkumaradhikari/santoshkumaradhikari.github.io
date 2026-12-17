@@ -3,7 +3,7 @@ package np.com.santoshkumaradhikari.budbridge;
 /**
  * Reads Apple's "proximity pairing" BLE advertisement (manufacturer data, company 0x004C,
  * message type 0x07, length 25). This is broadcast by the earbuds to everyone nearby, so it
- * works on any Android phone without root. Only the plain (unencrypted) part is read.
+ * may be visible on a compatible Android phone. Only the plain (unencrypted) part is read.
  *
  * Layout after the type/length bytes (d[0] .. d[24]):
  *   d[0] prefix 0x01   d[1..2] model code   d[3] status   d[4] bud battery nibbles
@@ -64,9 +64,9 @@ public final class Proximity {
         s.left = nibble(flipped ? (pods >> 4) : (pods & 0x0F));
         s.right = nibble(flipped ? (pods & 0x0F) : (pods >> 4));
         s.caseLevel = nibble(caseNib);
-        s.leftCharging = (flags & (flipped ? 0x02 : 0x01)) != 0;
-        s.rightCharging = (flags & (flipped ? 0x01 : 0x02)) != 0;
-        s.caseCharging = (flags & 0x04) != 0;
+        s.leftCharging = s.left >= 0 && (flags & (flipped ? 0x02 : 0x01)) != 0;
+        s.rightCharging = s.right >= 0 && (flags & (flipped ? 0x01 : 0x02)) != 0;
+        s.caseCharging = s.caseLevel >= 0 && (flags & 0x04) != 0;
 
         boolean swap = flipped ^ thisInCase;
         s.leftInEar = (status & (swap ? 0x08 : 0x02)) != 0;
@@ -89,14 +89,13 @@ public final class Proximity {
         else s.lid = ((lidByte >> 3) & 1) == 0 ? PodState.Lid.OPEN : PodState.Lid.CLOSED;
 
         // The case only reports battery while a bud is inside it.
-        if (!caseContext && caseNib == 0x0F) s.caseLevel = PodState.UNKNOWN;
+        if (!caseContext) { s.caseLevel = PodState.UNKNOWN; s.caseCharging = false; }
         return s;
     }
 
     /** 0..10 means tens of percent; 15 means "not available". */
     static int nibble(int v) {
-        if (v == 0x0F) return PodState.UNKNOWN;
-        return Math.min(v, 10) * 10;
+        return v >= 0 && v <= 10 ? v * 10 : PodState.UNKNOWN;
     }
 
     /** Builds a frame in the same format; used by the simulator and the tests. */

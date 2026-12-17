@@ -154,8 +154,8 @@ public class ParserTest {
         assertNull(Aap.apply(Aap.hex("04 00 04 00 04 00"), s));          // battery with no count
         assertNull(Aap.apply(Aap.hex("01 00 04 00 09 00 0D 02 00"), s));  // wrong header
         Aap.Event e = Aap.apply(Aap.hex("04 00 04 00 04 00 05 04 01 50"), s); // count says 5, data for less
-        assertNotNull(e);
-        assertEquals(-1, s.left); // incomplete entry not used
+        assertNull(e);
+        assertEquals(-1, s.left); // incomplete report is not applied
     }
 
     @Test public void noiseControlPacketsMatchLibrePods() {
@@ -227,5 +227,58 @@ public class ParserTest {
         org.junit.Assert.assertEquals(0, LowBattery.decide(false, 25, false, true, 20)); // small bounce: stay quiet
         org.junit.Assert.assertEquals(-1, LowBattery.decide(false, 30, false, true, 20));
         org.junit.Assert.assertEquals(-1, LowBattery.decide(false, 10, true, true, 20));
+    }
+
+    @Test public void rejectsReservedAndOutOfRangeBatteryValues() {
+        assertEquals(-1, Proximity.nibble(11));
+        assertEquals(-1, Proximity.nibble(14));
+        assertEquals(-1, Proximity.nibble(15));
+        assertEquals(100, Proximity.nibble(10));
+        PodState s = new PodState();
+        assertNotNull(Aap.apply(Aap.packet(Aap.OP_BATTERY, 1, 4, 1, 255, 1, 1), s));
+        assertEquals(-1, s.left);
+        assertFalse(s.leftCharging);
+    }
+
+    @Test public void incompleteOrDuplicateReportsLeavePreviousValuesUntouched() {
+        PodState s = new PodState();
+        s.left = 27;
+        assertNull(Aap.apply(Aap.packet(Aap.OP_BATTERY, 2, 4, 1, 50, 1, 1), s));
+        assertNull(Aap.apply(Aap.packet(Aap.OP_BATTERY, 2, 4, 1, 50, 1, 1, 4, 1, 51, 1, 1), s));
+        assertEquals(27, s.left);
+        assertNull(Aap.apply(Aap.packet(Aap.OP_EAR, 0, 255), s));
+        assertFalse(s.leftInEar);
+    }
+
+    @Test public void unassociatedNearbyDeviceIsNeverTrustedForAutomation() {
+        PodState current = Proximity.parse(Aap.hex(Sim.SAMPLES[1][1]), -44, 0);
+        current.advertAddress = "AA";
+        current.address = "connected-device";
+        PodState nearby = current.clone();
+        nearby.advertAddress = "BB";
+        assertFalse(ReadingPolicy.sameAdvert(current, nearby));
+        assertFalse(ReadingPolicy.trusted(current));
+        assertFalse(ReadingPolicy.sameTrustedDevice(current, nearby));
+        current.ours = true;
+        nearby.ours = true;
+        assertTrue(ReadingPolicy.sameAdvert(current, nearby));
+        assertTrue(ReadingPolicy.sameTrustedDevice(current, nearby));
+        nearby.source = PodState.Source.SIMULATED;
+        assertFalse(ReadingPolicy.sameTrustedDevice(current, nearby));
+    }
+
+    @Test public void measurementExpiryDistinguishesBroadcastFromControlAndSimulator() {
+        PodState s = new PodState(); s.batterySeen = 1000; s.left = 50;
+        s.source = PodState.Source.BLE;
+        assertFalse(ReadingPolicy.shouldExpire(s, 10_000));
+        assertTrue(ReadingPolicy.shouldExpire(s, 46_000));
+        s.source = PodState.Source.AAP;
+        assertFalse(ReadingPolicy.shouldExpire(s, 46_000));
+        assertTrue(ReadingPolicy.shouldExpire(s, 601_000));
+        s.source = PodState.Source.SIMULATED;
+        assertFalse(ReadingPolicy.shouldExpire(s, 601_000));
+        ReadingPolicy.clearBattery(s);
+        assertEquals(-1, s.left);
+        assertFalse(s.exactBattery);
     }
 }

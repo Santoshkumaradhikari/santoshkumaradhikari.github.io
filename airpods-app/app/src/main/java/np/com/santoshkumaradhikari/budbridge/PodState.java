@@ -17,11 +17,14 @@ public final class PodState implements Cloneable {
     /** The advert was proven to come from our own earbuds (their address matched our stored key). */
     public boolean ours;
     public long lastSeen = 0;
+    long caseSeen;
+    long batterySeen;                  // monotonic elapsed time; not used as a wall-clock timestamp
+    String advertAddress;              // in memory only; never an assertion of ownership
 
-    // Battery, 0..100 or UNKNOWN. From BLE these are steps of 10; from AAP they are exact.
+    // Battery, 0..100 or UNKNOWN. From BLE these are steps of 10; AAP may report in 1 percentage point increments; neither is a precision claim.
     public int left = UNKNOWN, right = UNKNOWN, caseLevel = UNKNOWN;
     public boolean leftCharging, rightCharging, caseCharging;
-    public boolean exactBattery;          // true when it came from AAP
+    public boolean exactBattery;          // true if a valid AAP battery report has been received
     public boolean caseStale;             // case level is the last one seen (no bud in the case now)
 
     public boolean leftInEar, rightInEar;

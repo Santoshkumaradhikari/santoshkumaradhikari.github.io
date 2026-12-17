@@ -118,7 +118,7 @@ public final class AapLink {
                 byte[] p = new byte[n];
                 System.arraycopy(buf, 0, p, 0, n);
                 if (gen != generation) return; // replaced by a newer connection
-                try { l.onPacket(p); } catch (RuntimeException ex) { Log.w(TAG, "bad packet " + Aap.toHex(p), ex); }
+                try { l.onPacket(p); } catch (RuntimeException ex) { Log.w(TAG, "Ignored an invalid control packet"); }
             }
         } catch (IOException e) {
             reason = shortErr(e);

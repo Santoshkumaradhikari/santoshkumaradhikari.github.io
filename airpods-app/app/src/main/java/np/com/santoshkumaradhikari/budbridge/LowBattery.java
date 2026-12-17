@@ -26,7 +26,7 @@ final class LowBattery {
     }
 
     static void check(Context c, SharedPreferences p, PodState s) {
-        if (!p.getBoolean(PREF_ON, true) || s.source == PodState.Source.NONE) return;
+        if (!p.getBoolean(PREF_ON, true) || !ReadingPolicy.trusted(s)) return;
         int line = p.getInt(PREF_PCT, 20);
         String name = s.displayName();
         // Buds only matter while worn; the case matters whenever it is known and not stale.
@@ -37,7 +37,7 @@ final class LowBattery {
 
     /** Pure decision, for tests: returns 1 = warn now, -1 = re-arm, 0 = nothing. */
     static int decide(boolean armed, int level, boolean charging, boolean relevant, int line) {
-        if (level == PodState.UNKNOWN) return 0;
+        if (level < 0 || level > 100) return 0;
         if (!armed) return (charging || level >= line + 10) ? -1 : 0;
         return (relevant && !charging && level <= line) ? 1 : 0;
     }
