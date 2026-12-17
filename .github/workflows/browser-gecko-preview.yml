@@ -43,6 +43,8 @@ jobs:
           git diff --exit-code -- browser-app/gecko-preview/app/src/main
       - name: Check menu ad controls
         run: node browser-app/tests/test-ad-controls.cjs
+      - name: Check media and sponsor controls
+        run: node browser-app/tests/test-media.cjs
       - name: Check the page tools extension scripts parse
         run: |
           for f in browser-app/gecko-preview/app/src/main/assets/nbext/*.js; do node --check "$f"; done
@@ -100,13 +102,13 @@ jobs:
           "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/gecko-signer.txt"
           grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/gecko-signer.txt"
           "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/gecko-badging.txt"
-          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='19' versionName='0.3.16-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='20' versionName='0.3.17-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "minSdkVersion:'26'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/gecko-badging.txt"
           ! grep -q 'application-debuggable' "$RUNNER_TEMP/gecko-badging.txt"
           python3 browser-app/tests/check-patro-release.py "$apk"
           mkdir -p "$RUNNER_TEMP/gecko-release"
-          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.16.apk"
+          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.17.apk"
           cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview.apk"
           (cd "$RUNNER_TEMP/gecko-release" && sha256sum *.apk > SHA256.txt)
       - uses: actions/upload-artifact@v4
@@ -120,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create nepal-browser-gecko-preview-v0.3.16 "$RUNNER_TEMP/gecko-release/"* \
+          gh release create nepal-browser-gecko-preview-v0.3.17 "$RUNNER_TEMP/gecko-release/"* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Nepal Browser GeckoView Preview 0.3.16" \
-            --notes "Android 8+ ARM64 preview. Adds offline bookmark transfer, opt-in signed Firefox add-ons and experimental direct Cast for compatible public links. Improves floating-video preferences and transitions. Signed-in streaming and physical-device testing remain unverified. Separate from the regular WebView edition."
+            --title "Nepal Browser GeckoView Preview 0.3.17" \
+            --notes "Android 8+ ARM64 preview. Adds optional SponsorBlock category controls, supported-player timeline colours, minimum segment length and official add-on shortcuts. Existing website ad controls are unchanged; not all video ads can be blocked. Signed-in streaming and physical-device testing remain unverified. Separate from the regular WebView edition."
