@@ -13,7 +13,7 @@ class BonusTool extends Tool {
     @Override void build() {
         LinearLayout c = u.card(root);
         u.title(c, "Price after bonus or right · समायोजित मूल्य");
-        u.sub(c, "NEPSE adjusts a share's price on the first trading day after book closure, so the value of your holding stays the same.");
+        u.sub(c, "This estimates the reference-price adjustment for bonus or rights shares. It is not a promise that your holding keeps its market value.");
         price = u.field(c, "Price before book closure (Rs)", "600", this::calc);
         LinearLayout r = u.row(c);
         bonus = u.fieldIn(r, "Bonus %", "20", this::calc);

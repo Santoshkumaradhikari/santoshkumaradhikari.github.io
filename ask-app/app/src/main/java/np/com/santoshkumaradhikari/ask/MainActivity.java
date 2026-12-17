@@ -88,9 +88,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() { super.onPause(); tick.removeCallbacksAndMessages(null); }
 
-    /** Downloads the offline AI by itself, once, on Wi-Fi (or mobile data if the user allowed it). */
+    /** Downloads the offline AI only if the user turned on automatic download in Settings (off by default). */
     private void autoModel() {
-        if (ai.installed() || ModelFetcher.pending(this) || !prefs.getBoolean("autoModel", true) || !online()) return;
+        if (ai.installed() || ModelFetcher.pending(this) || !prefs.getBoolean("autoModel", false) || !online()) return;
         int tries = prefs.getInt("modelTries", 0);
         if (tries >= 3) return;
         boolean mobile = prefs.getBoolean("modelMobile", false);
@@ -200,8 +200,9 @@ public class MainActivity extends Activity {
     private void updateStatus() {
         boolean on = online();
         String d = ModelFetcher.describe(this);
-        String m = ai.installed() ? "Offline AI ready" : d != null ? d : "Offline AI not added";
-        status.setText((on ? "● Online · " + net.aiName() : "○ Offline") + " · " + m);
+        String m = ai.installed() ? "On-device AI ready" : d != null ? d : "On-device AI not added";
+        status.setText(offlineOnly() ? "⦸ Offline only · nothing leaves this phone · " + m
+                : (on ? "● Online allowed · " + net.aiName() : "○ No connection") + " · " + m);
         tick.removeCallbacksAndMessages(null);
         if (!ai.installed() && ModelFetcher.pending(this)) tick.postDelayed(() -> { ModelFetcher.check(this); updateStatus(); }, 3000);
     }
@@ -219,7 +220,7 @@ public class MainActivity extends Activity {
 
     private void route(String q) {
         Knowledge.Hit h = knowledge == null ? null : knowledge.answer(q);
-        if (h != null) { addBot(q, h.text, h.source, null, true); return; }
+        if (h != null) { addBot(q, h.text, "Built-in · " + h.source, null, true); return; }
 
         if (online()) {
             if (net.hasAi()) { askOnline(q); return; }
@@ -230,19 +231,24 @@ public class MainActivity extends Activity {
         Memory.Saved m = memory.find(q);
         if (m != null) {
             String when = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(new java.util.Date(m.at));
-            addBot(q, m.text, "Saved answer from " + when + " (you're offline, so it may be out of date) · " + m.source, null, true);
+            addBot(q, m.text, "Saved online answer from " + when + " (shown from this phone; it may be out of date) · " + m.source, null, true);
             return;
         }
         if (ai.installed()) { askLocal(q, false); return; }
         String d = ModelFetcher.describe(this);
-        addBot(q, "You're offline, and I can't answer this from the phone yet.\n\n"
-                + (d != null ? "• " + d + ". When it's ready, I can answer almost anything without internet.\n" : "• The offline AI downloads by itself the next time you're on Wi-Fi.\n")
-                + "• Or connect to the internet and ask again.", "Nepal Ask", null, true);
+        addBot(q, (offlineOnly() ? "Offline only is on, so I didn't go online, and I can't answer this from the phone yet.\n\n"
+                        : "You're offline, and I can't answer this from the phone yet.\n\n")
+                + (d != null ? "• " + d + ". When it's ready, I can answer many questions without internet.\n" : "• You can add the on-device AI in Settings ⚙ (a 0.6–1.6 GB download, only when you choose).\n")
+                + (offlineOnly() ? "• Or turn off Offline only in Settings ⚙." : "• Or connect to the internet and ask again."), "Built-in · Nepal Ask", null, true);
     }
 
-    /** Context for follow-up questions: the last few questions and answers. */
-    private java.util.List<OnlineAi.Turn> context() {
+    /**
+     * Context for follow-up questions: the last few questions and answers. Online requests get it only
+     * when the user turned on "Send earlier messages with online questions" (off by default).
+     */
+    private java.util.List<OnlineAi.Turn> context(boolean forOnline) {
         java.util.List<OnlineAi.Turn> out = new ArrayList<>();
+        if (forOnline && !prefs.getBoolean("shareHistory", false)) return out;
         for (int i = history.length() - 1; i >= 0 && out.size() < 3; i--) {
             JSONObject o = history.optJSONObject(i);
             if (o != null && "b".equals(o.optString("r")) && !o.optString("q").isEmpty() && !o.optString("t").startsWith("⚠"))
@@ -267,11 +273,11 @@ public class MainActivity extends Activity {
     private void askOnline(String q) {
         asking = true;
         View wait = thinking(q, needsLive(q) ? "Searching the web…" : "Thinking…");
-        net.ask(q, context(), today(), new OnlineAi.Callback() {
+        net.ask(q, context(true), today(), new OnlineAi.Callback() {
             @Override public void onAnswer(OnlineAi.Answer a) {
                 asking = false;
                 list.removeView(wait);
-                addBot(q, a.text, a.source, a.links, true);
+                addBot(q, a.text, "Online · " + a.source, a.links, true);
                 memory.put(q, a.text, a.source);
             }
             @Override public void onFail(String why, boolean keyProblem) {
@@ -292,7 +298,7 @@ public class MainActivity extends Activity {
                 asking = false;
                 list.removeView(wait);
                 String tip = net.hasAi() ? "" : "\n\nFor a full answer to any question, add your free Google Gemini key in Settings ⚙.";
-                addBot(q, a.text + tip, a.source, a.links, true);
+                addBot(q, a.text + tip, "Online · " + a.source, a.links, true);
                 memory.put(q, a.text, a.source);
             }
             @Override public void onFail(String why, boolean keyProblem) {
@@ -306,7 +312,7 @@ public class MainActivity extends Activity {
 
     private void askLocal(String q, boolean wikiIfUnsure) {
         TextView[] holder = new TextView[1];
-        View bubble = botBubble(q, "Thinking on your phone…", "Offline AI", false, holder, null);
+        View bubble = botBubble(q, "Thinking on your phone…", "On-device AI", false, holder, null);
         boolean[] stopped = {false};
         String[] partial = {""};
         ((LinearLayout) bubble).addView(action("Stop", v -> {
@@ -314,26 +320,26 @@ public class MainActivity extends Activity {
             stopped[0] = true;
             ai.stop();
             list.removeView(bubble);
-            addBot(q, partial[0].isEmpty() ? "Stopped." : partial[0] + "\n\n(stopped)", "Offline AI · on your phone, may make mistakes", null, true);
+            addBot(q, partial[0].isEmpty() ? "Stopped." : partial[0] + "\n\n(stopped)", "On-device AI · on your phone, may make mistakes", null, true);
         }));
         list.addView(bubble);
         scrollDown();
         boolean gpu = prefs.getBoolean("gpu", false);
-        ai.ask(q, context(), today(), gpu, new LocalAi.Listener() {
+        ai.ask(q, context(false), today(), gpu, new LocalAi.Listener() {
             @Override public void onText(String soFar) { if (stopped[0]) return; partial[0] = soFar; holder[0].setText(Md.render(soFar)); scrollDown(); }
             @Override public void onDone(String full, boolean unsure) {
                 if (stopped[0]) return;
                 list.removeView(bubble);
-                if (!unsure) { addBot(q, full, "Offline AI · on your phone, may make mistakes", null, true); return; }
+                if (!unsure) { addBot(q, full, "On-device AI · on your phone, may make mistakes", null, true); return; }
                 if (wikiIfUnsure && online()) { askWiki(q); return; }
                 if (online()) addPicker(q, "The offline AI isn't sure about this. Turn on full AI answers in Settings, or ask a website:", true);
-                else addBot(q, "The offline AI isn't sure about this, and you're offline. Connect to the internet and ask again.", "Offline AI", null, true);
+                else addBot(q, "The on-device AI isn't sure about this" + (offlineOnly() ? ", and Offline only is on, so I didn't go online." : ", and you're offline. Connect to the internet and ask again."), "On-device AI", null, true);
             }
             @Override public void onError(String message) {
                 if (stopped[0]) return;
                 list.removeView(bubble);
                 if (online()) { if (wikiIfUnsure) askWiki(q); else addPicker(q, "The offline AI couldn't run (" + message + "). Ask a website:", true); }
-                else addBot(q, "The offline AI couldn't run: " + message + "\nTry turning GPU off in Settings, or connect to the internet.", "Offline AI", null, true);
+                else addBot(q, "The on-device AI couldn't run: " + message + "\nTry turning GPU off in Settings" + (offlineOnly() ? "." : ", or connect to the internet."), "On-device AI", null, true);
             }
         });
     }
@@ -477,7 +483,14 @@ public class MainActivity extends Activity {
         scrollDown();
     }
 
+    private boolean blockedOffline() {
+        if (!offlineOnly()) return false;
+        Toast.makeText(this, "Offline only is on, so websites can't be opened. Turn it off in Settings ⚙.", Toast.LENGTH_LONG).show();
+        return true;
+    }
+
     private void open(Engines.Engine e, String q) {
+        if (blockedOffline()) return;
         prefs.edit().putString("lastEngine", e.id).apply();
         String url = e.urlFor(q);
         if (prefs.getBoolean("browser", false)) {
@@ -488,6 +501,7 @@ public class MainActivity extends Activity {
     }
 
     private void openUrl(String url, String title) {
+        if (blockedOffline()) return;
         if (prefs.getBoolean("browser", false)) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); return; }
             catch (ActivityNotFoundException ignored) {}
@@ -558,9 +572,10 @@ public class MainActivity extends Activity {
         list.addView(botBubble(null,
                 "Namaste! 🙏 I'm **Nepal Ask**. Ask me anything, in English or Nepali.\n\n"
                         + "• **Offline:** maths, units (ropani, tola…), Nepali dates and festivals, basic facts and share-market terms, instantly.\n"
-                        + "• **Offline AI:** " + (ai.installed() ? "ready, for almost any question without internet." : "downloads by itself on Wi-Fi, then answers almost anything without internet.") + "\n"
+                        + "• **On-device AI:** " + (ai.installed() ? "ready, for many questions without internet." : "optional; add it in Settings ⚙ (0.6–1.6 GB, downloads only when you choose).") + "\n"
                         + "• **Online:** " + (net.hasAi() ? net.aiName() + " answers here, with Google Search for news and prices." : "short answers from Wikipedia. Add a free Google Gemini key in Settings ⚙ for full answers to anything, here in the app.") + "\n"
-                        + "• Answers I find online are saved, so I can repeat them offline.\n\n"
+                        + "• Answers I find online are saved on this phone, so I can repeat them offline.\n"
+                        + "• Each answer is labelled **Built-in**, **On-device AI** or **Online**. Turn on **Offline only** in Settings ⚙ and nothing leaves the phone.\n\n"
                         + "Try: \"today's Nepali date\", \"when is Dashain?\", \"5 ropani in sq ft\", \"what is EPS?\"",
                 "Nepal Ask", false, null, null));
     }
@@ -580,7 +595,13 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ utils
 
-    private boolean online() {
+    /** Offline only: nothing is sent from the phone, whatever the connection. */
+    boolean offlineOnly() { return prefs.getBoolean("offlineOnly", false); }
+
+    /** True when answers may use the internet: connected and Offline only is off. */
+    private boolean online() { return !offlineOnly() && connected(); }
+
+    private boolean connected() {
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return false;
         NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());

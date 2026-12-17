@@ -8,6 +8,7 @@ Use a Samsung and a Pixel if you can, and at least one phone on Android 8–10. 
 2. Install `Nepal-Radio-Patro-1.5.5-signed.apk` over it. Android must say **Update**, not "App not installed" or "conflicts with an existing package".
 3. Open the app. Settings → About shows 1.5.5. Favourites, Recently opened, settings, the widget and My days are all still there.
 4. Turn on aeroplane mode and open the app. Patro opens and the date is correct, and the widget still updates.
+5. Still offline, open Patro: the notes near the bottom show **Data version 2026-12-17.83ec8f96**. Go to Bhadra 2083. Gaura Parva is on 19 Bhadra (4 Sep 2026, with Janmashtami), not on Constitution Day. Poush 10 (Christmas) is red. The month widget shows the same red days as the page.
 
 If any part of A fails, stop and keep 1.5.4 live.
 

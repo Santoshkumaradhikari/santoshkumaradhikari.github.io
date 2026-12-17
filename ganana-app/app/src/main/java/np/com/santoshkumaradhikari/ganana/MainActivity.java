@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
         int n = p.nOf(today);
         header(p, today, n);
         upcoming(p, n);
+        u.sub(u.card(content), "New to a tool? Tap Show explanation and formula above its inputs. Guides work offline.");
         android.widget.EditText q = u.field(content, "", "", null);
         q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         q.setHint("🔍  Find a tool · खोज्नुहोस्");

@@ -24,9 +24,11 @@ final class CalcMath {
             this.deg = deg;
         }
         static double eval(String s, boolean deg) {
+            if (s.length() > 384) throw new IllegalArgumentException("Use at most 384 characters in one expression.");
             Expr e = new Expr(s, deg);
             double v = e.sum();
             if (e.i < e.s.length()) throw new IllegalArgumentException("Unexpected “" + e.s.charAt(e.i) + "”");
+            if (!Double.isFinite(v)) throw new IllegalArgumentException("No finite real result for this expression.");
             return v;
         }
         boolean eat(char c) { if (i < s.length() && s.charAt(i) == c) { i++; return true; } return false; }
@@ -68,7 +70,7 @@ final class CalcMath {
             switch (f) {
                 case "sin": return clean(Math.sin(a));
                 case "cos": return clean(Math.cos(a));
-                case "tan": return clean(Math.tan(a));
+                case "tan": if (Math.abs(Math.cos(a)) < 1e-15) throw new IllegalArgumentException("Tangent is undefined at this angle."); return clean(Math.tan(a));
                 case "asin": return deg ? Math.toDegrees(Math.asin(x)) : Math.asin(x);
                 case "acos": return deg ? Math.toDegrees(Math.acos(x)) : Math.acos(x);
                 case "atan": return deg ? Math.toDegrees(Math.atan(x)) : Math.atan(x);
@@ -86,17 +88,11 @@ final class CalcMath {
         }
         static double clean(double v) { return Math.abs(v) < 1e-12 ? 0 : v; }
         static double fact(double n) {
-            if (n < 0 || n != Math.floor(n)) return gamma(n + 1);
+            if (!Double.isFinite(n) || n < 0 || n != Math.floor(n)) throw new IllegalArgumentException("Factorial needs a non-negative whole number.");
             if (n > 170) return Double.POSITIVE_INFINITY;
             double r = 1; for (int k = 2; k <= n; k++) r *= k; return r;
         }
-        static double gamma(double x) { // Lanczos
-            if (x < 0.5) return Math.PI / (Math.sin(Math.PI * x) * gamma(1 - x));
-            double[] g = {0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7};
-            x -= 1; double a = g[0], t = x + 7.5;
-            for (int k = 1; k < 9; k++) a += g[k] / (x + k);
-            return Math.sqrt(2 * Math.PI) * Math.pow(t, x + 0.5) * Math.exp(-t) * a;
-        }
+
     }
 
     static long gcd(long a, long b) { a = Math.abs(a); b = Math.abs(b); while (b != 0) { long t = a % b; a = b; b = t; } return a; }
@@ -213,6 +209,8 @@ final class CalcMath {
     static double[] triangle(double a, double b, double c, double A, double B, double C) {
         int sides = (a > 0 ? 1 : 0) + (b > 0 ? 1 : 0) + (c > 0 ? 1 : 0), angs = (A > 0 ? 1 : 0) + (B > 0 ? 1 : 0) + (C > 0 ? 1 : 0);
         if (sides + angs != 3 || sides == 0) return null;
+        for (double value : new double[]{a,b,c,A,B,C}) if (!Double.isFinite(value) || value < 0) return null;
+        if (A >= 180 || B >= 180 || C >= 180) return null;
         double r = Math.PI / 180;
         if (angs == 2) { if (A <= 0) A = 180 - B - C; else if (B <= 0) B = 180 - A - C; else C = 180 - A - B; if (C <= 0 || A <= 0 || B <= 0) return null; angs = 3; }
         if (sides == 3) {
@@ -225,16 +223,43 @@ final class CalcMath {
             if (A > 0 && b > 0 && c > 0) a = Math.sqrt(b * b + c * c - 2 * b * c * Math.cos(A * r));
             else if (B > 0 && a > 0 && c > 0) b = Math.sqrt(a * a + c * c - 2 * a * c * Math.cos(B * r));
             else if (C > 0 && a > 0 && b > 0) c = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(C * r));
-            else { // side-side-angle: take the acute solution
-                double[] s = {a, b, c}, an = {A, B, C}; int k = A > 0 ? 0 : B > 0 ? 1 : 2; int j = s[(k + 1) % 3] > 0 ? (k + 1) % 3 : (k + 2) % 3;
-                double sin = s[j] * Math.sin(an[k] * r) / s[k]; if (sin > 1) return null;
-                an[j] = Math.asin(sin) / r; int m = 3 - k - j; an[m] = 180 - an[k] - an[j]; if (an[m] <= 0) return null;
-                s[m] = s[k] * Math.sin(an[m] * r) / Math.sin(an[k] * r);
-                return new double[]{s[0], s[1], s[2], an[0], an[1], an[2]};
+            else { // side-side-angle: the UI displays both possible branches.
+                double[][] solutions = ssaSolutions(a,b,c,A,B,C);
+                return solutions == null || solutions.length == 0 ? null : solutions[0];
             }
             return triangle(a, b, c, 0, 0, 0);
         }
         return new double[]{a, b, c, A, B, C};
+    }
+
+    /** Null means not the side-side-nonincluded-angle case. */
+    static double[][] ssaSolutions(double a, double b, double c, double A, double B, double C) {
+        double[] side = {a,b,c}, angle = {A,B,C};
+        int sides = 0, angles = 0, j = -1, k = -1;
+        for (int i = 0; i < 3; i++) {
+            if (side[i] > 0) sides++;
+            if (angle[i] > 0) { angles++; k = i; }
+        }
+        if (sides != 2 || angles != 1 || side[k] <= 0) return null;
+        if (angle[k] >= 180 || a < 0 || b < 0 || c < 0 || A < 0 || B < 0 || C < 0) return new double[0][];
+        for (int i = 0; i < 3; i++) if (i != k && side[i] > 0) j = i;
+        int m = 3 - k - j;
+        double sinK = Math.sin(Math.toRadians(angle[k]));
+        double sinJ = side[j] * sinK / side[k];
+        if (!Double.isFinite(sinJ) || sinJ <= 0 || sinJ > 1 + 1e-12) return new double[0][];
+        double acute = Math.toDegrees(Math.asin(Math.min(1, sinJ)));
+        List<double[]> solutions = new ArrayList<>();
+        double[] branches = acute < 90 - 1e-9 ? new double[]{acute,180-acute} : new double[]{acute};
+        for (double branch : branches) {
+            double other = 180 - angle[k] - branch;
+            if (other <= 1e-10) continue;
+            double[] ans = {a,b,c,A,B,C};
+            ans[j+3] = branch;
+            ans[m+3] = other;
+            ans[m] = side[k] * Math.sin(Math.toRadians(other)) / sinK;
+            if (Double.isFinite(ans[m]) && ans[m] > 0) solutions.add(ans);
+        }
+        return solutions.toArray(new double[0][]);
     }
 
     static void add(List<Calc> l) {
@@ -302,9 +327,16 @@ final class CalcMath {
                 .note("N = N₀ × (½)^(t ÷ half-life). Use the same unit of time for half-life and time.")
                 .f((v, o) -> {
                     double n0 = v.n0("n0"), n = v.n0("n"), h = v.n0("h"), t = v.n0("t");
-                    if (v.c("solve") == 0) o.hero("Amount left", g(n0 * Math.pow(0.5, t / h)), g(t / h) + " half-lives");
-                    else if (v.c("solve") == 1) o.hero("Half-life", g(t * Math.log(2) / Math.log(n0 / n)), "");
-                    else o.hero("Time", g(h * Math.log(n0 / n) / Math.log(2)), "");
+                    int mode = v.c("solve");
+                    if (!(n0 > 0) || (mode != 0 && !(n > 0 && n <= n0)) || (mode != 1 && !(h > 0))
+                            || (mode == 0 && t < 0) || (mode == 1 && !(t > 0 && n < n0))) {
+                        o.err("Use positive amounts and half-life. A time must be non-negative; to find half-life, the amount must fall after a positive time.");
+                        return;
+                    }
+                    double logRatio = mode == 0 ? 0 : Math.log(n0) - Math.log(n);
+                    if (mode == 0) o.hero("Amount left", g(n0 * Math.exp(-Math.log(2) * (t / h))), g(t / h) + " half-lives");
+                    else if (mode == 1) { h = t * Math.log(2) / logRatio; o.hero("Half-life", g(h), ""); }
+                    else o.hero("Time", g(h * logRatio / Math.log(2)), "");
                     o.row("Decay constant λ", g(Math.log(2) / h));
                 });
         c(l, g, "quadratic", "Quadratic formula calculator", "Roots of ax² + bx + c = 0 and the vertex")
@@ -334,8 +366,9 @@ final class CalcMath {
         c(l, g, "root", "Root calculator", "Square, cube and nth roots")
                 .num("x", "Number", "64").num("n", "Root (n)", "3")
                 .f((v, o) -> {
-                    double x = v.n0("x"), n = v.n0("n"); if (n == 0) { o.err("n can't be 0."); return; }
-                    double r = x < 0 && n % 2 == 1 ? -Math.pow(-x, 1 / n) : Math.pow(x, 1 / n);
+                    double x = v.n0("x"), n = v.n0("n");
+                    if (n == 0 || (x == 0 && n < 0)) { o.err("The index cannot be zero; zero cannot have a negative root index."); return; }
+                    double r = x < 0 && Math.abs(n % 2) == 1 ? -Math.pow(-x, 1 / n) : Math.pow(x, 1 / n);
                     o.hero(g(n) + "th root of " + g(x), Double.isNaN(r) ? "not a real number" : g(r), "");
                     o.row("Square root", x >= 0 ? g(Math.sqrt(x)) : g(Math.sqrt(-x)) + "i").row("Cube root", g(Math.cbrt(x)));
                 });
@@ -373,7 +406,13 @@ final class CalcMath {
                 .text("x", "Number", "3.14159265").num("dp", "Decimal places", "2").num("sf", "Significant figures", "3")
                 .f((v, o) -> {
                     try {
-                        BigDecimal b = new BigDecimal(Nepali.ascii(v.s("x")).trim()); int dp = (int) v.n0("dp"), sf = (int) Math.max(1, v.n0("sf"));
+                        String raw = Nepali.ascii(v.s("x")).trim();
+                        double dpIn = v.n0("dp"), sfIn = v.n0("sf");
+                        if (raw.length() > 256 || dpIn != Math.rint(dpIn) || sfIn != Math.rint(sfIn) || Math.abs(dpIn) > 100 || sfIn < 1 || sfIn > 100) {
+                            o.err("Use 1–100 significant figures, −100 to 100 decimal places and at most 256 input characters."); return;
+                        }
+                        BigDecimal b = new BigDecimal(raw); int dp = (int) dpIn, sf = (int) sfIn;
+                        if (Math.abs((long)b.scale()) > 300) { o.err("The exponent is outside this screen's display range."); return; }
                         o.hero("Rounded to " + dp + " places", b.setScale(dp, java.math.RoundingMode.HALF_UP).toPlainString(), "");
                         o.row(sf + " significant figures", b.round(new MathContext(sf, java.math.RoundingMode.HALF_UP)).toPlainString())
                                 .row("Round down (floor)", b.setScale(dp, java.math.RoundingMode.FLOOR).toPlainString()).row("Round up (ceiling)", b.setScale(dp, java.math.RoundingMode.CEILING).toPlainString())
@@ -452,9 +491,13 @@ final class CalcMath {
                 .choice("conf", "Confidence level", 3, CONF).num("moe", "Margin of error %", "5").num("p", "Expected proportion % (50 if unsure)", "50").num("pop", "Population size (blank = very large)", "")
                 .note("n = z² × p(1−p) ÷ e², then corrected for a finite population: n ÷ (1 + (n − 1) ÷ N).")
                 .f((v, o) -> {
-                    double z = ZV[v.c("conf")], e = v.n0("moe") / 100, p = v.n0("p") / 100; if (e <= 0) { o.err("Enter the margin of error."); return; }
-                    double n = z * z * p * (1 - p) / (e * e);
-                    if (v.has("pop") && v.n0("pop") > 0) n = n / (1 + (n - 1) / v.n0("pop"));
+                    double z = ZV[v.c("conf")], e = v.n0("moe") / 100, p = v.n0("p") / 100, pop = v.n0("pop");
+                    if (!(e > 0 && e <= 1 && p > 0 && p < 1) || (v.has("pop") && (pop < 1 || pop != Math.rint(pop)))) {
+                        o.err("Use a positive margin up to 100%, a proportion between 0% and 100%, and a positive whole population or leave it blank."); return;
+                    }
+                    double n = Math.max(1,z * z * p * (1 - p) / (e * e));
+                    if (v.has("pop")) n = 1 / (1/pop + (1 - 1/pop)/n);
+                    if (!Double.isFinite(n) || n >= Long.MAX_VALUE) { o.err("This margin gives a sample beyond the numeric range."); return; }
                     o.hero("Sample size", String.valueOf((long) Math.ceil(n)), "people (responses) needed");
                 });
         c(l, g, "probability", "Probability calculator", "Two independent events A and B")
@@ -504,9 +547,11 @@ final class CalcMath {
                 });
         c(l, g, "confidence", "Confidence interval calculator", "For a mean")
                 .num("m", "Sample mean", "50").num("s", "Standard deviation", "8").num("n", "Sample size", "40").choice("conf", "Confidence level", 3, CONF)
-                .note("Uses the normal (z) value; for samples under 30 a t value gives a slightly wider interval.")
+                .note("Normal (z) interval for a population standard deviation, or a large-sample approximation. If you estimate SD from a small sample, use a Student t interval instead; this screen does not compute it.")
                 .f((v, o) -> {
-                    if (v.n0("n") < 2) { o.err("Enter a sample of 2 or more."); return; }
+                    if (v.n0("n") < 2 || v.n0("n") != Math.rint(v.n0("n")) || !v.has("s") || v.n0("s") < 0) {
+                        o.err("Enter a whole sample size of at least 2 and a non-negative standard deviation."); return;
+                    }
                     double moe = ZV[v.c("conf")] * v.n0("s") / Math.sqrt(v.n0("n"));
                     o.hero(CONF[v.c("conf")] + " interval", g(Math.round((v.n0("m") - moe) * 1e4) / 1e4) + " to " + g(Math.round((v.n0("m") + moe) * 1e4) / 1e4), "Margin of error ± " + g(Math.round(moe * 1e4) / 1e4));
                     o.row("z value", g(ZV[v.c("conf")])).row("Standard error", g(v.n0("s") / Math.sqrt(v.n0("n"))));
@@ -518,12 +563,20 @@ final class CalcMath {
                 .note("Enter exactly three values, including at least one side. Angle A is opposite side a.")
                 .f((v, o) -> {
                     double[] t = triangle(v.n0("a"), v.n0("b"), v.n0("c"), v.n0("A"), v.n0("B"), v.n0("C"));
+                    double[][] ssa = ssaSolutions(v.n0("a"),v.n0("b"),v.n0("c"),v.n0("A"),v.n0("B"),v.n0("C"));
                     if (t == null) { o.err("Enter three values (at least one side) that make a triangle."); return; }
                     double s = (t[0] + t[1] + t[2]) / 2, area = Math.sqrt(Math.max(0, s * (s - t[0]) * (s - t[1]) * (s - t[2])));
                     String kind = (Math.abs(t[3] - 90) < 1e-6 || Math.abs(t[4] - 90) < 1e-6 || Math.abs(t[5] - 90) < 1e-6) ? "right" : (t[3] > 90 || t[4] > 90 || t[5] > 90) ? "obtuse" : "acute";
-                    o.hero("Area", g(Math.round(area * 1e4) / 1e4), kind + " triangle");
+                    o.hero("Area", g(Math.round(area * 1e4) / 1e4), kind + " triangle" + (ssa != null && ssa.length == 2 ? " · solution 1 of 2" : ""));
                     o.row("Sides a, b, c", r4(t[0]) + ", " + r4(t[1]) + ", " + r4(t[2])).row("Angles A, B, C", r4(t[3]) + "°, " + r4(t[4]) + "°, " + r4(t[5]) + "°").row("Perimeter", r4(2 * s))
                             .row("Inradius", r4(area / s)).row("Circumradius", r4(t[0] * t[1] * t[2] / (4 * area)));
+                    if (ssa != null && ssa.length == 2) {
+                        double[] u = ssa[1];
+                        double us = (u[0] + u[1] + u[2])/2;
+                        o.rule().row("Solution 2: sides a, b, c", r4(u[0]) + ", " + r4(u[1]) + ", " + r4(u[2]))
+                                .row("Solution 2: angles A, B, C", r4(u[3]) + "°, " + r4(u[4]) + "°, " + r4(u[5]) + "°")
+                                .row("Solution 2: area", r4(Math.sqrt(us*(us-u[0])*(us-u[1])*(us-u[2]))));
+                    }
                 });
         c(l, g, "volume", "Volume calculator", "Box, cube, cylinder, cone, sphere, pyramid")
                 .choice("s", "Shape", 0, "Box", "Cube", "Cylinder", "Cone", "Sphere", "Hemisphere", "Pyramid (rectangular base)", "Capsule").num("a", "Length / side / radius", "4").num("b", "Width", "3").num("h", "Height", "5")
@@ -537,6 +590,7 @@ final class CalcMath {
                 .num("x1", "x₁", "1").num("y1", "y₁", "2").num("x2", "x₂", "4").num("y2", "y₂", "8")
                 .f((v, o) -> {
                     double dx = v.n0("x2") - v.n0("x1"), dy = v.n0("y2") - v.n0("y1");
+                    if (dx == 0 && dy == 0) { o.err("A single repeated point does not define a line."); return; }
                     if (dx == 0) { o.hero("Slope", "undefined (vertical line)", "x = " + g(v.n0("x1"))); return; }
                     double m = dy / dx, b = v.n0("y1") - m * v.n0("x1");
                     o.hero("Slope m", g(m), "y = " + g(m) + "x " + (b < 0 ? "− " + g(-b) : "+ " + g(b)));
@@ -555,16 +609,20 @@ final class CalcMath {
                 .note("Places use the haversine formula on a sphere of radius 6,371 km: straight-line (as the crow flies), not by road. Defaults: Kathmandu to Pokhara.")
                 .f((v, o) -> {
                     if (v.c("m") == 0) { double d = Math.sqrt(Math.pow(v.n0("x2") - v.n0("x1"), 2) + Math.pow(v.n0("y2") - v.n0("y1"), 2) + Math.pow(v.n0("z2") - v.n0("z1"), 2)); o.hero("Distance", r4(d), ""); return; }
+                    if (Math.abs(v.n0("x1")) > 90 || Math.abs(v.n0("x2")) > 90 || Math.abs(v.n0("y1")) > 180 || Math.abs(v.n0("y2")) > 180) {
+                        o.err("Latitude must be −90° to 90°; longitude must be −180° to 180°."); return;
+                    }
                     double la1 = Math.toRadians(v.n0("x1")), la2 = Math.toRadians(v.n0("x2")), dl = Math.toRadians(v.n0("y2") - v.n0("y1"));
-                    double h = Math.pow(Math.sin((la2 - la1) / 2), 2) + Math.cos(la1) * Math.cos(la2) * Math.pow(Math.sin(dl / 2), 2), d = 2 * 6371 * Math.asin(Math.sqrt(h));
+                    double h = Math.pow(Math.sin((la2 - la1) / 2), 2) + Math.cos(la1) * Math.cos(la2) * Math.pow(Math.sin(dl / 2), 2), d = 2 * 6371 * Math.asin(Math.sqrt(Math.max(0, Math.min(1,h))));
                     double brg = (Math.toDegrees(Math.atan2(Math.sin(dl) * Math.cos(la2), Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl))) + 360) % 360;
                     o.hero("Distance", n2(d) + " km", n2(d / 1.609344) + " miles");
-                    o.row("Initial bearing", r4(brg) + "°");
+                    o.row("Initial bearing", h < 1e-24 || h > 1 - 1e-14 ? "Not unique for coincident or antipodal points" : r4(brg) + "°");
                 });
         c(l, g, "circle", "Circle calculator", "From radius, diameter, circumference or area")
                 .choice("from", "I know the", 0, "Radius", "Diameter", "Circumference", "Area").num("x", "Value", "5")
                 .f((v, o) -> {
-                    double x = v.n0("x"), r = v.c("from") == 0 ? x : v.c("from") == 1 ? x / 2 : v.c("from") == 2 ? x / (2 * Math.PI) : Math.sqrt(x / Math.PI);
+                    double x = v.n0("x"); if (!(x > 0)) { o.err("Enter a positive size."); return; }
+                    double r = v.c("from") == 0 ? x : v.c("from") == 1 ? x / 2 : v.c("from") == 2 ? x / (2 * Math.PI) : Math.sqrt(x / Math.PI);
                     o.hero("Area", r4(Math.PI * r * r), "");
                     o.row("Radius", r4(r)).row("Diameter", r4(2 * r)).row("Circumference", r4(2 * Math.PI * r));
                 });

@@ -14,7 +14,7 @@ class VatTool extends Tool {
     @Override void build() {
         LinearLayout c = u.card(root);
         u.title(c, "VAT · मूल्य अभिवृद्धि कर");
-        u.sub(c, "Nepal's VAT is " + n4(Money.VAT) + " % (Value Added Tax Act 2052). Restaurants and hotels may add a 10 % service charge before VAT.");
+        u.sub(c, "The default is Nepal’s standard VAT rate. The optional charge field is for a what-if calculation, not a statement that a charge is required or permitted.");
         mode = u.seg(c, new String[]{"Add VAT to a price", "Take VAT out of a total"}, 0, i -> calc());
         amt = u.field(c, "Amount (Rs)", "1000", this::calc);
         LinearLayout r = u.row(c);
@@ -27,8 +27,12 @@ class VatTool extends Tool {
 
     void calc() {
         if (out == null) return;
-        double a = Ui.num0(amt), v = Ui.num0(vat), s = Ui.num0(svc);
+        double a = Ui.num(amt), v = Ui.num(vat), s = Ui.num(svc);
         out.clear();
+        if (!(a >= 0 && a <= 1e15 && v >= 0 && v <= 100 && s >= 0 && s <= 100)) {
+            hero[0].setText("VAT estimate"); hero[1].setText("—");
+            hero[2].setText("Enter a non-negative amount and rates between 0% and 100%."); return;
+        }
         double base, sc, tax, total;
         if (mode.sel == 0) { base = a; sc = base * s / 100; tax = (base + sc) * v / 100; total = base + sc + tax; }
         else { total = a; base = total / ((1 + s / 100) * (1 + v / 100)); sc = base * s / 100; tax = (base + sc) * v / 100; }

@@ -109,9 +109,18 @@ class CalcTool extends Tool {
             e.getValue().setText(label + ": " + Calc.day(p, n));
         }
         out.clear();
+        for (Calc.In in : c.ins) {
+            EditText field = fields.get(in.key);
+            if (field == null) continue;
+            if (field.length() > 50_000) { showError("That input is too long. Enter a shorter value or list."); return; }
+            if (in.type == Calc.NUM && !field.getText().toString().trim().isEmpty()
+                    && !Double.isFinite(Ui.num(field))) { showError("Enter a valid number for " + in.label + "."); return; }
+        }
         Calc.Out o = new Calc.Out();
-        try { c.fn.run(values(), o); } catch (RuntimeException ex) { o.err("Check the numbers you entered."); }
-        if (o.error != null) { hero[0].setText(c.title); hero[1].setText("—"); hero[2].setText(o.error); return; }
+        try { c.fn.run(values(), o); }
+        catch (NumberFormatException ex) { o.err("The list contains an invalid number or format. Check the separators and values."); }
+        catch (RuntimeException ex) { o.err("Check the numbers you entered."); }
+        if (o.error != null) { showError(o.error); return; }
         hero[0].setText(o.heroLabel);
         hero[1].setText(o.heroBig);
         hero[2].setText(o.heroSmall);
@@ -122,4 +131,11 @@ class CalcTool extends Tool {
             else out.add(r[0], r[1], r[2].equals("1"));
         }
     }
+    private void showError(String message) {
+        hero[0].setText(c.title);
+        hero[1].setText("—");
+        hero[2].setText(message);
+        hero[2].setVisibility(View.VISIBLE);
+    }
+
 }

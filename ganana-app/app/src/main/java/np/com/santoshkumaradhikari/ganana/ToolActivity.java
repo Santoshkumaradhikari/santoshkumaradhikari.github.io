@@ -60,6 +60,7 @@ public class ToolActivity extends Activity {
         });
         setContentView(page);
 
+        GuidePanel.add(this, u, content, e.id);
         Tool t = Tool.make(e.id);
         t.init(this, u, content);
         t.build();

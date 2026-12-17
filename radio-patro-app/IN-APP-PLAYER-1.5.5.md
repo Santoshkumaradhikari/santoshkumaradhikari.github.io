@@ -5,7 +5,7 @@
 - [Mac signing kit](./Nepal-Radio-Patro-1.5.5-Mac-Signing.zip): the unsigned APK, `sign-on-mac.sh`, sources and the phone test. Run `bash sign-on-mac.sh /path/to/nepalfm.keystore`. The script refuses any key other than the live app's.
 - [Source archive](./in-app-player-1.5.5-source.zip): the same files without the APK.
 
-Build 16, package `np.com.santoshkumaradhikari.radio`. Unsigned SHA-256: `bc3e30f394b8e60092c22cc4a29f216eda574b230eb831390bb4973733926230`. Required signer: `1d0655e2…43e5`.
+Build 16, package `np.com.santoshkumaradhikari.radio`. Unsigned SHA-256: `fffff39e1425dd0e7b830e65fe018073157bca4ae02186f835c06688842c86f8`. Required signer: `1d0655e2…43e5`.
 
 ## What changes from 1.5.4
 
@@ -18,4 +18,4 @@ When you tap a station link, 1.5.4 opens it in your phone's browser. 1.5.5 opens
 - No native bridge, no stream extraction or relay. Links to other sites, downloads and pop-ups are blocked.
 - **Back to radio** closes the panel and stops its sound. Screen-off play and lock-screen controls are **not** promised for station pages, and this is not the old background player.
 
-Patro assets are byte-for-byte the same as 1.5.4. 24 automated URL, source and message checks passed. No phone or emulator test has been done yet.
+The offline Patro pages, widgets and date notification use the website's Patro data version `2026-12-17.83ec8f96` (see `patro/data-version.json` and `tools/patro-sync.py`). This fixes the older copy in 1.5.4: Gaura Parva, the BS 2083 holiday classifications and the saait warning. 24 automated URL, source and message checks passed. No phone or emulator test has been done yet.

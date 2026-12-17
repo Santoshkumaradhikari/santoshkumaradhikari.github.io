@@ -23,8 +23,10 @@ final class CalcFinance {
 
     /** Annual rate (%) at which `months` payments of `pay` repay `loan` (bisection). */
     static double rateFor(double loan, double pay, int months) {
+        if (!Double.isFinite(loan) || !Double.isFinite(pay) || loan <= 0 || pay <= 0 || months <= 0) return Double.NaN;
         if (pay * months <= loan) return 0;
         double lo = 0, hi = 1000;
+        if (pmt(loan, hi, months) < pay) return Double.NaN;
         for (int i = 0; i < 200; i++) { double mid = (lo + hi) / 2; if (pmt(loan, mid, months) < pay) lo = mid; else hi = mid; }
         return (lo + hi) / 2;
     }
@@ -187,7 +189,7 @@ final class CalcFinance {
         c(l, g, "afford", "House affordability calculator", "How much house you can buy (28/36 rule)")
                 .num("income", "Household income a year", "2400000").num("debts", "Other debt payments a month", "10000").num("down", "Down payment you have", "3000000")
                 .num("rate", "Interest % a year", "9.5").num("years", "Loan years", "20").num("tax", "Tax and insurance, % of price a year", "0.6").num("front", "Housing limit % of income", "28").num("back", "All debts limit % of income", "36")
-                .note("Lenders commonly cap housing costs at 28 % of gross income and all debts at 36 %. Nepali banks also limit the loan to a share of the property value and look at net income; ask your bank.")
+                .note("28 % of gross income for housing and 36 % for all debt are adjustable budgeting assumptions, not lenders’ approval limits. Check the actual lender and your take-home budget.")
                 .f((v, o) -> {
                     double inc = v.n0("income") / 12; int n = (int) Math.round(v.n0("years") * 12);
                     if (inc <= 0 || n <= 0 || n > Money.MAX_MONTHS || v.n0("rate") < 0 || v.n0("tax") < 0 || v.n0("down") < 0 || v.n0("debts") < 0) { o.err("Enter a positive income and loan term, and non-negative rates, debts and cash available."); return; }
@@ -209,11 +211,11 @@ final class CalcFinance {
                 });
         c(l, g, "dti", "Debt-to-income ratio", "Front-end and back-end DTI")
                 .num("income", "Gross income a month", "150000").num("housing", "Housing cost a month", "40000").num("debts", "Other debt payments a month", "15000")
-                .note("Many lenders want front-end (housing) below 28 % and back-end (all debts) below 36 %; some allow up to 43–50 %.")
+                .note("Housing DTI means housing payments only; total DTI also includes other recurring debt payments. Lenders can use different definitions and limits.")
                 .f((v, o) -> {
                     double i = v.n0("income"); if (i <= 0) { o.err("Enter income."); return; }
                     double fe = v.n0("housing") / i * 100, be = (v.n0("housing") + v.n0("debts")) / i * 100;
-                    o.hero("Back-end DTI", pct(be), be <= 36 ? "Within the usual 36 %" : be <= 43 ? "Above 36 %, may still qualify" : "High: most lenders refuse above 43 %");
+                    o.hero("Back-end DTI", pct(be), "Gross income basis; not a lender decision");
                     o.row("Front-end (housing) DTI", pct(fe));
                 });
         c(l, g, "realestate", "Real estate calculator", "Appreciation and net equity")
@@ -253,7 +255,10 @@ final class CalcFinance {
                 .f((v, o) -> {
                     double p = v.n0("loan"); int n = (int) Math.round(v.n0("years") * 12);
                     if (p <= 0 || n <= 0) { o.err("Enter the loan and years."); return; }
-                    double e = pmt(p, v.n0("rate"), n), apr = rateFor(p - v.n0("fees"), e, n);
+                    double fees = v.n0("fees"), rate = v.n0("rate");
+                    if (!Double.isFinite(fees) || fees < 0 || fees >= p || !Double.isFinite(rate) || rate < 0) { o.err("Enter a non-negative rate and fees smaller than the loan."); return; }
+                    double e = pmt(p, rate, n), apr = rateFor(p - fees, e, n);
+                    if (!Double.isFinite(apr)) { o.err("The implied rate is outside this model’s range."); return; }
                     o.hero("Real APR", pct(apr), "Stated rate " + pct(v.n0("rate")));
                     o.row("Monthly payment", rs(e)).row("Total interest and fees", rs(e * n - p + v.n0("fees")));
                 });
@@ -312,7 +317,7 @@ final class CalcFinance {
                 .note("Buying: down payment, payments and upkeep, minus what you keep on selling (price less 3 % selling costs, less loan left). Renting: rent paid, minus what the down payment would have earned invested.")
                 .f((v, o) -> {
                     double p = v.n0("price"), dp = p * v.n0("down") / 100, loan = p - dp; int n = (int) Math.round(v.n0("years") * 12), s = (int) Math.round(v.n0("stay") * 12);
-                    if (n <= 0 || s <= 0) { o.err("Enter years."); return; }
+                    if (!(v.n0("years") > 0 && v.n0("years") <= 100 && v.n0("stay") > 0 && v.n0("stay") <= 100) || n <= 0 || s <= 0) { o.err("Enter a loan term and stay of 1 month to 100 years."); return; }
                     double e = pmt(loan, v.n0("rate"), n), paid = e * Math.min(s, n), sale = p * Math.pow(1 + v.n0("grow") / 100, s / 12.0) * 0.97 - balance(loan, v.n0("rate"), n, Math.min(s, n));
                     double buy = dp + paid + p * v.n0("own") / 100 * s / 12.0 - sale;
                     double rent = 0, r = v.n0("rent"); for (int m = 0; m < s; m++) { rent += r; if (m % 12 == 11) r *= 1 + v.n0("rentup") / 100; }
@@ -325,13 +330,13 @@ final class CalcFinance {
         c(l, g, "autoloan", "Auto loan calculator", "Car payment with trade-in, tax and fees")
                 .num("price", "Vehicle price", "4500000").num("incent", "Discount / incentives", "0").num("down", "Down payment", "1000000").num("trade", "Trade-in value", "0").num("owed", "Owed on trade-in", "0")
                 .num("tax", "Sales tax % (on price less trade-in)", "0").num("fees", "Registration and other fees", "25000").num("rate", "Interest %", "12").num("months", "Months", "60")
-                .note("Nepali vehicle prices already include customs, excise and VAT; leave the tax at 0 unless you pay it separately. Banks lend a share of the price (often up to 50–80 %, by NRB rules for the vehicle type).")
+                .note("Leave tax at 0 if it is already part of your quoted price. Separate tax treatment, charges and lending limits depend on the vehicle, quote and lender.")
                 .f((v, o) -> {
-                    double base = v.n0("price") - v.n0("incent"), amt = base - v.n0("down") - (v.n0("trade") - v.n0("owed")) + (base - v.n0("trade")) * v.n0("tax") / 100 + v.n0("fees"); int n = (int) Math.round(v.n0("months"));
+                    double base = v.n0("price") - v.n0("incent"), amt = base - v.n0("down") - (v.n0("trade") - v.n0("owed")) + Math.max(0, base - v.n0("trade")) * v.n0("tax") / 100 + v.n0("fees"); int n = (int) Math.round(v.n0("months"));
                     if (amt <= 0 || n <= 0 || n > Money.MAX_MONTHS) { o.err("Nothing to borrow, or check the months."); return; }
                     double e = pmt(amt, v.n0("rate"), n);
                     o.hero("Monthly payment", rs(e), "for " + n + " months");
-                    o.row("Amount financed", rs(amt)).row("Total interest", rs(e * n - amt)).row("Total cost", rs(e * n + v.n0("down")));
+                    o.row("Amount financed", rs(amt)).row("Total interest", rs(e * n - amt)).row("Loan payments plus cash down", rs(e * n + v.n0("down")));
                 });
         c(l, g, "cashback", "Cash back or low interest", "Dealer rebate vs a low-rate offer")
                 .num("price", "Price", "3000000").num("down", "Down payment", "500000").num("rebate", "Cash back / rebate", "150000").num("bank", "Bank rate % (with rebate)", "11").num("dealer", "Dealer's low rate %", "6").num("months", "Months", "60")
@@ -406,6 +411,7 @@ final class CalcFinance {
                     int n = (int) Math.round(v.n0("months")); if (v.n0("loan") <= 0 || n <= 0) { o.err("Enter the loan and months."); return; }
                     if (v.n0("pay") * n < v.n0("loan")) { o.err("Those payments don't even repay the loan."); return; }
                     double r = rateFor(v.n0("loan"), v.n0("pay"), n);
+                    if (!Double.isFinite(r)) { o.err("The implied rate is outside this model’s range."); return; }
                     o.hero("Interest rate", pct(r) + " a year", "Effective " + pct(Money.effective(r, 12)));
                     o.row("Total interest", rs(v.n0("pay") * n - v.n0("loan")));
                 });
@@ -433,7 +439,7 @@ final class CalcFinance {
                 .num("face", "Face value", "1000").num("coupon", "Coupon % a year", "8").num("ytm", "Yield to maturity %", "9").num("years", "Years to maturity", "5").choice("freq", "Coupons a year", 1, "1", "2", "4", "12")
                 .f((v, o) -> {
                     int[] fq = {1, 2, 4, 12}; int f = fq[v.c("freq")]; int n = (int) Math.round(v.n0("years") * f); double c = v.n0("face") * v.n0("coupon") / 100 / f, y = v.n0("ytm") / 100 / f;
-                    if (n <= 0) { o.err("Enter years."); return; }
+                    if (!(v.n0("years") > 0 && v.n0("years") <= 100 && v.n0("face") > 0 && v.n0("coupon") >= 0 && y > -1) || n <= 0) { o.err("Enter a maturity up to 100 years, a positive face value, a non-negative coupon and a discount factor above zero."); return; }
                     double price = 0, dur = 0;
                     for (int t = 1; t <= n; t++) { double cf = c + (t == n ? v.n0("face") : 0), pv = cf / Math.pow(1 + y, t); price += pv; dur += t * pv; }
                     double mac = dur / price / f;
@@ -502,11 +508,18 @@ final class CalcFinance {
                 .note("Your income need grows with inflation; savings earn the return before and after retiring. Nepal's SSF, CIT and EPF balances count as savings.")
                 .f((v, o) -> {
                     int n = (int) Math.round((v.n0("rage") - v.n0("age")) * 12), m2 = (int) Math.round((v.n0("life") - v.n0("rage")) * 12);
-                    if (n <= 0 || m2 <= 0) { o.err("Check the ages."); return; }
+                    if (n <= 0 || m2 <= 0 || !(v.n0("age") >= 0 && v.n0("rage") <= 120 && v.n0("life") <= 120)) { o.err("Use increasing ages from 0 to 120."); return; }
                     double r = v.n0("ret") / 1200, nest = fv(v.n0("saved"), v.n0("monthly"), r, n, false);
                     double need0 = v.n0("need") * Math.pow(1 + v.n0("infl") / 100, n / 12.0), g2 = Math.pow(1 + v.n0("infl") / 100, 1 / 12.0) - 1;
                     double req = 0; for (int k = 0; k < m2; k++) req += need0 * Math.pow(1 + g2, k) / Math.pow(1 + r, k);
-                    double bal = nest; int last = 0; for (int k = 0; k < m2 && bal > 0; k++) { bal = bal * (1 + r) - need0 * Math.pow(1 + g2, k); last = k + 1; }
+                    double bal = nest; int last = 0;
+                    // Match the present-value calculation: withdrawals at the start of each retirement month.
+                    for (int k = 0; k < m2; k++) {
+                        double withdrawal = need0 * Math.pow(1 + g2, k);
+                        if (bal < withdrawal) break;
+                        bal = (bal - withdrawal) * (1 + r);
+                        last = k + 1;
+                    }
                     o.hero(nest >= req ? "On track" : "Short by", rs(Math.abs(nest - req)), "at retirement");
                     o.row("You will have", rs(nest)).row("You need", rs(req)).row("First month's income needed", rs(need0)).row("Money lasts", nest >= req ? "the whole plan" : "about " + years(last));
                 });
@@ -514,7 +527,7 @@ final class CalcFinance {
                 .num("salary", "Salary ($ a year)", "70000").num("pct", "You contribute %", "8").num("match", "Employer matches % of your contribution", "50").num("upto", "…up to % of salary", "6")
                 .num("bal", "Balance now ($)", "10000").num("raise", "Salary rise % a year", "3").num("ret", "Return %", "7").num("years", "Years", "30").num("limit", "Your yearly limit ($, 2026: 24,500)", "24500")
                 .f((v, o) -> {
-                    double s = v.n0("salary"), b = v.n0("bal"), yours = 0, emp = 0; int y = (int) Math.round(v.n0("years")); if (y <= 0) { o.err("Enter years."); return; }
+                    double s = v.n0("salary"), b = v.n0("bal"), yours = 0, emp = 0; int y = (int) Math.round(v.n0("years")); if (!(v.n0("years") >= 1 && v.n0("years") <= 100 && v.n0("years") == y)) { o.err("Enter a whole number from 1 to 100 years."); return; }
                     for (int k = 0; k < y; k++) {
                         double c = Math.min(s * v.n0("pct") / 100, v.n0("limit")), mt = Math.min(c, s * v.n0("upto") / 100) * v.n0("match") / 100;
                         b = b * (1 + v.n0("ret") / 100) + c + mt; yours += c; emp += mt; s *= 1 + v.n0("raise") / 100;
@@ -588,9 +601,10 @@ final class CalcFinance {
                     o.row("Deduction", usd(ded)).row("Taxable income", usd(ti));
                 });
         c(l, g, "salaryconv", "Salary calculator", "Hourly, daily, weekly, monthly and yearly pay")
-                .num("amt", "Pay", "50000").choice("per", "per", 2, "Hour", "Day", "Month", "Year").num("hours", "Hours a day", "8").num("days", "Days a week", "6").num("off", "Paid days off a year", "0")
+                .num("amt", "Pay", "50000").choice("per", "per", 2, "Hour", "Day", "Month", "Year").num("hours", "Hours a day", "8").num("days", "Days a week", "6").num("off", "Unpaid days off a year", "0")
                 .f((v, o) -> {
-                    double hd = v.n0("hours"), dw = v.n0("days"), daysYr = dw * 52 - v.n0("off"); if (hd <= 0 || dw <= 0) { o.err("Enter hours and days."); return; }
+                    double hd = v.n0("hours"), dw = v.n0("days"), off = v.n0("off"), daysYr = dw * 52 - off;
+                    if (!(hd > 0 && hd <= 24 && dw > 0 && dw <= 7 && off >= 0 && daysYr > 0)) { o.err("Enter 1–7 workdays per week, up to 24 hours per day and fewer unpaid days than total workdays."); return; }
                     double year = v.c("per") == 0 ? v.n0("amt") * hd * daysYr : v.c("per") == 1 ? v.n0("amt") * daysYr : v.c("per") == 2 ? v.n0("amt") * 12 : v.n0("amt");
                     o.hero("A year", rs(year), "");
                     o.row("A month", rs(year / 12)).row("A week", rs(year / 52)).row("A day", rs(year / daysYr)).row("An hour", rs(year / daysYr / hd));
@@ -643,8 +657,16 @@ final class CalcFinance {
                 .note("Enter the rate and fee each service shows you today (in the currency you send). The amount received is (amount − fee) × rate. Send through licensed channels: NRB lists the licensed remittance companies.")
                 .f((v, o) -> {
                     double s = v.n0("send"); double[] r = {v.n0("ra"), v.n0("rb"), v.n0("rc")}, f = {v.n0("fa"), v.n0("fb"), v.n0("fc")}; String[] nm = {"A", "B", "C"};
-                    int best = 0; double bv = -1;
-                    for (int k = 0; k < 3; k++) { double got = (s - f[k]) * r[k]; if (r[k] > 0) { o.row("Service " + nm[k], rs(got)); if (got > bv) { bv = got; best = k; } } }
+                    if (!(s > 0 && Double.isFinite(s))) { o.err("Enter a positive sender budget."); return; }
+                    int best = -1; double bv = -1;
+                    for (int k = 0; k < 3; k++) {
+                        double got = (s - f[k]) * r[k];
+                        if (r[k] > 0 && f[k] >= 0 && f[k] < s && Double.isFinite(got)) {
+                            o.row("Service " + nm[k], rs(got));
+                            if (got > bv) { bv = got; best = k; }
+                        }
+                    }
+                    if (best < 0) { o.err("Enter at least one positive rate and a fee below the sender budget."); return; }
                     o.hero("Best: service " + nm[best], rs(bv), "received in Nepal");
                 });
         c(l, g, "currency", "Currency converter", "NRB rates").link("forex");
@@ -737,7 +759,11 @@ final class CalcFinance {
         c(l, g, "college", "College cost calculator", "Future fees and saving needed")
                 .num("cost", "Yearly cost today (fees, hostel, books)", "500000").num("until", "Years until study starts", "8").num("study", "Years of study", "4").num("infl", "Education cost rise % a year", "8").num("ret", "Return on savings %", "7").num("have", "Saved already", "200000")
                 .f((v, o) -> {
-                    double tot = 0; for (int k = 0; k < v.n0("study"); k++) tot += v.n0("cost") * Math.pow(1 + v.n0("infl") / 100, v.n0("until") + k);
+                    double study = v.n0("study"), wait = v.n0("until");
+                    if (!(study >= 1 && study <= 100 && study == Math.rint(study) && wait > 0 && wait <= 100)) {
+                        o.err("Enter 1–100 whole years of study and a positive saving period up to 100 years."); return;
+                    }
+                    double tot = 0; for (int k = 0; k < study; k++) tot += v.n0("cost") * Math.pow(1 + v.n0("infl") / 100, v.n0("until") + k);
                     double n = v.n0("until") * 12, r = v.n0("ret") / 1200, have = v.n0("have") * Math.pow(1 + r, n), f = Math.pow(1 + r, n);
                     double need = n <= 0 ? Double.NaN : r == 0 ? (tot - have) / n : (tot - have) * r / (f - 1);
                     o.hero("Save each month", rs(Math.max(0, need)), "Total cost then " + rs(tot));
@@ -793,7 +819,7 @@ final class CalcFinance {
                 .f((v, o) -> {
                     double com = v.n0("sales") * v.n0("rate") / 100;
                     o.hero("Earnings", rs(v.n0("base") + com), "Commission " + rs(com));
-                    if (v.n0("rate") > 0) o.row("Sales needed for your goal", rs((v.n0("goal") - v.n0("base")) / (v.n0("rate") / 100)));
+                    if (v.n0("rate") > 0) o.row("Sales needed for your goal", rs(Math.max(0, v.n0("goal") - v.n0("base")) / (v.n0("rate") / 100)));
                 });
     }
 }

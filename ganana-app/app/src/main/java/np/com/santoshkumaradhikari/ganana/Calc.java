@@ -84,7 +84,13 @@ final class Calc {
     /** Numbers from a list like "12, 15 18;20". */
     static double[] nums(String s) {
         List<Double> l = new ArrayList<>();
-        for (String t : Nepali.ascii(s).split("[,;\\s]+")) { if (t.isEmpty()) continue; try { l.add(Double.parseDouble(t)); } catch (NumberFormatException ignored) {} }
+        if (s.length() > 50_000) throw new NumberFormatException("List is too long.");
+        for (String t : Nepali.ascii(s).split("[,;\\s]+")) {
+            if (t.isEmpty()) continue;
+            double value = Double.parseDouble(t);
+            if (!Double.isFinite(value)) throw new NumberFormatException("List contains a non-finite value.");
+            l.add(value);
+        }
         double[] d = new double[l.size()];
         for (int i = 0; i < d.length; i++) d[i] = l.get(i);
         return d;

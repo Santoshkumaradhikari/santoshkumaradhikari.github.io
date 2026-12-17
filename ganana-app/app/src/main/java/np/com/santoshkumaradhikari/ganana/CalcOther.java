@@ -21,23 +21,26 @@ final class CalcOther {
 
     static Calc c(List<Calc> l, String g, String id, String t, String s) { Calc c = new Calc(Catalog.OTHER, g, id, t, s); l.add(c); return c; }
 
-    /** "9:30", "09:30:15", "9.30", "2:15 pm", "14" → seconds after midnight (or a duration); -1 if unreadable. */
+    static final long BAD_TIME = Long.MIN_VALUE;
+    private static final java.util.regex.Pattern TIME_INPUT = java.util.regex.Pattern.compile(
+            "(-?)([0-9]{1,7})(?::([0-9]{1,2})(?::([0-9]{1,2}))?)?\\s*(a(?:m)?|p(?:m)?)?");
+    /** Parse a clock reading or signed duration, with minute/second validation. */
     static long secs(String t) {
-        t = Nepali.ascii(t).trim().toLowerCase(Locale.ROOT).replace('.', ':');
-        boolean pm = t.endsWith("pm") || t.endsWith("p"), am = t.endsWith("am") || t.endsWith("a");
-        t = t.replaceAll("[apm\\s]", "");
-        if (t.isEmpty()) return -1;
-        boolean neg = t.startsWith("-"); if (neg) t = t.substring(1);
-        String[] p = t.split(":");
-        try {
-            long h = Long.parseLong(p[0]), m = p.length > 1 ? Long.parseLong(p[1]) : 0, s = p.length > 2 ? Long.parseLong(p[2]) : 0;
-            if (m > 59 || s > 59 || p.length > 3) return -1;
-            if (pm && h < 12) h += 12;
-            if (am && h == 12) h = 0;
-            long r = h * 3600 + m * 60 + s;
-            return neg ? -r : r;
-        } catch (NumberFormatException e) { return -1; }
+        t = Nepali.ascii(t).trim().toLowerCase(Locale.ROOT).replace('.', ':').replace('−','-');
+        java.util.regex.Matcher m = TIME_INPUT.matcher(t);
+        if (!m.matches()) return BAD_TIME;
+        long hour = Long.parseLong(m.group(2)), min = m.group(3) == null ? 0 : Long.parseLong(m.group(3));
+        long sec = m.group(4) == null ? 0 : Long.parseLong(m.group(4));
+        boolean negative = !m.group(1).isEmpty();
+        if (min > 59 || sec > 59) return BAD_TIME;
+        if (m.group(5) != null) {
+            if (hour < 1 || hour > 12 || negative) return BAD_TIME;
+            hour = hour % 12 + (m.group(5).startsWith("p") ? 12 : 0);
+        }
+        long total = hour * 3600 + min * 60 + sec;
+        return negative ? -total : total;
     }
+    static boolean validClock(long t) { return t >= 0 && t < 86400; }
 
     static String hms(long s) {
         boolean neg = s < 0; s = Math.abs(s);
@@ -119,7 +122,8 @@ final class CalcOther {
     /** NOAA heat index (Rothfusz with adjustments), °C in and out. */
     static double heatIndex(double c, double rh) {
         double t = c * 9 / 5 + 32, hi = 0.5 * (t + 61 + (t - 68) * 1.2 + rh * 0.094);
-        if ((hi + t) / 2 >= 80) {
+        hi = (hi + t) / 2;
+        if (hi >= 80) {
             hi = -42.379 + 2.04901523 * t + 10.14333127 * rh - 0.22475541 * t * rh - 0.00683783 * t * t - 0.05481717 * rh * rh + 0.00122874 * t * t * rh + 0.00085282 * t * rh * rh - 0.00000199 * t * t * rh * rh;
             if (rh < 13 && t >= 80 && t <= 112) hi -= (13 - rh) / 4 * Math.sqrt((17 - Math.abs(t - 95)) / 17);
             else if (rh > 85 && t >= 80 && t <= 87) hi += (rh - 85) / 10 * (87 - t) / 5;
@@ -151,15 +155,16 @@ final class CalcOther {
         c(l, g, "timecalc", "Time calculator", "Add or subtract times and durations")
                 .text("a", "Time or duration (h:mm:ss)", "2:45:30").choice("op", "", 0, "+", "−").text("b", "Duration (h:mm:ss)", "1:20:45")
                 .f((v, o) -> {
-                    long a = secs(v.s("a")), b = secs(v.s("b")); if (a < 0 && !v.s("a").trim().startsWith("-") || b < 0 && !v.s("b").trim().startsWith("-")) { o.err("Write times like 2:45 or 2:45:30."); return; }
+                    long a = secs(v.s("a")), b = secs(v.s("b")); if (a == BAD_TIME || b == BAD_TIME) { o.err("Write times like 2:45 or 2:45:30."); return; }
                     long r = v.c("op") == 0 ? a + b : a - b;
                     o.hero("Result", hms(r), "");
-                    o.row("As a clock time", clock12(r) + (Math.abs(r) >= 86400 ? " (+" + Math.floorDiv(r, 86400) + " days)" : "")).row("In hours", g(Math.round(r / 36.0) / 100.0)).row("In minutes", g(r / 60.0)).row("In seconds", String.valueOf(r));
+                    o.row("As a clock time", clock12(r) + (r < 0 || r >= 86400 ? " (day offset " + Math.floorDiv(r, 86400) + ")" : "")).row("In hours", g(Math.round(r / 36.0) / 100.0)).row("In minutes", g(r / 60.0)).row("In seconds", String.valueOf(r));
                 });
         c(l, g, "hours", "Hours calculator", "Hours worked between two times")
                 .text("start", "Start time", "9:30 am").text("end", "End time", "6:15 pm").num("brk", "Break (minutes)", "45").num("rate", "Pay per hour (optional)", "")
                 .f((v, o) -> {
-                    long s = secs(v.s("start")), e = secs(v.s("end")); if (s < 0 || e < 0) { o.err("Write times like 9:30 am or 18:15."); return; }
+                    long s = secs(v.s("start")), e = secs(v.s("end")); if (!validClock(s) || !validClock(e)) { o.err("Write times like 9:30 am or 18:15."); return; }
+                    if (v.n0("brk") < 0 || v.n0("rate") < 0) { o.err("Break and pay cannot be negative."); return; }
                     long d = e - s; if (d < 0) d += 86400;
                     d -= Math.round(v.n0("brk") * 60); if (d < 0) { o.err("The break is longer than the shift."); return; }
                     o.hero("Hours worked", hm(d / 60.0), g(Math.round(d / 36.0) / 100.0) + " hours (decimal)");
@@ -168,14 +173,21 @@ final class CalcOther {
         c(l, g, "timecard", "Time card calculator", "Weekly hours, breaks and overtime pay")
                 .list("days", "One line per day: start, end, break minutes", "9:00, 17:00, 30\n9:00, 18:30, 30\n9:00, 17:00, 30\n9:00, 19:00, 30\n9:00, 17:00, 30\n10:00, 14:00, 0")
                 .num("rate", "Pay per hour", "250").num("daily", "Normal hours a day", "8").num("weekly", "Normal hours a week", "48").num("ot", "Overtime rate × normal", "1.5")
-                .note("Nepal's Labour Act 2074 sets 8 hours a day and 48 a week, with overtime at 1.5 times pay. Overtime here is the larger of the daily or weekly excess.")
+                .note("Estimate gross pay from your entered limits and pay multiplier. Overtime uses the larger of the daily excess and the weekly excess; verify your employment agreement and applicable law.")
                 .f((v, o) -> {
+                    if (v.n0("rate") < 0 || v.n0("daily") < 0 || v.n0("weekly") < 0 || v.n0("ot") < 0) { o.err("Enter non-negative pay and time limits."); return; }
                     double tot = 0, dailyOt = 0; int day = 0;
                     for (String line : v.s("days").split("\n")) {
-                        String[] p = line.split(","); if (p.length < 2) continue;
-                        long s = secs(p[0]), e = secs(p[1]); if (s < 0 || e < 0) { o.err("Line " + (day + 1) + ": write start, end, break like 9:00, 17:00, 30."); return; }
+                        if (line.trim().isEmpty()) continue;
+                        String[] p = line.split(",",-1);
+                        if (day == 7 || p.length < 2 || p.length > 3) { o.err("Use up to seven lines, each with start, end and an optional break."); return; }
+                        long s = secs(p[0]), e = secs(p[1]); if (!validClock(s) || !validClock(e)) { o.err("Line " + (day + 1) + ": write start, end, break like 9:00, 17:00, 30."); return; }
                         long d = e - s; if (d < 0) d += 86400;
-                        double h = d / 3600.0 - (p.length > 2 && !p[2].trim().isEmpty() ? Double.parseDouble(Nepali.ascii(p[2]).trim()) / 60 : 0);
+                        double brk;
+                        try { brk = p.length > 2 && !p[2].trim().isEmpty() ? Double.parseDouble(Nepali.ascii(p[2]).trim()) : 0; }
+                        catch (NumberFormatException ex) { o.err("Line " + (day + 1) + ": enter a valid break in minutes."); return; }
+                        if (!Double.isFinite(brk) || brk < 0 || brk > d / 60.0) { o.err("Line " + (day + 1) + ": the break must fit within the shift."); return; }
+                        double h = d / 3600.0 - brk/60;
                         day++; tot += h; dailyOt += Math.max(0, h - v.n0("daily"));
                         o.row("Day " + day, n2(h) + " h");
                     }
@@ -188,11 +200,11 @@ final class CalcOther {
         c(l, g, "duration", "Time duration calculator", "Exact time between two moments")
                 .date("d1", "Start date", -1).text("t1", "Start time", "8:00").date("d2", "End date", 0).text("t2", "End time", "17:30")
                 .f((v, o) -> {
-                    long a = secs(v.s("t1")), b = secs(v.s("t2")); if (a < 0 || b < 0) { o.err("Write times like 8:00 or 5:30 pm."); return; }
+                    long a = secs(v.s("t1")), b = secs(v.s("t2")); if (!validClock(a) || !validClock(b)) { o.err("Write times like 8:00 or 5:30 pm."); return; }
                     long s = (v.c("d2") - v.c("d1")) * 86400L + b - a;
                     long abs = Math.abs(s);
-                    o.hero("Duration", (s < 0 ? "−" : "") + abs / 86400 + " days " + abs / 3600 % 24 + " h " + abs / 60 % 60 + " min", "");
-                    o.row("In hours", g(Math.round(s / 36.0) / 100.0)).row("In minutes", String.valueOf(s / 60)).row("In seconds", String.valueOf(s)).row("In weeks", g(Math.round(s / 6048.0) / 100.0));
+                    o.hero("Duration", (s < 0 ? "−" : "") + abs / 86400 + " days " + abs / 3600 % 24 + " h " + abs / 60 % 60 + " min " + abs % 60 + " s", "");
+                    o.row("In hours", g(Math.round(s / 36.0) / 100.0)).row("In minutes", g(s / 60.0)).row("In seconds", String.valueOf(s)).row("In weeks", g(Math.round(s / 6048.0) / 100.0));
                 });
         c(l, g, "daycounter", "Day counter", "Calendar days, weekdays and weekends")
                 .date("d1", "From", 0).date("d2", "To", 30).choice("inc", "", 0, "Don't count the end day", "Count the end day")
@@ -200,7 +212,7 @@ final class CalcOther {
                     int a = Math.min(v.c("d1"), v.c("d2")), b = Math.max(v.c("d1"), v.c("d2")) + v.c("inc"); int wd = 0, sat = 0, sun = 0;
                     for (int n = a; n < b; n++) { int w = v.p.weekday(n); if (w == 6) sat++; else if (w == 0) sun++; else wd++; }
                     o.hero("Days", String.valueOf(b - a), g(Math.round((b - a) / 7.0 * 100) / 100.0) + " weeks");
-                    o.row("Monday to Friday", String.valueOf(wd)).row("Saturdays", String.valueOf(sat)).row("Sundays", String.valueOf(sun)).row("Days except Saturdays (Nepal working days)", String.valueOf(b - a - sat)).note("For festival holidays too, use Add days and working days.");
+                    o.row("Monday to Friday", String.valueOf(wd)).row("Saturdays", String.valueOf(sat)).row("Sundays", String.valueOf(sun)).row("Days except Saturdays (holidays not excluded)", String.valueOf(b - a - sat)).note("For festival holidays too, use Add days and working days.");
                 });
         c(l, g, "weekday", "Day of the week calculator", "Weekday, ISO week and day of the year")
                 .date("d", "Date", 0)
@@ -316,7 +328,11 @@ final class CalcOther {
         c(l, g, "density", "Density calculator", "Solve density, mass or volume")
                 .choice("solve", "Find", 0, "Density", "Mass", "Volume").num("m", "Mass (kg)", "10").num("v", "Volume (m³)", "0.004").num("d", "Density (kg/m³)", "")
                 .f((v, o) -> {
-                    if (v.c("solve") == 0) { double d = v.n0("m") / v.n0("v"); o.hero("Density", g(d) + " kg/m³", g(d / 1000) + " g/cm³"); }
+                    int mode = v.c("solve");
+                    if ((mode != 1 && !(v.n0("m") > 0)) || (mode != 2 && !(v.n0("v") > 0)) || (mode != 0 && !(v.n0("d") > 0))) {
+                        o.err("Enter positive values for the two known quantities."); return;
+                    }
+                    if (mode == 0) { double d = v.n0("m") / v.n0("v"); o.hero("Density", g(d) + " kg/m³", g(d / 1000) + " g/cm³"); }
                     else if (v.c("solve") == 1) o.hero("Mass", g(v.n0("d") * v.n0("v")) + " kg", "");
                     else o.hero("Volume", g(v.n0("m") / v.n0("d")) + " m³", g(v.n0("m") / v.n0("d") * 1000) + " litres");
                     o.note("Water 1,000 · steel 7,850 · concrete 2,400 · gold 19,300 kg/m³.");
@@ -324,6 +340,7 @@ final class CalcOther {
         c(l, g, "mass", "Mass calculator", "From force, weight or density")
                 .choice("from", "From", 0, "Force and acceleration", "Weight (N)", "Density and volume").num("a", "Force (N), weight (N) or density (kg/m³)", "100").num("b", "Acceleration (m/s²) or volume (m³)", "2")
                 .f((v, o) -> {
+                    if (!(v.n0("a") > 0) || (v.c("from") != 1 && !(v.n0("b") > 0))) { o.err("Enter positive input values."); return; }
                     double m = v.c("from") == 0 ? v.n0("a") / v.n0("b") : v.c("from") == 1 ? v.n0("a") / 9.80665 : v.n0("a") * v.n0("b");
                     o.hero("Mass", g(m) + " kg", n2(m * 2.20462) + " lb");
                 });
@@ -337,14 +354,26 @@ final class CalcOther {
         c(l, g, "speed", "Speed calculator", "Solve speed, distance or time")
                 .choice("solve", "Find", 0, "Speed", "Distance", "Time").num("d", "Distance (km)", "200").num("t", "Time (hours)", "4.5").num("s", "Speed (km/h)", "")
                 .f((v, o) -> {
-                    if (v.c("solve") == 0) { double s = v.n0("d") / v.n0("t"); o.hero("Speed", n2(s) + " km/h", n2(s / 3.6) + " m/s · " + n2(s / 1.609344) + " mph"); }
+                    int mode = v.c("solve");
+                    if ((mode == 0 && (v.n0("d") < 0 || !(v.n0("t") > 0)))
+                            || (mode == 1 && (v.n0("s") < 0 || v.n0("t") < 0))
+                            || (mode == 2 && (v.n0("d") < 0 || !(v.n0("s") > 0)))) {
+                        o.err("Use non-negative distances, times and speeds; a divisor must be positive."); return;
+                    }
+                    if (mode == 0) { double s = v.n0("d") / v.n0("t"); o.hero("Speed", n2(s) + " km/h", n2(s / 3.6) + " m/s · " + n2(s / 1.609344) + " mph"); }
                     else if (v.c("solve") == 1) o.hero("Distance", n2(v.n0("s") * v.n0("t")) + " km", "");
                     else o.hero("Time", hm(v.n0("d") / v.n0("s") * 60), "");
                 });
         c(l, g, "molarity", "Molarity calculator", "Concentration, mass and dilution")
                 .choice("m", "", 0, "Mass needed", "Molarity of a solution", "Dilution C₁V₁ = C₂V₂").text("f", "Formula (for molar mass)", "NaCl").num("c", "Molarity (mol/L) or C₁", "0.5").num("vol", "Volume (mL) or V₁", "250").num("mass", "Mass dissolved (g) or C₂", "0.1")
                 .f((v, o) -> {
-                    if (v.c("m") == 2) { double v2 = v.n0("c") * v.n0("vol") / v.n0("mass"); o.hero("Final volume V₂", n2(v2) + " mL", "Add " + n2(v2 - v.n0("vol")) + " mL of solvent"); return; }
+                    if (!(v.n0("vol") > 0)) { o.err("Enter a positive solution volume."); return; }
+                    if (v.c("m") == 2) {
+                        if (!(v.n0("mass") > 0) || v.n0("c") < v.n0("mass")) { o.err("The target concentration must be positive and no greater than the original concentration."); return; }
+                        double v2 = v.n0("c") * v.n0("vol") / v.n0("mass");
+                        o.hero("Final volume V₂", n2(v2) + " mL", "Make up to this final volume, not a separately measured solvent volume."); return;
+                    }
+                    if ((v.c("m") == 0 && v.n0("c") < 0) || (v.c("m") == 1 && v.n0("mass") < 0)) { o.err("Concentration and mass cannot be negative."); return; }
                     try {
                         double mw = molarMass(v.s("f"));
                         if (v.c("m") == 0) o.hero("Mass to dissolve", g(Math.round(v.n0("c") * v.n0("vol") / 1000 * mw * 1e4) / 1e4) + " g", "Molar mass " + n2(mw) + " g/mol");
@@ -373,12 +402,13 @@ final class CalcOther {
         c(l, g, "neabill", "Electricity bill calculator", "NEA household bill").link("nea");
         c(l, g, "vdrop", "Voltage drop calculator", "Wire size, length and current")
                 .choice("ph", "Supply", 0, "Single phase 230 V", "Three phase 400 V").choice("mat", "Wire", 0, "Copper", "Aluminium").num("mm", "Wire size (mm²)", "2.5").num("len", "One-way length (m)", "30").num("amp", "Current (A)", "16")
-                .note("Drop = 2 × length × current × resistivity ÷ area (single phase), √3 instead of 2 for three phase. Resistivity at 20 °C: copper 0.0172, aluminium 0.0282 Ω·mm²/m. Wiring rules commonly allow 3 % for lighting and 5 % in total.")
+                .note("Drop = 2 × length × current × resistivity ÷ area (single phase), √3 instead of 2 for three phase. Resistivity at 20 °C: copper 0.0172, aluminium 0.0282 Ω·mm²/m. This is a simple resistive model, not a wiring compliance or safety check.")
                 .f((v, o) -> {
                     double rho = v.c("mat") == 0 ? 0.0172 : 0.0282, k = v.c("ph") == 0 ? 2 : Math.sqrt(3), vs = v.c("ph") == 0 ? 230 : 400;
-                    if (v.n0("mm") <= 0) { o.err("Enter the wire size."); return; }
+                    if (!(v.n0("mm") > 0) || v.n0("len") < 0 || v.n0("amp") < 0) { o.err("Enter positive wire area and non-negative length and current."); return; }
                     double d = k * v.n0("len") * v.n0("amp") * rho / v.n0("mm"), p = d / vs * 100;
-                    o.hero("Voltage drop", n2(d) + " V", pct(p) + (p <= 3 ? " · fine" : p <= 5 ? " · OK for power, high for lights" : " · too much: use thicker wire"));
+                    if (!(d < vs)) { o.err("Estimated drop reaches the supply voltage; these inputs are outside the useful model range."); return; }
+                    o.hero("Voltage drop", n2(d) + " V", pct(p) + " of nominal voltage · estimate only");
                     o.row("Voltage at the load", n2(vs - d) + " V").row("Power lost in the wire", n2(d * v.n0("amp") * (v.c("ph") == 0 ? 1 : Math.sqrt(3))) + " W");
                 });
         c(l, g, "resistor", "Resistor calculator", "4-band colour code, series and parallel")
@@ -408,7 +438,7 @@ final class CalcOther {
                 });
         c(l, g, "appliance", "Electricity calculator", "What an appliance costs to run")
                 .num("w", "Power (watts)", "1500").num("h", "Hours a day", "2").num("days", "Days a month", "30").num("rate", "Price per unit (Rs/kWh)", "11")
-                .note("1 unit = 1 kWh. Check the wattage on the label. NEA's price per unit depends on your total use; the Electricity bill tool works it out exactly.")
+                .note("1 unit = 1 kWh. Check the wattage on the label. NEA's price per unit depends on your total use; use the Electricity bill tool to estimate tiered charges.")
                 .f((v, o) -> {
                     double kwh = v.n0("w") * v.n0("h") * v.n0("days") / 1000;
                     o.hero("Cost a month", rs(kwh * v.n0("rate")), n2(kwh) + " units (kWh)");
@@ -485,14 +515,14 @@ final class CalcOther {
                 .note("Rough averages per hour: browsing 60 MB, social media 150 MB (short video apps can use 500+), SD video 700 MB, HD video 3 GB, music 70 MB, video calls 500 MB.")
                 .f((v, o) -> {
                     double mb = v.n0("web") * 60 + v.n0("social") * 150 + v.n0("sd") * 700 + v.n0("hd") * 3000 + v.n0("music") * 70 + v.n0("call") * 500;
-                    o.hero("Data a month", n2(mb * 30 / 1024) + " GB", n2(mb) + " MB a day");
-                    o.row("A week", n2(mb * 7 / 1024) + " GB");
+                    o.hero("Data a month", n2(mb * 30 / 1000) + " GB", n2(mb) + " MB a day");
+                    o.row("A week", n2(mb * 7 / 1000) + " GB");
                 });
         c(l, g, "bandwidth", "Bandwidth calculator", "Download time and website traffic")
                 .choice("m", "", 0, "Download time", "Website bandwidth").num("size", "File size (MB) or page size (MB)", "1500").num("speed", "Speed (Mbps)", "50").num("visits", "Visitors a month", "10000").num("pages", "Pages per visit", "3")
                 .f((v, o) -> {
                     if (v.c("m") == 0) { if (v.n0("speed") <= 0) { o.err("Enter the speed."); return; } double s = v.n0("size") * 8 / v.n0("speed"); o.hero("Download time", s >= 3600 ? hm(s / 60) : s >= 60 ? i(s / 60) + " min " + i(s % 60) + " s" : n2(s) + " s", "at full speed; real speeds are often 70–90 %"); }
-                    else { double gb = v.n0("visits") * v.n0("pages") * v.n0("size") / 1024, mbps = gb * 1024 * 8 / (30 * 86400); o.hero("Bandwidth a month", n2(gb) + " GB", "average " + n2(mbps) + " Mbps"); o.row("Peak (about 3× average)", n2(mbps * 3) + " Mbps"); }
+                    else { double gb = v.n0("visits") * v.n0("pages") * v.n0("size") / 1000, mbps = gb * 1000 * 8 / (30 * 86400); o.hero("Bandwidth a month", n2(gb) + " GB", "average " + n2(mbps) + " Mbps"); o.row("Peak (about 3× average)", n2(mbps * 3) + " Mbps"); }
                 });
         c(l, g, "urlencode", "URL encode / decode", "Percent-encoding and query strings")
                 .choice("m", "", 0, "Encode", "Decode").list("x", "Text or URL", "https://example.com/search?q=नेपाल पात्रो&page=2")
@@ -519,17 +549,21 @@ final class CalcOther {
                 });
         c(l, g, "tip", "Tip calculator", "Tip and split the bill")
                 .num("bill", "Bill", "3500").num("tip", "Tip %", "10").num("people", "People", "4").choice("round", "", 0, "Exact", "Round each share up")
-                .note("Many Nepali restaurants already add a 10 % service charge and 13 % VAT; check the bill before tipping again.")
+                .note("Use the amount on your actual bill. A tip is optional; this calculator does not decide whether any fee or tax is owed.")
                 .f((v, o) -> {
-                    double t = v.n0("bill") * v.n0("tip") / 100, tot = v.n0("bill") + t, n = Math.max(1, v.n0("people")), each = v.c("round") == 1 ? Math.ceil(tot / n / 10) * 10 : tot / n;
+                    double n = v.n0("people");
+                    if (n < 1 || n != Math.rint(n) || v.n0("bill") < 0 || v.n0("tip") < 0) { o.err("Enter a positive whole group size, a non-negative bill and an optional non-negative tip."); return; }
+                    double t = v.n0("bill") * v.n0("tip") / 100, tot = v.n0("bill") + t, each = v.c("round") == 1 ? Math.ceil(tot / n / 10) * 10 : tot / n;
                     o.hero("Each person pays", rs(each), "Total " + rs(tot));
                     o.row("Tip", rs(t));
+                    if (v.c("round") == 1) o.row("Extra collected after rounding", rs(each*n - tot));
                 });
         c(l, g, "sleep", "Sleep calculator", "Bedtimes or wake-up times by 90-minute cycles")
                 .choice("m", "", 0, "I want to wake up at", "I'm going to bed at").text("t", "Time", "6:00 am").num("fall", "Minutes to fall asleep", "15")
-                .note("Sleep runs in cycles of about 90 minutes; waking at the end of one feels easier. Adults need 7–9 hours (5–6 cycles); teenagers 8–10.")
+                .note("Uses 90-minute planning blocks, not a measurement or prediction of your sleep stages. Sleep cycles and individual needs vary.")
                 .f((v, o) -> {
-                    long t = secs(v.s("t")); if (t < 0) { o.err("Write a time like 6:00 am or 22:30."); return; }
+                    long t = secs(v.s("t")); if (!validClock(t)) { o.err("Write a time like 6:00 am or 22:30."); return; }
+                    if (v.n0("fall") < 0 || v.n0("fall") > 180) { o.err("Enter a settling allowance from 0 to 180 minutes."); return; }
                     long f = Math.round(v.n0("fall") * 60);
                     if (v.c("m") == 0) { o.hero("Go to bed at", clock12(t - 6 * 5400 - f) + " or " + clock12(t - 5 * 5400 - f), "for 9 h or 7 h 30 min of sleep"); for (int k = 6; k >= 3; k--) o.row(k + " cycles (" + hm(k * 90) + ")", clock12(t - k * 5400 - f)); }
                     else { o.hero("Wake up at", clock12(t + f + 5 * 5400) + " or " + clock12(t + f + 6 * 5400), "after 7 h 30 min or 9 h"); for (int k = 3; k <= 6; k++) o.row(k + " cycles (" + hm(k * 90) + ")", clock12(t + f + k * 5400)); }
@@ -584,15 +618,18 @@ final class CalcOther {
                 .num("t", "Air temperature (°C)", "34").num("rh", "Relative humidity %", "70")
                 .note("NOAA's Rothfusz regression. Caution 27–32 °C, extreme caution 32–39 °C, danger 39–51 °C, extreme danger above.")
                 .f((v, o) -> {
+                    if (v.n0("rh") < 0 || v.n0("rh") > 100) { o.err("Relative humidity must be 0–100%."); return; }
+                    if (v.n0("t") < 20 || v.n0("t") > 50) { o.err("Use this hot-weather estimate only from 20 to 50 °C."); return; }
                     double h = heatIndex(v.n0("t"), v.n0("rh"));
-                    o.hero("Feels like", n2(h) + " °C", h >= 51 ? "Extreme danger: heat stroke likely" : h >= 39 ? "Danger: heat exhaustion likely" : h >= 32 ? "Extreme caution" : h >= 27 ? "Caution: fatigue possible" : "Comfortable");
+                    o.hero("Feels like", n2(h) + " °C", h >= 51 ? "Extreme danger: heat stroke likely" : h >= 39 ? "Danger: heat exhaustion likely" : h >= 32 ? "Extreme caution" : h >= 27 ? "Caution: fatigue possible" : "Below chart's caution band; not a safety assessment");
                     o.row("In °F", n2(h * 9 / 5 + 32));
                 });
         c(l, g, "dewpoint", "Dew point calculator", "Condensation point and comfort")
                 .num("t", "Air temperature (°C)", "25").num("rh", "Relative humidity %", "60")
                 .note("Magnus–Tetens formula (a = 17.62, b = 243.12 °C).")
                 .f((v, o) -> {
-                    if (v.n0("rh") <= 0 || v.n0("rh") > 100) { o.err("Humidity is 1 to 100 %."); return; }
+                    if (v.n0("rh") <= 0 || v.n0("rh") > 100) { o.err("Humidity must be above 0% and at most 100%."); return; }
+                    if (v.n0("t") < -45 || v.n0("t") > 60) { o.err("Use −45 to 60 °C for this Magnus approximation over water."); return; }
                     double d = dewPoint(v.n0("t"), v.n0("rh"));
                     o.hero("Dew point", n2(d) + " °C", d < 10 ? "Dry" : d < 16 ? "Comfortable" : d < 18 ? "Slightly humid" : d < 21 ? "Humid" : d < 24 ? "Very humid" : "Oppressive");
                 });
@@ -602,6 +639,9 @@ final class CalcOther {
                 .num("kg", "Actual weight (kg)", "4").num("l", "Length (cm)", "40").num("w", "Width (cm)", "30").num("h", "Height (cm)", "25").num("div", "Volumetric divisor (courier: 5000)", "5000").num("base", "Base charge (Rs)", "150").num("perkg", "Rate per kg (Rs)", "120")
                 .note("Couriers charge by the larger of the actual weight and the volumetric weight (L × W × H ÷ divisor). Most use 5000 for air, some 6000; ask yours.")
                 .f((v, o) -> {
+                    if (!(v.n0("l") > 0 && v.n0("w") > 0 && v.n0("h") > 0 && v.n0("div") > 0) || v.n0("kg") < 0 || v.n0("base") < 0 || v.n0("perkg") < 0) {
+                        o.err("Enter positive parcel dimensions and divisor, and non-negative weight and prices."); return;
+                    }
                     double vol = v.n0("l") * v.n0("w") * v.n0("h") / v.n0("div"), ch = Math.ceil(Math.max(vol, v.n0("kg")) * 2) / 2;
                     o.hero("Cost", rs(v.n0("base") + ch * v.n0("perkg")), "Charged for " + g(ch) + " kg");
                     o.row("Volumetric weight", n2(vol) + " kg").row("Actual weight", n2(v.n0("kg")) + " kg");

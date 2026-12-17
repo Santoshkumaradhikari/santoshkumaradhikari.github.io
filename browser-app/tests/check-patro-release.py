@@ -24,7 +24,11 @@ check("2026-12-25", "h", ("Christmas",))
 check("2026-12-28", "0")
 check("2027-01-15", "h")
 check("2027-03-08", "h", ("Women",))
+# Ministry of Home Affairs supplementary notices for BS 2083, as shown on /patro/ (see patro/data-version.json).
+check("2026-05-28", "h", ("Eid",))
+check("2026-11-16", "h")
+check("2027-03-10", "h")
 for apk in sys.argv[1:]:
     with ZipFile(apk) as archive:
         assert archive.read("assets/patro.txt") == regular, apk
-print("Browser Patro copies agree; six calendar fixtures passed.")
+print("Browser Patro copies agree; nine calendar fixtures passed.")

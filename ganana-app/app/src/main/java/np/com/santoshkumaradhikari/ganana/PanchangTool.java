@@ -20,7 +20,7 @@ class PanchangTool extends Tool {
         c = u.card(root);
         LinearLayout notes = u.card(root);
         u.title(notes, "How accurate is this?");
-        u.para(notes, "Tithi and festival days are the ones Nepali patros use: the tithi running at sunrise in Kathmandu, from the Surya Siddhanta (the traditional method). End times, nakshatra and yoga use the same method and can differ from a printed patro by a few minutes, and by more from patros that use modern (drik) positions.");
+        u.para(notes, "Tithi and festival days are the ones Nepali patros use: the tithi running at sunrise in Kathmandu, from the Surya Siddhanta (the traditional method). End times, nakshatra and yoga use the same method and can differ from another patro. This app does not provide a validated error bound. The traditional model is not a modern observed ephemeris or official saait.");
         u.para(notes, "Sunrise and sunset are for the chosen city, to about a minute. Rahu kaal, Gulika and Yamaganda split the daytime into eight parts by weekday; Abhijit is the 8th of 15 daytime muhurtas around midday. For a wedding, bratabandha or other important saait, ask a jyotishi.");
         render();
     }

@@ -1,5 +1,7 @@
 plugins { id 'com.android.application' }
 
+def standalonePreview = providers.gradleProperty('gananaStandalonePreview').map { it.toBoolean() }.orElse(false).get()
+
 android {
     namespace 'np.com.santoshkumaradhikari.ganana'
     compileSdk 35
@@ -8,8 +10,13 @@ android {
         applicationId 'np.com.santoshkumaradhikari.ganana'
         minSdk 26
         targetSdk 35
-        versionCode 4
-        versionName '0.3.1'
+        versionCode 5
+        versionName '0.3.2'
+        manifestPlaceholders = [gananaDisplayLabel: standalonePreview ? 'Ganana Preview' : '@string/app_name']
+        if (standalonePreview) {
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+        }
     }
     // The release key never lives in the repository (local copy: ~/nepal-browser-keys/ganana.jks).
     signingConfigs {
@@ -26,7 +33,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            if (System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
+            if (!standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
         }
     }
     compileOptions {

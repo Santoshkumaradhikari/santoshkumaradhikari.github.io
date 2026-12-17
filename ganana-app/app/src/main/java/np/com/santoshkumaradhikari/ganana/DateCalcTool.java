@@ -15,8 +15,8 @@ class DateCalcTool extends Tool {
 
     @Override void build() {
         Patro p = p();
-        base = from = p.nOf(todayNepal());
-        to = from + 30;
+        base = from = Math.max(0, Math.min(p.total - 1, p.nOf(todayNepal())));
+        to = Math.min(p.total - 1, from + 30);
         LinearLayout c = u.card(root);
         u.title(c, "Add or subtract · मिति जोड्नुहोस्");
         u.sub(c, "Months and years count in BS months, as Nepali offices and deeds do (for example \"3 months from 15 Poush\").");
@@ -24,7 +24,7 @@ class DateCalcTool extends Tool {
         LinearLayout r = u.hbox(c);
         u.chip(r, "Pick in BS", v -> Pickers.bs(a, p, base, k -> { base = k; calc(); }));
         u.chip(r, "Pick in AD", v -> Pickers.ad(a, p, base, k -> { base = k; calc(); }));
-        u.chip(r, "Today", v -> { base = p.nOf(todayNepal()); calc(); });
+        u.chip(r, "Today", v -> { int today = p.nOf(todayNepal()); if (p.hasN(today)) { base = today; calc(); } });
         sign = u.seg(c, new String[]{"+ Add", "− Subtract"}, 0, i -> calc());
         LinearLayout r2 = u.row(c);
         yy = u.fieldIn(r2, "Years", "0", this::calc);
@@ -56,18 +56,17 @@ class DateCalcTool extends Tool {
         baseT.setText(p.bsText(base, true) + " · " + Patro.adText(p.ad(base)));
         out.clear();
         int s = sign.sel == 0 ? 1 : -1;
-        int y = (int) Ui.num0(yy), m = (int) Ui.num0(mm), d = (int) Ui.num0(dd);
-        int[] b = p.fromN(base);
-        int total = b[0] * 12 + (b[1] - 1) + s * (y * 12 + m);
-        int ny = Math.floorDiv(total, 12), nm = Math.floorMod(total, 12) + 1;
+        double y = offset(yy), m = offset(mm), d = offset(dd);
         int res = -1;
-        if (p.inRange(ny)) {
-            int nd = Math.min(b[2], p.monthLength(ny, nm));
-            res = p.toN(ny, nm, nd) + s * d;
-            if (nd < b[2]) out.note("That month has only " + nd + " days, so the day was moved to " + nd + ".");
-        }
-        if (res < 0 || !p.hasN(res)) { hero[1].setText("—"); hero[2].setText("Outside BS " + p.y0 + "–" + p.y1 + "."); }
-        else {
+        if (validOffset(y) && validOffset(m) && validOffset(d)) {
+            int[] b = p.fromN(base);
+            res = shift(p, base, s, (int) y, (int) m, (int) d);
+            long total = b[0] * 12L + b[1] - 1 + s * ((long) y * 12 + (long) m);
+            int ny = (int) Math.floorDiv(total, 12L), nm = (int) Math.floorMod(total, 12L) + 1;
+            if (res >= 0 && b[2] > p.monthLength(ny, nm)) out.note("Day adjusted to the last day of the target month.");
+            if (res < 0) { hero[1].setText("—"); hero[2].setText("Outside BS " + p.y0 + "–" + p.y1 + "."); }
+        } else { hero[1].setText("—"); hero[2].setText("Enter whole, non-negative values. Use Add or Subtract to choose direction."); }
+        if (res >= 0) {
             hero[0].setText("Result · नतिजा");
             hero[1].setText(p.bsText(res, true));
             hero[2].setText(Patro.WEEK_EN[p.weekday(res)] + ", " + Patro.adText(p.ad(res)));
@@ -97,4 +96,21 @@ class DateCalcTool extends Tool {
         out2.add("Festival holidays on working days", String.valueOf(hol));
         out2.add("Weeks", (days / 7) + " weeks " + (days % 7) + " days");
     }
+    private static double offset(EditText field) {
+        return field.getText().toString().trim().isEmpty() ? 0 : Ui.num(field);
+    }
+
+    static boolean validOffset(double x) { return x >= 0 && x <= 100_000 && x == Math.rint(x); }
+
+    static int shift(Patro p, int base, int sign, int years, int months, int days) {
+        if (!p.hasN(base) || (sign != 1 && sign != -1) || !validOffset(years)
+                || !validOffset(months) || !validOffset(days)) return -1;
+        int[] b = p.fromN(base);
+        long total = b[0] * 12L + b[1] - 1 + sign * (years * 12L + months);
+        int y = (int) Math.floorDiv(total, 12L), m = (int) Math.floorMod(total, 12L) + 1;
+        if (!p.inRange(y)) return -1;
+        long result = (long) p.toN(y, m, Math.min(b[2], p.monthLength(y, m))) + sign * (long) days;
+        return result < 0 || result >= p.total ? -1 : (int) result;
+    }
+
 }

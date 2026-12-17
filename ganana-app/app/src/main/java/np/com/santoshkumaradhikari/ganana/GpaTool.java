@@ -54,9 +54,12 @@ class GpaTool extends Tool {
         out.clear();
         List<double[]> v = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
-            double p = Ui.num(rows.get(i)[0]), c = Ui.num0(rows.get(i)[1]);
-            if (Double.isNaN(p) || c <= 0) continue;
-            if (p > 100 || p < 0) { hero[1].setText("—"); hero[2].setText("Percentages must be 0 to 100."); return; }
+            if (rows.get(i)[0].getText().toString().trim().isEmpty()) continue;
+            double p = Ui.num(rows.get(i)[0]), c = Ui.num(rows.get(i)[1]);
+            if (!(p >= 0 && p <= 100 && c > 0 && c <= 100)) {
+                out.clear(); hero[0].setText("GPA estimate"); hero[1].setText("—");
+                hero[2].setText("Check subject " + (i + 1) + ": enter marks from 0 to 100 and positive credits."); return;
+            }
             v.add(new double[]{p, c});
             int g = Everyday.grade(p);
             out.add("Subject " + (i + 1) + " · " + n4(p) + " %", g < 0 ? "NG" : Everyday.GRADE[g] + " · " + n4(Everyday.GRADE_POINT[g]));
@@ -66,7 +69,7 @@ class GpaTool extends Tool {
         double sum = 0, cr = 0;
         for (int i = 0; i < ps.length; i++) { ps[i] = v.get(i)[0]; cs[i] = v.get(i)[1]; sum += ps[i] * cs[i]; cr += cs[i]; }
         double gpa = Everyday.gpa(ps, cs);
-        hero[0].setText("GPA");
+        hero[0].setText("GPA estimate");
         if (Double.isNaN(gpa)) { hero[1].setText("NG"); hero[2].setText("A subject is below 35 %, so no GPA is given yet."); }
         else {
             hero[1].setText(String.format(java.util.Locale.US, "%.2f", gpa));

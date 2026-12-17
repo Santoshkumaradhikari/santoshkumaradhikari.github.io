@@ -69,6 +69,18 @@ public class SettingsActivity extends Activity {
 
         col.addView(ui.text("Settings", 24, ui.ink, true));
 
+        // ---- Internet use
+        LinearLayout use = card(col, "Internet use");
+        use.addView(para("Every answer is labelled: Built-in (from the app's own data), On-device AI (runs on this phone) or Online "
+                + "(sent to Wikipedia, Google Gemini or the AI service you set up)."));
+        use.addView(toggle("Offline only: never send questions to the internet", "offlineOnly", false));
+        use.addView(para("When this is on, questions are answered only from the built-in data, saved answers and the on-device AI. "
+                + "No questions, chat history or website searches leave the phone, even on Wi-Fi. Downloads you start yourself below "
+                + "still use the internet. Voice typing uses your phone's keyboard service, which may work online."));
+        use.addView(toggle("Send my earlier messages with online questions", "shareHistory", false));
+        use.addView(para("Off (recommended): an online question is sent on its own. On: the last three questions and answers in this chat, "
+                + "including answers made on this phone, are sent with it, so follow-ups like \"and in Pokhara?\" work."));
+
         // ---- Online AI
         LinearLayout on = card(col, "Online answers inside the app");
         on.addView(para("With a free Google Gemini key, I answer any question right here, and use Google Search for news, prices, "
@@ -111,7 +123,7 @@ public class SettingsActivity extends Activity {
         // ---- Offline AI
         LinearLayout card = card(col, "Offline AI (on your phone)");
         card.addView(para("An AI model that runs on your phone with no internet: Qwen 2.5 Instruct (Apache-2.0), about 0.6 GB on phones with "
-                + "4–5 GB of memory and 1.6 GB on phones with 6 GB or more. It downloads by itself the first time you're on Wi-Fi. "
+                + "4–5 GB of memory and 1.6 GB on phones with 6 GB or more. It downloads only when you tap Download, or automatically on Wi-Fi if you turn that on below. "
                 + "Small models can make mistakes, so check important answers online."));
         modelState = ui.text("", 15, ui.ink, true);
         modelState.setPadding(0, ui.dp(8), 0, ui.dp(4));
@@ -122,7 +134,7 @@ public class SettingsActivity extends Activity {
         card.addView(btn("Download now (Wi-Fi)", true, v -> startDownload(false)));
         card.addView(btn("Download now, mobile data allowed", false, v -> startDownload(true)));
         card.addView(btn("Cancel download", false, v -> { ModelFetcher.cancel(this); refreshModel(); }));
-        card.addView(toggle("Download the offline AI automatically", "autoModel", true));
+        card.addView(toggle("Download it automatically on Wi-Fi (0.6–1.6 GB)", "autoModel", false));
         card.addView(toggle("Use the phone's graphics chip (GPU). Faster on newer phones; turn off if answers fail.", "gpu", false));
         card.addView(btn("Remove offline AI", false, v -> removeModel()));
         TextView more = ui.text("Other models", 15, ui.ink, true);
