@@ -72,10 +72,11 @@ public class MainActivity extends Activity implements Hub.Listener {
 
     /**
      * Test hooks for adb, e.g. am start -n …/.MainActivity --es screen features. The ones that
-     * change data (simulator, injected frames, appearance) work only while USB debugging is on, so
-     * other apps can't use them to fake earbud states.
+     * change data (simulator, injected frames, appearance) are excluded from release builds.
+     * Global USB debugging is not proof that an intent came from adb.
      */
     private boolean testHooks() {
+        if (!BuildConfig.DEBUG) return false;
         try { return Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1; }
         catch (Exception e) { return false; }
     }
@@ -350,7 +351,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             l.addView(Ui.header(MainActivity.this, "Ear detection"));
             LinearLayout ed = Ui.card(MainActivity.this);
             Ui.add(ed, Ui.toggleRow(MainActivity.this, "Automatic Ear Detection", "Pause media when you take a bud out.",
-                    prefs.getBoolean("ear_detect", true), on -> prefs.edit().putBoolean("ear_detect", on).apply()).view);
+                    prefs.getBoolean("ear_detect", false), on -> prefs.edit().putBoolean("ear_detect", on).apply()).view);
             Ui.add(ed, Ui.toggleRow(MainActivity.this, "Resume when put back", null,
                     prefs.getBoolean("auto_resume", true), on -> prefs.edit().putBoolean("auto_resume", on).apply()).view);
             l.addView(ed);
@@ -407,7 +408,7 @@ public class MainActivity extends Activity implements Hub.Listener {
                         catch (Exception e) { openAppSettings(); }
                     });
             Ui.Row own = Ui.row(MainActivity.this, "Knows your own earbuds", hub.irk() != null ? "Yes" : "Not yet", false, null);
-            own.sub.setText(hub.irk() != null ? "The pop-up shows for your earbuds even a little further away, and never for other people's."
+            own.sub.setText(hub.irk() != null ? "An address match helps identify your earbuds. Other nearby devices are not a trusted source for controls."
                     : "Once the control channel connects, the earbuds give their key and the pop-up stops reacting to other people's cases. Until then it only shows for a case opened right next to the phone.");
             own.sub.setVisibility(View.VISIBLE);
             Ui.add(pu, own.view);
@@ -700,12 +701,12 @@ public class MainActivity extends Activity implements Hub.Listener {
             retry.title.setTextColor(Ui.ACCENT);
             Ui.add(c, retry.view);
             l.addView(c);
-            l.addView(Ui.footer(MainActivity.this, "BudBridge never needs root. When the control channel can't open, it keeps working in battery mode."));
+            l.addView(Ui.footer(MainActivity.this, "Nearby readings do not require root, but some Android builds filter the broadcasts. Control-channel availability varies by phone and firmware."));
 
             l.addView(Ui.header(MainActivity.this, "Features"));
             list = Ui.card(MainActivity.this);
             l.addView(list);
-            l.addView(Ui.footer(MainActivity.this, "Battery from broadcasts moves in 10 % steps; over the control channel it is exact."));
+            l.addView(Ui.footer(MainActivity.this, "Supported broadcasts typically show 10-point steps; the control channel may report individual percentage points. Both are device estimates."));
             return l;
         }
 

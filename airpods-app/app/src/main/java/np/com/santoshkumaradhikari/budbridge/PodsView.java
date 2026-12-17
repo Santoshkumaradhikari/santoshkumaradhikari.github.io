@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.View;
+import android.util.TypedValue;
 
 /**
  * Left bud, right bud and case, each with a battery bar and percentage. The shapes are simple
@@ -20,31 +21,77 @@ final class PodsView extends View {
     private final RectF r = new RectF();
     boolean compact;
 
-    PodsView(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
+    PodsView(Context c) {
+        super(c); setLayerType(LAYER_TYPE_SOFTWARE, null);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+    }
 
-    void set(PodState st) { s = st; invalidate(); }
+    void set(PodState st) {
+        s = st;
+        String label = sourceLabel() + ". Left: " + reading(s.left, s.leftCharging)
+                + ". Right: " + reading(s.right, s.rightCharging);
+        if (s.model.has(Models.CASE)) label += ". Case: " + reading(s.caseLevel, !s.caseStale && s.caseCharging)
+                + (s.caseStale && valid(s.caseLevel) ? ", last seen" : "");
+        if (!label.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(label);
+        invalidate();
+    }
+
+    private String sourceLabel() {
+        switch (s.source) {
+            case SIMULATED: return "Demo readings";
+            case AAP: return "Earbud-reported readings";
+            case BLE: return "Bluetooth broadcast readings";
+            default: return "No current battery readings";
+        }
+    }
+
+    private boolean valid(int level) { return s.source != PodState.Source.NONE && level >= 0 && level <= 100; }
+
+    private String reading(int level, boolean charging) {
+        return valid(level) ? level + " percent" + (charging ? ", charging" : "") : "not reported";
+    }
 
     @Override protected void onMeasure(int w, int h) {
-        setMeasuredDimension(MeasureSpec.getSize(w), Ui.dp(getContext(), compact ? 150 : 178));
+        float needed = Math.max(d(compact ? 169 : 204), sp(16) * 7);
+        setMeasuredDimension(resolveSize((int) d(280), w), resolveSize((int) needed, h));
     }
 
     private float d(float v) { return Ui.dp(getContext(), v); }
+    private float sp(float v) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, getResources().getDisplayMetrics());
+    }
+    private void fitted(Canvas c, String label, float x, float y, float size, float width) {
+        if (width <= 0) return;
+        p.setTextSize(size);
+        float measured = p.measureText(label);
+        if (measured > width) p.setTextSize(size * width / measured);
+        c.drawText(label, x, y, p);
+    }
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
-        boolean known = s.source != PodState.Source.NONE;
         boolean hasCase = s.model.has(Models.CASE);
-        float budH = h * 0.52f, top = h * 0.06f;
         float colW = w / (hasCase ? 3f : 2f);
-        // buds
-        drawBud(c, colW * 0.5f + (hasCase ? d(10) : 0), top, budH, true, known && s.left >= 0);
-        drawBud(c, colW * 1.5f - (hasCase ? d(4) : 0), top, budH, false, known && s.right >= 0);
-        if (hasCase) drawCase(c, colW * 2.5f, top + budH * 0.12f, colW * 0.72f, budH * 0.78f, known && s.caseLevel >= 0);
-        float y = top + budH + d(16);
-        battery(c, colW * 0.5f, y, s.left, s.leftCharging, known, s.leftInEar ? "In ear" : s.leftInCase ? "In case" : known ? "Out" : "");
-        battery(c, colW * 1.5f, y, s.right, s.rightCharging, known, s.rightInEar ? "In ear" : s.rightInCase ? "In case" : known ? "Out" : "");
-        if (hasCase) battery(c, colW * 2.5f, y, s.caseLevel, s.caseCharging, known,
-                s.lid == PodState.Lid.OPEN ? "Lid open" : s.lid == PodState.Lid.CLOSED ? "Lid closed" : s.caseStale ? "Last seen" : "");
+        if (colW < d(16) || h < d(90)) return;
+        float budH = Math.min(h * .36f, colW * .89f), top = d(12);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Ui.FILL);
+        for (int i = 0; i < (hasCase ? 3 : 2); i++) {
+            float left = colW * i + d(4), right = colW * (i + 1) - d(4);
+            if (right > left) c.drawRoundRect(left, d(3), right, h - d(26), d(16), d(16), p);
+        }
+        drawBud(c, colW * .5f, top, budH, true, valid(s.left));
+        drawBud(c, colW * 1.5f, top, budH, false, valid(s.right));
+        if (hasCase) drawCase(c, colW * 2.5f, top + budH * .10f, colW * .63f, budH * .74f, valid(s.caseLevel));
+        float y = top + budH + d(9);
+        battery(c, colW * .5f, y, colW, "Left", s.left, s.leftCharging,
+                s.leftInEar ? "In ear" : s.leftInCase ? "In case" : "");
+        battery(c, colW * 1.5f, y, colW, "Right", s.right, s.rightCharging,
+                s.rightInEar ? "In ear" : s.rightInCase ? "In case" : "");
+        if (hasCase) battery(c, colW * 2.5f, y, colW, "Case", s.caseLevel, !s.caseStale && s.caseCharging,
+                s.caseStale ? "Last seen" : s.lid == PodState.Lid.OPEN ? "Lid open" : s.lid == PodState.Lid.CLOSED ? "Lid closed" : "");
+        p.setTextAlign(Paint.Align.CENTER); p.setColor(Ui.SUB);
+        fitted(c, sourceLabel(), w / 2, h - d(8), sp(12), w - d(12));
     }
 
     private void shade(float x0, float y0, float x1, float y1, boolean on) {
@@ -77,12 +124,6 @@ final class PodsView extends View {
         c.drawCircle(hx + dir * headR * 0.28f, hy - headR * 0.45f, headR * 0.09f, p);
         r.set(sx - stemW * 0.22f, hy + stemH - stemW * 0.9f, sx + stemW * 0.22f, hy + stemH - stemW * 0.55f);
         c.drawRoundRect(r, stemW * 0.2f, stemW * 0.2f, p);
-        // L / R letter
-        p.setColor(Ui.SUB);
-        p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(d(12));
-        p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        c.drawText(left ? "L" : "R", hx - dir * headR * 1.6f, hy + stemH * 0.9f, p);
     }
 
     private void drawCase(Canvas c, float cx, float top, float w, float h, boolean on) {
@@ -101,42 +142,26 @@ final class PodsView extends View {
         c.drawCircle(cx, top + h * 0.62f, d(2.4f), p);
     }
 
-    private void battery(Canvas c, float cx, float y, int level, boolean charging, boolean known, String note) {
-        float bw = d(26), bh = d(12);
-        float x0 = cx - bw / 2 - d(14);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(d(1.2f));
-        p.setColor(Ui.SUB);
-        r.set(x0, y, x0 + bw, y + bh);
-        c.drawRoundRect(r, d(3.5f), d(3.5f), p);
-        p.setStyle(Paint.Style.FILL);
-        c.drawRect(x0 + bw + d(1), y + bh * 0.32f, x0 + bw + d(2.6f), y + bh * 0.68f, p);
-        if (known && level >= 0) {
-            p.setColor(level <= 20 ? Ui.RED : charging ? Ui.GREEN : Ui.TEXT);
-            r.set(x0 + d(2), y + d(2), x0 + d(2) + (bw - d(4)) * Math.max(0.06f, level / 100f), y + bh - d(2));
-            c.drawRoundRect(r, d(1.8f), d(1.8f), p);
-        }
-        p.setColor(Ui.TEXT);
-        p.setTextAlign(Paint.Align.LEFT);
-        p.setTextSize(d(15));
+    private void battery(Canvas c, float cx, float y, float colW, String slot, int level, boolean charging, String note) {
+        final float width = colW - d(17), textY = y + Math.min(sp(22), colW * .43f);
         p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        String t = known && level >= 0 ? level + "%" : "—";
-        c.drawText(t, x0 + bw + d(6), y + bh * 0.95f, p);
-        if (charging && known) {
-            float bx = x0 + bw + d(8) + p.measureText(t);
-            Path bolt = new Path();
-            bolt.moveTo(bx + d(5), y - d(1)); bolt.lineTo(bx, y + bh * 0.6f); bolt.lineTo(bx + d(3.5f), y + bh * 0.6f);
-            bolt.lineTo(bx + d(2.5f), y + bh + d(1)); bolt.lineTo(bx + d(7.5f), y + bh * 0.4f); bolt.lineTo(bx + d(4), y + bh * 0.4f);
-            bolt.close();
-            p.setColor(Ui.GREEN);
-            c.drawPath(bolt, p);
+        p.setTextAlign(Paint.Align.CENTER); p.setStyle(Paint.Style.FILL);
+        p.setColor(Ui.SUB);
+        fitted(c, slot, cx, y, sp(12), width);
+        p.setColor(valid(level) && level <= 20 ? Ui.RED : Ui.TEXT);
+        String amount = valid(level) ? (charging ? "⚡ " : "") + level + "%" : "—";
+        fitted(c, amount, cx, textY, sp(20), width);
+        float by = textY + d(7), bw = Math.min(d(50), width), cap = d(3), left = cx - bw/2;
+        p.setColor(Ui.SEP);
+        c.drawRoundRect(left, by, cx + bw/2, by + cap * 2, cap, cap, p);
+        if (valid(level) && level > 0) {
+            p.setColor(level <= 20 ? Ui.RED : Ui.GREEN);
+            float r = left + bw * level / 100f;
+            c.drawRoundRect(left, by, r, by + cap * 2, Math.min((r-left)/2,cap), cap, p);
         }
         if (!note.isEmpty()) {
-            p.setColor(Ui.SUB);
-            p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(d(12));
-            p.setTypeface(Typeface.DEFAULT);
-            c.drawText(note, cx, y + bh + d(18), p);
+            p.setColor(Ui.SUB); p.setTypeface(Typeface.DEFAULT);
+            fitted(c, note, cx, Math.min(getHeight() - d(30), by + d(22)), sp(11), width);
         }
     }
 }

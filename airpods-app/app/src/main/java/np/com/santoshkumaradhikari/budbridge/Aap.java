@@ -127,12 +127,22 @@ public final class Aap {
             case OP_BATTERY: {
                 if (p.length < 7) return null;
                 int n = p[6] & 0xFF;
+                if (n == 0 || p.length < 7 + 5 * n) return null;
+                int components = 0;
+                for (int k = 0; k < n; k++) {
+                    int component = p[7 + k * 5] & 0xFF;
+                    if (component != 4 && component != 2 && component != 8) continue;
+                    if ((components & component) != 0) return null;
+                    components |= component;
+                }
+                if (components == 0) return null;
+                s.left = s.right = s.caseLevel = PodState.UNKNOWN;
+                s.leftCharging = s.rightCharging = s.caseCharging = false;
                 for (int k = 0; k < n; k++) {
                     int o = 7 + k * 5;
-                    if (o + 3 >= p.length) break;
                     int comp = p[o] & 0xFF, lvl = p[o + 2] & 0xFF, st = p[o + 3] & 0xFF;
-                    int level = st == 4 ? PodState.UNKNOWN : Math.min(100, lvl);
-                    boolean ch = st == 1;
+                    int level = (st == 1 || st == 2) && lvl <= 100 ? lvl : PodState.UNKNOWN;
+                    boolean ch = level >= 0 && st == 1;
                     if (comp == 4) { s.left = level; s.leftCharging = ch; }
                     else if (comp == 2) { s.right = level; s.rightCharging = ch; }
                     else if (comp == 8) { s.caseLevel = level; s.caseCharging = ch; }
@@ -144,6 +154,7 @@ public final class Aap {
             case OP_EAR: {
                 if (p.length < 8) return null;
                 int a = p[6] & 0xFF, b = p[7] & 0xFF;
+                if (a > 2 || b > 2) return null;
                 int l = s.leftPrimary ? a : b, r = s.leftPrimary ? b : a;
                 s.leftInEar = l == 0; s.rightInEar = r == 0;
                 s.leftInCase = l == 2; s.rightInCase = r == 2;
@@ -168,7 +179,9 @@ public final class Aap {
             }
             case OP_CONVO_LEVEL: {
                 if (p.length < 10) return null;
-                s.caVolumeLevel = p[9] & 0xFF;
+                int level = p[9] & 0xFF;
+                if (level < 1 || level > 9) return null;
+                s.caVolumeLevel = level;
                 e.convoLevel = true;
                 return e;
             }

@@ -13,6 +13,10 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -29,16 +33,16 @@ final class Ui {
         dark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         String forced = Hub.get(c).prefs.getString("appearance", "system");
         if (forced.equals("dark")) dark = true; else if (forced.equals("light")) dark = false;
-        BG = dark ? 0xFF000000 : 0xFFF2F2F7;
-        CARD = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
-        TEXT = dark ? 0xFFFFFFFF : 0xFF000000;
-        SUB = dark ? 0xFF8E8E93 : 0xFF6D6D72;
-        SEP = dark ? 0xFF38383A : 0xFFC6C6C8;
-        ACCENT = dark ? 0xFF0A84FF : 0xFF007AFF;
-        GREEN = dark ? 0xFF30D158 : 0xFF34C759;
-        ORANGE = dark ? 0xFFFF9F0A : 0xFFFF9500;
-        RED = dark ? 0xFFFF453A : 0xFFFF3B30;
-        FILL = dark ? 0xFF2C2C2E : 0xFFE3E3E8;
+        BG = dark ? 0xFF0B1420 : 0xFFF1F6FA;
+        CARD = dark ? 0xFF152335 : 0xFFFFFFFF;
+        TEXT = dark ? 0xFFF3F9FC : 0xFF152633;
+        SUB = dark ? 0xFFADC3CF : 0xFF4F6573;
+        SEP = dark ? 0xFF2F4658 : 0xFFD9E4EB;
+        ACCENT = dark ? 0xFF7DDCFF : 0xFF005B77;
+        GREEN = dark ? 0xFF79E8B6 : 0xFF056343;
+        ORANGE = dark ? 0xFFFFC386 : 0xFF954300;
+        RED = dark ? 0xFFFFA9AA : 0xFFA82434;
+        FILL = dark ? 0xFF24384B : 0xFFE1EDF3;
     }
 
     static int dp(Context c, float v) {
@@ -70,7 +74,8 @@ final class Ui {
     /** Small grey caps title above a group. */
     static TextView header(Context c, String s) {
         TextView t = text(c, s.toUpperCase(java.util.Locale.ROOT), 13, SUB, false);
-        t.setLetterSpacing(0.02f);
+        t.setLetterSpacing(0.04f);
+        if (android.os.Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
         t.setPadding(dp(c, 32), dp(c, 22), dp(c, 32), dp(c, 7));
         return t;
     }
@@ -85,7 +90,7 @@ final class Ui {
     /** A rounded white group; add rows with {@link #add}. */
     static LinearLayout card(Context c) {
         LinearLayout l = vertical(c);
-        l.setBackground(round(CARD, dp(c, 12)));
+        l.setBackground(round(CARD, dp(c, 18)));
         l.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(c, 16), 0, dp(c, 16), 0);
@@ -136,6 +141,7 @@ final class Ui {
         }
         if (click != null) {
             l.setOnClickListener(click);
+            l.setFocusable(true);
             l.setBackground(pressable(c));
         }
         r.view = l;
@@ -147,7 +153,7 @@ final class Ui {
         if (sub != null) { r.sub.setText(sub); r.sub.setVisibility(View.VISIBLE); r.sub.setPadding(0, dp(c, 2), dp(c, 8), 0); }
         Switch s = new Switch(c, on, change);
         s.label(title);
-        r.view.addView(s, new LinearLayout.LayoutParams(dp(c, 51), dp(c, 31)));
+        r.view.addView(s, new LinearLayout.LayoutParams(dp(c, 58), dp(c, 48)));
         r.accessory = s;
         r.view.setOnClickListener(v -> s.toggle());
         return r;
@@ -162,7 +168,7 @@ final class Ui {
 
     /** Dims once at the top (nested dimming would multiply), disables the whole subtree. */
     static void enable(View v, boolean on) {
-        v.setAlpha(on ? 1f : 0.4f);
+        v.setAlpha(1f); // keep unavailable labels readable; widgets signal disabled state via their accessibility nodes
         setEnabledDeep(v, on);
     }
 
@@ -223,14 +229,17 @@ final class Ui {
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
-            r.set(0, 0, w, h);
+            float trackH = Math.min(dp(getContext(), 30), h);
+            float trackW = Math.min(dp(getContext(), 51), w);
+            float left = (w - trackW) / 2, top = (h - trackH) / 2;
+            r.set(left, top, left + trackW, top + trackH);
             p.setShadowLayer(0, 0, 0, 0);
-            p.setColor(blend(dark ? 0xFF39393D : 0xFFE9E9EA, GREEN, pos));
-            cv.drawRoundRect(r, h / 2, h / 2, p);
-            float m = h * 0.065f, rad = h / 2 - m;
-            float cx = m + rad + (w - 2 * m - 2 * rad) * pos;
+            p.setColor(blend(SEP, isEnabled() ? GREEN : SUB, pos));
+            cv.drawRoundRect(r, trackH / 2, trackH / 2, p);
+            float m = trackH * .09f, rad = trackH / 2 - m;
+            float cx = left + m + rad + (trackW - 2 * m - 2 * rad) * pos;
             p.setColor(Color.WHITE);
-            p.setShadowLayer(h * 0.08f, 0, h * 0.06f, 0x40000000);
+            p.setShadowLayer(trackH * .08f, 0, trackH * .05f, 0x40000000);
             cv.drawCircle(cx, h / 2, rad, p);
         }
     }
@@ -249,9 +258,15 @@ final class Ui {
         final String[] labels; final int[] icons; int selected = -1; float anim = -1; OnPick cb;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
+        private final int[] actionIds;
+        private int pressed = -1;
 
         Segmented(Context c, String[] labels, int[] icons, OnPick cb) {
             super(c); this.labels = labels; this.icons = icons; this.cb = cb;
+            actionIds = new int[labels.length];
+            for (int i = 0; i < labels.length; i++) actionIds[i] = View.generateViewId();
+            setFocusable(true);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
         }
 
@@ -267,17 +282,48 @@ final class Ui {
         }
 
         @Override protected void onMeasure(int w, int h) {
-            setMeasuredDimension(MeasureSpec.getSize(w), dp(getContext(), icons != null ? 72 : 34));
+            setMeasuredDimension(resolveSize(dp(getContext(), 300), w), resolveSize(dp(getContext(), icons != null ? 78 : 48), h));
+        }
+
+        private boolean pick(int i) {
+            if (!isEnabled() || cb == null || i < 0 || i >= labels.length) return false;
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            cb.picked(i);
+            return true;
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (isEnabled()) for (int i = 0; i < labels.length; i++)
+                if (i != selected) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(actionIds[i], "Select " + labels[i]));
+        }
+
+        @Override public boolean performAccessibilityAction(int action, Bundle args) {
+            for (int i = 0; i < actionIds.length; i++) if (action == actionIds[i]) return pick(i);
+            return super.performAccessibilityAction(action, args);
+        }
+
+        @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                int i = selected < 0 ? 0 : selected + (keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                return pick(Math.max(0, Math.min(labels.length - 1, i)));
+            }
+            return super.onKeyDown(keyCode, event);
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            return pick(pressed);
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (!isEnabled()) return false;
-            if (e.getAction() == MotionEvent.ACTION_UP) {
-                int i = (int) (e.getX() / (getWidth() / (float) labels.length));
-                i = Math.max(0, Math.min(labels.length - 1, i));
-                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-                if (cb != null) cb.picked(i);
-            }
+            int i = e.getY() >= 0 && e.getY() <= getHeight() ? ControlGeometry.segment(e.getX(), getWidth(), labels.length) : -1;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { pressed = i; return i >= 0; }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (i >= 0 && i == pressed) performClick();
+                pressed = -1;
+            } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) pressed = -1;
             return true;
         }
 
@@ -307,7 +353,8 @@ final class Ui {
                     Icons.draw(cv, icons[i], cx, h * 0.38f, dp(c, 11), col, p);
                     p.setStyle(Paint.Style.FILL);
                     p.setColor(col);
-                    cv.drawText(labels[i], cx, h * 0.82f, p);
+                    String label = TextUtils.ellipsize(labels[i], new android.text.TextPaint(p), Math.max(1, seg - dp(c, 7)), TextUtils.TruncateAt.END).toString();
+                    cv.drawText(label, cx, h * 0.82f, p);
                 } else {
                     p.setColor(col);
                     cv.drawText(labels[i], cx, h / 2 + p.getTextSize() * 0.36f, p);
@@ -328,26 +375,92 @@ final class Ui {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Slider(Context c, int value, OnChange cb) {
-            super(c); this.value = value; this.cb = cb;
+            super(c); this.cb = cb;
+            setFocusable(true);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
+            showValue(value);
         }
 
         private boolean dragging;
+        private int beforeDrag;
 
-        /** Ignored while the finger is on it, so live updates don't make it jump. */
-        void set(int v) { if (dragging || v == value) return; value = v; setContentDescription("Level " + v + " percent"); invalidate(); }
+        private void showValue(int v) {
+            value = Math.max(0, Math.min(100, v));
+            setContentDescription("Adaptive Audio level, " + value + " percent");
+            invalidate();
+        }
 
-        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), dp(getContext(), 36)); }
+        void set(int v) { if (!dragging && v != value) showValue(v); }
+
+        @Override protected void onMeasure(int w, int h) {
+            setMeasuredDimension(resolveSize(dp(getContext(), 240), w), resolveSize(dp(getContext(), 48), h));
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName(android.widget.SeekBar.class.getName());
+            info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INT, 0, 100, value));
+            if (isEnabled()) {
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+                if (value < 100) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+                if (value > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            }
+        }
+
+        private boolean commit(int v) {
+            if (!isEnabled() || v < 0 || v > 100) return false;
+            showValue(v);
+            if (cb != null) cb.changed(value, true);
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
+            return true;
+        }
+
+        @Override public boolean performAccessibilityAction(int action, Bundle args) {
+            if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId() && args != null
+                    && args.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+                float n = args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE);
+                return Float.isFinite(n) && n >= 0 && n <= 100 && commit(Math.round(n));
+            }
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return commit(Math.min(100, value + 5));
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return commit(Math.max(0, value - 5));
+            return super.performAccessibilityAction(action, args);
+        }
+
+        @Override public boolean onKeyDown(int key, KeyEvent event) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT) return commit(Math.max(0, value - 5));
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT) return commit(Math.min(100, value + 5));
+            return super.onKeyDown(key, event);
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            return commit(value);
+        }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (!isEnabled()) return false;
-            getParent().requestDisallowInterceptTouchEvent(true);
-            dragging = e.getAction() != MotionEvent.ACTION_UP && e.getAction() != MotionEvent.ACTION_CANCEL;
-            float rad = dp(getContext(), 14);
-            int v = Math.round(Math.max(0, Math.min(1, (e.getX() - rad) / (getWidth() - 2 * rad))) * 100);
-            value = v; invalidate();
-            boolean done = e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL;
-            if (cb != null) cb.changed(v, done);
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_CANCEL) {
+                if (dragging) showValue(beforeDrag);
+                dragging = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                return true;
+            }
+            int v = ControlGeometry.percent(e.getX(), getWidth(), dp(getContext(), 14));
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (v < 0) return false;
+                beforeDrag = value;
+                dragging = true;
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            if (!dragging) return false;
+            if (v >= 0) showValue(v);
+            if (action == MotionEvent.ACTION_UP) {
+                dragging = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                if (v >= 0) performClick(); else showValue(beforeDrag);
+            }
             return true;
         }
 
@@ -374,6 +487,9 @@ final class Ui {
         if (back != null) {
             TextView b = text(c, "‹ Back", 17, ACCENT, false);
             b.setPadding(dp(c, 10), dp(c, 10), dp(c, 16), dp(c, 10));
+            b.setMinHeight(dp(c, 48));
+            b.setGravity(Gravity.CENTER_VERTICAL);
+            b.setContentDescription("Back");
             b.setOnClickListener(v -> back.run());
             f.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL));
         }

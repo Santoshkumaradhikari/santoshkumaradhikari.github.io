@@ -46,11 +46,12 @@ public final class Reactions {
     void onStateChange(PodState a, PodState b, Aap.Event e) {
         // ---- ear detection: pause when a bud comes out, resume when it goes back in (as on iPhone)
         int was = worn(a), is = worn(b);
-        boolean known = a.source != PodState.Source.NONE;
-        // Only when the earbuds are this phone's audio output: otherwise someone else's earbuds
-        // nearby (or ours connected to another device) would pause music on the phone's speaker.
-        boolean ours = b.address != null || b.aapConnected || hub.simulated;
-        if (known && ours && p().getBoolean("ear_detect", true)) {
+        boolean simulated = b.source == PodState.Source.SIMULATED;
+        // Presence is not proof of the audio route; only an opted-in, same-device transition can act.
+        boolean sameTrusted = ReadingPolicy.sameTrustedDevice(a, b);
+        boolean earEvent = e == null ? b.source == PodState.Source.BLE : e.ear;
+        if ((!sameTrusted && !simulated) || !p().getBoolean("ear_detect", false)) pausedByUs = false;
+        if (!simulated && !hub.simulated && sameTrusted && earEvent && p().getBoolean("ear_detect", false)) {
             if (is < was) {
                 if (audio().isMusicActive()) {
                     media(KeyEvent.KEYCODE_MEDIA_PAUSE); pausedByUs = true; wornWhenPaused = was;
@@ -66,7 +67,8 @@ public final class Reactions {
         }
 
         // ---- conversational awareness: the earbuds only tell us; the host lowers the volume
-        if (e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
+        if (!simulated && !hub.simulated && ReadingPolicy.trusted(b)
+                && e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
         if (e != null && e.control && e.controlId == Aap.C_CONVO && b.caEnabled == 0) restoreVolume();
 
         // ---- case opened: pop-up
@@ -118,8 +120,11 @@ public final class Reactions {
     private void onGesture(int g) {
         lastGesture = g == HeadGestures.NOD ? "Nod (yes)" : "Shake (no)";
         note("Head gesture: " + lastGesture);
-        if (!ringing) return;
+        if (!ringing || !tracking || hub.simulated || p().getBoolean("tracking_test", false)
+                || !p().getBoolean("head_gestures", false) || !ReadingPolicy.trusted(hub.snapshot())
+                || !Perms.hasPhone(hub.app)) return;
         TelecomManager tm = (TelecomManager) hub.app.getSystemService(Context.TELECOM_SERVICE);
+        if (tm == null) return;
         try {
             if (g == HeadGestures.NOD) { tm.acceptRingingCall(); note("Call answered by nod"); }
             else if (Build.VERSION.SDK_INT >= 28) { tm.endCall(); note("Call declined by shake"); }
@@ -167,6 +172,7 @@ public final class Reactions {
     /** The control channel went away: undo anything it was doing. */
     void channelLost() {
         restoreVolume();
+        pausedByUs = false;
         if (tracking) { tracking = false; p().edit().putBoolean("tracking_test", false).apply(); }
     }
 }

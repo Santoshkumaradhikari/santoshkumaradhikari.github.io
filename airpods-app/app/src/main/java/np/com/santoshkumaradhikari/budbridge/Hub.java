@@ -35,6 +35,8 @@ public final class Hub {
     public volatile String channelRoute = null;
     public volatile boolean simulated;
     private int pendingEar = -1;
+    private volatile String audioAddress;
+    private String audioName;
 
     // ---- control-channel commands: sent off the UI thread, confirmed by the earbuds' echo
     private final Handler sender;
@@ -63,7 +65,8 @@ public final class Hub {
     /** The stored address key of our earbuds, or null before the control channel ever worked. */
     public byte[] irk() {
         String v = prefs.getString("irk", null);
-        if (v == null) return null;
+        String owner = prefs.getString("irk_addr", null);
+        if (v == null || owner == null || (audioAddress != null && !owner.equals(audioAddress))) return null;
         if (!v.equals(irkCacheSrc)) {
             try { irkCache = android.util.Base64.decode(v, android.util.Base64.NO_WRAP); } catch (Exception e) { irkCache = null; }
             irkCacheSrc = v;
@@ -83,27 +86,31 @@ public final class Hub {
         synchronized (this) {
             before = state.clone();
             PodState s = state;
+            // Metadata from the active control link may only be supplemented by a verified advert.
             if (s.aapConnected) {
-                // AAP is exact; keep its battery and ear data, take only what AAP doesn't send.
-                // With a stored key, only our own earbuds' adverts may change the lid.
-                if (ble.ours || irk() == null) { s.lid = ble.lid; s.ours = ble.ours; }
+                if (!simulated && !ble.ours) return;
+                s.lid = ble.lid; s.ours = ble.ours;
                 s.rssi = ble.rssi;
                 s.lastSeen = ble.lastSeen;
-                s.leftPrimary = ble.leftPrimary; // the control channel's ear report is ordered by primary bud
+                s.leftPrimary = ble.leftPrimary;
                 if (s.model == Models.UNKNOWN_MODEL) s.model = ble.model;
             } else {
-                // Adverts sometimes disagree for a moment; only accept an ear change seen twice in a row.
+                boolean same = simulated || ReadingPolicy.sameAdvert(s, ble);
+                if (!same) pendingEar = -1;
                 int ear = (ble.leftInEar ? 1 : 0) | (ble.rightInEar ? 2 : 0);
                 int cur = (s.leftInEar ? 1 : 0) | (s.rightInEar ? 2 : 0);
-                if (ear != cur && s.source != PodState.Source.NONE && !simulated && ear != pendingEar) {
+                if (same && ear != cur && !simulated && ear != pendingEar) {
                     pendingEar = ear;
                     ble.leftInEar = s.leftInEar; ble.rightInEar = s.rightInEar;
                 } else pendingEar = -1;
                 ble.source = simulated ? PodState.Source.SIMULATED : PodState.Source.BLE;
-                ble.name = s.name;
-                ble.address = s.address;
-                carryControls(s, ble);
-                keepCase(s, ble);
+                // The connected classic device and a nearby broadcast need not be the same device.
+                ble.address = ble.ours || simulated ? audioAddress : null;
+                ble.name = ble.ours || simulated ? audioName : null;
+                long now = SystemClock.elapsedRealtime();
+                ble.batterySeen = now;
+                if (ble.caseLevel >= 0) ble.caseSeen = now;
+                if (same) keepCase(s, ble, now);
                 state = ble;
             }
             after = state.clone();
@@ -119,9 +126,11 @@ public final class Hub {
 
     public void onAapPacket(byte[] p) {
         if (Aap.opcode(p) == Aap.OP_KEYS) {
+            if (simulated || audioAddress == null) return;
             byte[] irk = Aap.irkFrom(p);
             if (irk != null) {
-                prefs.edit().putString("irk", android.util.Base64.encodeToString(irk, android.util.Base64.NO_WRAP)).apply();
+                prefs.edit().putString("irk", android.util.Base64.encodeToString(irk, android.util.Base64.NO_WRAP))
+                        .putString("irk_addr", audioAddress).apply();
                 reactions.note("Got the earbuds' address key: the pop-up now knows your own earbuds");
             }
             return;
@@ -136,10 +145,18 @@ public final class Hub {
         Aap.Event e;
         synchronized (this) {
             before = state.clone();
-            int oldCase = state.caseLevel;
+            PodState prior = state.clone();
             e = Aap.apply(p, state);
             if (e == null) return;
-            if (e.battery) { state.caseStale = false; if (state.caseLevel < 0 && oldCase >= 0) { state.caseLevel = oldCase; state.caseStale = true; } }
+            if (e.battery) {
+                long now = SystemClock.elapsedRealtime();
+                state.batterySeen = now;
+                state.caseSeen = state.caseLevel >= 0 ? now : 0;
+                state.caseStale = false;
+                keepCase(prior, state, now);
+            }
+            state.address = audioAddress;
+            if (state.name == null) state.name = audioName;
             state.aapConnected = true;
             state.source = simulated ? PodState.Source.SIMULATED : PodState.Source.AAP;
             state.lastSeen = System.currentTimeMillis();
@@ -158,7 +175,16 @@ public final class Hub {
     public void setChannel(Channel c, String route) {
         channel = c;
         channelRoute = route;
-        synchronized (this) { state.aapConnected = c != null; pendingToken.clear(); confirmed.clear(); }
+        synchronized (this) {
+            state.aapConnected = c != null; pendingToken.clear(); confirmed.clear();
+            if (c != null && !simulated) {
+                // Do not relabel somebody else's nearby battery as the new control connection.
+                if (!state.ours) state = new PodState();
+                state.aapConnected = true;
+                state.address = audioAddress;
+                state.name = audioName;
+            }
+        }
         if (c != null) {
             channelStatus = "Connected (" + route + ")";
             // Earbuds sometimes ignore the first greeting (LibrePods repeats it too). Say hello
@@ -175,21 +201,29 @@ public final class Hub {
         channel = null;
         synchronized (this) { pendingToken.clear(); }
         channelStatus = why;
-        synchronized (this) { state.aapConnected = false; state.exactBattery = false; }
+        synchronized (this) {
+            if (!simulated && state.source == PodState.Source.AAP) state = new PodState();
+            state.aapConnected = false; state.exactBattery = false;
+        }
         main.post(reactions::channelLost);
         notifyListeners();
     }
 
     public void setConnectedDevice(String address, String name) {
         synchronized (this) {
-            state.address = address;
-            if (name != null && (state.name == null || !state.aapConnected)) state.name = name;
+            boolean changed = !java.util.Objects.equals(audioAddress, address);
+            audioAddress = address; audioName = name;
+            if (changed && state.source == PodState.Source.AAP && !simulated) state = new PodState();
+            if (state.ours || state.aapConnected || simulated) {
+                state.address = address;
+                if (name != null && (state.name == null || !state.aapConnected)) state.name = name;
+            } else state.address = null;
         }
         notifyListeners();
     }
 
     public void clear() {
-        synchronized (this) { state = new PodState(); pendingToken.clear(); confirmed.clear(); }
+        synchronized (this) { state = new PodState(); audioAddress = audioName = null; pendingToken.clear(); confirmed.clear(); }
         channel = null;
         main.post(reactions::channelLost);
         notifyListeners();
@@ -320,16 +354,24 @@ public final class Hub {
         state.name = prefs.getString("last_name", null);
     }
 
-    /** The case only reports while a bud is inside; show the last level, marked as old, like iPhone. */
-    private static void keepCase(PodState from, PodState to) {
-        if (to.caseLevel < 0 && from.caseLevel >= 0) { to.caseLevel = from.caseLevel; to.caseStale = true; to.caseCharging = false; }
+    /** Case history is briefly kept for the same device only, with its original time. */
+    private static void keepCase(PodState from, PodState to, long now) {
+        long ttl = to.source == PodState.Source.BLE ? ReadingPolicy.BLE_TTL_MS : ReadingPolicy.CONTROL_TTL_MS;
+        if (to.caseLevel < 0 && from.caseLevel >= 0 && from.caseSeen > 0 && now - from.caseSeen < ttl) {
+            to.caseLevel = from.caseLevel; to.caseSeen = from.caseSeen;
+            to.caseStale = true; to.caseCharging = false;
+        }
     }
 
-    private static void carryControls(PodState from, PodState to) {
-        to.listeningMode = from.listeningMode; to.caEnabled = from.caEnabled;
-        to.adaptiveLevel = from.adaptiveLevel; to.holdLeft = from.holdLeft; to.holdRight = from.holdRight;
-        to.cycleMask = from.cycleMask; to.offAllowed = from.offAllowed; to.oneBudAnc = from.oneBudAnc;
-        to.modelNumber = from.modelNumber; to.serial = from.serial; to.firmware = from.firmware;
+    public synchronized String connectedAddress() { return audioAddress; }
+
+    void expireReadings(long now) {
+        synchronized (this) {
+            if (!ReadingPolicy.shouldExpire(state, now)) return;
+            if (state.source == PodState.Source.BLE) { state = new PodState(); pendingEar = -1; }
+            else ReadingPolicy.clearBattery(state);
+        }
+        notifyListeners();
     }
 
     // ---------------------------------------------------------------- listeners
