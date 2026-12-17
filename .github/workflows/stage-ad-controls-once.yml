@@ -1,0 +1,131 @@
+name: Stage the reviewed ad controls patch once
+on:
+  push:
+    branches: [nepal-browser-ad-controls-20261217]
+    paths: ['.github/workflows/stage-ad-controls-once.yml']
+permissions:
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 'Santoshkumaradhikari/santoshkumaradhikari.github.io' && github.ref == 'refs/heads/nepal-browser-ad-controls-20261217'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Apply the fixed and verified browser source changes to this branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '895d2629064c97e827c995df3155f97747fdc0f2'
+          patch="$RUNNER_TEMP/ad-controls.patch"
+          cat <<'PATCH' | base64 -d | gzip -d > "$patch"
+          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
+          alyRU+yocYnQHgkm02Mu503Pg+jM8YJzw7yLOpGTGlvIJG6xEeqOrdP9UVZjx9rmptnccdr13e27KNx6+LfRwPUQHnZTPeymethN9bCb6mE31cNu
+          qofdVP+/d1O16nWxm0pM8z/spnrYTfWwm+phN9XDbqo/cjfVjtxNtfuwm+phN9XDbqo/bTeVMMN2s/Gwm+phN9XDbqqH3VRfZzdVU+6m2nrYTfWw
+          m2rNvDwtX95qmVTAqH1P389kEa3zTt3kUq2Y/tEY1fqGPWjU27Zjmg7vD1qbn7e+cW803WlN5N6witNqzUar0miwcnqBwnDSh3Ezx/UtlTyxZUAY
+          /Cn3EWFmBbnlsr4JmvFU1yonGrTwROtcaVKP5ecoieB5j09pAY0i/CsNCaMb9pIInpCm/CpMGwTxmCfugK5HSRLGPceN4oRuRUjZa4Wz6zAIJ2FM
+          98NQtIitKe8hzEXEfymgedyKeoHf4xeugGFb0ZlIr0WrT+LbD3rWBNEOMi6tUlzRpI/WB4h+gARtLFB4nINkq5+2dccpuNANJREO74kOUTz1hz0J
+          nGln1FhOOQBXdQGX7fVkLkiViapeFCDd4IJHue1AoKLJgR4SQYFWTqT1FHrUAPs8IxHJK7xydosEcMQtm0eSYn8w6om5D0E5XErPmXheSiErzkbI
+          e5mHy2s1HSVuqTMHSe8c1gbe0wpnkqrC1C/1jBUDUpq5ybrimUz2HsQyJxZ5mZ98u85ZVh85HLd8RqoPw0K4Pm8KFBjkbbFWY0c0DKk5CeSMchuq
+          2rSxABpWi6rCaglUReaeEu7q75WVCg/Wg1q0kpXg1A9xnX6vrrW6bIGqZTr5hxORkZKRQEm9TkuxFE/VERSyJ8K1Ioz3h8kIBeWyMXPLLttndZom
+          qGiU2CPvVA9+1anVsXtqZEWlTim7hjap5xWhA6Li3gq/L3fJwfXnwWNMc2ITwZ4cAXRVSzhkGxHQDC+BIJsqAMiaH/qIgymmT+0OI7hhLLrsPDTH
+          TeaoEXb9yk2KWOOQc3uupiijfSR6jsTSdcmQCXqz1aSguax+72kYzX8o/ns0pShV7OlCzssedRntRzdkyfcBQsb0Wb5T8h+hJ9Q2Qb8vjQ1oaogy
+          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
+          RAoeGyKh/1+yLjl9OXgAAA==
+          PATCH
+          echo '14d33d1cbd0f097dbc00ed788592e1ee114f9b649129a6deb40373e4528210f8  '"$patch" | sha256sum -c -
+          git apply --check --index "$patch"
+          git apply --index "$patch"
+          git diff --cached --check
+          git diff --cached --name-only > "$RUNNER_TEMP/actual"
+          cat <<'FILES' > "$RUNNER_TEMP/expected"
+          browser-app/app/assets/ui/panel.html
+          browser-app/build-beta31.sh
+          browser-app/gecko-preview/app/build.gradle
+          browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+          browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+          browser-app/src/np/com/santoshkumaradhikari/browser/BrowserActivity.java
+          browser-app/tests/test-ad-controls.cjs
+          FILES
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          sha256sum -c <<'SUMS'
+          d0a63a64e56ba21d0e850c8c16321fc0d4f0fafb768a7ff194896a47d9915270  browser-app/app/assets/ui/panel.html
+          d914286b3b906aab7cbe6e8320fe8235cf4ad27d9b91298f8bc5a80a70c30302  browser-app/build-beta31.sh
+          be707f98c86481f2477a0d0bd8276957151839054fe42f725ea2906d6a63852b  browser-app/gecko-preview/app/build.gradle
+          6a0eb4131f8630ce0f5cb53d115595fef03eb6bec12ade24f4cef51275940333  browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+          4c59899904b6533765cd8e9e63fe91bbd30b96a1aee0c160f4e63db073659db2  browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+          b18581c20ba335a7e1dad7ffcfe2120b4c562bd04380e2287d5083d7ca81f4b9  browser-app/src/np/com/santoshkumaradhikari/browser/BrowserActivity.java
+          321de1fe3caaee6c8eb18a8c0f386275fdf45edc92ee0aed3b5ba07bddbd09ca  browser-app/tests/test-ad-controls.cjs
+          SUMS
+          node browser-app/tests/test-ad-controls.cjs
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m 'Add separate streaming ad switches and Pro Max shortcuts'
+          git push origin HEAD:refs/heads/nepal-browser-ad-controls-20261217
