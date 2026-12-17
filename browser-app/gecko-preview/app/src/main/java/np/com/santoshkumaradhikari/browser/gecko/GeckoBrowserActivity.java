@@ -2051,6 +2051,13 @@ public final class GeckoBrowserActivity extends Activity {
     // ================= menu actions =================
 
     private void doAction(String a) {
+        if ("sponsorcategories".equals(a)) {
+            if (cur == null || cur.priv || inPip) { toast("Open a regular tab to configure SponsorBlock"); return; }
+            SponsorSegments.settings(this, prefs, () -> {
+                for (Tab tab : tabs) { tab.sponsorId=null; youtubeTools(tab); }
+            });
+            return;
+        }
         if ("bookmarkimport".equals(a) || "bookmarkexport".equals(a)) {
             if (cur == null || cur.priv) { toast("Open a regular tab to transfer bookmarks"); return; }
             if (pickingBookmarks || inPip) return;
@@ -2170,7 +2177,7 @@ public final class GeckoBrowserActivity extends Activity {
             case "checkupdate": updates.check(this); break;
             case "extensions":
                 hidePanel();
-                if (t != null && !t.priv && !inPip) userAddons.show(extensions::manage);
+                if (t != null && !t.priv && !inPip) userAddons.show(extensions::manage, address -> { if (cur != null && !cur.priv) go(address); });
                 else extensions.manage();
                 break;
             case "cast":
@@ -2812,9 +2819,11 @@ public final class GeckoBrowserActivity extends Activity {
         if (id == null || t != cur || t != mediaTab || !mediaPlaying || !mediaVideo || segmentWorker.isShutdown()) return;
         t.sponsorId = id;
         String document = t.doc;
+        int[] sponsorModes = SponsorSegments.modes(prefs);
+        double sponsorMinimum = SponsorSegments.minimum(prefs)/2.0;
         segmentWorker.execute(() -> {
             if (!on("yt_ads_enabled", true) || !on("yt_sponsors", false) || generation != t.sponsorGeneration) return;
-            String ranges = SponsorSegments.fetch(id);
+            String ranges = SponsorSegments.fetch(id, sponsorModes, sponsorMinimum);
             ui(() -> {
                 if (isDestroyed() || exiting || !tabs.contains(t) || generation != t.sponsorGeneration
                         || !document.equals(t.doc) || !id.equals(eligibleVideo(t))) return;
