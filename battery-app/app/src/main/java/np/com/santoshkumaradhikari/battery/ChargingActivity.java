@@ -125,8 +125,8 @@ public final class ChargingActivity extends Activity {
         LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(); g.setColor(Color.BLACK); g.setStroke(dp(1), 0xFF333333); g.setCornerRadius(dp(16));
         b.setBackground(g); b.setPadding(dp(14), dp(10), dp(14), dp(10));
-        TextView v = tv(18, 0xFFD4D4D4); b.addView(v); b.addView(tv(12, 0xFF777777)); ((TextView) b.getChildAt(1)).setText(label);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(150), -2); lp.leftMargin = dp(6); lp.rightMargin = dp(6);
+        TextView v = tv(18, 0xFFD4D4D4); b.addView(v); b.addView(tv(12, 0xFFA8A8A8)); ((TextView) b.getChildAt(1)).setText(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1); lp.leftMargin = dp(6); lp.rightMargin = dp(6);
         row.addView(b, lp);
         return v;
     }
@@ -172,13 +172,15 @@ public final class ChargingActivity extends Activity {
         runOnUiThread(() -> {
             if (!s.isPlugged() && !preview) { finish(); return; }
             double w = s.powerW();
-            ring.set(s.level, true, -1, s.level + "%", s.isFull() ? "FULL" : s.isPlugged() ? "CHARGING" : "NOT CHARGING", null);
+            ring.set(s.level, s.isCharging(), -1, s.level >= 0 ? s.level + "%" : "—",
+                    s.isFull() ? "FULL" : s.isCharging() ? "CHARGING" : s.isPlugged() ? "PLUGGED IN" : "ON BATTERY", null);
             temp.setText(Stats.f1(s.tempC) + " °C");
             volt.setText(Stats.f0(s.voltageMv) + " mV");
-            long ttf = s.chargeTimeRemainingMs >= 60_000 ? s.chargeTimeRemainingMs : CapacityModel.timeToFullMs(s.level, cap(), s.currentMa);
-            est.setText(s.isFull() ? "Full" : ttf > 0 ? Stats.dur(ttf) : "—");
-            watts.setText(Double.isNaN(w) ? "—" : Stats.f1(Math.abs(w)) + " W");
-            speed.setText((s.isPlugged() && !Double.isNaN(w) ? CapacityModel.speedLabel(w) + " · " : "") + s.plugLabel());
+            long ttf = s.isCharging() && s.chargeTimeRemainingMs >= 60_000 ? s.chargeTimeRemainingMs : -1;
+            long projection = s.isCharging() && Calibrator.load(prefs.s(Prefs.CAL, null)).confident() ? CapacityModel.timeToFullMs(s.level, cap(), s.currentMa) : -1;
+            est.setText(s.isFull() ? "Full" : ttf > 0 ? "≈ " + Stats.dur(ttf) : projection > 0 ? Stats.dur(projection) + " at this rate" : "—");
+            watts.setText(Double.isNaN(w) ? "—" : (w > 0 ? "+" : "") + Stats.f1(w) + " W");
+            speed.setText(s.plugLabel());
         });
     }
 }

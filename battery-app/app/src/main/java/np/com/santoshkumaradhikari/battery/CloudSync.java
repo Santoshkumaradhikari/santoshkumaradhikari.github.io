@@ -140,7 +140,7 @@ public final class CloudSync {
             if (pw == null) return "Set a sync password first.";
             Uri o = own(c);
             if (o != null) {
-                try { Exporter.backup(c, o, pw); msg.append("Uploaded this phone. "); }
+                try { Exporter.backup(c, o, pw, true); msg.append("Uploaded this phone. "); }
                 catch (Exception e) { msg.append("Upload failed (").append(e.getClass().getSimpleName()).append("): choose the sync file again. "); }
             }
             int ok = 0, bad = 0;

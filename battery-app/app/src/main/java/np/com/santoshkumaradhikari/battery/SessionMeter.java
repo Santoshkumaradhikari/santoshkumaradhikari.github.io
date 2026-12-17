@@ -4,10 +4,10 @@ package np.com.santoshkumaradhikari.battery;
  * Coulomb counter for one charge or discharge session.
  *
  * Capacity is measured edge-to-edge: integration starts the moment the reported level first
- * changes and stops at the last level change, so the % span is exact instead of ±1 %.
+ * changes and stops at the last level change. Polling, gauge rounding and lag still add uncertainty.
  * (A reading of "41 %" can mean anything from 41.0 to 41.99 %.)
  *
- * Two independent measurements per session:
+ * Two signals per session, potentially from the same fuel gauge:
  *  - coulomb: trapezoid integral of the normalised current over time;
  *  - counter: change of the fuel gauge's CHARGE_COUNTER between the same two edges.
  *
@@ -53,6 +53,13 @@ public final class SessionMeter {
      * @param counterUah CHARGE_COUNTER in µAh or Long.MIN_VALUE if unsupported
      */
     public void add(long ts, int level, double ma, long counterUah, double voltageMv, double tempC) {
+        if (level < 0 || level > 100) {
+            if (lastTs >= 0 && ts > lastTs) {
+                gapMs += ts - lastTs; lastTs = ts; lastCur = Double.NaN;
+                closeSegment();
+            }
+            return;
+        }
         if (startTs < 0) { startTs = ts; startLevel = level; }
         double flow = Double.isNaN(ma) ? Double.NaN : (charging ? ma : -ma); // positive in session direction
         boolean gap = false;
@@ -64,11 +71,11 @@ public final class SessionMeter {
                 gap = true;
                 closeSegment();
             } else {
-                double mah = Math.max(0, (lastCur + flow) / 2.0) * dt / 3_600_000.0;
+                double mah = ((lastCur + flow) / 2.0) * dt / 3_600_000.0;
                 segMah += mah;
                 totalMah += mah;
                 coveredMs += dt;
-                double p = Math.abs(ma) * voltageMv / 1000.0; // mW
+                double p = flow * voltageMv / 1000.0; // net battery-side mW in session direction
                 sumPowerMwMs += p * dt;
                 sumTempMs += tempC * dt;
                 sumCurMs += flow * dt;
@@ -81,7 +88,8 @@ public final class SessionMeter {
         // level edge? (not across a gap: we would not know when it happened)
         if (!gap && lastLevel >= 0 && level != lastLevel && level < 100 && lastLevel < 100) {
             boolean rightWay = charging ? level > lastLevel : level < lastLevel;
-            if (rightWay) onEdge(level, counterUah);
+            if (rightWay && Math.abs(level - lastLevel) == 1) onEdge(level, counterUah);
+            else closeSegment(); // ambiguous jump/reversal: do not interpolate a missing edge
         }
         lastTs = ts; lastLevel = level; lastCur = flow; lastCounter = counterUah;
     }
@@ -96,9 +104,10 @@ public final class SessionMeter {
         }
         openEdgeMah = segMah - segMahAtEdge;
         openEdgeSpan = Math.abs(level - segFirstEdgeLevel);
+        openCounterUah = 0; openCounterSpan = 0;
         if (counterUah != Long.MIN_VALUE && segCounterAtEdge != Long.MIN_VALUE) {
-            openCounterUah = Math.abs(counterUah - segCounterAtEdge);
-            openCounterSpan = openEdgeSpan;
+            long delta = charging ? counterUah - segCounterAtEdge : segCounterAtEdge - counterUah;
+            if (delta > 0) { openCounterUah = delta; openCounterSpan = openEdgeSpan; }
         }
     }
 

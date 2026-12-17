@@ -4,67 +4,132 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.util.TypedValue;
 import android.view.View;
 
-/** Minimal line or bar chart. */
+import java.text.DateFormat;
+import java.util.Date;
+
+/** Time-positioned line charts and discrete bars with a real zero baseline. */
 public final class ChartView extends View {
-    private double[] v = new double[0];
+    private double[] values = new double[0];
     private String[] labels;
+    private long[] times;
+    private long from, to;
     private boolean bars;
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG), grid = new Paint();
     private String unit = "";
 
     public ChartView(Context c, int color, int textColor) {
         super(c);
-        line.setColor(color); line.setStrokeWidth(3 * dp()); line.setStyle(Paint.Style.STROKE);
-        text.setColor(textColor); text.setTextSize(10 * getResources().getDisplayMetrics().scaledDensity);
-        grid.setColor((textColor & 0x00FFFFFF) | 0x33000000);
+        line.setColor(color);
+        line.setStrokeWidth(dp(2.5f));
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeJoin(Paint.Join.ROUND);
+        text.setColor(textColor);
+        text.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11, getResources().getDisplayMetrics()));
+        grid.setColor(Views.alpha(textColor, 0x44));
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
-    float dp() { return getResources().getDisplayMetrics().density; }
+
+    private float dp(float n) { return n * getResources().getDisplayMetrics().density; }
 
     public ChartView set(double[] values, String[] labels, boolean bars, String unit) {
-        this.v = values; this.labels = labels; this.bars = bars; this.unit = unit; invalidate(); return this;
+        this.times = null; this.labels = labels; this.bars = bars;
+        return data(values, unit);
+    }
+
+    public ChartView timeSeries(double[] values, long[] times, long from, long to, String unit) {
+        if (values.length != times.length || to <= from) throw new IllegalArgumentException("Invalid time axis");
+        this.times = times.clone(); this.from = from; this.to = to; this.labels = null; this.bars = false;
+        return data(values, unit);
+    }
+
+    private ChartView data(double[] values, String unit) {
+        this.values = values.clone(); this.unit = unit;
+        int n = 0; double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
+        for (double v : this.values) if (Double.isFinite(v)) { n++; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        String hint = times != null ? " Recorded over time; gaps indicate missing samples." : "";
+        setContentDescription(n == 0 ? "No " + unit + " readings recorded."
+                : "Chart: " + n + " readings, " + (lo == hi ? value(lo) : value(lo) + " to " + value(hi)) + "." + hint);
+        invalidate(); return this;
+    }
+
+    private String value(double n) {
+        if (Math.abs(n) >= 1000) return Stats.f0(n) + " " + unit;
+        return Stats.f1(n) + " " + unit;
     }
 
     @Override protected void onMeasure(int w, int h) {
-        setMeasuredDimension(MeasureSpec.getSize(w), (int) (140 * dp()));
+        float ts = text.getTextSize();
+        setMeasuredDimension(resolveSize((int) dp(280), w), resolveSize((int) Math.max(dp(158), ts * 9), h));
     }
 
     @Override protected void onDraw(Canvas c) {
-        float w = getWidth(), h = getHeight(), top = 14 * dp(), bottom = h - 16 * dp(), left = 4 * dp();
-        double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
-        for (double x : v) if (!Double.isNaN(x)) { min = Math.min(min, x); max = Math.max(max, x); }
-        if (min == Double.MAX_VALUE) { c.drawText("No data yet", left, h / 2, text); return; }
-        if (bars) min = Math.min(0, min);
-        if (max - min < 1e-9) { max += 1; min -= bars ? 0 : 1; }
-        c.drawLine(left, bottom, w, bottom, grid);
-        c.drawText(Stats.f0(max) + " " + unit, left, top - 2 * dp(), text);
-        if (!bars) c.drawText(Stats.f0(min) + " " + unit, left, bottom - 2 * dp(), text);
-        int n = v.length;
+        float w = getWidth(), h = getHeight(), ts = text.getTextSize();
+        ChartScale scale = ChartScale.of(values, bars);
+        if (scale == null) { c.drawText("No readings recorded yet", dp(6), h / 2, text); return; }
+        float top = ts, bottom = h - ts * 1.6f, right = w - dp(7);
+        float left = Math.min(w * .42f, Math.max(text.measureText(value(scale.min)), text.measureText(value(scale.max))) + dp(8));
+        if (right <= left || bottom <= top) return;
+        for (int i = 0; i <= 2; i++) {
+            double val = scale.min + i * (scale.max - scale.min) / 2;
+            float y = y(scale, val, top, bottom);
+            c.drawLine(left, y, right, y, grid);
+            String label = value(val);
+            if (text.measureText(label) <= left - dp(3)) c.drawText(label, 0, y + ts * .26f, text);
+        }
+        float width = right - left, n = values.length;
         if (bars) {
-            float bw = (w - left) / n;
-            Paint f = new Paint(line); f.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < n; i++) {
-                if (Double.isNaN(v[i])) continue;
-                float y = (float) (bottom - (v[i] - min) / (max - min) * (bottom - top));
-                c.drawRect(left + i * bw + bw * 0.15f, y, left + (i + 1) * bw - bw * 0.15f, bottom, f);
+            float slot = width / n;
+            float zero = y(scale, 0, top, bottom);
+            c.drawLine(left, zero, right, zero, grid);
+            line.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < values.length; i++) {
+                if (!Double.isFinite(values[i]) || values[i] == 0) continue;
+                float yy = y(scale, values[i], top, bottom);
+                c.drawRoundRect(left + (i + .16f) * slot, Math.min(zero, yy),
+                        left + (i + .84f) * slot, Math.max(zero, yy), dp(2), dp(2), line);
             }
         } else {
-            Path p = new Path(); boolean started = false;
-            for (int i = 0; i < n; i++) {
-                if (Double.isNaN(v[i])) { started = false; continue; }
-                float x = left + (w - left) * i / Math.max(1, n - 1);
-                float y = (float) (bottom - (v[i] - min) / (max - min) * (bottom - top));
-                if (!started) { p.moveTo(x, y); started = true; } else p.lineTo(x, y);
+            Path path = new Path(); int last = -1;
+            line.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < values.length; i++) {
+                double f = times == null ? i / Math.max(1, n - 1) : ChartScale.timeFraction(times[i], from, to);
+                if (!Double.isFinite(values[i]) || !Double.isFinite(f) || f < 0 || f > 1) { last = -1; continue; }
+                float x = left + width * (float) f, yy = y(scale, values[i], top, bottom);
+                if (last < 0 || (times != null && !ChartScale.canConnect(times[last], times[i]))) {
+                    path.moveTo(x, yy);
+                    c.drawCircle(x, yy, dp(2), line);
+                } else path.lineTo(x, yy);
+                last = i;
             }
-            c.drawPath(p, line);
+            line.setStyle(Paint.Style.STROKE);
+            c.drawPath(path, line);
         }
-        if (labels != null && labels.length > 0) {
-            int step = Math.max(1, labels.length / 6);
-            for (int i = 0; i < labels.length; i += step) {
-                float x = left + (w - left) * (bars ? (i + 0.5f) / labels.length : i / (float) Math.max(1, labels.length - 1));
-                c.drawText(labels[i], Math.min(x, w - text.measureText(labels[i])), h - 3 * dp(), text);
+        if (times != null) {
+            DateFormat time = android.text.format.DateFormat.getTimeFormat(getContext());
+            String start = time.format(new Date(from)), end = time.format(new Date(to));
+            if (text.measureText(start) + text.measureText(end) + dp(16) <= width) {
+                c.drawText(start, left, h - dp(3), text);
+                c.drawText(end, right - text.measureText(end), h - dp(3), text);
+            }
+        } else if (labels != null) {
+            float lastEnd = left;
+            for (int i = 0; i < Math.min(labels.length, values.length); i++) {
+                String label = labels[i]; if (label == null) continue;
+                float tw = text.measureText(label);
+                float center = left + width * (bars ? (i + .5f) / n : i / Math.max(1, n - 1));
+                float start = Math.min(Math.max(left, center - tw / 2), right - tw);
+                if (start < lastEnd) continue;
+                c.drawText(label, start, h - dp(3), text);
+                lastEnd = start + tw + dp(6);
             }
         }
+    }
+
+    private static float y(ChartScale scale, double val, float top, float bottom) {
+        return bottom - (float) (scale.fraction(val) * (bottom - top));
     }
 }

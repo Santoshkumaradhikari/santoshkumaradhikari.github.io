@@ -190,9 +190,9 @@ public final class Db extends SQLiteOpenHelper {
         return getReadableDatabase().rawQuery("SELECT ts,charger,plug,level,avg_ma,avg_mw,peak_mw,avg_temp,seconds FROM benchmarks ORDER BY ts DESC LIMIT 50", null);
     }
 
-    /** Fraction of samples in the window at or above tempC (thermal history for the health score). */
+    /** Fraction of samples in the window at or above tempC (sample statistic, not a time fraction). */
     public double hotFraction(long since, double tempC) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*), SUM(CASE WHEN temp_c>=? THEN 1 ELSE 0 END) FROM samples WHERE ts>=?",
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*), SUM(CASE WHEN temp_c>=? THEN 1 ELSE 0 END) FROM samples WHERE ts>=? AND temp_c IS NOT NULL",
                 new String[]{"" + tempC, "" + since})) {
             if (c.moveToNext() && c.getLong(0) > 50) return c.getDouble(1) / c.getLong(0);
         }

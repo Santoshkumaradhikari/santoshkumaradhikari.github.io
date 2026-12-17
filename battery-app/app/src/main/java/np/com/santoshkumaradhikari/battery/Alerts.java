@@ -15,7 +15,7 @@ public final class Alerts {
         if (s.level < 0) return;
         // 31 full charge
         latch(c, p, "l_full", p.b(Prefs.A_FULL, true) && s.isPlugged() && (s.isFull() || s.level >= 100),
-                !s.isPlugged() || s.level < 97, ID_FULL, "Battery full", "Fully charged. Unplug to reduce wear.", false);
+                !s.isPlugged() || s.level < 97, ID_FULL, "Battery full", "Android reports full or 100 %.", false);
         // 32 custom level while charging
         int cl = p.i(Prefs.A_CUSTOM_LVL, 80);
         latch(c, p, "l_custom", p.b(Prefs.A_CUSTOM, true) && s.isPlugged() && s.level >= cl,
@@ -28,26 +28,26 @@ public final class Alerts {
             // 34 high temperature
             int hot = p.i(Prefs.A_HOT_C, 42);
             latch(c, p, "l_hot", p.b(Prefs.A_HOT, true) && s.tempC >= hot, s.tempC < hot - 2, ID_HOT,
-                    "Battery hot: " + Stats.f1(s.tempC) + " °C", s.isPlugged() ? "Unplug or remove the case; heat while charging wears the battery fastest." : "Close heavy apps and let the phone cool.", s.tempC >= 48);
+                    "High temperature alert: " + Stats.f1(s.tempC) + " °C", "Reached your " + hot + " °C alert setting. Follow your phone maker’s guidance and any Android warning.", false);
             // 35 low temperature
             int cold = p.i(Prefs.A_COLD_C, 5);
             latch(c, p, "l_cold", p.b(Prefs.A_COLD, true) && s.tempC <= cold, s.tempC > cold + 2, ID_COLD,
-                    "Battery cold: " + Stats.f1(s.tempC) + " °C", "Charging below 5 °C can damage lithium batteries. Warm the phone first.", s.tempC <= 0);
+                    "Low temperature alert: " + Stats.f1(s.tempC) + " °C", "Reached your " + cold + " °C alert setting. Follow your phone maker’s charging guidance.", false);
         }
         // 36 health failure: Android's health flag, or measured health below the user's threshold
         boolean failFlag = BatteryReader.healthFailed(s.health);
         latch(c, p, "l_healthflag", p.b(Prefs.A_HEALTH, true) && failFlag, !failFlag, ID_HEALTH,
-                "Battery health: " + BatteryReader.healthName(s.health), "Android reports a battery problem (" + BatteryReader.healthName(s.health) + ").", true);
+                "Android battery condition: " + BatteryReader.healthName(s.health), "Android reports a battery problem (" + BatteryReader.healthName(s.health) + ").", true);
     }
 
     /** Called after a new capacity measurement. */
     public static void checkMeasuredHealth(Context c, Stats.Health h) {
         Prefs p = new Prefs(c);
         int th = p.i(Prefs.A_HEALTH_PCT, 80);
-        boolean bad = !Double.isNaN(h.healthPct) && !CapacityModel.LEARNING.equals(h.cap.confidence) && h.healthPct < th;
+        boolean bad = !Double.isNaN(h.healthPct) && CapacityModel.VERIFIED.equals(h.cap.confidence) && h.healthPct < th;
         latch(c, p, "l_healthpct", p.b(Prefs.A_HEALTH, true) && bad, !bad, ID_HEALTH + 100,
-                "Battery health " + Stats.f0(h.healthPct) + " %",
-                "Measured capacity " + Stats.f0(h.cap.capacityMah) + " mAh of " + h.design + " mAh design (" + h.cap.confidence + "). Below your " + th + " % alarm.", false);
+                "Capacity ratio estimate " + Stats.f0(h.healthPct) + " %",
+                "Estimated capacity " + Stats.f0(h.cap.capacityMah) + " mAh of " + h.design + " mAh design (" + h.cap.confidence + "). Below your " + th + " % alarm.", false);
     }
 
     /** 26: screen-off drain far above this phone's usual rate. Uses fuel-gauge counter or current. */

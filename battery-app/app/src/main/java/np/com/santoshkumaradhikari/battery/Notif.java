@@ -103,8 +103,8 @@ public final class Notif {
         double w = s.powerW();
         boolean plugged = s.isPlugged();
         String state = plugged ? (s.isFull() ? "Full" : s.isCharging() ? "Charging" : "Plugged in") : "On battery";
-        String title = s.level + "% · " + state + (plugged && !Double.isNaN(w) && !s.isFull() ? " · " + Stats.f1(Math.abs(w)) + " W " + CapacityModel.speedLabel(w) : "");
-        String cur = Double.isNaN(s.currentMa) ? "—" : Stats.f0(Math.abs(s.currentMa)) + " mA";
+        String title = (s.level < 0 ? "—" : s.level + "%") + " · " + state + (!Double.isNaN(w) ? " · " + Stats.f1(w) + " W net" : "");
+        String cur = Double.isNaN(s.currentMa) ? "—" : Stats.f0(s.currentMa) + " mA";
         String temp = Double.isNaN(s.tempC) ? "—" : Stats.f1(s.tempC) + " °C";
         String volt = Double.isNaN(s.voltageMv) ? "—" : Stats.f0(s.voltageMv) + " mV";
         // line2 from the service: "Full in 52m" or "About 4h left at this rate"
@@ -128,8 +128,8 @@ public final class Notif {
         }
         big.setProgressBar(R.id.n_bar, 100, Math.max(0, s.level), false);
         String[][] t = {
-                {cur, plugged ? "Charge current" : "Discharge current"},
-                {Double.isNaN(w) ? "—" : Stats.f1(Math.abs(w)) + " W", plugged ? "Power in" : "Power used"},
+                {cur, "Net current"},
+                {Double.isNaN(w) ? "—" : Stats.f1(w) + " W", "Net battery power"},
                 {time != null ? time : s.isFull() ? "Full" : "—", plugged ? "Time to full" : "Time left"},
                 {volt, "Voltage"},
                 {temp, "Temperature"},
@@ -143,7 +143,7 @@ public final class Notif {
         StringBuilder foot = new StringBuilder();
         if (plugged) foot.append("Health ").append(healthTxt);
         if (s.cycleCount >= 0) foot.append(foot.length() > 0 ? " · " : "").append(s.cycleCount).append(" cycles");
-        if (!Double.isNaN(cap.capacityMah)) foot.append(foot.length() > 0 ? " · " : "").append(Stats.f0(cap.capacityMah)).append(" mAh measured (").append(cap.confidence).append(")");
+        if (!Double.isNaN(cap.capacityMah)) foot.append(foot.length() > 0 ? " · " : "").append(Stats.f0(cap.capacityMah)).append(" mAh estimate (").append(cap.confidence).append(")");
         else if (design > 0) foot.append(foot.length() > 0 ? " · " : "").append(design).append(" mAh design");
         if (!s.technology.isEmpty()) foot.append(" · ").append(s.technology);
         big.setTextViewText(R.id.n_foot, foot.toString());

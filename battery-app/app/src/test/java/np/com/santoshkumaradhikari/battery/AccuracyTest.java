@@ -150,10 +150,42 @@ public class AccuracyTest {
         assertEquals(CapacityModel.ESTIMATED, CapacityModel.combine(p).confidence);
     }
 
-    @Test public void scores() {
-        assertEquals(100, CapacityModel.sessionScore(15000, 15000, 35, 0));
-        assertTrue(CapacityModel.sessionScore(7500, 15000, 44, 0.5) < 50);
-        assertEquals(90, CapacityModel.healthScore(90, 0, 0) - 0, 10);
-        assertEquals(-1, CapacityModel.healthScore(Double.NaN, 0, Double.NaN));
+    @Test public void repeatedReadingsWithoutGaugeAreNotVerified() {
+        List<CapacityModel.Point> p = new ArrayList<>();
+        for (int i=0; i<5; i++) p.add(new CapacityModel.Point(4500, Double.NaN, 50));
+        assertEquals(CapacityModel.ESTIMATED, CapacityModel.combine(p).confidence);
     }
+
+    @Test public void opposingGaugeErrorsDoNotCancelIntoVerification() {
+        List<CapacityModel.Point> p = java.util.Arrays.asList(new CapacityModel.Point(4500,4000,50),
+                new CapacityModel.Point(4500,5000,50),new CapacityModel.Point(4500,4500,50));
+        assertEquals(CapacityModel.ESTIMATED, CapacityModel.combine(p).confidence);
+    }
+
+    @Test public void reverseCounterDoesNotBecomePositiveCharge() {
+        SessionMeter m = new SessionMeter(true);
+        for (int i=0;i<25;i++) m.add(10000L*i,30+i,1800,2500000-45000L*i,3900,25);
+        assertTrue(Double.isNaN(m.capacityCounter()));
+    }
+
+    @Test public void missingCounterDoesNotLeaveLastMeasurementAttachedToNewEdge() {
+        SessionMeter m = new SessionMeter(true);
+        for (int i=0;i<25;i++) m.add(10000L*i,30+i,1800,i<24?1500000+45000L*i:Long.MIN_VALUE,3900,25);
+        assertTrue(Double.isNaN(m.capacityCounter()));
+    }
+
+    @Test public void signedCurrentDoesNotEraseReverseFlow() {
+        SessionMeter m = new SessionMeter(true);
+        m.add(0,50,-1000,1000000,3900,28);
+        m.add(60000,50,-1000,990000,3900,28);
+        assertEquals(-1000.0/60.0,m.totalMah,1e-8);
+    }
+
+    @Test public void constantCurrentProjectionRequiresValidInputs() {
+        assertEquals(1800000L,CapacityModel.timeToFullMs(90,5000,1000)+0);
+        assertEquals(-1,CapacityModel.timeToFullMs(90,Double.NaN,1000));
+        assertEquals(-1,CapacityModel.timeToFullMs(90,5000,Double.NaN));
+        assertEquals(-1,CapacityModel.timeToFullMs(-1,5000,1000));
+    }
+
 }

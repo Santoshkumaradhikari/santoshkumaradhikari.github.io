@@ -93,6 +93,15 @@ public final class MonitorService extends Service {
         super.onCreate();
         prefs = new Prefs(this);
         cal = Calibrator.load(prefs.s(Prefs.CAL, null));
+        // Do not mix a partially recorded session or legacy calibration with new rules.
+        if (prefs.l(Stats.METHOD_START, 0) <= 0) {
+            prefs.put(Stats.METHOD_START, System.currentTimeMillis());
+            prefs.put(Prefs.METER, "");
+            prefs.put(Prefs.CAL, "");
+            prefs.put(Prefs.MAH_TOTAL, 0f);
+            cal = new Calibrator();
+            Stats.sessionsVersion++;
+        }
         meter = SessionMeter.load(prefs.s(Prefs.METER, null));
         Notif.channels(this);
         worker = new android.os.HandlerThread("battery-sampler");
@@ -151,10 +160,17 @@ public final class MonitorService extends Service {
     /** One sample; returns ms until the next. */
     private long sample() {
         lastTick = System.currentTimeMillis();
+        int previousUnit = cal.unit, previousSign = cal.sign();
         BatteryReader.Snap s = BatteryReader.read(this, cal);
         BatteryReader.Snap prev = last;
         last = s;
         boolean charging = s.isPlugged();
+        boolean clockJump = prev != null && Math.abs((s.ts - prev.ts) - (s.elapsed - prev.elapsed)) > 2_000;
+        if (clockJump || (meter != null && meter.lastTs > s.ts)) {
+            meter = null; // never integrate across a wall-clock jump
+            lastStored = lastCalSave = lastPrune = lastWidget = 0;
+            offWin.clear(); cwStartTs = -1;
+        }
 
         // --- session boundaries ---
         if (meter == null || meter.charging != charging) {
@@ -170,23 +186,32 @@ public final class MonitorService extends Service {
             if (!charging) { prefs.put(Prefs.LAST_UNPLUG_TS, s.ts); prefs.put(Prefs.LAST_UNPLUG_LEVEL, s.level); }
             else prefs.put("plug_ts", s.ts);
             if (!first) ev(charging ? Db.E_PLUG : Db.E_UNPLUG, charging ? BatteryReader.plugName(s.plugged) : null);
-            offWin.clear();
+            offWin.clear(); cwStartTs = -1;
         }
-        meter.add(s.ts, s.level, s.currentMa, s.counterUah, s.voltageMv, s.tempC);
+        // Warm-up current, full/paused charging and disconnected batteries do not inform capacity.
+        boolean validFlow = s.present && (!charging || s.isCharging());
+        boolean compatible = cal.confident() && previousUnit == cal.unit && previousSign == cal.sign()
+                && cal.unitBy != Calibrator.BY_HEURISTIC;
+        meter.add(s.ts, validFlow ? s.level : -1, validFlow && compatible ? s.currentMa : Double.NaN,
+                s.counterUah, s.voltageMv, s.tempC);
         if (prev != null && prev.level != s.level) ev(Db.E_LEVEL, null);
         if (prev != null && !prev.isFull() && s.isFull()) ev(Db.E_FULL, null);
 
         // --- wake lock only while charging (keeps the coulomb count gap-free) ---
-        if (charging && prefs.b(Prefs.WAKE_CHARGING, true)) {
+        if (s.isCharging() && prefs.b(Prefs.WAKE_CHARGING, true)) {
             if (wake == null) wake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "battery:charging");
             if (!wake.isHeld()) wake.acquire(6 * 3_600_000L);
         } else if (wake != null && wake.isHeld()) wake.release();
 
-        // --- unit cross-check against the fuel gauge ---
+        // Never mix a calibration change into a single integrated result.
         crossCheck(s);
+        if (cal.unit != previousUnit || cal.sign() != previousSign) {
+            meter = new SessionMeter(charging);
+            meter.add(s.ts, s.level, Double.NaN, s.counterUah, s.voltageMv, s.tempC);
+        }
 
         // --- store ---
-        long storeEvery = charging ? 5_000 : s.screenOn ? 15_000 : 55_000;
+        long storeEvery = s.isCharging() ? 5_000 : s.screenOn ? 15_000 : 55_000;
         if (s.ts - lastStored >= storeEvery - 500) {
             Db.get(this).addSample(s);
             lastStored = s.ts;
@@ -213,7 +238,7 @@ public final class MonitorService extends Service {
         ui.post(() -> updateOverlay(s));
         if (ChargingActivity.visible != null) ChargingActivity.visible.render(s);
 
-        return charging ? 5_000 : s.screenOn ? 15_000 : 60_000;
+        return s.isCharging() ? 5_000 : s.screenOn ? 15_000 : 60_000;
     }
 
     private String line2(BatteryReader.Snap s) {
@@ -222,9 +247,9 @@ public final class MonitorService extends Service {
             if (ttf < 0) {
                 CapacityModel.Result r = Stats.capacity(this);
                 double cap = !Double.isNaN(r.capacityMah) ? r.capacityMah : prefs.designMah(this);
-                ttf = CapacityModel.timeToFullMs(s.level, cap, s.currentMa);
+                ttf = s.isCharging() && cal.confident() ? CapacityModel.timeToFullMs(s.level, cap, s.currentMa) : -1;
             }
-            return ttf > 0 ? "Full in " + Stats.dur(ttf) : s.isFull() ? "Full" : null;
+            return s.isFull() ? "Full" : s.isCharging() && ttf > 0 ? "Est. full in " + Stats.dur(ttf) : null;
         }
         if (!Double.isNaN(s.currentMa) && s.currentMa < -5) {
             CapacityModel.Result r = Stats.capacity(this);
@@ -244,11 +269,11 @@ public final class MonitorService extends Service {
     }
 
     private void crossCheck(BatteryReader.Snap s) {
-        if (s.counterUah == BatteryReader.NONE || s.rawCurrent == BatteryReader.NONE || s.rawCurrent == 0) { cwStartTs = -1; return; }
-        if (cwStartTs < 0 || last == null) { cwStartTs = s.ts; cwStartCounter = s.counterUah; cwSumAbsRaw = 0; cwN = 0; return; }
+        if (s.counterUah == BatteryReader.NONE || s.rawCurrent == BatteryReader.NONE || s.rawCurrent == 0 || (s.isPlugged() && !s.isCharging())) { cwStartTs = -1; return; }
+        if (cwStartTs < 0 || last == null) { cwStartTs = s.elapsed; cwStartCounter = s.counterUah; cwSumAbsRaw = 0; cwN = 0; return; }
         cwSumAbsRaw += Math.abs(s.rawCurrent); cwN++;
-        long dt = s.ts - cwStartTs;
-        long dc = Math.abs(s.counterUah - cwStartCounter);
+        long dt = s.elapsed - cwStartTs;
+        long dc = s.isCharging() ? s.counterUah - cwStartCounter : cwStartCounter - s.counterUah;
         if (dt > 30 * 60_000) { cwStartTs = -1; return; } // too slow to be useful, restart
         if (dt >= 3 * 60_000 && dc >= 2_000 && cwN >= 10) {
             double rateUa = dc / (dt / 3_600_000.0);
@@ -285,7 +310,7 @@ public final class MonitorService extends Service {
         d.avgPowerMw = m.avgPowerMw(); d.peakPowerMw = m.peakPowerMw; d.peakTemp = m.peakTempC; d.avgTemp = m.avgTempC();
         d.avgCurrent = m.avgCurrentMa(); d.coverage = m.coverage();
         // Coulomb count is only trusted when samples covered most of the session.
-        if (m.coverage() < 0.9) d.capCoulomb = Double.NaN;
+        if (m.coverage() < 0.9) { d.capCoulomb = Double.NaN; d.capCounter = Double.NaN; }
         if (!cal.confident()) d.capCoulomb = Double.NaN; // unit/sign not settled yet
         if (!m.charging) {
             screenToggle(now.screenOn); // close the open screen interval
@@ -294,14 +319,10 @@ public final class MonitorService extends Service {
             long ref = prev != null ? prev.elapsed : now.elapsed, refUp = prev != null ? prev.uptime : now.uptime;
             d.deepSleepMs = (el0 > 0 && ref > el0) ? Math.max(0, (ref - el0) - (refUp - up0)) : -1;
         } else {
-            double best = 0;
-            for (Db.Session o : Db.get(this).sessions(null, 0))
-                if (o.charge() && o.plug == d.plug && o.avgPowerMw > best && o.span >= 10) best = o.avgPowerMw;
-            d.score = CapacityModel.sessionScore(d.avgPowerMw, best, d.peakTemp, m.currentCv());
-            CapacityModel.Result r = Stats.capacity(this);
-            double cap = !Double.isNaN(r.capacityMah) ? r.capacityMah : prefs.designMah(this);
-            d.wear = CapacityModel.wearPct(d.mah, cap, d.avgTemp, d.endLevel);
-            prefs.put(Prefs.MAH_TOTAL, prefs.f(Prefs.MAH_TOTAL, 0) + (float) d.mah);
+            d.score = -1; // preserve the legacy storage column without generating scores
+            d.wear = Double.NaN; // no generic ageing model can measure capacity loss
+            if (d.coverage >= 0.90 && d.mah > 0 && cal.confident())
+                prefs.put(Prefs.MAH_TOTAL, prefs.f(Prefs.MAH_TOTAL, 0) + (float) d.mah);
         }
         Db.get(this).addSession(d);
         CloudSync.markDirty(this);
