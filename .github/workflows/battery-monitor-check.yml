@@ -1,0 +1,36 @@
+name: Battery Monitor checks
+on:
+  pull_request:
+    paths: ["battery-app/**", "battery/**", ".github/workflows/battery-monitor-check.yml"]
+  push:
+    branches: [main]
+    paths: ["battery-app/**", "battery/**", ".github/workflows/battery-monitor-check.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - name: Run tests and assemble unsigned release candidate
+        run: gradle -p battery-app --no-daemon testDebugUnitTest assembleRelease lintVitalRelease
+      - name: Verify manifest and download continuity
+        run: bash battery-app/verify-candidate.sh battery-app/app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: battery-monitor-0.2.5-unsigned-not-installable
+          path: battery-app/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
