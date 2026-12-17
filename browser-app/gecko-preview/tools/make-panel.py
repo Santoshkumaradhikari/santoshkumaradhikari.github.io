@@ -17,6 +17,10 @@ SRC = ROOT / "browser-app/app/assets/ui/panel.html"
 DST = ROOT / "browser-app/gecko-preview/app/src/main/assets/ui/panel.html"
 
 REPLACE = [
+    ("Chromecast · Start or stop mirroring", "Chromecast · Direct media or screen mirroring"),
+    ("Site styles · MV3 CSS (up to 16 sites)", "Site styles and Firefox add-ons"),
+    ("Show Cast in the menu and video tools for regular tabs. Android or Google Home mirrors your screen, including notifications. Turning this off hides the shortcut. Stop mirroring separately in the casting app.",
+     "Show Cast in regular tabs. Cast a public MP4, WebM or MP3 link directly to a compatible TV, or choose screen mirroring separately. The TV receives the direct link; Google Cast handles diagnostics. Not for YouTube, Netflix or private tabs."),
     # Shields level explanation: the release's text, plus what Gecko adds
     ("Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks.</small>",
      "Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks. "

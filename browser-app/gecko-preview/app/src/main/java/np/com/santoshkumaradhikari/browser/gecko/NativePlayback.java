@@ -153,7 +153,8 @@ public final class NativePlayback extends Activity implements MediaController.Me
             player.setPlaybackParameters(new PlaybackParameters(rates[rateIndex]));
             rate.setText(rates[rateIndex]+"×");
         });
-        if(Build.VERSION.SDK_INT>=26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+        if(Build.VERSION.SDK_INT>=26 && floatingVideoEnabled()
+                && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             button(row,"PiP",v->enterVideoPip());
         if (Shields.prefs(this).getBoolean("cast_controls",false))
             button(row,"Cast",v->{openingCast=true; refreshPip(); ScreenCast.show(this);});
@@ -327,9 +328,10 @@ public final class NativePlayback extends Activity implements MediaController.Me
         b.putLong("pos",getCurrentPosition()); b.putBoolean("play",isPlaying()); super.onSaveInstanceState(b);
     }
     private boolean hasVideo, openingCast;
+    private boolean floatingVideoEnabled() { return Shields.prefs(this).getBoolean("pip",true); }
     private boolean autoVideoPip(){
         return player!=null && !openingCast && !failed && !isFinishing() && !isDestroyed()
-            && MediaPolicy.autoPip(Shields.prefs(this).getBoolean("pip",true),
+            && MediaPolicy.autoPip(floatingVideoEnabled(),
                 player.getPlaybackState()==Player.STATE_READY || player.getPlaybackState()==Player.STATE_BUFFERING,
                 player.getPlayWhenReady(),hasVideo);
     }
@@ -345,7 +347,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
             try { setPictureInPictureParams(videoParams()); } catch(RuntimeException ignored){}
     }
     private void enterVideoPip(){
-        if(Build.VERSION.SDK_INT<26 || pip || !hasVideo || failed || isFinishing()) return;
+        if(Build.VERSION.SDK_INT<26 || !floatingVideoEnabled() || pip || openingCast || !hasVideo || failed || isFinishing() || isDestroyed()) return;
         try { controls.hide(); if(enterPictureInPictureMode(videoParams())) return; }
         catch(RuntimeException ignored){}
         reveal();

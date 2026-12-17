@@ -204,6 +204,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     // Page tools extension
     private WebExtension ext;
+    private UserAddons userAddons;
     private WebExtension.Port bgPort;
     private final java.util.Map<Integer, Tab> extTabs = new java.util.HashMap<>();
     private final java.util.Map<Integer, List<int[]>> earlyBlocks = new java.util.HashMap<>();
@@ -266,6 +267,7 @@ public final class GeckoBrowserActivity extends Activity {
                 .consoleOutput(false)
                 .build());
         runtime = sharedRuntime;
+        userAddons = new UserAddons(this, runtime.getWebExtensionController());
         applyRuntime();
         buildChrome();
         makePanel();
@@ -346,7 +348,19 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onStop() {
         visibleNow = false;
-        if (mediaTab != null && mediaPlaying && !on("bg_play", true) && !inPip) mediaCmd("pause");
+        // Android can report the Activity stop before the PiP mode callback.
+        if (mediaTab != null && mediaPlaying && !on("bg_play", true) && !inPip
+                && !isInPictureInPictureMode()) {
+            Tab target = mediaTab;
+            String doc = target.doc;
+            if (pipPlayback.entering(target, android.os.SystemClock.elapsedRealtime())) {
+                ui.postDelayed(() -> {
+                    if (!visibleNow && !inPip && !isInPictureInPictureMode() && !isDestroyed()
+                            && mediaTab == target && java.util.Objects.equals(doc, target.doc)
+                            && mediaPlaying && !on("bg_play", true)) mediaCmd("pause");
+                }, 3300);
+            } else mediaCmd("pause");
+        }
         if (mediaTab != null && mediaPlaying && on("bg_play", true)) {
             String site = mediaTab.priv || mediaTab.host == null ? "" : Shields.site(mediaTab.host);
             MediaService.update(this, mediaTab.priv ? "Private playback" : mediaTab.title, site, true, true);
@@ -372,6 +386,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (userAddons != null) userAddons.close();
         if (inst == this) inst = null;
         exiting = true;
         MediaService.stop(this);
@@ -1304,6 +1319,17 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == BookmarkTransfer.IMPORT || req == BookmarkTransfer.EXPORT) {
+            pickingBookmarks = false;
+            updatePip();
+            BookmarkTransfer.finish(this, req, res, data, new BookmarkTransfer.Shelf() {
+                public org.json.JSONArray read() { return rows("bookmarks"); }
+                public boolean save(org.json.JSONArray merged) {
+                    return prefs.edit().putString("bookmarks", merged.toString()).commit();
+                }
+            }, this::notifyPanel);
+            return;
+        }
         super.onActivityResult(req, res, data);
         if (req == REQ_PLAYER) { nativeOpen = false; returnYoutube(data); updatePip(); return; }
         if (req == GeckoUpdate.SAVE) { updates.save(this, res == RESULT_OK && data != null ? data.getData() : null); return; }
@@ -1803,6 +1829,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     private Tab pipTab;
     private long pipPreparedAt;
+    private int pipPrepareGeneration;
     /** Playback intent across the window change: YouTube and others pause themselves while the window shrinks. */
     private final PipPlayback<Tab> pipPlayback = new PipPlayback<>();
     private boolean recoveryQueued;
@@ -1851,13 +1878,17 @@ public final class GeckoBrowserActivity extends Activity {
 
     /** Only the current, playing video goes to the floating window by itself (release rule). */
     boolean pipWanted() {
-        if (nativeOpen || openingCast || exiting || isFinishing() || fileResult != null) return false;
-        if (Build.VERSION.SDK_INT < 26 || !on("pip", true)) return false;
-        if (cur != null && cur.priv && !on("private_pip", false)) return false;
+        if (Build.VERSION.SDK_INT < 26 || !pipAllowed()) return false;
         if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture")) return false;
         boolean pageVideo = cur == mediaTab && mediaVideo && pipPlayback.eligible(cur, mediaPlaying, android.os.SystemClock.elapsedRealtime());
         boolean geckoVideo = cur != null && cur.playing && (cur.scriptsOff || !on("js", true));   // no page script: Gecko's report
         return MediaPolicy.autoPip(cur != null && !cur.home, true, pageVideo || geckoVideo, true);
+    }
+
+    private boolean pickingBookmarks;
+    private boolean pipAllowed() {
+        return MediaPolicy.pipAllowed(on("pip", true), cur != null && cur.priv, on("private_pip", false),
+                nativeOpen || openingCast || pickingBookmarks || exiting || isFinishing() || isDestroyed() || fileResult != null);
     }
 
     /** Tells the page that the window is about to float, so a pause caused by the transition is undone. */
@@ -1868,16 +1899,23 @@ public final class GeckoBrowserActivity extends Activity {
         pipPreparedAt = now;
         if (mediaPlaying) pipPlayback.prepare(cur, now);
         Tab target = cur;
+        String doc = target.doc;
+        int generation = ++pipPrepareGeneration;
         target.session.setActive(true);
         page(target, "background", null, true);
         page(target, "preparePip", null);
         ui.postDelayed(() -> {
-            if (!inPip && tabs.contains(target) && !isDestroyed() && !pipPlayback.entering(target, android.os.SystemClock.elapsedRealtime())) {
-                pipPlayback.cancelEntry();
-                page(target, "cancelPrepare", null);
-                page(target, "background", null, on("bg_play", true));
-            }
+            if (!inPip && !isInPictureInPictureMode() && generation == pipPrepareGeneration && !isDestroyed()
+                    && !pipPlayback.entering(target, android.os.SystemClock.elapsedRealtime())) cancelPipPreparation(target, doc);
         }, 3100);
+    }
+
+    private void cancelPipPreparation(Tab target, String doc) {
+        pipPrepareGeneration++;
+        pipPlayback.cancelEntry();
+        if (!tabs.contains(target) || !java.util.Objects.equals(doc, target.doc)) return;
+        page(target, "cancelPrepare", null);
+        page(target, "background", null, on("bg_play", true));
     }
 
     /** Floating window for the current video (menu item, toolbar button, Home on Android 8-11, page request). */
@@ -1885,6 +1923,10 @@ public final class GeckoBrowserActivity extends Activity {
         if (Build.VERSION.SDK_INT < 26 || inPip) return inPip;
         if (!getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
             if (asked) toast("This device does not support floating video");
+            return false;
+        }
+        if (!pipAllowed()) {
+            if (asked) toast("Floating video is off or unavailable for this tab");
             return false;
         }
         Tab t = cur;
@@ -1897,9 +1939,13 @@ public final class GeckoBrowserActivity extends Activity {
             pipPreparedAt = 0;
             preparePip();
             boolean entered = enterPictureInPictureMode(pipParams());
-            if (!entered && asked) toast("Floating video is turned off for Nepal Browser in Android settings");
+            if (!entered) {
+                cancelPipPreparation(t, t.doc);
+                if (asked) toast("Floating video is turned off for Nepal Browser in Android settings");
+            }
             return entered;
         } catch (Exception e) {
+            cancelPipPreparation(t, t.doc);
             if (asked) toast("Floating video is turned off for Nepal Browser in Android settings");
             return false;
         }
@@ -1925,6 +1971,7 @@ public final class GeckoBrowserActivity extends Activity {
         View root = (View) main.getParent();
         root.requestApplyInsets();
         if (active) {
+            pipPrepareGeneration++;
             pipTab = cur;
             hidePanel();
             bar.setVisibility(View.GONE);
@@ -2004,6 +2051,17 @@ public final class GeckoBrowserActivity extends Activity {
     // ================= menu actions =================
 
     private void doAction(String a) {
+        if ("bookmarkimport".equals(a) || "bookmarkexport".equals(a)) {
+            if (cur == null || cur.priv) { toast("Open a regular tab to transfer bookmarks"); return; }
+            if (pickingBookmarks || inPip) return;
+            pickingBookmarks = true;
+            updatePip();
+            if (!BookmarkTransfer.pick(this, "bookmarkexport".equals(a))) {
+                pickingBookmarks = false;
+                updatePip();
+            }
+            return;
+        }
         Tab t = cur;
         if (a.startsWith("panel:")) { panelMode = a.substring(6); layoutPanel(); return; }
         switch (a) {
@@ -2110,11 +2168,15 @@ public final class GeckoBrowserActivity extends Activity {
                 break;
             }
             case "checkupdate": updates.check(this); break;
-            case "extensions": hidePanel(); extensions.manage(); break;
+            case "extensions":
+                hidePanel();
+                if (t != null && !t.priv && !inPip) userAddons.show(extensions::manage);
+                else extensions.manage();
+                break;
             case "cast":
                 if (t == null || t.priv || inPip || !on("cast_controls", false)) return;
                 hidePanel();
-                ScreenCast.show(this);
+                DirectCastActivity.offer(this);
                 break;
             case "videofit": hidePanel(); cycleFit(); break;
             case "speed": hidePanel(); cycleSpeed(); break;
@@ -3244,7 +3306,7 @@ public final class GeckoBrowserActivity extends Activity {
         fullBar.addView(speedBtn);
         if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
-        if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("Cast", "Screen casting controls", v -> doAction("cast")));
+        if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("Cast", "Direct Cast and screen mirroring", v -> doAction("cast")));
         if (cur != null && !cur.priv && cur.host != null && !noDownloadSite(cur.host))
             fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
         dlFullBtn = pill("⬇ Save", "Download video", v -> saveVideo(fullTab));

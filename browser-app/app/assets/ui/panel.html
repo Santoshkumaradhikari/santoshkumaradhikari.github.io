@@ -321,8 +321,8 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <div class="card"><label class="row"><span class="tx"><b>Hide and mute detected Netflix ads</b><small>Experimental. Requires a recognised visible ad countdown in the web player. Ad time remains. Turn off and reload if the picture stays dark.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute"><i></i></span></label></div>
     <div class="card">
       <label class="row"><span class="tx"><b>Chromecast controls</b><small>Show Cast in the menu and video tools for regular tabs. Android or Google Home mirrors your screen, including notifications. Turning this off hides the shortcut. Stop mirroring separately in the casting app.</small></span><span class="sw"><input type="checkbox" data-set="cast_controls"><i></i></span></label>
-      <label class="row"><span class="tx"><b>Automatic picture-in-picture</b><small>A playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
-      <label class="row"><span class="tx"><b>Auto PiP in private tabs</b><small>Allow a private video to float over other apps when you leave. Manual PiP is always available on supported devices.</small></span><span class="sw"><input type="checkbox" data-set="private_pip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Floating video (picture-in-picture)</b><small>Allow manual floating video and let a playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Allow floating video in private tabs</b><small>Allow manual or automatic floating video for private tabs, when floating video is on.</small></span><span class="sw"><input type="checkbox" data-set="private_pip"><i></i></span></label>
       <label class="row"><span class="tx"><b>Keep the screen on while a video plays</b><small>The screen does not dim or lock while you watch, like video apps. It turns off as normal when the video is paused.</small></span><span class="sw"><input type="checkbox" data-set="keep_screen"><i></i></span></label>
       <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
         <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="width">Fit width</button><button data-fit="height">Fit height</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
@@ -570,6 +570,13 @@ function paintList(which){
   const day = t => { const d = new Date(t); return d.toLocaleDateString(undefined, {day:"numeric", month:"short"}) + " " + d.toLocaleTimeString(undefined, {hour:"2-digit", minute:"2-digit"}); };
   $("listBox").innerHTML = rows.length ? rows.slice(0, 300).map(r => `<div class="row"><a class="tx" style="text-decoration:none;color:inherit;min-width:0" href="${esc(r.url)}"><b class="u">${esc(r.title)}</b><small class="u">${esc(r.url.replace(/^https?:\/\/(www\.)?/,""))}${which === "history" && r.t ? " · " + day(r.t) : ""}</small></a><button class="x" data-del="${esc(r.url)}" data-which="${which}" aria-label="Remove">×</button></div>`).join("")
     : `<div class="empty">${which === "history" ? "No history yet." : "No bookmarks yet. Open a page, then Menu → Bookmark."}</div>`;
+  if (which === "bookmarks") {
+    const transfer = '<div class="row"><button class="pill ghost" data-act="bookmarkimport">Import bookmarks</button><button class="pill ghost" data-act="bookmarkexport"'
+      + (rows.length ? '' : ' disabled') + '>Export bookmarks</button></div>'
+      + '<div class="empty">Move bookmarks between Nepal Browser editions using a JSON file. Existing bookmarks stay. No history, passwords or tabs are included.</div>';
+    $("listBox").insertAdjacentHTML("afterbegin", transfer);
+  }
+
 }
 
 const ENGINES = [["ddg","DuckDuckGo","Private search, no tracking"],["brave","Brave Search","Independent and private"],["startpage","Startpage","Google results, privately"],["ecosia","Ecosia","Plants trees"],["google","Google",""],["bing","Bing",""]];
