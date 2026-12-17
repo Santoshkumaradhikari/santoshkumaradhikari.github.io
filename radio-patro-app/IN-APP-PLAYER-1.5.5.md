@@ -1,11 +1,21 @@
 # In-app station player 1.5.5 candidate
 
-**Source only. Not the live Android release.** The Android 1.5.4 download is unchanged until an in-place upgrade can be signed with its original signing key. Do not use a different key or publish an unsigned APK as an update.
+**Unsigned. Not the live Android release.** The 1.5.4 download stays live until three things happen: the candidate is signed with the original release key, installed over 1.5.4 on a real phone, and the checks in [PHONE-TEST-1.5.5.md](./PHONE-TEST-1.5.5.md) pass. Never publish an unsigned APK, or one signed with a different key, as an update.
 
-[The official-first directory](https://santoshkumaradhikari.com.np/radio/) is already live. Its reproducible base is Git commit `a465313c9de9cf5bcfd45b0472a128cb61167f77`.
+- [Mac signing kit](./Nepal-Radio-Patro-1.5.5-Mac-Signing.zip): the unsigned APK, `sign-on-mac.sh`, sources and the phone test. Run `bash sign-on-mac.sh /path/to/nepalfm.keystore`. The script refuses any key other than the live app's.
+- [Source archive](./in-app-player-1.5.5-source.zip): the same files without the APK.
 
-The [reproducible source archive](./in-app-player-1.5.5-source.zip) includes Java, URL policy tests, the pinned directory snapshot, and the scripts used to build the unsigned candidate from the published 1.5.4 release. It does not contain an APK or signing credentials. Unpack it and read the build instructions.
+Build 16, package `np.com.santoshkumaradhikari.radio`. Unsigned SHA-256: `bc3e30f394b8e60092c22cc4a29f216eda574b230eb831390bb4973733926230`. Required signer: `1d0655e2…43e5`.
 
-The candidate opens an approved station or provider page in a separate player view without the main Radio & Patro native bridge. The station’s own controls remain intact. No raw audio is extracted or relayed. Returning to Radio closes the station panel and stops its audio. Screen-off playback in this mode is not confirmed.
+## What changes from 1.5.4
 
-Build, APK structure, and 11 URL checks passed. No physical-device playback test has been completed. The prepared release candidate is build 16, package `np.com.santoshkumaradhikari.radio`, unsigned SHA-256 `8948527e23d646c6230b2510f3caf106fd55fa7eda02802701e8017ee6b921d5`.
+When you tap a station link, 1.5.4 opens it in your phone's browser. 1.5.5 opens it in a station panel instead:
+
+- The panel names the page: **Official live page**, **Official website · may not have a live player**, or **Other listening page**.
+- **Next source** cycles through the station's listed sources without losing your place in the directory.
+- **Open in browser** is always available. After a failure, **Retry** and **Report link** appear.
+- Plain messages for no internet, an unreachable site, possible country or network restriction (401/403/451), a missing page (404/410), and server or certificate errors.
+- No native bridge, no stream extraction or relay. Links to other sites, downloads and pop-ups are blocked.
+- **Back to radio** closes the panel and stops its sound. Screen-off play and lock-screen controls are **not** promised for station pages, and this is not the old background player.
+
+Patro assets are byte-for-byte the same as 1.5.4. 24 automated URL, source and message checks passed. No phone or emulator test has been done yet.
