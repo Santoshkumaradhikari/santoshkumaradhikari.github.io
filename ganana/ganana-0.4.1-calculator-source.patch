@@ -1,0 +1,724 @@
+diff --git a/ganana-app/app/build.gradle b/ganana-app/app/build.gradle
+index 7da01ebcc856fdd55c6fd944f7060f5188e3c58c..866b99a92bb7986e1926efff26c0841a76e4538d 100644
+--- a/ganana-app/app/build.gradle
++++ b/ganana-app/app/build.gradle
+@@ -1,5 +1,6 @@
+ plugins { id 'com.android.application' }
+ 
++def calculatorTest = providers.gradleProperty('gananaCalculatorTest').map { it.toBoolean() }.orElse(false).get()
+ def standalonePreview = providers.gradleProperty('gananaStandalonePreview').map { it.toBoolean() }.orElse(false).get()
+ 
+ android {
+@@ -10,10 +11,13 @@ android {
+         applicationId 'np.com.santoshkumaradhikari.ganana'
+         minSdk 26
+         targetSdk 35
+-        versionCode 6
+-        versionName '0.4.0'
+-        manifestPlaceholders = [gananaDisplayLabel: standalonePreview ? 'Ganana Preview' : '@string/app_name']
+-        if (standalonePreview) {
++        versionCode 7
++        versionName '0.4.1'
++        manifestPlaceholders = [gananaDisplayLabel: calculatorTest ? 'Ganana Calculator Test' : (standalonePreview ? 'Ganana Preview' : '@string/app_name')]
++        if (calculatorTest) {
++            applicationIdSuffix '.calculatortest'
++            versionNameSuffix '-calculator-test'
++        } else if (standalonePreview) {
+             applicationIdSuffix '.preview'
+             versionNameSuffix '-preview'
+         }
+@@ -33,7 +37,7 @@ android {
+     buildTypes {
+         release {
+             minifyEnabled false
+-            if (!standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
++            if (!calculatorTest && !standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
+         }
+     }
+     compileOptions {
+diff --git a/ganana-app/app/src/main/assets/ganana_guides_core.tsv b/ganana-app/app/src/main/assets/ganana_guides_core.tsv
+index b2853d0dfe9453d683b85f582995afbf70ed4dc0..d97977b4035b465c2fce233c598ef075119f3f35 100644
+--- a/ganana-app/app/src/main/assets/ganana_guides_core.tsv
++++ b/ganana-app/app/src/main/assets/ganana_guides_core.tsv
+@@ -28,3 +28,4 @@ fguide	A festival guide describes how a festival is kept: who celebrates it, the
+ rashifal	Rashi is the zodiac sign; the moon's rashi on a day is the chandra rashi. Chandra bal tells whether the moon is in a favourable house counted from your own rashi. Saait (muhurta) are the good and bad periods of the day, such as Rahu kaal and Abhijit.	The moon's position at Kathmandu sunrise comes from the Surya Siddhanta model already used by the panchang; its rashi is the 30-degree sign it is in. Counting from your rashi as house 1, houses 1, 3, 6, 7, 10 and 11 are traditionally favourable. Rahu kaal, Yamaganda and Gulika are fixed eighths of the daytime by weekday; Abhijit is the 48 minutes around midday.	Example: if your rashi is Mesha and the moon is in Mithuna, the moon is in your 3rd house, which is counted as favourable. This is a calculation from classical rules, not a prediction; a rashi from the first syllable of a name may differ from the janma rashi in a birth chart.
+ facts	Basic facts about Nepal: area, population, provinces, national symbols, the highest peaks and the World Heritage Sites.	The figures come from the Constitution of Nepal, the National Statistics Office's 2021 census, the Survey Department and UNESCO; nothing is calculated.	Figures such as population change between censuses and peak heights can be re-measured; check the official source when you need a figure for a document.
+ ukhan	Ukhan are Nepali proverbs: short sayings that carry a lesson. The word list gives one Nepali word a day with its romanised form and meaning.	Each day Ganana picks one proverb and one word in turn from the bundled lists, so everyone sees the same one on the same day. Search looks in the Nepali text and the English meaning.	The English lines give the sense of each proverb rather than a word-for-word translation. Spellings follow common modern usage.
++scientific	A scientific calculator evaluates expressions with functions as well as ordinary arithmetic.	Parentheses group terms; powers are evaluated before multiplication and addition. The angle setting controls trigonometric input and inverse-trig output. Percent divides the preceding value by 100.	In DEG mode, sin(30) + sqrt(81) = 9.5. Open How to use it for worked examples and precision limits.
+diff --git a/ganana-app/app/src/main/assets/scientific.html b/ganana-app/app/src/main/assets/scientific.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..b25989f948cd903b003f9271caca5082d6ade599
+--- /dev/null
++++ b/ganana-app/app/src/main/assets/scientific.html
+@@ -0,0 +1,221 @@
++<!doctype html>
++<html lang="en">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width,initial-scale=1">
++<meta name="color-scheme" content="dark">
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
++<title>Ganana · Scientific Calculator</title>
++<style>
++*{box-sizing:border-box} :root{color-scheme:dark;--quiet:#b4bbc8;--ink:#f6f5fb;--red:#ff677e;--line:#343742} body{margin:0;background:#14151a;color:var(--ink);font:15px system-ui,sans-serif}
++.wrap{margin:auto;max-width:452px;padding:12px 10px 22px}
++.device{border:1px solid #4c3c46;border-radius:26px;background:linear-gradient(153deg,#30232b,#1d1f29 46%);padding:14px;box-shadow:0 12px 35px #0007}
++.mast{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:12px}.mast h1{margin:0;font-size:clamp(16px,5vw,21px);letter-spacing:.015em}.brand{color:#ffa7b5;display:block;font-size:11px;font-weight:800;letter-spacing:.16em;margin-bottom:2px}.grade{color:#e4c3ce;font:700 10px ui-monospace,monospace;white-space:nowrap}
++.screen{background:#d4e1cf;color:#132923;border-radius:12px;padding:9px 10px 10px;border:3px solid #11141b;box-shadow:inset 0 3px 8px #19301525;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
++.readout{display:flex;justify-content:space-between;font-weight:bold;font-size:12px;gap:4px}.readout span:first-child{letter-spacing:.13em}.entry{display:block;width:100%;border:0;background:transparent;border-radius:4px;color:#22362c;text-align:right;font:inherit;font-size:18px;margin-top:5px;min-height:36px;padding:0 1px}.entry::placeholder{color:#3f5549}.result{display:block;text-align:right;min-height:48px;line-height:1.2;font-size:clamp(24px,8vw,38px);font-weight:700;overflow-wrap:anywhere;user-select:text}.result.error{font:700 15px/1.3 system-ui,sans-serif;color:#812b35}.notice{color:#cbd0da;min-height:20px;margin:5px 1px;font-size:12px}
++.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.keys + .keys{margin-top:8px} button{cursor:pointer;border:1px solid #494d5c;border-radius:9px;background:#313545;color:var(--ink);font:650 clamp(12px,3.7vw,16px) system-ui,sans-serif;min-height:48px;padding:2px;touch-action:manipulation;box-shadow:inset 0 1px 0 #ffffff18,0 2px 0 #101116}.main button{font-size:clamp(15px,4.7vw,23px);background:#454957;min-height:49px}.main button.small{font-size:clamp(11px,3.6vw,15px)} button:active{filter:brightness(1.2);transform:translateY(1px);box-shadow:none} button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ff9eb0;outline-offset:2px}.entry:focus-visible{outline-color:#3d6550;outline-offset:0}
++button.op,.main button.op{background:#492c3d;border-color:#6e485e;color:#ffd9e3} .main button.equals{background:#f45973;color:#210d16;border-color:#fd8498}.actions button{font-size:clamp(10px,3.5vw,14px);background:#222531}.actions button:first-child{color:#ffd0da}.foot{display:flex;justify-content:space-between;gap:8px;margin-top:11px;flex-wrap:wrap;color:var(--quiet);font-size:12px}
++details{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#1d2029;padding:10px 12px}summary{min-height:34px;display:list-item;cursor:pointer;font-weight:700;padding:5px 0} details p,details li{color:#d4d8e2;line-height:1.55;margin:7px 0} .try{min-height:42px;margin:3px 3px 4px 0;padding:3px 7px} ol{padding-left:22px} .history button{width:100%;overflow-wrap:anywhere;text-align:left;padding:7px}
++@media(max-width:345px){.wrap{padding:8px 5px 18px}.device{padding:10px}.keys{gap:4px}}
++@media(prefers-reduced-motion:reduce){button:active{transform:none}}
++</style>
++</head>
++<body><main class="wrap">
++<section class="device" aria-labelledby="title">
++<header class="mast"><div><span class="brand">GANANA · गणना</span><h1 id="title">Scientific Calculator</h1></div><span class="grade">SC−01</span></header>
++<div class="screen"><div class="readout"><span id="indicators">DEG</span><span>REAL</span></div>
++<input class="entry" id="entry" aria-label="Expression" placeholder="0" inputmode="none" maxlength="240" autocomplete="off" autocapitalize="off" spellcheck="false">
++<output class="result" id="result" aria-live="polite" for="entry">0</output></div>
++<div class="notice" id="notice" role="status">Angles in degrees</div>
++<div class="keys actions" id="actions"></div><div class="keys" id="science"></div><div class="keys main" id="mainKeys"></div>
++<div class="foot"><span>REAL NUMBER MODE</span><span>OFFLINE · गणना</span></div>
++</section>
++<details id="history"><summary>Calculation history · इतिहास</summary><p id="historyEmpty">No calculations yet.</p><ol class="history" id="historyList"></ol><button type="button" class="try" id="clearHistory">Clear history</button></details>
++<details><summary>How to use it · प्रयोग विधि</summary>
++<button type="button" class="try" data-example="sin(30)+sqrt(81)">Try sin(30) + √81</button>
++<button type="button" class="try" data-example="250×12%">Try 12% of 250</button>
++<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) = 0.5. In RAD, sin(π ÷ 6) = 0.5. The inverse functions give an angle in the selected unit.</p>
++<p><strong>Powers and roots:</strong> xʸ raises a number to a power. √x is the nonnegative square root; ∛x also accepts negatives. To calculate the fifth root of 32, enter 32^(1÷5). Powers group to the right; −2² means −(2²).</p>
++<p><strong>Logs and factorials:</strong> log is base 10; ln is base e. Both require positive input. x! multiplies whole numbers from 1 through x, with 0! = 1. |x| gives absolute value.</p>
++<p><strong>Percent:</strong> 12% means 12 ÷ 100. For a 12% increase use 250 × (1 + 12%), not 250 + 12%.</p>
++<p><strong>EXP and Ans:</strong> EXP enters scientific notation: 1.2 EXP 6 means 1.2 × 10⁶. Ans recalls the last successful answer. Use an integer exponent after EXP. The e key inserts Euler's constant.</p>
++<p><strong>Memory:</strong> M+ adds the current result to memory; MR inserts the memory value; MC clears it. History is kept on this device when storage is available. It can be cleared here; no sign-in or network is needed.</p>
++<p><strong>Limits:</strong> Approximate floating-point results, shown with up to 15 significant digits. Not a symbolic or arbitrary-precision calculator. Implicit multiplication and division have equal precedence and read left to right; add parentheses for clarity.</p>
++<p><strong>Keyboard:</strong> Type or paste numbers (including ०–९), operators and functions. Enter calculates; Escape clears. On a phone, use the built-in keypad.</p>
++</details>
++</main>
++<script>
++'use strict';
++function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
++  if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
++  const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
++  const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%()\-]/gy;
++  const t=[]; let pos=0;
++  while(pos<s.length){
++    lex.lastIndex=pos; const m=lex.exec(s);
++    if(!m) throw Error('Unsupported character: '+s[pos]);
++    pos=lex.lastIndex; if(m[0].trim()) t.push(m[0]);
++  }
++  if(!t.length) throw Error('Enter an expression first.');
++  const num=/^[\d.]/; let i=0;
++  const is=(v)=>t[i]===v, take=(v)=>is(v)?(i++,true):false;
++  const check=x=>{
++    if(Number.isNaN(x)) throw Error('No real-number result for these inputs.');
++    if(!Number.isFinite(x)) throw Error('Number is outside the supported range.');
++    return x;
++  };
++  const fromRad=v=>mode==='DEG'?v*(180/Math.PI):v;
++  function trig(n,x){
++    const a=mode==='DEG'?x%360:x%(2*Math.PI);
++    const q=mode==='DEG'?a/90:a/(Math.PI/2);
++    if(Number.isInteger(q)){
++      const k=((q%4)+4)%4;
++      if(n==='sin') return [0,1,0,-1][k];
++      if(n==='cos') return [1,0,-1,0][k];
++      if(k%2) throw Error('Tangent is undefined at this angle.');
++      return 0;
++    }
++    return Math[n](mode==='DEG'?a*(Math.PI/180):a);
++  }
++  const funcs={
++    sin:x=>trig('sin',x),cos:x=>trig('cos',x),tan:x=>trig('tan',x),
++    asin:x=>fromRad(Math.asin(x)),acos:x=>fromRad(Math.acos(x)),atan:x=>fromRad(Math.atan(x)),
++    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,
++    ln:x=>{if(x<=0)throw Error('ln requires a number greater than zero.');return Math.log(x);},
++    log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
++  };
++  function primary(){
++    if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
++    const a=t[i++]; if(a && num.test(a)) return check(Number(a));
++    if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
++    if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
++      if(!take('(')) throw Error('Use parentheses after '+a+'.');
++      const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
++      return check(funcs[a](x));
++    }
++    throw Error('Expected a number, function or opening parenthesis.');
++  }
++  function postfix(){
++    let v=primary();
++    for(;;){
++      if(take('%'))v/=100;
++      else if(take('!')){
++        if(!Number.isInteger(v)||v<0)throw Error('Factorial requires a nonnegative whole number.');
++        if(v>170)throw Error('Factorial supports 0 to 170.');
++        let f=1;for(let j=2;j<=v;j++)f*=j;v=f;
++      } else return v;
++    }
++  }
++  function pow(){const a=postfix();if(!take('^'))return a;const b=unary();if(a===0&&b<=0)throw Error('Zero to a zero or negative power is undefined here.');return check(a**b);}
++  function unary(){if(take('-'))return -unary();if(take('+'))return unary();return pow();}
++  function product(){
++    let v=unary();
++    for(;;){
++      if(take('*'))v=check(v*unary());
++      else if(take('/')){const d=unary();if(d===0)throw Error('Cannot divide by zero.');v=check(v/d);}
++      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=check(v*unary());
++      else return v;
++    }
++  }
++  function sum(){let v=product();for(;;){if(take('+'))v=check(v+product());else if(take('-'))v=check(v-product());else return v;}}
++  const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
++  return v===0?0:v;
++}
++const format=x=>String(Number(x.toPrecision(15)));
++if(typeof module!=='undefined')module.exports={calculate,format};
++
++</script>
++<script>
++'use strict';
++const $=x=>document.getElementById(x);
++const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientific.v1';
++let state={mode:'DEG',ans:0,mem:0,history:[]};
++try {
++  const s=JSON.parse(localStorage.getItem(key));
++  if(s && ['DEG','RAD'].includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
++    state={mode:s.mode,ans:s.ans,mem:s.mem,history:s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&['DEG','RAD'].includes(h.mode)).slice(0,20)};
++  }
++}catch(e){}
++let after=false;
++function save(){try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}}
++function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
++function flags(){$('indicators').textContent=state.mode+(state.mem!==0?' · M':'');$('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');}
++function setResult(v,err=false){out.textContent=v;out.classList.toggle('error',err);}
++function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;setResult('0');}
++function history(){
++  const list=$('historyList');list.textContent='';$('historyEmpty').hidden=state.history.length>0;$('clearHistory').disabled=state.history.length===0;
++  for(const h of state.history){
++    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=h.expr+' = '+format(h.value)+' · '+h.mode;
++    b.addEventListener('click',()=>{state.mode=h.mode;loadExpr(h.expr);flags();save();status('Expression recalled; Ans and memory use their current values.');});
++    li.append(b);list.append(li);
++  }
++}
++function run(mem){
++  const expr=entry.value.trim();
++  try{
++    const v=mem && (after || !expr)?state.ans:calculate(expr,state);
++    if(mem){
++      const updated=state.mem+v;
++      if(!Number.isFinite(updated))throw Error('Memory total is outside the supported range.');
++      state.mem=updated;status('Added to memory: '+format(state.mem));
++    }else{
++      const previous=state.history[0];
++      if(!previous||previous.expr!==expr||previous.value!==v||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
++      state.history=state.history.slice(0,20);state.ans=v;after=true;status();history();
++    }
++    setResult(format(v));flags();save();
++  } catch(e){setResult(e.message,true);after=false;}
++}
++function press(k){
++  if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;setResult('0');flags();status();save();return;}
++  if(k==='clear'){loadExpr('');status();return;}
++  if(k==='equals'||k==='mplus'){run(k==='mplus');return;}
++  if(k==='mc'){state.mem=0;flags();save();status('Memory cleared');return;}
++  if(k==='shift'){
++    const on=$('shift').getAttribute('aria-pressed')==='true';
++    $('shift').setAttribute('aria-pressed',String(!on));
++    $('shift').textContent=on?'2nd':'2nd ON';
++    renderScience(!on);return;
++  }
++  if(after && k!=='del'){loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');}
++  after=false;
++  let start=entry.selectionStart, end=entry.selectionEnd;
++  // A phone keypad tap should not summon the software keyboard.
++  if(k==='del'){if(start===end)start=Math.max(0,start-1);k='';}
++  if(entry.value.length-(end-start)+k.length>240){status('Expression is too long.');return;}
++  entry.setRangeText(k,start,end,'end');
++  if(out.classList.contains('error'))setResult('0');
++  status();
++}
++const make=(parent,defs)=>{
++  const p=$(parent);p.textContent='';
++  for(const [label,k,name,cls] of defs){
++    const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.key=k;
++    if(name)b.setAttribute('aria-label',name);if(cls)b.className=cls;
++    if(k==='angle'||k==='shift')b.id=k;if(k==='shift'){b.setAttribute('aria-label','Second functions');b.setAttribute('aria-pressed','false');}
++    b.addEventListener('mousedown',e=>{if(document.activeElement===entry)e.preventDefault();});
++    b.addEventListener('click',()=>press(k));p.append(b);
++  }
++};
++function renderScience(s){make('science',[
++  ...(s?[['sin⁻¹','asin(','Inverse sine'],['cos⁻¹','acos(','Inverse cosine'],['tan⁻¹','atan(','Inverse tangent'],['∛','cbrt(','Cube root'],['|x|','abs(','Absolute value']]:
++  [['sin','sin(','Sine'],['cos','cos(','Cosine'],['tan','tan(','Tangent'],['√','sqrt(','Square root'],['x²','^2','Power of two']]),
++  ['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial'],['EXP','E','Scientific notation exponent'],
++  ['π','π','Pi'],['e','ℯ','Euler’s number'],['(', '(','Open parenthesis'],[')',')','Close parenthesis'],['%','%','Percent']
++]);}
++make('actions',[['DEG','angle'],['2nd','shift'],['MC','mc','Clear memory'],['MR','Mem','Recall memory'],['M+','mplus','Add current value to memory']]);
++renderScience(false);
++make('mainKeys',[['7','7'],['8','8'],['9','9'],['÷','÷','Divide','op'],['DEL','del','Delete','op small'],
++['4','4'],['5','5'],['6','6'],['×','×','Multiply','op'],['AC','clear','Clear expression','op small'],
++['1','1'],['2','2'],['3','3'],['−','−','Minus','op'],['Ans','Ans','Last answer','small'],
++['0','0'],['.','.','Decimal point'],['00','00'],['+','+','Plus','op'],['=','equals','Calculate','equals']]);
++document.addEventListener('keydown',e=>{
++  if(e.key==='Enter'&&(e.target===entry||e.target===document.body)){e.preventDefault();press('equals');}
++  else if(e.key==='Escape'){e.preventDefault();press('clear');}
++});
++entry.addEventListener('input',()=>{after=false;if(out.classList.contains('error'))setResult('0');});
++document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);window.scrollTo(0,0);}));
++$('clearHistory').addEventListener('click',()=>{state.history=[];save();history();status('History cleared');});
++flags();history();status();
++</script>
++</body></html>
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
+index 965b68d0c9beec9222206f59f57587d3694befc9..0359d7e27d79fbcbf04f6c2e762e5f3c334919b5 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
+@@ -264,7 +264,7 @@ final class CalcMath {
+ 
+     static void add(List<Calc> l) {
+         String g = "Algebra and numbers";
+-        c(l, g, "scientific", "Scientific calculator", "Type an expression: sin, cos, log, √, ^, !")
++        c(l, g, "scientific", "Scientific calculator (type)", "Type an expression: sin, cos, log, √, ^, !")
+                 .text("x", "Expression", "2 × (3 + 4)^2 − sqrt(16)").choice("ang", "Angles in", 0, "Degrees", "Radians")
+                 .note("Operators + − × ÷ ^ ! %, brackets. Functions: sin cos tan asin acos atan sinh cosh tanh sqrt cbrt ln log exp abs. Constants pi and e. 2pi and 3(4+1) multiply.")
+                 .f((v, o) -> {
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
+index 990b494bf7ff1d3fc2a6e3533fe61f6adfb1b806..fc4abfe45bb6e57411e3a0458f67af26eaa11e2c 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
+@@ -135,6 +135,7 @@ public class MainActivity extends Activity {
+         shown = today;
+         int n = p.nOf(today);
+         header(p, today, n);
++        calculatorChoices();
+         EditText q = u.field(content, "", "", null);
+         q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
+         q.setFocusable(false);
+@@ -158,12 +159,43 @@ public class MainActivity extends Activity {
+             row.addView(cell, cp);
+             smallTile(cell, Tool.entry(quick[i]));
+         }
+-        TextView all = u.text(content, "All 30 tools and 203 calculators →", 14.5f, u.primary, true);
++        TextView all = u.text(content, "See all tools and calculators →", 14.5f, u.primary, true);
+         all.setGravity(Gravity.CENTER);
+         all.setPadding(0, u.dp(14), 0, u.dp(6));
+         all.setOnClickListener(v -> show(2));
+     }
+ 
++    /** Keep the original expression editor and the new keypad one tap from Home. */
++    private void calculatorChoices() {
++        LinearLayout card = u.card(content);
++        TextView title = u.title(card, "Choose a calculator · गणक छान्नुहोस्");
++        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
++        calculatorChoice(card, "Type an expression", "Classic calculator · Use your keyboard",
++                Tool.CALCULATOR_TYPED, u.surface2, u.ink);
++        calculatorChoice(card, "Use the scientific keypad", "On-screen keys, memory and history",
++                Tool.CALCULATOR_KEYPAD, u.primary, u.onPrimary);
++    }
++
++    private void calculatorChoice(LinearLayout card, String title, String detail,
++                                  String id, int fill, int ink) {
++        android.widget.Button button = new android.widget.Button(this);
++        android.text.SpannableString label = new android.text.SpannableString(title + "\n" + detail);
++        label.setSpan(new android.text.style.RelativeSizeSpan(0.82f), title.length() + 1,
++                label.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        button.setText(label);
++        button.setAllCaps(false);
++        button.setTextColor(ink);
++        button.setTextSize(16);
++        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
++        button.setMinimumHeight(u.dp(56));
++        button.setPaddingRelative(u.dp(15), u.dp(10), u.dp(15), u.dp(10));
++        button.setBackgroundTintList(null);
++        u.tappable(button, fill, 14, v -> open(id));
++        LinearLayout.LayoutParams params = u.matchWrap();
++        params.topMargin = u.dp(8);
++        card.addView(button, params);
++    }
++
+     /** Today's moon sign and the day's main saait, tap for more. */
+     void saait(Patro p, int n) {
+         LocalDate d0 = p.ad(n);
+@@ -248,7 +280,7 @@ public class MainActivity extends Activity {
+ 
+     // ---------- Tools ----------
+     void toolsTab() {
+-        bar("हिसाब · Tools", "30 tools and 203 calculators, all offline");
++        bar("हिसाब · Tools", "Scientific keypad, everyday tools and 203 catalogue calculators");
+         EditText q = u.field(content, "", "", null);
+         q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+         q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
+index 9ecf1f573316f4ea71973e3182f403a4748a8086..5194e4313f5eaa84b2459633d0c17ca248ed9be6 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
+@@ -11,6 +11,8 @@ import java.time.ZoneId;
+ 
+ /** One screen of the app. Subclasses fill root and recalculate when an input changes. */
+ abstract class Tool {
++    static final String CALCULATOR_TYPED = "calc:scientific";
++    static final String CALCULATOR_KEYPAD = "scientific";
+     static final ZoneId NEPAL = ZoneId.of("Asia/Kathmandu");
+ 
+     Ui u;
+@@ -59,6 +61,7 @@ abstract class Tool {
+     }
+ 
+     static final Entry[] ALL = {
++            new Entry("Scientific · विज्ञान", CALCULATOR_KEYPAD, "🧮", "Scientific keypad", "Trig, powers, logs · वैज्ञानिक गणक", 0xFF9B264C),
+             new Entry("Calendar · पात्रो", "calendar", "📅", "Patro", "BS calendar · पात्रो", 0xFF0E5C61),
+             new Entry("Calendar · पात्रो", "convert", "🔁", "Date converter", "BS ↔ AD · मिति", 0xFF2F6FB0),
+             new Entry("Calendar · पात्रो", "panchang", "🌙", "Panchang", "Tithi, nakshatra · पञ्चाङ्ग", 0xFF6B4FB3),
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java
+index cf79448148adcb82222cb17fdc0caa374d6751c2..c6db2d5a84c98b109e46f52676317da2826b3948 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java
+@@ -7,9 +7,16 @@ import android.view.ViewGroup;
+ import android.widget.LinearLayout;
+ import android.widget.ScrollView;
+ import android.widget.TextView;
++import android.webkit.WebResourceRequest;
++import android.webkit.WebResourceResponse;
++import android.webkit.WebView;
++import android.webkit.WebViewClient;
+ 
+ /** Hosts one tool: a coloured top bar with a back button, and the tool's scrolling content. */
+ public class ToolActivity extends Activity {
++    private static final String SCIENTIFIC_ASSET = "file:///android_asset/scientific.html";
++    private WebView scientificView;
++
+     @Override protected void onCreate(Bundle b) {
+         super.onCreate(b);
+         Ui.edgeToEdge(this);
+@@ -45,6 +52,10 @@ public class ToolActivity extends Activity {
+         ip.setMargins(u.dp(8), 0, u.dp(14), 0);
+         bar.addView(icon, ip);
+ 
++        if (Tool.CALCULATOR_KEYPAD.equals(e.id)) {
++            openScientific(page, bar, u);
++            return;
++        }
+         ScrollView sv = new ScrollView(this);
+         sv.setFillViewport(true);
+         LinearLayout content = new LinearLayout(this);
+@@ -69,4 +80,46 @@ public class ToolActivity extends Activity {
+         t.init(this, u, content);
+         t.build();
+     }
++
++    // Use the same self-contained face as the web edition, without a network or JavaScript bridge.
++    private void openScientific(LinearLayout page, LinearLayout bar, Ui u) {
++        WebView w = new WebView(this);
++        scientificView = w;
++        w.setBackgroundColor(0xFF14151A);
++        w.getSettings().setJavaScriptEnabled(true);
++        w.getSettings().setDomStorageEnabled(true);
++        w.getSettings().setBlockNetworkLoads(true);
++        w.getSettings().setAllowFileAccess(false); // Packaged android_asset remains accessible.
++        w.getSettings().setAllowContentAccess(false);
++        w.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
++        w.setWebViewClient(new WebViewClient() {
++            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
++                return !req.isForMainFrame() || !SCIENTIFIC_ASSET.equals(req.getUrl().toString());
++            }
++            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
++                if (req.isForMainFrame() && SCIENTIFIC_ASSET.equals(req.getUrl().toString())) return null;
++                return new WebResourceResponse("text/plain", "UTF-8",
++                        new java.io.ByteArrayInputStream(new byte[0]));
++            }
++        });
++        page.addView(w, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
++        page.setOnApplyWindowInsetsListener((v, in) -> {
++            int[] ins = Ui.insets(in);
++            bar.setPadding(u.dp(4), ins[0] + u.dp(4), 0, u.dp(10));
++            page.setPadding(0, 0, 0, ins[1]);
++            return in;
++        });
++        getWindow().setStatusBarColor(0x00000000);
++        setContentView(page);
++        w.loadUrl(SCIENTIFIC_ASSET);
++    }
++
++    @Override protected void onDestroy() {
++        if (scientificView != null) {
++            ((ViewGroup) scientificView.getParent()).removeView(scientificView);
++            scientificView.destroy();
++            scientificView = null;
++        }
++        super.onDestroy();
++    }
+ }
+diff --git a/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8ab1fee3e67ba359f4033e690459ed600c247ee
+--- /dev/null
++++ b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java
+@@ -0,0 +1,24 @@
++package np.com.santoshkumaradhikari.ganana;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNotEquals;
++import static org.junit.Assert.assertTrue;
++
++import java.nio.file.Files;
++import java.nio.file.Path;
++import org.junit.Test;
++
++public class CalculatorChoiceTest {
++    @Test public void typedChoiceUsesOriginalExpressionCalculator() {
++        assertEquals("calc:scientific", Tool.CALCULATOR_TYPED);
++        assertTrue(Tool.make(Tool.CALCULATOR_TYPED) instanceof CalcTool);
++        assertEquals(9.5, CalcMath.Expr.eval("sin(30)+sqrt(81)", true), 1e-12);
++    }
++
++    @Test public void keypadChoiceHasItsOwnRouteAndBundledScreen() {
++        assertNotEquals(Tool.CALCULATOR_TYPED, Tool.CALCULATOR_KEYPAD);
++        assertEquals(Tool.CALCULATOR_KEYPAD, Tool.entry(Tool.CALCULATOR_KEYPAD).id);
++        assertEquals("Scientific keypad", Tool.entry(Tool.CALCULATOR_KEYPAD).title);
++        assertTrue(Files.isRegularFile(Path.of("src/main/assets/scientific.html")));
++    }
++}
+diff --git a/ganana/index.html b/ganana/index.html
+index fc42fd7989c084ffbc9106b197c269e220fc73aa..b6bde7883763bb005befea4e86bc320ef5782aac 100644
+--- a/ganana/index.html
++++ b/ganana/index.html
+@@ -48,7 +48,8 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--b);outline-offset:
+ <main id="main">
+ <section class="hero" aria-labelledby="product">
+   <img src="/ganana/icon-192.png" alt="Ganana icon" width="96" height="96">
+-  <div><h1 id="product">Ganana <span lang="ne">· गणना</span></h1><p>Your Nepali calendar, festivals and everyday calculators in one Android app. Read the story of each festival, check today&#8217;s saait, convert dates and work out loans without a connection.</p>
++  <div><h1 id="product">Ganana <span lang="ne">· गणना</span></h1>
++    <p><a href="scientific.html">Open the scientific calculator in your browser →</a></p><p>Your Nepali calendar, festivals and everyday calculators in one Android app. Read the story of each festival, check today&#8217;s saait, convert dates and work out loans without a connection.</p>
+   <p class="np" lang="ne">पात्रो, चाडपर्व, राशि र साइत, उखान, मिति रूपान्तरण, पञ्चाङ्ग, किस्ता, मिटर ब्याज, मुद्दती, सेयर, जग्गा नाप र सुनको हिसाब, एउटै एपमा</p>
+   <div class="badges"><span>Free</span><span>No ads</span><span>Most tools offline</span><span>No account</span><span>Android 8+</span></div></div>
+ </section>
+diff --git a/ganana/scientific.html b/ganana/scientific.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..b25989f948cd903b003f9271caca5082d6ade599
+--- /dev/null
++++ b/ganana/scientific.html
+@@ -0,0 +1,221 @@
++<!doctype html>
++<html lang="en">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width,initial-scale=1">
++<meta name="color-scheme" content="dark">
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
++<title>Ganana · Scientific Calculator</title>
++<style>
++*{box-sizing:border-box} :root{color-scheme:dark;--quiet:#b4bbc8;--ink:#f6f5fb;--red:#ff677e;--line:#343742} body{margin:0;background:#14151a;color:var(--ink);font:15px system-ui,sans-serif}
++.wrap{margin:auto;max-width:452px;padding:12px 10px 22px}
++.device{border:1px solid #4c3c46;border-radius:26px;background:linear-gradient(153deg,#30232b,#1d1f29 46%);padding:14px;box-shadow:0 12px 35px #0007}
++.mast{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:12px}.mast h1{margin:0;font-size:clamp(16px,5vw,21px);letter-spacing:.015em}.brand{color:#ffa7b5;display:block;font-size:11px;font-weight:800;letter-spacing:.16em;margin-bottom:2px}.grade{color:#e4c3ce;font:700 10px ui-monospace,monospace;white-space:nowrap}
++.screen{background:#d4e1cf;color:#132923;border-radius:12px;padding:9px 10px 10px;border:3px solid #11141b;box-shadow:inset 0 3px 8px #19301525;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
++.readout{display:flex;justify-content:space-between;font-weight:bold;font-size:12px;gap:4px}.readout span:first-child{letter-spacing:.13em}.entry{display:block;width:100%;border:0;background:transparent;border-radius:4px;color:#22362c;text-align:right;font:inherit;font-size:18px;margin-top:5px;min-height:36px;padding:0 1px}.entry::placeholder{color:#3f5549}.result{display:block;text-align:right;min-height:48px;line-height:1.2;font-size:clamp(24px,8vw,38px);font-weight:700;overflow-wrap:anywhere;user-select:text}.result.error{font:700 15px/1.3 system-ui,sans-serif;color:#812b35}.notice{color:#cbd0da;min-height:20px;margin:5px 1px;font-size:12px}
++.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.keys + .keys{margin-top:8px} button{cursor:pointer;border:1px solid #494d5c;border-radius:9px;background:#313545;color:var(--ink);font:650 clamp(12px,3.7vw,16px) system-ui,sans-serif;min-height:48px;padding:2px;touch-action:manipulation;box-shadow:inset 0 1px 0 #ffffff18,0 2px 0 #101116}.main button{font-size:clamp(15px,4.7vw,23px);background:#454957;min-height:49px}.main button.small{font-size:clamp(11px,3.6vw,15px)} button:active{filter:brightness(1.2);transform:translateY(1px);box-shadow:none} button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ff9eb0;outline-offset:2px}.entry:focus-visible{outline-color:#3d6550;outline-offset:0}
++button.op,.main button.op{background:#492c3d;border-color:#6e485e;color:#ffd9e3} .main button.equals{background:#f45973;color:#210d16;border-color:#fd8498}.actions button{font-size:clamp(10px,3.5vw,14px);background:#222531}.actions button:first-child{color:#ffd0da}.foot{display:flex;justify-content:space-between;gap:8px;margin-top:11px;flex-wrap:wrap;color:var(--quiet);font-size:12px}
++details{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#1d2029;padding:10px 12px}summary{min-height:34px;display:list-item;cursor:pointer;font-weight:700;padding:5px 0} details p,details li{color:#d4d8e2;line-height:1.55;margin:7px 0} .try{min-height:42px;margin:3px 3px 4px 0;padding:3px 7px} ol{padding-left:22px} .history button{width:100%;overflow-wrap:anywhere;text-align:left;padding:7px}
++@media(max-width:345px){.wrap{padding:8px 5px 18px}.device{padding:10px}.keys{gap:4px}}
++@media(prefers-reduced-motion:reduce){button:active{transform:none}}
++</style>
++</head>
++<body><main class="wrap">
++<section class="device" aria-labelledby="title">
++<header class="mast"><div><span class="brand">GANANA · गणना</span><h1 id="title">Scientific Calculator</h1></div><span class="grade">SC−01</span></header>
++<div class="screen"><div class="readout"><span id="indicators">DEG</span><span>REAL</span></div>
++<input class="entry" id="entry" aria-label="Expression" placeholder="0" inputmode="none" maxlength="240" autocomplete="off" autocapitalize="off" spellcheck="false">
++<output class="result" id="result" aria-live="polite" for="entry">0</output></div>
++<div class="notice" id="notice" role="status">Angles in degrees</div>
++<div class="keys actions" id="actions"></div><div class="keys" id="science"></div><div class="keys main" id="mainKeys"></div>
++<div class="foot"><span>REAL NUMBER MODE</span><span>OFFLINE · गणना</span></div>
++</section>
++<details id="history"><summary>Calculation history · इतिहास</summary><p id="historyEmpty">No calculations yet.</p><ol class="history" id="historyList"></ol><button type="button" class="try" id="clearHistory">Clear history</button></details>
++<details><summary>How to use it · प्रयोग विधि</summary>
++<button type="button" class="try" data-example="sin(30)+sqrt(81)">Try sin(30) + √81</button>
++<button type="button" class="try" data-example="250×12%">Try 12% of 250</button>
++<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) = 0.5. In RAD, sin(π ÷ 6) = 0.5. The inverse functions give an angle in the selected unit.</p>
++<p><strong>Powers and roots:</strong> xʸ raises a number to a power. √x is the nonnegative square root; ∛x also accepts negatives. To calculate the fifth root of 32, enter 32^(1÷5). Powers group to the right; −2² means −(2²).</p>
++<p><strong>Logs and factorials:</strong> log is base 10; ln is base e. Both require positive input. x! multiplies whole numbers from 1 through x, with 0! = 1. |x| gives absolute value.</p>
++<p><strong>Percent:</strong> 12% means 12 ÷ 100. For a 12% increase use 250 × (1 + 12%), not 250 + 12%.</p>
++<p><strong>EXP and Ans:</strong> EXP enters scientific notation: 1.2 EXP 6 means 1.2 × 10⁶. Ans recalls the last successful answer. Use an integer exponent after EXP. The e key inserts Euler's constant.</p>
++<p><strong>Memory:</strong> M+ adds the current result to memory; MR inserts the memory value; MC clears it. History is kept on this device when storage is available. It can be cleared here; no sign-in or network is needed.</p>
++<p><strong>Limits:</strong> Approximate floating-point results, shown with up to 15 significant digits. Not a symbolic or arbitrary-precision calculator. Implicit multiplication and division have equal precedence and read left to right; add parentheses for clarity.</p>
++<p><strong>Keyboard:</strong> Type or paste numbers (including ०–९), operators and functions. Enter calculates; Escape clears. On a phone, use the built-in keypad.</p>
++</details>
++</main>
++<script>
++'use strict';
++function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
++  if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
++  const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
++  const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%()\-]/gy;
++  const t=[]; let pos=0;
++  while(pos<s.length){
++    lex.lastIndex=pos; const m=lex.exec(s);
++    if(!m) throw Error('Unsupported character: '+s[pos]);
++    pos=lex.lastIndex; if(m[0].trim()) t.push(m[0]);
++  }
++  if(!t.length) throw Error('Enter an expression first.');
++  const num=/^[\d.]/; let i=0;
++  const is=(v)=>t[i]===v, take=(v)=>is(v)?(i++,true):false;
++  const check=x=>{
++    if(Number.isNaN(x)) throw Error('No real-number result for these inputs.');
++    if(!Number.isFinite(x)) throw Error('Number is outside the supported range.');
++    return x;
++  };
++  const fromRad=v=>mode==='DEG'?v*(180/Math.PI):v;
++  function trig(n,x){
++    const a=mode==='DEG'?x%360:x%(2*Math.PI);
++    const q=mode==='DEG'?a/90:a/(Math.PI/2);
++    if(Number.isInteger(q)){
++      const k=((q%4)+4)%4;
++      if(n==='sin') return [0,1,0,-1][k];
++      if(n==='cos') return [1,0,-1,0][k];
++      if(k%2) throw Error('Tangent is undefined at this angle.');
++      return 0;
++    }
++    return Math[n](mode==='DEG'?a*(Math.PI/180):a);
++  }
++  const funcs={
++    sin:x=>trig('sin',x),cos:x=>trig('cos',x),tan:x=>trig('tan',x),
++    asin:x=>fromRad(Math.asin(x)),acos:x=>fromRad(Math.acos(x)),atan:x=>fromRad(Math.atan(x)),
++    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,
++    ln:x=>{if(x<=0)throw Error('ln requires a number greater than zero.');return Math.log(x);},
++    log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
++  };
++  function primary(){
++    if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
++    const a=t[i++]; if(a && num.test(a)) return check(Number(a));
++    if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
++    if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
++      if(!take('(')) throw Error('Use parentheses after '+a+'.');
++      const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
++      return check(funcs[a](x));
++    }
++    throw Error('Expected a number, function or opening parenthesis.');
++  }
++  function postfix(){
++    let v=primary();
++    for(;;){
++      if(take('%'))v/=100;
++      else if(take('!')){
++        if(!Number.isInteger(v)||v<0)throw Error('Factorial requires a nonnegative whole number.');
++        if(v>170)throw Error('Factorial supports 0 to 170.');
++        let f=1;for(let j=2;j<=v;j++)f*=j;v=f;
++      } else return v;
++    }
++  }
++  function pow(){const a=postfix();if(!take('^'))return a;const b=unary();if(a===0&&b<=0)throw Error('Zero to a zero or negative power is undefined here.');return check(a**b);}
++  function unary(){if(take('-'))return -unary();if(take('+'))return unary();return pow();}
++  function product(){
++    let v=unary();
++    for(;;){
++      if(take('*'))v=check(v*unary());
++      else if(take('/')){const d=unary();if(d===0)throw Error('Cannot divide by zero.');v=check(v/d);}
++      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=check(v*unary());
++      else return v;
++    }
++  }
++  function sum(){let v=product();for(;;){if(take('+'))v=check(v+product());else if(take('-'))v=check(v-product());else return v;}}
++  const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
++  return v===0?0:v;
++}
++const format=x=>String(Number(x.toPrecision(15)));
++if(typeof module!=='undefined')module.exports={calculate,format};
++
++</script>
++<script>
++'use strict';
++const $=x=>document.getElementById(x);
++const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientific.v1';
++let state={mode:'DEG',ans:0,mem:0,history:[]};
++try {
++  const s=JSON.parse(localStorage.getItem(key));
++  if(s && ['DEG','RAD'].includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
++    state={mode:s.mode,ans:s.ans,mem:s.mem,history:s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&['DEG','RAD'].includes(h.mode)).slice(0,20)};
++  }
++}catch(e){}
++let after=false;
++function save(){try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}}
++function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
++function flags(){$('indicators').textContent=state.mode+(state.mem!==0?' · M':'');$('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');}
++function setResult(v,err=false){out.textContent=v;out.classList.toggle('error',err);}
++function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;setResult('0');}
++function history(){
++  const list=$('historyList');list.textContent='';$('historyEmpty').hidden=state.history.length>0;$('clearHistory').disabled=state.history.length===0;
++  for(const h of state.history){
++    const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=h.expr+' = '+format(h.value)+' · '+h.mode;
++    b.addEventListener('click',()=>{state.mode=h.mode;loadExpr(h.expr);flags();save();status('Expression recalled; Ans and memory use their current values.');});
++    li.append(b);list.append(li);
++  }
++}
++function run(mem){
++  const expr=entry.value.trim();
++  try{
++    const v=mem && (after || !expr)?state.ans:calculate(expr,state);
++    if(mem){
++      const updated=state.mem+v;
++      if(!Number.isFinite(updated))throw Error('Memory total is outside the supported range.');
++      state.mem=updated;status('Added to memory: '+format(state.mem));
++    }else{
++      const previous=state.history[0];
++      if(!previous||previous.expr!==expr||previous.value!==v||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
++      state.history=state.history.slice(0,20);state.ans=v;after=true;status();history();
++    }
++    setResult(format(v));flags();save();
++  } catch(e){setResult(e.message,true);after=false;}
++}
++function press(k){
++  if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;setResult('0');flags();status();save();return;}
++  if(k==='clear'){loadExpr('');status();return;}
++  if(k==='equals'||k==='mplus'){run(k==='mplus');return;}
++  if(k==='mc'){state.mem=0;flags();save();status('Memory cleared');return;}
++  if(k==='shift'){
++    const on=$('shift').getAttribute('aria-pressed')==='true';
++    $('shift').setAttribute('aria-pressed',String(!on));
++    $('shift').textContent=on?'2nd':'2nd ON';
++    renderScience(!on);return;
++  }
++  if(after && k!=='del'){loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');}
++  after=false;
++  let start=entry.selectionStart, end=entry.selectionEnd;
++  // A phone keypad tap should not summon the software keyboard.
++  if(k==='del'){if(start===end)start=Math.max(0,start-1);k='';}
++  if(entry.value.length-(end-start)+k.length>240){status('Expression is too long.');return;}
++  entry.setRangeText(k,start,end,'end');
++  if(out.classList.contains('error'))setResult('0');
++  status();
++}
++const make=(parent,defs)=>{
++  const p=$(parent);p.textContent='';
++  for(const [label,k,name,cls] of defs){
++    const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.key=k;
++    if(name)b.setAttribute('aria-label',name);if(cls)b.className=cls;
++    if(k==='angle'||k==='shift')b.id=k;if(k==='shift'){b.setAttribute('aria-label','Second functions');b.setAttribute('aria-pressed','false');}
++    b.addEventListener('mousedown',e=>{if(document.activeElement===entry)e.preventDefault();});
++    b.addEventListener('click',()=>press(k));p.append(b);
++  }
++};
++function renderScience(s){make('science',[
++  ...(s?[['sin⁻¹','asin(','Inverse sine'],['cos⁻¹','acos(','Inverse cosine'],['tan⁻¹','atan(','Inverse tangent'],['∛','cbrt(','Cube root'],['|x|','abs(','Absolute value']]:
++  [['sin','sin(','Sine'],['cos','cos(','Cosine'],['tan','tan(','Tangent'],['√','sqrt(','Square root'],['x²','^2','Power of two']]),
++  ['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial'],['EXP','E','Scientific notation exponent'],
++  ['π','π','Pi'],['e','ℯ','Euler’s number'],['(', '(','Open parenthesis'],[')',')','Close parenthesis'],['%','%','Percent']
++]);}
++make('actions',[['DEG','angle'],['2nd','shift'],['MC','mc','Clear memory'],['MR','Mem','Recall memory'],['M+','mplus','Add current value to memory']]);
++renderScience(false);
++make('mainKeys',[['7','7'],['8','8'],['9','9'],['÷','÷','Divide','op'],['DEL','del','Delete','op small'],
++['4','4'],['5','5'],['6','6'],['×','×','Multiply','op'],['AC','clear','Clear expression','op small'],
++['1','1'],['2','2'],['3','3'],['−','−','Minus','op'],['Ans','Ans','Last answer','small'],
++['0','0'],['.','.','Decimal point'],['00','00'],['+','+','Plus','op'],['=','equals','Calculate','equals']]);
++document.addEventListener('keydown',e=>{
++  if(e.key==='Enter'&&(e.target===entry||e.target===document.body)){e.preventDefault();press('equals');}
++  else if(e.key==='Escape'){e.preventDefault();press('clear');}
++});
++entry.addEventListener('input',()=>{after=false;if(out.classList.contains('error'))setResult('0');});
++document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);window.scrollTo(0,0);}));
++$('clearHistory').addEventListener('click',()=>{state.history=[];save();history();status('History cleared');});
++flags();history();status();
++</script>
++</body></html>
