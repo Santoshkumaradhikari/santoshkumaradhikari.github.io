@@ -65,8 +65,10 @@ class Checks {
         String rec="{\"category\":\"sponsor\",\"actionType\":\"skip\",\"videoDuration\":90,\"segment\":[4,16]}";
         String data="[{\"videoID\":\""+sid+"\",\"segments\":["+rec+","+rec.replace("sponsor","intro")+","+
             rec.replace("skip","mute")+","+rec.replace("[4,16]","[4,99]")+","+rec.replace("[4,16]","[1,89]")+"]}]";
-        check(SponsorSegments.parse(sid,data).equals("[[4,16,90]]"));
-        check(SponsorSegments.parse("differentID",data).equals("[]"));
+        int[] sponsorModes = new int[SponsorSegments.KEYS.length];
+        sponsorModes[0] = 2;
+        check(SponsorSegments.parse(sid,data,sponsorModes,1).equals("[[4,16,90,0,true]]"));
+        check(SponsorSegments.parse("differentID",data,sponsorModes,1).equals("[]"));
         check(VideoSize.limit(.3f)==.5f && VideoSize.limit(7f)==4f);
         check(VideoSize.limit(Float.NaN)==1f && VideoSize.limit(1.55f)==1.55f);
         check(VideoSize.factor("zoom")==1.25f && VideoSize.factor("zoom2")==1.5f);
