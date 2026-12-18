@@ -3,7 +3,11 @@ package np.com.santoshkumaradhikari.browser;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -24,11 +28,18 @@ import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.trackselection.MappingTrackSelector.MappedTrackInfo;
 
 /** Local, non-exported phone UI over SmartTube's ExoPlayer core and HLS sources. */
-public final class NativePlayback extends Activity implements MediaController.MediaPlayerControl {
+public final class NativePlayback extends Activity {
     private FrameLayout root;
     private SurfaceView screen;
-    private HorizontalScrollView tools;
-    private MediaController controls;
+    private View header;
+    private LinearLayout controls;
+    private SeekBar timeline;
+    private TextView elapsed, duration, feedback;
+    private Button playButton;
+    private AudioManager audio;
+    private boolean scrubbing, scrubCancelled;
+    private static final int TIMELINE_STEPS=10000, ACCENT=0xFF5EEAD4, MUTED=0xFFB8C6D7;
+    private static final long SKIP_MS=10000, HOLD_MS=1000;
     private SimpleExoPlayer player;
     private DefaultTrackSelector selector;
     private TextView subtitles;
@@ -74,7 +85,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     }
     private MediaSession session;
     private float aspect=16f/9, scale=1;
-    private boolean pip, failed, moved, youtube, rendered;
+    private boolean pip, failed, youtube, rendered;
     private int pictureMode, pictureRatio, captionSize=1, captionBackdrop;
     private static final String[] PICTURES={"Fit","Crop","Stretch"};
     private static final String[] RATIO_NAMES={"Original","4:3","16:9","16:10","21:9","5:4"};
@@ -92,7 +103,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private Button fit, rate;
     private void showTracks(){
             if(player==null || pip || isFinishing()) return;
-            controls.hide();
+            hide.run();
             tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Video tracks")
                 .setItems(new String[]{"Quality","Audio","Subtitles (CC)","Caption appearance"},(d,i)->{
                     if(i==0) tracks(C.TRACK_TYPE_VIDEO,"Quality");
@@ -114,7 +125,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     private interface Choice { void accept(int index); }
     private void choose(String title,String[] options,int selected,Choice change) {
         if(player==null||pip||isFinishing()||isDestroyed()) return;
-        controls.hide();
+        hide.run();
         tracksDialog=new android.app.AlertDialog.Builder(this).setTitle(title)
             .setSingleChoiceItems(options,selected,(d,i)->{d.dismiss(); change.accept(i); reveal();})
             .setNegativeButton("Cancel",null).show();
@@ -129,7 +140,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     }
     private void showPicture() {
         if(player==null||pip||isFinishing()) return;
-        controls.hide();
+        hide.run();
         tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Picture")
             .setItems(new String[]{"Display · "+PICTURES[pictureMode],"Aspect ratio · "+RATIO_NAMES[pictureRatio],"Reset picture"},(d,i)->{
                 if(i==0) choose("Display",PICTURES,pictureMode,n->{pictureMode=n;scale=1;size();});
@@ -142,7 +153,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     }
     private void showCaptionMenu() {
         if(player==null||pip||isFinishing()) return;
-        controls.hide();
+        hide.run();
         tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Captions")
             .setItems(new String[]{"Subtitle tracks","Caption appearance"},(d,i)->{
                 if(i==0) tracks(C.TRACK_TYPE_TEXT,"Subtitles"); else showCaptionStyle();
@@ -162,7 +173,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         subtitles.setBackgroundColor(CAPTION_BG[captionBackdrop]);
         subtitles.setVisibility(subtitles.length()>0?View.VISIBLE:View.INVISIBLE);
     }
-    private final Runnable hide=()->{ if (tools!=null) tools.setVisibility(View.GONE); };
+
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -200,51 +211,11 @@ public final class NativePlayback extends Activity implements MediaController.Me
         cc.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);
         root.addView(subtitles,cc);
         setContentView(root);
-        tools=new HorizontalScrollView(this);
-        LinearLayout row=new LinearLayout(this);
-        tools.addView(row);
-        root.addView(tools,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        button(row,"Back",v->finish());
-        fit=button(row,"Picture",v->showPicture());
-        rate=button(row,rateLabels[rateIndex],v->showRate());
-        button(row,"Quality",v->tracks(C.TRACK_TYPE_VIDEO,"Quality"));
-        button(row,"Audio",v->tracks(C.TRACK_TYPE_AUDIO,"Audio"));
-        button(row,"CC",v->showCaptionMenu());
-        if(Build.VERSION.SDK_INT>=26 && floatingVideoEnabled()
-                && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-            button(row,"PiP",v->enterVideoPip());
-        if (Shields.prefs(this).getBoolean("cast_controls",false))
-            button(row,"Cast",v->{openingCast=true; refreshPip(); ScreenCast.show(this);});
-        button(row,"−10s",v->seekTo(getCurrentPosition()-10000));
-        button(row,"+10s",v->seekTo((int)Math.min(getDuration()>0?getDuration():Integer.MAX_VALUE,(long)getCurrentPosition()+10000)));
+        audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        buildControls();
+        wireGestures();
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->size());
-        ScaleGestureDetector pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
-            @Override public boolean onScale(ScaleGestureDetector d){
-                if(!pip && VideoSize.validStep(d.getScaleFactor())){
-                    scale=VideoSize.limit(scale*d.getScaleFactor());
-                    size();
-                }
-                return true;
-            }
-        });
-        pinch.setQuickScaleEnabled(false);
-        GestureDetector hold=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
-            @Override public boolean onDown(MotionEvent event){return true;}
-            @Override public void onLongPress(MotionEvent event){
-                if(!moved && !pip){moved=true;showTracks();}
-            }
-        });
-        root.setOnTouchListener((v,e)->{
-            if(e.getActionMasked()==MotionEvent.ACTION_DOWN) moved=false;
-            if(e.getPointerCount()>1) moved=true;
-            hold.onTouchEvent(e);
-            pinch.onTouchEvent(e);
-            if(!moved && e.getActionMasked()==MotionEvent.ACTION_UP) reveal();
-            return true;
-        });
-        controls=new MediaController(this);
-        controls.setAnchorView(root);
-        controls.setMediaPlayer(this);
         try {
             selector=new DefaultTrackSelector();
             player=ExoPlayerFactory.newSimpleInstance(this,selector);
@@ -264,9 +235,9 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 @Override public void onPlay(){ start(); }
                 @Override public void onPause(){ pause(); }
                 @Override public void onStop(){ pause(); finish(); }
-                @Override public void onSeekTo(long ms){ seekTo((int)Math.min(Integer.MAX_VALUE,ms)); }
-                @Override public void onFastForward(){ seekTo(getCurrentPosition()+10000); }
-                @Override public void onRewind(){ seekTo(getCurrentPosition()-10000); }
+                @Override public void onSeekTo(long ms){ seekTo(ms); }
+                @Override public void onFastForward(){ seekRelative(SKIP_MS); }
+                @Override public void onRewind(){ seekRelative(-SKIP_MS); }
             });
             session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS|MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
             session.setActive(true);
@@ -282,14 +253,16 @@ public final class NativePlayback extends Activity implements MediaController.Me
                 }
             });
             player.addListener(new Player.EventListener(){
-                @Override public void onPositionDiscontinuity(int reason){ publish(); }
+                @Override public void onPositionDiscontinuity(int reason){ publish(); refreshTimeline(); }
+                @Override public void onTimelineChanged(Timeline t,Object manifest,int reason){ refreshTimeline(); }
                 @Override public void onPlaybackParametersChanged(PlaybackParameters p){ publish(); }
                 @Override public void onPlayerError(ExoPlaybackException e){ failure(); }
                 @Override public void onPlayerStateChanged(boolean play,int status){
                     screen.setKeepScreenOn(play && status!=Player.STATE_ENDED && status!=Player.STATE_IDLE);
                     publish();
                     refreshPip();
-                    if(status==Player.STATE_ENDED) reveal();
+                    refreshTimeline();
+                    if(status==Player.STATE_ENDED || !play) reveal();
                 }
             });
             MediaSource source;
@@ -348,13 +321,327 @@ public final class NativePlayback extends Activity implements MediaController.Me
         finish();
     }
 
+    private int dp(float value){return Math.round(getResources().getDisplayMetrics().density*value);}
+
+    private GradientDrawable pill(int color,int radius){
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(radius));
+        return bg;
+    }
+
+    private TextView textLabel(String label,int sp,int color){
+        TextView view=new TextView(this);
+        view.setText(label);
+        view.setTextSize(sp);
+        view.setTextColor(color);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        return view;
+    }
+
+    private LinearLayout row(){
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
+    }
+
     private Button button(LinearLayout row,String label,View.OnClickListener action){
         Button b=new Button(this);
         b.setAllCaps(false);
         b.setText(label);
+        b.setTextSize(13);
+        b.setSingleLine(true);
+        b.setTextColor(Color.WHITE);
+        b.setMinimumWidth(dp(48)); b.setMinWidth(dp(48));
+        b.setPadding(dp(12),0,dp(12),0);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x44FFFFFF),pill(0xAB17283D,14),null));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));
+        lp.setMargins(dp(3),0,dp(3),0);
+        row.addView(b,lp);
         b.setOnClickListener(v->{reveal();action.onClick(v);});
-        row.addView(b);
         return b;
+    }
+
+    private void buildControls(){
+        LinearLayout top=row();
+        top.setPadding(dp(10),dp(6),dp(10),dp(12));
+        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xE608111D,0x0008111D}));
+        button(top,"‹ Back",v->finish());
+        TextView title=textLabel("NEPAL BROWSER  /  VIDEO",12,ACCENT);
+        title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPadding(dp(8),0,dp(8),0);
+        top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        button(top,"Gestures",v->showGestureHelp());
+        root.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        header=top;
+
+        controls=new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        controls.setPadding(dp(12),dp(4),dp(12),dp(8));
+        controls.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xAA08111D,0xF5070F1B}));
+        timeline=new SeekBar(this){
+            @Override public boolean onTouchEvent(MotionEvent e){
+                if(e.getActionMasked()==MotionEvent.ACTION_DOWN) scrubCancelled=false;
+                if(e.getActionMasked()==MotionEvent.ACTION_CANCEL) scrubCancelled=true;
+                return super.onTouchEvent(e);
+            }
+        };
+        timeline.setContentDescription("Video progress");
+        timeline.setMax(TIMELINE_STEPS);
+        timeline.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        timeline.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        timeline.setProgressBackgroundTintList(ColorStateList.valueOf(0x668D9EB4));
+        timeline.setSecondaryProgressTintList(ColorStateList.valueOf(0xAA8294A9));
+        controls.addView(timeline,new LinearLayout.LayoutParams(-1,dp(48)));
+        timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onStartTrackingTouch(SeekBar bar){
+                scrubbing=true;
+                root.removeCallbacks(hide);
+            }
+            @Override public void onProgressChanged(SeekBar bar,int value,boolean fromUser){
+                if(!fromUser || !canSeekForward()) return;
+                long target=scrubPosition(value,getDuration());
+                elapsed.setText(timestamp(target));
+                if(!scrubbing){seekTo(target);reveal();}
+            }
+            @Override public void onStopTrackingTouch(SeekBar bar){
+                scrubbing=false;
+                if(!scrubCancelled && canSeekForward()) seekTo(scrubPosition(bar.getProgress(),getDuration()));
+                reveal();
+            }
+        });
+
+        LinearLayout transport=row();
+        elapsed=textLabel("0:00",13,ACCENT);
+        duration=textLabel("—",13,MUTED);
+        duration.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        elapsed.setTypeface(Typeface.MONOSPACE);
+        duration.setTypeface(Typeface.MONOSPACE);
+        elapsed.setSingleLine(true);
+        duration.setSingleLine(true);
+        transport.addView(elapsed,new LinearLayout.LayoutParams(0,-2,1));
+        button(transport,"−10s",v->seekRelative(-SKIP_MS)).setContentDescription("Rewind 10 seconds");
+        playButton=button(transport,"Pause",v->{if(isPlaying())pause();else start();reveal();});
+        playButton.setTextColor(ACCENT);
+        button(transport,"+10s",v->seekRelative(SKIP_MS)).setContentDescription("Forward 10 seconds");
+        transport.addView(duration,new LinearLayout.LayoutParams(0,-2,1));
+        controls.addView(transport,new LinearLayout.LayoutParams(-1,dp(48)));
+
+        HorizontalScrollView tools=new HorizontalScrollView(this);
+        tools.setFillViewport(true);
+        tools.setHorizontalScrollBarEnabled(false);
+        LinearLayout extras=row();
+        tools.addView(extras);
+        fit=button(extras,"Picture",v->showPicture());
+        rate=button(extras,rateLabels[rateIndex],v->showRate());
+        button(extras,"Quality",v->tracks(C.TRACK_TYPE_VIDEO,"Quality"));
+        button(extras,"Audio",v->tracks(C.TRACK_TYPE_AUDIO,"Audio"));
+        button(extras,"CC",v->showCaptionMenu()).setContentDescription("Captions and appearance");
+        if(Build.VERSION.SDK_INT>=26 && floatingVideoEnabled()
+                && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            button(extras,"PiP",v->enterVideoPip()).setContentDescription("Picture in picture");
+        if(Shields.prefs(this).getBoolean("cast_controls",false))
+            button(extras,"Cast",v->{openingCast=true;refreshPip();ScreenCast.show(this);});
+        LinearLayout.LayoutParams extraLp=new LinearLayout.LayoutParams(-1,-2);
+        extraLp.topMargin=dp(6);
+        controls.addView(tools,extraLp);
+        root.addView(controls,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        controls.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->positionCaptions());
+        feedback=textLabel("",16,Color.WHITE);
+        feedback.setGravity(Gravity.CENTER);
+        feedback.setPadding(dp(18),dp(10),dp(18),dp(10));
+        feedback.setBackground(pill(0xE617283D,18));
+        feedback.setVisibility(View.GONE);
+        root.addView(feedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        hide.run();
+    }
+
+    static long scrubPosition(int progress,long duration){
+        return Math.round(Math.max(0,duration)*(Math.max(0,Math.min(TIMELINE_STEPS,progress))/(double)TIMELINE_STEPS));
+    }
+
+    private static String timestamp(long ms){
+        long sec=Math.max(0,ms/1000);
+        return sec>=3600
+            ?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",sec/3600,sec/60%60,sec%60)
+            :String.format(java.util.Locale.ROOT,"%d:%02d",sec/60,sec%60);
+    }
+
+    private void refreshTimeline(){
+        if(timeline==null || player==null || controls.getVisibility()!=View.VISIBLE) return;
+        int length=getDuration();
+        timeline.setEnabled(canSeekForward());
+        if(!scrubbing){
+            int position=getCurrentPosition();
+            elapsed.setText(timestamp(position));
+            timeline.setProgress(length>0?(int)Math.min(TIMELINE_STEPS,(long)position*TIMELINE_STEPS/length):0);
+        }
+        duration.setText(length>0?timestamp(length):"—");
+        timeline.setSecondaryProgress(Math.max(0,Math.min(100,getBufferPercentage()))*TIMELINE_STEPS/100);
+        playButton.setText(isPlaying()?"Pause":"Play");
+    }
+
+    private void positionCaptions(){
+        if(subtitles==null)return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)subtitles.getLayoutParams();
+        int margin=dp(pip?8:24);
+        if(!pip && controls!=null && controls.getVisibility()==View.VISIBLE) margin+=controls.getHeight();
+        if(lp.bottomMargin!=margin){lp.bottomMargin=margin;subtitles.setLayoutParams(lp);}
+    }
+
+    private final Runnable clearFeedback=()->{if(feedback!=null)feedback.setVisibility(View.GONE);};
+    private void showFeedback(String message){
+        if(pip || isFinishing())return;
+        feedback.setText(message);
+        feedback.setVisibility(View.VISIBLE);
+        root.removeCallbacks(clearFeedback);
+        root.postDelayed(clearFeedback,900);
+    }
+
+    private void showGestureHelp(){
+        hide.run();
+        tracksDialog=new android.app.AlertDialog.Builder(this).setTitle("Video gestures")
+            .setMessage("Tap or drag the timeline to jump. Double-tap left or right for 10 seconds back or forward. Hold either side to keep seeking. Swipe up or down on the left for brightness, and on the right for media volume. Pinch to zoom.")
+            .setNeutralButton("Reset brightness",(d,i)->{setBrightness(-1f);reveal();})
+            .setPositiveButton("OK",(d,i)->reveal()).show();
+    }
+
+    private void setBrightness(float value){
+        WindowManager.LayoutParams lp=getWindow().getAttributes();
+        lp.screenBrightness=value;
+        getWindow().setAttributes(lp);
+    }
+    private float readBrightness(){
+        float value=getWindow().getAttributes().screenBrightness;
+        if(value>=0)return value;
+        try {
+            return android.provider.Settings.System.getInt(getContentResolver(),
+                android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f;
+        }catch(RuntimeException ignored){return .5f;}
+    }
+
+    private int holdDirection;
+    private final Runnable repeatSeek=new Runnable(){
+        @Override public void run(){
+            if(holdDirection==0 || pip || !hasWindowFocus() || !canSeekForward()) return;
+            long current=getCurrentPosition();
+            long target=boundedSeek(getDuration(),current+holdDirection*HOLD_MS);
+            if(current!=target)seekTo(target);
+            showFeedback((holdDirection<0?"Rewind  ":"Forward  ")+timestamp(getCurrentPosition())+"  /  "+timestamp(getDuration()));
+            root.postDelayed(this,500);
+        }
+    };
+    private void stopHold(){
+        holdDirection=0;
+        if(root!=null)root.removeCallbacks(repeatSeek);
+    }
+
+    private void wireGestures(){
+        final ScaleGestureDetector pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            @Override public boolean onScale(ScaleGestureDetector d){
+                if(!pip && VideoSize.validStep(d.getScaleFactor())){
+                    scale=VideoSize.limit(scale*d.getScaleFactor());
+                    size();
+                    showFeedback("Zoom  "+Math.round(scale*100)+"%");
+                }
+                return true;
+            }
+        });
+        pinch.setQuickScaleEnabled(false);
+        final int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+        final GestureDetector gestures=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
+            private boolean adjusted, vertical, left;
+            private float brightness;
+            private int initialVolume;
+            @Override public boolean onDown(MotionEvent e){
+                adjusted=false; vertical=false; left=e.getX()<root.getWidth()/2f;
+                return true;
+            }
+            @Override public boolean onSingleTapConfirmed(MotionEvent e){
+                if(pip || !hasWindowFocus())return false;
+                if(controls.getVisibility()==View.VISIBLE)hide.run();else reveal();
+                return true;
+            }
+            private boolean doubleLeft;
+            @Override public boolean onDoubleTap(MotionEvent first){
+                doubleLeft=first.getX()<root.getWidth()/2f;
+                return true;
+            }
+            @Override public boolean onDoubleTapEvent(MotionEvent e){
+                if(!pip && e.getActionMasked()==MotionEvent.ACTION_DOWN && doubleLeft==(e.getX()<root.getWidth()/2f)){
+                    if(seekRelative(doubleLeft?-SKIP_MS:SKIP_MS))
+                        showFeedback((doubleLeft?"−10 s  ":"+10 s  ")+timestamp(getCurrentPosition()));
+                }
+                return true;
+            }
+            @Override public void onLongPress(MotionEvent e){
+                if(!pip && !adjusted && canSeekForward()){
+                    holdDirection=left?-1:1;
+                    repeatSeek.run();
+                }
+            }
+            @Override public boolean onScroll(MotionEvent from,MotionEvent to,float dx,float dy){
+                if(pip || from==null || holdDirection!=0)return false;
+                float totalY=from.getY()-to.getY();
+                if(!adjusted){
+                    float totalX=Math.abs(from.getX()-to.getX());
+                    if(Math.max(Math.abs(totalY),totalX)<slop)return true;
+                    adjusted=true;
+                    vertical=Math.abs(totalY)>totalX;
+                    if(!vertical)return true;
+                    brightness=readBrightness();
+                    initialVolume=audio==null?0:audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                }
+                if(!vertical)return true;
+                float shift=totalY/Math.max(dp(120),root.getHeight()*.70f);
+                if(left){
+                    float changed=Math.max(.03f,Math.min(1f,brightness+shift));
+                    setBrightness(changed);
+                    showFeedback("Brightness  "+Math.round(changed*100)+"%");
+                }else if(audio!=null){
+                    int max=audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    if(max<=0 || audio.isVolumeFixed())return true;
+                    int min=Build.VERSION.SDK_INT>=28?audio.getStreamMinVolume(AudioManager.STREAM_MUSIC):0;
+                    int level=Math.max(min,Math.min(max,initialVolume+Math.round(shift*(max-min))));
+                    try {
+                        if(level!=audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC,level,0);
+                        showFeedback("Media volume  "+Math.round(100f*audio.getStreamVolume(AudioManager.STREAM_MUSIC)/max)+"%");
+                    }catch(SecurityException unavailable){showFeedback("Use the phone’s volume buttons");}
+                }
+                return true;
+            }
+        });
+        root.setOnTouchListener(new View.OnTouchListener(){
+            private boolean multi;
+            @Override public boolean onTouch(View view,MotionEvent e){
+                int action=e.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN){multi=false;stopHold();}
+                if(pip)return false;
+                if(action==MotionEvent.ACTION_POINTER_DOWN && !multi){
+                    multi=true;stopHold();
+                    MotionEvent cancel=MotionEvent.obtain(e);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    gestures.onTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                pinch.onTouchEvent(e);
+                if(!multi)gestures.onTouchEvent(e);
+                if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)stopHold();
+                return true;
+            }
+        });
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus)stopHold();
     }
 
     private void size(){
@@ -369,12 +656,33 @@ public final class NativePlayback extends Activity implements MediaController.Me
         if(fit!=null) fit.setText(scale==1?PICTURES[pictureMode]:Math.round(scale*100)+"%");
     }
 
+    private final Runnable tick=new Runnable(){
+        @Override public void run(){
+            if(controls==null || controls.getVisibility()!=View.VISIBLE || pip)return;
+            refreshTimeline();
+            root.postDelayed(this,250);
+        }
+    };
+    private final Runnable hide=()->{
+        if(root==null)return;
+        root.removeCallbacks(tick);
+        root.removeCallbacks(clearFeedback);
+        clearFeedback.run();
+        if(header!=null)header.setVisibility(View.GONE);
+        if(controls!=null)controls.setVisibility(View.GONE);
+        positionCaptions();
+    };
+
     private void reveal(){
-        if(pip || isFinishing() || isDestroyed() || player==null || !root.isAttachedToWindow()) return;
-        tools.setVisibility(View.VISIBLE);
+        if(pip || isFinishing() || isDestroyed() || player==null || !root.isAttachedToWindow())return;
+        header.setVisibility(View.VISIBLE);
+        controls.setVisibility(View.VISIBLE);
+        positionCaptions();
         root.removeCallbacks(hide);
-        root.postDelayed(hide,6500);
-        controls.show(3500);
+        root.removeCallbacks(tick);
+        tick.run();
+        android.view.accessibility.AccessibilityManager a=(android.view.accessibility.AccessibilityManager)getSystemService(ACCESSIBILITY_SERVICE);
+        if(!scrubbing && isPlaying() && (a==null || !a.isTouchExplorationEnabled()))root.postDelayed(hide,5500);
     }
 
     @Override public void onPictureInPictureModeChanged(boolean value,Configuration c){
@@ -382,7 +690,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
         pip=value;
         if(pip && tracksDialog!=null) tracksDialog.dismiss();
         applyCaptionStyle();
-        if(pip) {controls.hide();hide.run();} else reveal();
+        if(pip) {stopHold();hide.run();} else reveal();
         if(root!=null)size();
     }
     @Override protected void onSaveInstanceState(Bundle b){
@@ -412,7 +720,7 @@ public final class NativePlayback extends Activity implements MediaController.Me
     }
     private void enterVideoPip(){
         if(Build.VERSION.SDK_INT<26 || !floatingVideoEnabled() || pip || openingCast || !hasVideo || failed || isFinishing() || isDestroyed()) return;
-        try { controls.hide(); if(enterPictureInPictureMode(videoParams())) return; }
+        try { hide.run(); if(enterPictureInPictureMode(videoParams())) return; }
         catch(RuntimeException ignored){}
         reveal();
     }
@@ -430,13 +738,15 @@ public final class NativePlayback extends Activity implements MediaController.Me
     }
     @Override protected void onStop(){
         if(session!=null) session.setActive(false);
-        if(controls!=null) controls.hide();
+        stopHold();
+        hide.run();
         pause();
         super.onStop();
     }
     @Override protected void onDestroy(){
         if(root!=null) { root.removeCallbacks(hide); root.removeCallbacks(startupTimeout); }
-        if(controls!=null) controls.hide();
+        stopHold();
+        hide.run();
         if(tracksDialog!=null) tracksDialog.dismiss();
         if(session!=null){session.release();session=null;}
         if(player!=null){player.release();player=null;}
@@ -448,9 +758,17 @@ public final class NativePlayback extends Activity implements MediaController.Me
     public int getDuration(){return player==null || player.getDuration()<=0 ? 0:(int)Math.min(Integer.MAX_VALUE,player.getDuration());}
     public int getCurrentPosition(){return player==null?0:(int)Math.min(Integer.MAX_VALUE,player.getCurrentPosition());}
     public int getBufferPercentage(){return player==null?0:player.getBufferedPercentage();}
-    public void seekTo(int ms){if(canSeekForward()) player.seekTo(Math.max(0,ms));}
+    static long boundedSeek(long duration,long target){
+        return Math.max(0,Math.min(duration,target));
+    }
+    public void seekTo(long ms){if(canSeekForward())player.seekTo(boundedSeek(getDuration(),ms));}
+    private boolean seekRelative(long offsetMs){
+        if(!canSeekForward())return false;
+        seekTo((long)getCurrentPosition()+offsetMs);
+        return true;
+    }
     public boolean canPause(){return true;}
     public boolean canSeekBackward(){return canSeekForward();}
-    public boolean canSeekForward(){return player!=null && player.isCurrentWindowSeekable();}
+    public boolean canSeekForward(){return player!=null && getDuration()>0 && player.isCurrentWindowSeekable();}
     public int getAudioSessionId(){return 0;}
 }
