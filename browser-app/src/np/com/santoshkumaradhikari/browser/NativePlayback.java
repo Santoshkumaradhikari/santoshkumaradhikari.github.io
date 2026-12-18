@@ -317,7 +317,7 @@ public final class NativePlayback extends Activity {
     private void failure(){
         if(failed || isFinishing()) return;
         failed=true;
-        Toast.makeText(this,getIntent().hasExtra("downloadId")?"Cannot play this file. Try Open with in Downloads.":"Native playback unavailable. Continue in the web player.",Toast.LENGTH_LONG).show();
+        Toast.makeText(this,getIntent().hasExtra("downloadId")?"Cannot play this file. Try Open with in Downloads.":"Cannot play this source natively. Try the site’s web player or official app.",Toast.LENGTH_LONG).show();
         finish();
     }
 

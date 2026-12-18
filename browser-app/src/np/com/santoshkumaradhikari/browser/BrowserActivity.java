@@ -66,7 +66,7 @@ import java.util.Map;
 public class BrowserActivity extends Activity {
     private final DownloadBanner downloadBanner = new DownloadBanner(this,
             () -> this.cur != null && !this.cur.priv);
-    public static final String VERSION = "1.9.0-beta.33";
+    public static final String VERSION = "1.9.0-beta.35";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -102,6 +102,7 @@ public class BrowserActivity extends Activity {
     boolean lowRam = false;
     boolean safeStart = false;
     boolean visibleNow = false;      // between onStart and onStop (Android lets us start the media service then)
+    Tab pageFullscreenTab;
     Tab fullTab;                     // tab whose video is full screen
     String videoFit = "fit";         // video size: fit, crop, stretch, zoom (125%), zoom2 (150%)
     android.widget.TextView fitBtn;  // "Fit / Crop / ..." button over a full-screen video
@@ -426,7 +427,10 @@ public class BrowserActivity extends Activity {
         if (cur != null && tabs.contains(cur) && on("yt_skip",true)) youtubeTools(cur);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && mediaTab != null && pipWanted()) preparePip();
-        if (focused && !inPip) { pipPlayback.clear(); updatePip(); }
+        if (focused && !inPip) {
+            if (pageFullscreenTab == cur && pageFullscreenTab != null && customView == null) applyImmersiveBars(true);
+            pipPlayback.clear(); updatePip();
+        }
     }
 
     @Override
@@ -566,6 +570,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (customView != null) { exitFullscreen(); return; }
+        if (pageFullscreenTab != null) { exitPageFullscreen(); return; }
         if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
         if (cur == null) { moveTaskToBack(true); return; }
         if (!cur.home && cur.web.canGoBack()) { cur.web.goBack(); return; }
@@ -751,6 +756,7 @@ public class BrowserActivity extends Activity {
 
     void select(Tab t) {
         Tab prev = cur;
+        if (prev != t && pageFullscreenTab != null) exitPageFullscreen();
         if (prev != t && fullTab != null && fullTab != t) exitFullscreen();
         try {
             // Background play inside the browser: the tab you leave keeps playing
@@ -819,6 +825,7 @@ public class BrowserActivity extends Activity {
     }
 
     void goHome(Tab t) {
+        if (pageFullscreenTab == t) exitPageFullscreen();
         t.home = true;
         if (t.fileAccess) {
             t.web.getSettings().setAllowFileAccess(false);
@@ -1602,7 +1609,7 @@ public class BrowserActivity extends Activity {
         bar.setBackgroundColor(bg);
         getWindow().setStatusBarColor(bg);
         boolean night = (getResources().getConfiguration().uiMode & 0x30) == 0x20;
-        if (Build.VERSION.SDK_INT >= 23 && customView == null)
+        if (Build.VERSION.SDK_INT >= 23 && customView == null && pageFullscreenTab == null && !inPip)
             getWindow().getDecorView().setSystemUiVisibility(!cur.priv && !night ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
         url.setHint(cur.priv ? "Private tab · search or address" : "Search or type an address");
         url.setTextColor(color(cur.priv ? "ink_private" : "ink"));
@@ -1762,7 +1769,7 @@ public class BrowserActivity extends Activity {
             pageZoom(v,h,false);
             t.url = u;
             t.mainError = false;
-            if (t == cur && !inPip) { updateBar(); progress.setVisibility(View.VISIBLE); }
+            if (t == cur && !inPip) { updateBar(); if (pageFullscreenTab == null) progress.setVisibility(View.VISIBLE); }
         }
 
         @Override
@@ -1926,6 +1933,7 @@ public class BrowserActivity extends Activity {
         @Override
         public void onShowCustomView(View view, CustomViewCallback cb) {
             if (customView != null || t != cur || t.home) { cb.onCustomViewHidden(); return; }
+            exitPageFullscreen();
             fullscreenGeneration++;
             previousAccessibility = main.getImportantForAccessibility();
             previousOrientation = getRequestedOrientation();
@@ -1967,13 +1975,47 @@ public class BrowserActivity extends Activity {
             }
             updateDlFab();
 
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            applyImmersiveBars(true);
             updatePip();
         }
 
         @Override
         public void onHideCustomView() { if (fullTab == t) exitFullscreen(); }
+    }
+
+    private void applyImmersiveBars(boolean enabled) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int bars = android.view.WindowInsets.Type.systemBars();
+                if (enabled) {
+                    controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(bars);
+                } else controller.show(bars);
+                return;
+            }
+        }
+        getWindow().getDecorView().setSystemUiVisibility(enabled ? View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+    }
+
+    private void enterPageFullscreen() {
+        if (cur == null || cur.home || inPip || customView != null) return;
+        hidePanel();
+        pageFullscreenTab = cur;
+        bar.setVisibility(View.GONE);
+        progress.setVisibility(View.GONE);
+        applyImmersiveBars(true);
+        toast("Page full screen · Press Back to exit");
+    }
+
+    private void exitPageFullscreen() {
+        if (pageFullscreenTab == null) return;
+        pageFullscreenTab = null;
+        if (inPip || customView != null) return;
+        bar.setVisibility(View.VISIBLE);
+        applyImmersiveBars(false);
+        updateBar();
     }
 
     void exitFullscreen() {
@@ -1998,7 +2040,7 @@ public class BrowserActivity extends Activity {
         fullTab = null;
         full.setVisibility(View.GONE);
         main.setImportantForAccessibility(previousAccessibility);
-        getWindow().getDecorView().setSystemUiVisibility(0);
+        applyImmersiveBars(false);
         customView = null;
         WebChromeClient.CustomViewCallback ending = customCb;
         customCb = null;
@@ -2586,6 +2628,7 @@ public class BrowserActivity extends Activity {
         cancelRecovery();
         content.removeCallbacks(pipLayout);
         if (pip) {
+            pageFullscreenTab = null;
             closeGeneration++;
             pipTab = customView != null ? fullTab : cur;
             if (pipTab == mediaTab && mediaVideo) allowPipMediaPlayback(pipTab);
@@ -2610,6 +2653,7 @@ public class BrowserActivity extends Activity {
                 if (!mediaPlaying) recoverPipPlayback(pipTab);
             }
         } else {
+            if (customView == null) applyImmersiveBars(false);
             leftPipAt = System.currentTimeMillis();
             restorePipMediaPlayback(pipMediaGestureTab);
             if (customView != null) showFitButton();
@@ -3263,7 +3307,7 @@ public class BrowserActivity extends Activity {
         if (detected) address.setText(source);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle("Native video player")
-            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V, DASH (.mpd) or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback checks stream requests against Shields for the direct link host. Some streams require ads.")
+            .setMessage("Use a trusted direct HTTPS MP4, WebM, M4V, DASH (.mpd) or HLS (.m3u8) link. YouTube watch pages stay in the browser. Native playback checks stream requests against Shields for the direct link host. For service-managed, signed-in or protected streams, use the site’s player or its official app.")
             .setView(address)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Play",null).create();
@@ -3474,7 +3518,8 @@ public class BrowserActivity extends Activity {
         Tab t=cur;
         if(t==null || t.priv || t.home || nativeOpen || inPip || t.host==null) return;
         String doc=t.mediaId, address=t.web.getUrl();
-        if(doc==null || address==null || noDownloadSite(t.host)) return;
+        if(doc==null || address==null) return;
+        if(noDownloadSite(t.host)) { toast("Use this site’s web player or official app"); return; }
         hidePanel();
         t.web.evaluateJavascript("(function(){var x=window.__nbMedia,m=x&&x.best();"+
             "if(!m||m.ended||m.error||m.closest('.ad-showing,.ad-interrupting'))return '';"+
@@ -3533,6 +3578,7 @@ public class BrowserActivity extends Activity {
     }
 
     void doAction(String a) {
+        if ("pagefullscreen".equals(a)) { enterPageFullscreen(); return; }
         if ("sponsorcategories".equals(a)) {
             if (cur == null || cur.priv || inPip) { toast("Open a regular tab to configure SponsorBlock"); return; }
             SponsorSegments.settings(this, prefs(), () -> {

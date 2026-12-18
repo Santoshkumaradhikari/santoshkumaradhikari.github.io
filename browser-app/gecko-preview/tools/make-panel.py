@@ -59,7 +59,8 @@ REPLACE = [
     # Site permissions (0.3.7): reset what sites were allowed or blocked
     ('<button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>',
      '<button data-act="siteperms" id="mSitePerms">Site permissions</button>\n'
-     '    <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>'),
+     '    <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>\n'
+     '    <button data-act="playbackhelp">Video not playing?</button>'),
     # ...and its state each time the menu opens (settings switches are otherwise painted only on the Settings page)
     ('  else if (m === "menu") paintMenu();',
      '  else if (m === "menu") { paintMenu(); const pp = document.querySelector("#mPopups input"); if (pp) pp.checked = !!(S.set || {}).block_popups; }'),

@@ -31,6 +31,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -90,7 +91,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class GeckoBrowserActivity extends Activity {
     private final DownloadBanner downloadBanner = new DownloadBanner(this,
-            () -> this.cur != null && !this.cur.priv);
+            this::canShowDownloadBanner);
+    private boolean canShowDownloadBanner() { return cur != null && !cur.priv && !fullscreen && immersivePage == null; }
     static final String VERSION = BuildConfig.VERSION_NAME;
     static volatile GeckoBrowserActivity inst;   // for the media notification's buttons (MediaService)
     private static final String PANEL = "file:///android_asset/ui/panel.html";
@@ -198,7 +200,9 @@ public final class GeckoBrowserActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private String ctxLink, ctxImage;
-    private boolean inPip, fullscreen;
+    private boolean inPip, fullscreen, immersiveApplied;
+    private Tab immersivePage;
+    private TextView exitPageFullscreen;
     private int priorSystemUi;
     private GeckoSession.PermissionDelegate.Callback androidPermissionCallback;
     private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> fileResult;
@@ -386,7 +390,7 @@ public final class GeckoBrowserActivity extends Activity {
         super.onWindowFocusChanged(focused);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && pipWanted()) preparePip();
-        if (focused && !inPip) updatePip();
+        if (focused && !inPip) { updateImmersiveUi(); updatePip(); }
     }
 
     @Override protected void onDestroy() {
@@ -415,7 +419,8 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (fullscreen && cur != null) { cur.session.exitFullScreen(); return; }
+        if (fullscreen && cur != null) { endVideoFullscreen(cur); return; }
+        if (immersivePage != null) { clearPageFullscreen(); return; }
         if (cur != null && cur.offlineFile != null && !cur.canBack) { goHome(cur); return; }
         if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
         if (url.hasFocus()) { hideKeyboard(); return; }
@@ -446,7 +451,10 @@ public final class GeckoBrowserActivity extends Activity {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
             if (fullscreen || inPip) v.setPadding(0, 0, 0, 0);
-            else v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            else if (immersivePage != null) {
+                android.graphics.Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
+                v.setPadding(cutout.left, cutout.top, cutout.right, Math.max(cutout.bottom, ime.bottom));
+            } else v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
             return WindowInsets.CONSUMED;
         });
         bar = findViewById(R.id.bar);
@@ -509,7 +517,7 @@ public final class GeckoBrowserActivity extends Activity {
         bar.setBackgroundColor(bg);
         getWindow().setStatusBarColor(bg);
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        if (!fullscreen)
+        if (!fullscreen && immersivePage == null && !inPip)
             getWindow().getDecorView().setSystemUiVisibility(!cur.priv && !night ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
         url.setHint(cur.priv ? "Private tab · search or address" : "Search or type an address");
         url.setTextColor(getColor(cur.priv ? R.color.ink_private : R.color.ink));
@@ -665,6 +673,10 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void select(Tab t) {
         if (t == null) return;
+        if (cur != t) {
+            if (fullscreen && cur != null) endVideoFullscreen(cur);
+            clearPageFullscreen();
+        }
         // Sleeping tabs (release setting): other tabs stop running, except one that is playing.
         if (cur != null && cur != t && (on("sleep_tabs", true) && !(cur == mediaTab && mediaPlaying))) cur.session.setActive(false);
         if (cur != null && cur != t) cur.session.setFocused(false);
@@ -699,6 +711,7 @@ public final class GeckoBrowserActivity extends Activity {
     private void closeTab(Tab t) {
         int i = tabs.indexOf(t);
         if (i < 0) return;
+        if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
         if (!t.priv && !t.home && on("recent_tabs", on("save_history", true))) {
             closed.add(0, new String[]{t.url, t.title});
             while (closed.size() > 10) closed.remove(closed.size() - 1);
@@ -733,6 +746,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void goHome(Tab t) {
+        if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
         if (t == mediaTab) mediaGone(t);
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = true; t.title = "New tab"; t.url = ""; t.host = null;
@@ -832,6 +846,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override public void onPageStart(GeckoSession s, String u) {
                 if (savedCopy(u) && t.offlineFile != null) return;
+                if (t == cur && fullscreen) endVideoFullscreen(t);
                 t.resetReport();
                 t.found.clear();
                 if (t == cur) updateDlFab();
@@ -841,12 +856,12 @@ public final class GeckoBrowserActivity extends Activity {
                 t.errorPage = false;
                 t.loading = u;
                 if (t == mediaTab) mediaGone(t);
-                if (t == cur) { progress.setVisibility(View.VISIBLE); progress.setProgress(5); updateBar(); }
+                if (t == cur) { progress.setVisibility(immersivePage == null && !inPip ? View.VISIBLE : View.GONE); progress.setProgress(5); updateBar(); }
             }
             @Override public void onProgressChange(GeckoSession s, int value) {
                 if (t != cur) return;
                 progress.setProgress(value);
-                progress.setVisibility(value >= 100 ? View.GONE : View.VISIBLE);
+                progress.setVisibility(value >= 100 || fullscreen || immersivePage != null || inPip ? View.GONE : View.VISIBLE);
             }
             @Override public void onPageStop(GeckoSession s, boolean success) {
                 if (t == cur) progress.setVisibility(View.GONE);
@@ -1528,6 +1543,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void burn() {
         if (fullscreen) setFullscreen(false);
+        clearPageFullscreen();
         if (mediaTab != null) mediaGone(mediaTab);
         stage.removeAllViews();                     // only the pages: the panel, download button and video tools stay
         for (Tab t : tabs) closeSession(t);
@@ -2018,8 +2034,8 @@ public final class GeckoBrowserActivity extends Activity {
             pipPlayback.clear();
             Tab t = pipTab;
             pipTab = null;
-            if (!fullscreen) { bar.setVisibility(View.VISIBLE); updateBar(); }
-            else showFitButton();
+            if (fullscreen) showFitButton();
+            updateBar();
             if (t != null && tabs.contains(t)) {
                 page(t, "pip", null, false);
                 page(t, "background", null, on("bg_play", true));
@@ -2030,29 +2046,83 @@ public final class GeckoBrowserActivity extends Activity {
                 try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); } catch (Throwable ignored) { }
             updateDlFab();
         }
+        updateImmersiveUi();
         for (Tab x : tabs) youtubeTools(x);
         updatePip();
+    }
+
+    private void endVideoFullscreen(Tab tab) {
+        if (!fullscreen || fullTab != tab) return;
+        try { if (tab.session.isOpen()) tab.session.exitFullScreen(); } catch (RuntimeException ignored) { }
+        setFullscreen(false);
+    }
+
+    private void clearPageFullscreen() {
+        if (immersivePage == null) return;
+        immersivePage = null;
+        if (exitPageFullscreen != null) { stage.removeView(exitPageFullscreen); exitPageFullscreen = null; }
+        updateImmersiveUi();
+    }
+
+    private void enterPageFullscreen(Tab tab) {
+        if (tab == null || tab != cur || tab.home || inPip || fullscreen) return;
+        hidePanel();
+        hideKeyboard();
+        if (immersivePage != null) { clearPageFullscreen(); return; }
+        immersivePage = tab;
+        String site = tab.host == null ? "Page" : Shields.site(tab.host);
+        exitPageFullscreen = pill("↙ Exit full screen  ·  " + site, "Exit page full screen", v -> clearPageFullscreen());
+        exitPageFullscreen.setMaxLines(1);
+        exitPageFullscreen.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        exitPageFullscreen.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.72f));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        int margin = Math.round(8 * getResources().getDisplayMetrics().density);
+        lp.setMargins(margin, margin, margin, margin);
+        stage.addView(exitPageFullscreen, lp);
+        updateImmersiveUi();
+    }
+
+    private void updateImmersiveUi() {
+        if (bar == null || main == null) return;
+        final boolean hide = (fullscreen || immersivePage != null) && !inPip;
+        final View decor = getWindow().getDecorView();
+        final View root = (View) main.getParent();
+        if (hide && !immersiveApplied) priorSystemUi = decor.getSystemUiVisibility();
+        if (Build.VERSION.SDK_INT >= 30 && decor.getWindowInsetsController() != null) {
+            WindowInsetsController controller = decor.getWindowInsetsController();
+            if (hide) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            } else if (immersiveApplied) {
+                controller.show(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+            }
+        } else if (hide) {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        } else if (immersiveApplied) decor.setSystemUiVisibility(priorSystemUi);
+        immersiveApplied = hide;
+        updateDlFab();
+        downloadBanner.refresh();
+        bar.setVisibility(hide || inPip ? View.GONE : View.VISIBLE);
+        if (hide || inPip) progress.setVisibility(View.GONE);
+        if (exitPageFullscreen != null) exitPageFullscreen.setVisibility(fullscreen || inPip ? View.GONE : View.VISIBLE);
+        root.requestApplyInsets();
     }
 
     private void setFullscreen(boolean active) {
         if (fullscreen == active) return;
         fullscreen = active;
-        View decor = getWindow().getDecorView();
         if (active) {
             hidePanel();
             fullTab = cur;
             siteFullscreen = on("site_fullscreen", false);
             previousOrientation = getRequestedOrientation();
-            if (!siteFullscreen) { addFullscreenTools(); applyFitSoon(cur); }
-            // A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright
-            if (!inPip && on("auto_rotate", true) && cur == mediaTab && mediaW > mediaH && mediaH > 0)
+            if (!siteFullscreen && cur == mediaTab && mediaVideo) addFullscreenTools();
+            // Site fullscreen owns the video size until the user explicitly chooses a browser resize control.
+            if (!inPip && on("auto_rotate", true) && cur == mediaTab && mediaVideo && mediaW > mediaH && mediaH > 0)
                 try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); } catch (Throwable ignored) { }
-            updateDlFab();
-            priorSystemUi = decor.getSystemUiVisibility();
-            bar.setVisibility(View.GONE); progress.setVisibility(View.GONE);
-            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         } else {
             removeFullscreenTools();
             if (!inPip) try { setRequestedOrientation(previousOrientation); } catch (Throwable ignored) { }
@@ -2061,12 +2131,11 @@ public final class GeckoBrowserActivity extends Activity {
             if (fullTab != null) resetSize(fullTab);
             fullTab = null;
             siteFullscreen = false;
-            decor.setSystemUiVisibility(priorSystemUi);
-            bar.setVisibility(View.VISIBLE);
             updateBar();
             updatePip();
-            updateDlFab();
         }
+        updateImmersiveUi();
+        updateDlFab();
     }
 
     // ================= menu actions =================
@@ -2150,6 +2219,8 @@ public final class GeckoBrowserActivity extends Activity {
             case "privatedns":
                 try { startActivity(new Intent("android.settings.WIRELESS_SETTINGS")); } catch (Exception e) { toast("Open Settings → Network & internet → Private DNS"); }
                 break;
+            case "pagefullscreen": enterPageFullscreen(t); break;
+            case "playbackhelp": showPlaybackHelp(t); break;
             case "otherbrowser": playbackOptions(false, null); break;
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
@@ -2872,7 +2943,7 @@ public final class GeckoBrowserActivity extends Activity {
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
         if (!has) { if (t == mediaTab) mediaGone(t); return; }
         if ((t != cur || (!visibleNow && !inPip && !pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime()))) && playing && !on("bg_play", true)) { page(t, "pause", null); return; }
-        if (t != cur && t != mediaTab && !playing) return;
+        if (t != cur && t != mediaTab) return; // autoplay in another tab cannot take over the foreground player
         if (mediaTab != null && mediaTab != t) {
             if (!playing) return;                               // another tab's paused video does not take over
             page(mediaTab, "pause", null);                      // one thing plays at a time
@@ -2883,6 +2954,7 @@ public final class GeckoBrowserActivity extends Activity {
         mediaTab = t;
         mediaPlaying = playing;
         mediaVideo = video;
+        if (fullTab == t && t == cur && fullTools() && toolsOverlay == null) addFullscreenTools();
         t.playing = playing;
         adMasked = video && p.length > 9 && "1".equals(p[9]) && t.host != null && videoToolsHost(t.host);
         if (playing && video && t == cur && !t.priv && on("yt_sponsors", false)) youtubeTools(t);
@@ -3096,7 +3168,7 @@ public final class GeckoBrowserActivity extends Activity {
     /** Round download button over the page (bottom right), like the release. */
     private void updateDlFab() {
         try {
-            boolean show = cur != null && !cur.home && canSaveVideo(cur) && !fullscreen && !inPip;
+            boolean show = cur != null && !cur.home && canSaveVideo(cur) && !fullscreen && immersivePage == null && !inPip;
             if (show && dlFab == null) {
                 float d = getResources().getDisplayMetrics().density;
                 dlFab = new TextView(this);
@@ -3454,7 +3526,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     void hideGestureTip() { if (gestureTip != null) gestureTip.postDelayed(() -> { if (gestureTip != null) gestureTip.setVisibility(View.GONE); }, 600); }
 
-    boolean fullTools() { return fullscreen && !siteFullscreen && !inPip; }
+    boolean fullTools() { return fullscreen && !siteFullscreen && !inPip && fullTab == mediaTab && mediaVideo; }
 
     /**
      * Holds the pages. In full screen (release behaviour): a touch shows the buttons, a slow up/down swipe on the
@@ -3820,6 +3892,31 @@ public final class GeckoBrowserActivity extends Activity {
         });
     }
 
+    private void showPlaybackHelp(Tab t) {
+        if (t == null || t.home || inPip || nativeOpen) return;
+        final String address = t.url, doc = t.doc;
+        hidePanel();
+        if (t.priv) {
+            new AlertDialog.Builder(this).setTitle("Video playback")
+                    .setMessage("Tap Play on the original site. Private tabs keep playback in this browser.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Reload page", (d,w) -> { if (cur == t && address.equals(t.url)) t.session.reload(); }).show();
+            return;
+        }
+        final boolean direct = MediaPolicy.directStream(address) && !noDownloadSite(t.host);
+        final boolean youtube = SponsorSegments.video(address) != null;
+        final String fallback = direct ? "Play this direct link" : youtube ? "YouTube playback options" : "Open in another browser";
+        new AlertDialog.Builder(this).setTitle("Video not playing?")
+                .setMessage("Try the original site player first. Some sites require a particular browser, codec or protected playback. A page or embedded player is not a direct video file.")
+                .setNeutralButton("Cancel", null)
+                .setNegativeButton("Reload page", (d,w) -> { if (samePage(t,doc,address)) t.session.reload(); })
+                .setPositiveButton(fallback, (d,w) -> {
+                    if (!samePage(t,doc,address)) return;
+                    if (direct) startNative(address,0);
+                    else playbackOptions(youtube,null);
+                }).show();
+    }
+
     private void playbackOptions(boolean watch, String reason) {
         Tab t = cur;
         if (t == null || t.priv || t.home || inPip || nativeOpen) return;
@@ -3841,12 +3938,13 @@ public final class GeckoBrowserActivity extends Activity {
                 if (info.startsWith("none,")) status = "No active video detected";
                 if (info.startsWith("ad,")) status = "Ad break";
             }
-            final String[] options = {"YouTube in-app player", "Continue in YouTube app", "Open in another browser",
-                    "Try ExoPlayer (direct streams only)", "Stay on this page"};
+            final String[] options = {"Reload original YouTube player", "Continue in YouTube app", "Open in another browser",
+                    "Try YouTube embedded player", "Experimental direct video handoff", "Stay on this page"};
             new AlertDialog.Builder(this).setTitle(reason == null ? status : reason)
                     .setItems(options, (dialog, index) -> {
                         if (!samePage(t, doc, address)) return;
-                        if (index == 0) {
+                        if (index == 0) t.session.reload();
+                        else if (index == 3) {
                             if (!on("js", true) || t.scriptsOff) { toast("Enable JavaScript to use this player"); return; }
                             new AlertDialog.Builder(this).setTitle("Open YouTube’s embedded player?")
                                     .setMessage("Loads the video ID and starting time from YouTube in a separate WebView. Browser filters and extensions do not run there. YouTube may show ads. Back returns to this page.")
@@ -3855,7 +3953,7 @@ public final class GeckoBrowserActivity extends Activity {
                                     }).show();
                         } else if (index == 1) launchReader(t, target, "com.google.android.youtube", false);
                         else if (index == 2) otherBrowser(t, doc, address, target);
-                        else if (index == 3) tryYoutubeNative();
+                        else if (index == 4) tryYoutubeNative();
                     }).show();
         });
     }
