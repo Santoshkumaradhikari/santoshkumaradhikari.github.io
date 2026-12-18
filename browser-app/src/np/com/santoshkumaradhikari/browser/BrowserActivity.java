@@ -64,6 +64,8 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
+    private final DownloadBanner downloadBanner = new DownloadBanner(this,
+            () -> this.cur != null && !this.cur.priv);
     public static final String VERSION = "1.9.0-beta.33";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -431,6 +433,7 @@ public class BrowserActivity extends Activity {
     protected void onPause() {
         if (pipWanted()) preparePip();
         leavingAt = android.os.SystemClock.elapsedRealtime();
+        downloadBanner.pause();
         super.onPause();
         bgOnLeave();                         // still on screen: Android allows starting the media service now
         saveSession();
@@ -448,6 +451,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        downloadBanner.resume();
         if (openingCast) { openingCast = false; updatePip(); }
         refreshDate.run();
         if (!inPip && !pipPlayback.entering(mediaTab, android.os.SystemClock.elapsedRealtime())) {
@@ -531,6 +535,7 @@ public class BrowserActivity extends Activity {
         segmentWorker.shutdownNow();
         io.shutdown();
         if (tts != null) tts.shutdown();
+        downloadBanner.destroy();
         super.onDestroy();
     }
 
@@ -756,6 +761,7 @@ public class BrowserActivity extends Activity {
         if (prev != t && prev != null && prev == mediaTab && mediaPlaying && !on("bg_play", true))
             mediaCmd("pause");
         cur = t;
+        downloadBanner.refresh();
         scheduleCheckpoint();
         secureWindow();
         if (Build.VERSION.SDK_INT >= 26) {
@@ -2573,6 +2579,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean pip) {
         super.onPictureInPictureModeChanged(pip);
+        downloadBanner.refresh();
         if (pip == inPip) { refreshPipLayout(); return; }
         inPip = pip;
         stopProbes();
@@ -2812,8 +2819,9 @@ public class BrowserActivity extends Activity {
             r.setTitle(name);
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-            toast("Downloading " + name);
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            long transfer = manager.enqueue(r);
+            downloadBanner.start(name, DownloadBanner.manager(manager, transfer));
         } catch (Exception e) {
             toast("Could not start the download");
         }
