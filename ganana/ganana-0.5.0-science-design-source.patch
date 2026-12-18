@@ -1,0 +1,1408 @@
+diff --git a/ganana-app/app/build.gradle b/ganana-app/app/build.gradle
+index 7da01eb..70f170e 100644
+--- a/ganana-app/app/build.gradle
++++ b/ganana-app/app/build.gradle
+@@ -1,5 +1,6 @@
+ plugins { id 'com.android.application' }
+ 
++def calculatorTest = providers.gradleProperty('gananaCalculatorTest').map { it.toBoolean() }.orElse(false).get()
+ def standalonePreview = providers.gradleProperty('gananaStandalonePreview').map { it.toBoolean() }.orElse(false).get()
+ 
+ android {
+@@ -10,10 +11,13 @@ android {
+         applicationId 'np.com.santoshkumaradhikari.ganana'
+         minSdk 26
+         targetSdk 35
+-        versionCode 6
+-        versionName '0.4.0'
+-        manifestPlaceholders = [gananaDisplayLabel: standalonePreview ? 'Ganana Preview' : '@string/app_name']
+-        if (standalonePreview) {
++        versionCode 9
++        versionName '0.5.0'
++        manifestPlaceholders = [gananaDisplayLabel: calculatorTest ? 'Ganana Science & Design Test' : (standalonePreview ? 'Ganana Preview' : '@string/app_name')]
++        if (calculatorTest) {
++            applicationIdSuffix '.sciencepreview'
++            versionNameSuffix '-science-test'
++        } else if (standalonePreview) {
+             applicationIdSuffix '.preview'
+             versionNameSuffix '-preview'
+         }
+@@ -33,7 +37,7 @@ android {
+     buildTypes {
+         release {
+             minifyEnabled false
+-            if (!standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
++            if (!calculatorTest && !standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
+         }
+     }
+     compileOptions {
+diff --git a/ganana-app/app/src/main/assets/ganana_guides_core.tsv b/ganana-app/app/src/main/assets/ganana_guides_core.tsv
+index b2853d0..d97977b 100644
+--- a/ganana-app/app/src/main/assets/ganana_guides_core.tsv
++++ b/ganana-app/app/src/main/assets/ganana_guides_core.tsv
+@@ -28,3 +28,4 @@ fguide	A festival guide describes how a festival is kept: who celebrates it, the
+ rashifal	Rashi is the zodiac sign; the moon's rashi on a day is the chandra rashi. Chandra bal tells whether the moon is in a favourable house counted from your own rashi. Saait (muhurta) are the good and bad periods of the day, such as Rahu kaal and Abhijit.	The moon's position at Kathmandu sunrise comes from the Surya Siddhanta model already used by the panchang; its rashi is the 30-degree sign it is in. Counting from your rashi as house 1, houses 1, 3, 6, 7, 10 and 11 are traditionally favourable. Rahu kaal, Yamaganda and Gulika are fixed eighths of the daytime by weekday; Abhijit is the 48 minutes around midday.	Example: if your rashi is Mesha and the moon is in Mithuna, the moon is in your 3rd house, which is counted as favourable. This is a calculation from classical rules, not a prediction; a rashi from the first syllable of a name may differ from the janma rashi in a birth chart.
+ facts	Basic facts about Nepal: area, population, provinces, national symbols, the highest peaks and the World Heritage Sites.	The figures come from the Constitution of Nepal, the National Statistics Office's 2021 census, the Survey Department and UNESCO; nothing is calculated.	Figures such as population change between censuses and peak heights can be re-measured; check the official source when you need a figure for a document.
+ ukhan	Ukhan are Nepali proverbs: short sayings that carry a lesson. The word list gives one Nepali word a day with its romanised form and meaning.	Each day Ganana picks one proverb and one word in turn from the bundled lists, so everyone sees the same one on the same day. Search looks in the Nepali text and the English meaning.	The English lines give the sense of each proverb rather than a word-for-word translation. Spellings follow common modern usage.
++scientific	A scientific calculator evaluates expressions with functions as well as ordinary arithmetic.	Parentheses group terms; powers are evaluated before multiplication and addition. The angle setting controls trigonometric input and inverse-trig output. Percent divides the preceding value by 100.	In DEG mode, sin(30) + sqrt(81) = 9.5. Open How to use it for worked examples and precision limits.
+diff --git a/ganana-app/app/src/main/assets/ganana_guides_health.tsv b/ganana-app/app/src/main/assets/ganana_guides_health.tsv
+index 1ab71c7..3673129 100644
+--- a/ganana-app/app/src/main/assets/ganana_guides_health.tsv
++++ b/ganana-app/app/src/main/assets/ganana_guides_health.tsv
+@@ -1,5 +1,5 @@
+ bmi	Body mass index (BMI) compares weight with height. It is a screening tool and does not directly measure body fat.	BMI = weight in kilograms ÷ (height in metres × height in metres). To convert centimetres to metres, divide by 100.	A person weighing 70 kg and measuring 1.75 m has a BMI of 70 ÷ 1.75² = 22.9. Adult reference categories do not apply to children or pregnancy. Some Asian populations may have raised metabolic risk below BMI 25; no single cutoff diagnoses a condition.
+-calorie	Daily calorie needs are an estimate of the energy used to maintain body weight. A kilocalorie (kcal) is the unit usually called a food calorie.	Maintenance estimate = resting energy from Mifflin–St Jeor × activity factor. The comparison rows add or subtract a fixed number of kcal, not a predicted change in body weight.	If maintenance is estimated at 2,000 kcal and intake is 250 kcal less, the model shows 1,750 kcal. Weight does not change at a fixed rate: needs adapt over time. Not for children, pregnancy, breastfeeding or eating-disorder management.
++calorie	Daily maintenance energy is a model estimate, not a measured intake requirement.	Estimated resting energy from Mifflin–St Jeor × selected activity factor.	For example, a resting estimate of 1,500 kcal multiplied by 1.55 gives 2,325 kcal/day. This is illustrative and is not an individual diet prescription.
+ bodyfat	Body fat percentage estimates what share of your total mass is fat. Tape measurements and a BMI-based estimate are two different models, not direct measurements.	Navy-style tape model, lengths converted to inches: male = 86.010 log10(waist − neck) − 70.041 log10(height) + 36.76; female = 163.205 log10(waist + hip − neck) − 97.684 log10(height) − 78.387. BMI estimate = 1.2 × BMI + 0.23 × age − 10.8 × male indicator − 5.4. Multiply weight by percentage ÷ 100 for fat mass.	At 70 kg and 20% estimated fat, fat mass is about 14 kg and lean mass about 56 kg. Measure consistently using the method-specific sites. Small tape differences can change the answer, and neither model diagnoses health.
+ bmr	Basal metabolic rate (BMR) describes the energy your body uses at rest. These equations estimate resting needs, not total daily needs.	Mifflin–St Jeor = 10 × kg + 6.25 × cm − 5 × age + 5 (male) or −161 (female). Revised Harris–Benedict is another height/weight/age equation. Katch–McArdle = 370 + 21.6 × estimated lean mass in kg.	For the male equation at 70 kg, 170 cm and age 30: 700 + 1062.5 − 150 + 5 = 1617.5 kcal/day at rest. Different equations can disagree. Use only as an adult population estimate; not a diagnosis.
+ idealweight	Historical reference weights come from old height-based equations. They are not a medically ideal weight or a personal target.	The four formulas add a fixed amount for every inch over 5 ft. For Devine this is 50 kg (male) or 45.5 kg (female), plus 2.3 kg per inch. The displayed summary is the average of all four; the BMI band uses weight = BMI × height in metres squared.	For a male reference at 5 ft 6 in, Devine gives 50 + 2.3 × 6 = 63.8 kg. The averaging method does not improve clinical accuracy. Do not use for medicine dosing.
+@@ -19,7 +19,7 @@ conception	Here conception planning estimates days when pregnancy might be more
+ period	A period prediction uses previous dates and assumes each cycle is the same length. Day 1 is the first day of the last period.	Next start = last start + cycle length. Subsequent starts add the cycle length again. Last bleeding day = start + entered duration − 1 day. The estimated ovulation date is 14 days before the following start.	A 28-day cycle starting on 1 April predicts the next period beginning 29 April. A five-day period would then run through 3 May. This does not detect pregnancy or provide contraception.
+ water	Total water includes water in foods and all beverages. A population reference is not a personal water-drinking target.	The National Academies' reference for adults is around 3.7 L/day total for men and 2.7 L for women. These values are based on observed total intake, not a formula based on weight or time exercised.	For 2.7 L total, roughly 2.2 L came from drinks and the rest from food in the reference data. Sweat, diet, climate and health change your needs. Follow any fluid limits from your clinician.
+ quit	This calculator shows spending avoided if a former smoking or drinking pattern stayed the same. It cannot predict how much longer you will live.	Avoided units = elapsed days × former average units per day. Money saved = avoided units × typical cost per unit. The annual projection multiplies the daily amount by 365.	10 cigarettes a day at Rs 25 each for 30 days means 300 cigarettes avoided and Rs 7,500 saved. If dependent on alcohol, sudden stopping can be dangerous; ask a health professional for withdrawal support.
+-macro	Macronutrients (macros) are protein, carbohydrate and fat. The app turns a chosen illustrative calorie split into grams.	Multiply calories by each chosen percentage. Divide protein and carbohydrate kcal by 4 and fat kcal by 9 to find grams. Calorie needs and goal adjustments on this screen are model estimates.	At 2,000 kcal and a split of 25% protein, 50% carbs, 25% fat: about 125 g protein, 250 g carbs and 56 g fat. Splits are examples; they are not treatment or personalised advice.
++macro	Macronutrients (macros) are protein, carbohydrate and fat. The app turns a chosen illustrative calorie split into grams.	Multiply calories by each chosen percentage. Divide protein and carbohydrate kcal by 4 and fat kcal by 9 to find grams. Maintenance energy and the calorie splits are illustrative model estimates.	At 2,000 kcal and a split of 25% protein, 50% carbs, 25% fat: about 125 g protein, 250 g carbs and 56 g fat. Splits are examples; they are not treatment or personalised advice.
+ carbs	Carbohydrates include sugars, starches and fibre. This estimate converts a population energy range into grams using standard food-energy factors.	Energy allocated to carbohydrate = daily kcal × chosen fraction, for example 0.45 to 0.65. Carbohydrate grams ≈ assigned kcal ÷ 4. The 130 g adult RDA is a US population reference, not an individual minimum.	For 2,000 kcal, 45–65% is about 225–325 g. Individual needs, quality of foods, medical treatment and pregnancy can matter more than a general-range estimate.
+ protein	Protein supplies amino acids needed for tissues. A grams-per-kilogram multiplier expresses an example allowance relative to body weight.	Multiply kilograms by the group’s multiplier in g/kg/day. The standard US adult RDA is 0.8 g/kg/day. Other multipliers on this screen are illustrative and not universal sports, pregnancy or older-adult prescriptions.	65 kg × 0.8 = 52 g/day. Illness, kidney disease, age and training can change needs. For pregnancy, follow the maternity team rather than applying a multiplier to a changing gestational weight.
+ fat	Fat is an energy source and provides essential fatty acids. Total, saturated and trans fats are not interchangeable.	Fat grams ≈ daily kcal × chosen fraction ÷ 9. The comparison uses WHO population guidance of 15–30% total fat for most adults, at most 10% saturated and 1% trans, not combined extra allowances.	At 2,000 kcal, 30% is about 67 g total fat, 10% about 22 g saturated fat, and 1% about 2.2 g trans fat. Unsaturated sources generally replace, rather than add to, saturated and trans fats.
+diff --git a/ganana-app/app/src/main/assets/ganana_guides_math.tsv b/ganana-app/app/src/main/assets/ganana_guides_math.tsv
+index a336068..db9fbb2 100644
+--- a/ganana-app/app/src/main/assets/ganana_guides_math.tsv
++++ b/ganana-app/app/src/main/assets/ganana_guides_math.tsv
+@@ -11,7 +11,7 @@ quadratic	A quadratic is an equation in x whose highest nonzero power is x². A
+ log	A logarithm answers what power of a base produces a positive number.	log_b(x) = ln(x) ÷ ln(b), with x > 0 and b > 0 but b ≠ 1. Natural log uses base e.	log₁₀(1000) = 3 because 10³ = 1000. A nonpositive argument has no real logarithm.
+ ratio	A ratio compares two quantities. Equivalent ratios have the same scale relationship.	A:B = C:D means A/B = C/D when denominators are nonzero; cross-multiply AD = BC. Reduce a whole-number ratio by the common divisor.	3:4 = 15:20 because both terms were multiplied by five. Keep quantities comparable and avoid dividing by zero.
+ root	An nth root is a number which, raised to n, gives the original value.	For positive x and nonzero n, use x^(1/n). Odd whole roots can preserve the negative sign; even whole roots of a negative number have no real answer.	The cube root of −27 is −3 because (−3)³ = −27. The square-root function returns the nonnegative principal root, such as 3 for 9.
+-lcm	The least common multiple is the smallest positive integer divisible by each positive input integer.	For two positive integers a and b, use (a ÷ gcd(a,b)) × b, or take each prime factor to the highest power present. Repeat across the list.	LCM(12,18) = 36. It is useful for finding a common denominator or when repeated cycles line up; only whole-number input is meaningful.
++lcm	The least common multiple is the smallest positive integer divisible by each positive input integer.	For two positive integers a and b, use (a ÷ gcd(a,b)) × b, or take each prime factor to the highest power present. Repeat across the list.	LCM(12,18) = 36. The app defines LCM with a zero input as 0. It is useful for finding a common denominator or when repeated cycles line up; only whole-number input is meaningful.
+ gcf	The greatest common factor is the largest positive whole-number divisor shared by the input integers.	The Euclidean method repeatedly replaces (a,b) by (b, remainder of a ÷ b). When b is zero, |a| is the common divisor.	GCF(48,180,72) = 12. The common divisor helps reduce fractions; all-zero inputs have no largest positive common divisor.
+ factor	A factor divides a whole number exactly. Prime factorization writes a positive integer as a product of primes.	Test divisibility only up to √n, pairing each divisor d with n/d. Repeated division by primes gives the factorization.	36 has factors 1, 2, 3, 4, 6, 9, 12, 18, 36 and prime factors 2² × 3². The number 1 has no prime factors.
+ rounding	Decimal places count positions after the decimal point; significant figures count from the first nonzero digit.	Keep the requested positions and inspect the next digit. This calculator uses half-up rounding, so an exact tie goes away from zero.	3.14159 becomes 3.14 to two decimal places; 0.004567 becomes 0.00457 to three significant figures.
+diff --git a/ganana-app/app/src/main/assets/scientific.html b/ganana-app/app/src/main/assets/scientific.html
+new file mode 100644
+index 0000000..e6958a2
+--- /dev/null
++++ b/ganana-app/app/src/main/assets/scientific.html
+@@ -0,0 +1,362 @@
++<!doctype html>
++<html lang="en">
++<head>
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width,initial-scale=1">
++<meta name="color-scheme" content="dark light">
++<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
++<title>Ganana · Scientific Calculator</title>
++<style>
++*{box-sizing:border-box}
++:root{color-scheme:dark;--bg:#11141e;--panel:#171b2a;--line:#42495e;--text:#f6f7fd;--muted:#bfc8dc;--quiet:#a8b3cc;--digits:#2c3348;--fn:#20283b;--accent:#ff788e;--op:#432c43;--op-ink:#ffe1e8;--screen:#cfe8dc;--lcd:#122d2a;--lcd-muted:#35544e;--error:#8d163e;--focus:#ffb6c2;--gap:6px;--keyheight:clamp(46px,7.1dvh,75px)}
++:root[data-theme="light"]{color-scheme:light;--bg:#edf0f7;--panel:#f8faff;--line:#adb6cc;--text:#15213b;--muted:#314263;--quiet:#516284;--digits:#fff;--fn:#e5eafa;--accent:#b32250;--op:#f4dfeb;--op-ink:#671238;--screen:#d4ece0;--lcd:#112e2a;--lcd-muted:#35544e;--focus:#97304f}
++html,body{min-height:100%;margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
++button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
++.wrap{max-width:820px;margin:auto}
++.device{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(118px,1fr) auto auto auto auto;grid-template-areas:"mast" "display" "tools" "science" "main" "footer";gap:var(--gap);min-height:100vh;min-height:100dvh;background:var(--panel);padding:10px clamp(8px,2.7vw,24px);max-width:600px;margin:auto}
++.mast{grid-area:mast;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;padding:2px 1px 4px}
++.brand{display:flex;align-items:center;gap:5px;flex-wrap:wrap;color:var(--accent);font-size:.67rem;font-weight:850;letter-spacing:.14em;text-transform:uppercase}.brand:before{content:"";width:7px;height:7px;background:var(--accent);border-radius:2px;transform:rotate(45deg);margin:0 2px}
++.mast h1{font-size:clamp(1.15rem,5.1vw,1.85rem);line-height:1.1;margin:2px 0 0;letter-spacing:-.022em}.mast-actions{display:flex;gap:5px;flex:none}
++.screen{grid-area:display;position:relative;min-width:0;background:var(--screen);color:var(--lcd);border:2px solid #52746d;border-radius:15px;padding:9px 12px 8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;display:grid;grid-template-rows:auto auto minmax(34px,1fr) auto;box-shadow:inset 0 2px 7px #061c2140}
++.readout{display:flex;justify-content:space-between;gap:6px;font:800 .69rem system-ui,sans-serif;letter-spacing:.12em;color:var(--lcd-muted)}
++.entry{width:100%;min-width:0;min-height:30px;background:transparent;border:0;border-radius:4px;color:var(--lcd);font:inherit;font-size:clamp(.93rem,4.8vw,1.25rem);text-align:right;padding:2px 0}
++.entry::placeholder{color:var(--lcd-muted)}.result{overflow-wrap:anywhere;align-self:end;max-width:100%;min-width:0;color:var(--lcd);text-align:right;font-size:clamp(1.35rem,8.1vw,3.25rem);font-weight:700;line-height:1.06;letter-spacing:-.045em;user-select:text}
++.result.long{font-size:clamp(1.15rem,5.4vw,2.4rem)}.result.error{color:var(--error);font:bold 14px/1.2 system-ui,sans-serif;letter-spacing:0}
++.notice{font:600 .71rem/1.25 system-ui,sans-serif;color:var(--lcd-muted);min-width:0;overflow-wrap:anywhere;margin-top:4px}
++.keys{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--gap);min-width:0}
++.actions{grid-area:tools}.science{grid-area:science}.main{grid-area:main}.foot{grid-area:footer}
++.keys button,.quiet,.sheet button{background:var(--fn);border:1px solid var(--line);border-radius:10px;min-height:44px;min-width:0;padding:2px;font-weight:750;font-size:clamp(.72rem,3.85vw,1rem);box-shadow:inset 0 1px 0 #ffffff12}
++.keys button:disabled,.quiet:disabled{opacity:.55;cursor:default}.keys button:active,.quiet:active,.sheet button:active{transform:translateY(1px);filter:brightness(1.15)}
++button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}.entry:focus-visible{outline-color:var(--lcd-muted)}
++.keys .op{background:var(--op);color:var(--op-ink)}.main button{min-height:46px;min-height:var(--keyheight);background:var(--digits);font-size:clamp(1.08rem,5.3vw,1.8rem)}.main .small{font-size:clamp(.75rem,3.65vw,1.1rem)}
++.main .equals{background:var(--accent);color:#27101c;border-color:transparent}.main .equals small{display:block;font-size:.58em;font-weight:850;letter-spacing:.05em;margin-top:-1px}
++:root[data-theme="light"] .main .equals{color:white}
++.actions button[aria-pressed="true"],.quiet[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
++.quiet{padding:3px 8px;font-size:.72rem;color:var(--muted)}
++.foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 6px}.foot .quiet{flex:1}.foot span{font:.6rem system-ui,sans-serif;letter-spacing:.09em;color:var(--quiet)}
++[hidden]{display:none!important}.device.basic{grid-template-rows:auto minmax(118px,1fr) auto 0fr auto auto}
++.sheet{color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:18px;width:min(calc(100% - 20px),520px);max-width:100%;max-height:calc(100vh - 24px);padding:14px;box-shadow:0 20px 60px #0007;overflow:auto}
++.sheet::backdrop{background:#080a14ba}.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.sheet h2{font-size:1.16rem;margin:6px 0}.sheet p,.sheet li{color:var(--muted);line-height:1.55;font-size:.9rem}.sheet strong{color:var(--text)}.sheet .try{padding:4px 8px;margin:0 3px 4px 0}.history{padding:0;list-style:none}.history button{width:100%;overflow-wrap:anywhere;text-align:left;padding:7px 9px;margin-bottom:4px}.history button span{display:block}.history button strong{font-family:ui-monospace,monospace}.sheet button:disabled{opacity:.55;cursor:default}
++@media (max-width:350px){:root{--gap:4px}.device{padding:7px 6px}.mast h1{font-size:1.08rem}.quiet{padding-inline:5px}.screen{padding-inline:8px}}
++@media (min-width:625px) and (orientation:landscape){.device,.device.basic{max-width: none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto minmax(114px,1fr) auto auto;grid-template-areas:"mast mast" "display main" "science main" "tools footer";column-gap:12px}.device.basic{grid-template-rows:auto minmax(114px,1fr) 0fr auto}.main{grid-auto-rows:minmax(46px,1fr)}.main button{min-height:46px}.screen{min-height:114px}.mast h1{font-size:1.25rem}.result{font-size:clamp(1.25rem,5vw,2.6rem)}}
++@media (min-width:1050px) and (min-height:620px){.device{min-height: min(900px,100dvh);border:1px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 16px 55px #0005}.wrap{padding:10px}}
++@media(prefers-reduced-motion:reduce){button:active{transform:none!important}}
++</style>
++</head>
++<body>
++<main class="wrap"><section class="device" id="device" aria-labelledby="title">
++<header class="mast">
++  <div><div class="brand">GANANA <span lang="ne">गणना</span></div><h1 id="title">Scientific Calculator</h1></div>
++  <div class="mast-actions"><button type="button" class="quiet" id="keyset" aria-pressed="true">SCI</button><button type="button" class="quiet" id="openHelp" aria-label="Help and examples">Help</button></div>
++</header>
++<div class="screen">
++  <div class="readout"><span id="indicators">DEG</span><span id="formatLabel">DEC · REAL</span></div>
++  <input class="entry" id="entry" aria-label="Expression" placeholder="0" inputmode="none" maxlength="240" autocomplete="off" autocapitalize="off" spellcheck="false">
++  <output class="result" id="result" aria-live="polite" for="entry">0</output>
++  <div class="notice" id="notice" role="status">Angles in degrees</div>
++</div>
++<div class="keys actions" id="actions" role="group" aria-label="Angle, functions and memory"></div>
++<div class="keys science" id="science" role="group" aria-label="Scientific keys"></div>
++<div class="keys main" id="mainKeys" role="group" aria-label="Number and operation keys"></div>
++<div class="foot">
++  <button class="quiet" type="button" id="openHistory" aria-label="Calculation history">History</button>
++  <button class="quiet" type="button" id="formatButton" aria-label="Change result notation">DEC</button>
++  <button class="quiet" type="button" id="copyButton" aria-label="Copy current result">Copy</button>
++  <button class="quiet" type="button" id="themeButton" aria-label="Switch colour theme">Light</button>
++  <span>SC‑02 · OFFLINE</span>
++</div>
++</section>
++<dialog class="sheet" id="history" aria-labelledby="historyTitle">
++<div class="sheet-head"><h2 id="historyTitle">Calculation history · इतिहास</h2><button type="button" class="try" data-close="history">Close</button></div>
++<p id="historyEmpty">No calculations yet.</p><ol class="history" id="historyList"></ol>
++<button type="button" class="try" id="clearHistory">Clear history</button>
++</dialog>
++<dialog class="sheet" id="help" aria-labelledby="helpTitle">
++<div class="sheet-head"><h2 id="helpTitle">Keys and examples · प्रयोग विधि</h2><button type="button" class="try" data-close="help">Close</button></div>
++<button type="button" class="try" data-example="sin(30)+sqrt(81)">sin(30) + √81</button>
++<button type="button" class="try" data-example="250×12%">12% of 250</button>
++<button type="button" class="try" data-example="ncr(10,3)">10 choose 3</button>
++<p><strong>SCI / BASIC:</strong> Show or hide the extra scientific keys. Tap <strong>2nd</strong> to switch among Standard, Advanced and Combinations. Type or paste expressions with English or Nepali digits. On a hardware keyboard, Enter calculates and Escape clears.</p>
++<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) = 0.5; in RAD, sin(π ÷ 6) = 0.5. Inverse trig returns the selected angle unit. Hyperbolic functions do not use angle mode.</p>
++<p><strong>Powers and roots:</strong> xʸ raises to a power. √x is the nonnegative square root and ∛x accepts negative numbers. For the fifth root of 32, use 32^(1÷5). Powers group to the right; −2² means −(2²).</p>
++<p><strong>Logs and factorials:</strong> log is base 10; ln is base e. Both need positive input. x! multiplies whole numbers from 1 through x, with 0! = 1. |x| gives absolute value.</p>
++<p><strong>nCr / nPr:</strong> Choose or arrange r items from n distinct items without replacement. nPr = n! ÷ (n−r)!; nCr = nPr ÷ r!. For example, nCr(10,3) = 120 and nPr(10,3) = 720. Inputs must be whole numbers with 0 ≤ r ≤ n ≤ 170.</p>
++<p><strong>Remainder:</strong> rem(17,5) = 2. The result follows the sign of the first number; rem(−17,5) = −2. The divisor cannot be zero.</p>
++<p><strong>Percent:</strong> 12% means 0.12. For a 12% increase enter 250 × (1 + 12%), not 250 + 12%. EXP enters a power of ten: 1.2 EXP 6 means 1.2 × 10⁶.</p>
++<p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. The copy button copies the displayed result. Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
++<p><strong>Limits:</strong> This is a real-number floating-point calculator, not a symbolic solver. Displayed answers are approximate, with up to 15 significant digits. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
++</dialog></main>
++<script>
++'use strict';
++function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
++  if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
++  const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
++  const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%(),\-]/gy;
++  const t=[]; let pos=0;
++  while(pos<s.length){
++    lex.lastIndex=pos; const m=lex.exec(s);
++    if(!m) throw Error('Unsupported character: '+s[pos]);
++    pos=lex.lastIndex; if(m[0].trim()) t.push(m[0]);
++  }
++  if(!t.length) throw Error('Enter an expression first.');
++  const num=/^[\d.]/; let i=0;
++  const is=(v)=>t[i]===v, take=(v)=>is(v)?(i++,true):false;
++  const check=x=>{
++    if(Number.isNaN(x)) throw Error('No real-number result for these inputs.');
++    if(!Number.isFinite(x)) throw Error('Number is outside the supported range.');
++    return x;
++  };
++  const fromRad=v=>mode==='DEG'?v*(180/Math.PI):v;
++  function trig(n,x){
++    const a=mode==='DEG'?x%360:x%(2*Math.PI);
++    const q=mode==='DEG'?a/90:a/(Math.PI/2);
++    if(Number.isInteger(q)){
++      const k=((q%4)+4)%4;
++      if(n==='sin') return [0,1,0,-1][k];
++      if(n==='cos') return [1,0,-1,0][k];
++      if(k%2) throw Error('Tangent is undefined at this angle.');
++      return 0;
++    }
++    return Math[n](mode==='DEG'?a*(Math.PI/180):a);
++  }
++  const funcs={
++    sin:x=>trig('sin',x),cos:x=>trig('cos',x),tan:x=>trig('tan',x),
++    asin:x=>fromRad(Math.asin(x)),acos:x=>fromRad(Math.acos(x)),atan:x=>fromRad(Math.atan(x)),
++    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,
++    inv:x=>{if(x===0)throw Error('Cannot divide by zero.');return 1/x;},
++    ln:x=>{if(x<=0)throw Error('ln requires a number greater than zero.');return Math.log(x);},
++    log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
++  };
++  function combos(n,r,ordered){
++    if(!Number.isInteger(n)||!Number.isInteger(r)||n<0||r<0||r>n||n>170)
++      throw Error('Use whole numbers with 0 ≤ r ≤ n ≤ 170.');
++    if(!ordered)r=Math.min(r,n-r);
++    let v=1;
++    for(let j=1;j<=r;j++)v*=ordered?n-j+1:(n-j+1)/j;
++    return Math.round(v);
++  }
++  const binary={
++    ncr:(n,r)=>combos(n,r,false),npr:(n,r)=>combos(n,r,true),
++    rem:(x,y)=>{if(y===0)throw Error('Remainder needs a nonzero divisor.');return x%y;}
++  };
++  function primary(){
++    if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
++    const a=t[i++]; if(a && num.test(a)) return check(Number(a));
++    if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
++    if(a && Object.prototype.hasOwnProperty.call(binary,a)){
++      if(!take('('))throw Error('Use parentheses after '+a+'.');
++      const x=sum();if(!take(','))throw Error('Separate the two arguments with a comma.');
++      const y=sum();if(!take(')'))throw Error('Close the parenthesis.');
++      return check(binary[a](x,y));
++    }
++    if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
++      if(!take('(')) throw Error('Use parentheses after '+a+'.');
++      const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
++      return check(funcs[a](x));
++    }
++    throw Error('Expected a number, function or opening parenthesis.');
++  }
++  function postfix(){
++    let v=primary();
++    for(;;){
++      if(take('%'))v/=100;
++      else if(take('!')){
++        if(!Number.isInteger(v)||v<0)throw Error('Factorial requires a nonnegative whole number.');
++        if(v>170)throw Error('Factorial supports 0 to 170.');
++        let f=1;for(let j=2;j<=v;j++)f*=j;v=f;
++      } else return v;
++    }
++  }
++  function pow(){const a=postfix();if(!take('^'))return a;const b=unary();if(a===0&&b<=0)throw Error('Zero to a zero or negative power is undefined here.');return check(a**b);}
++  function unary(){if(take('-'))return -unary();if(take('+'))return unary();return pow();}
++  function product(){
++    let v=unary();
++    for(;;){
++      if(take('*'))v=check(v*unary());
++      else if(take('/')){const d=unary();if(d===0)throw Error('Cannot divide by zero.');v=check(v/d);}
++      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=check(v*unary());
++      else return v;
++    }
++  }
++  function sum(){let v=product();for(;;){if(take('+'))v=check(v+product());else if(take('-'))v=check(v-product());else return v;}}
++  const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
++  return v===0?0:v;
++}
++function format(x,notation='DEC'){
++  if(notation==='DEC')return String(Number(x.toPrecision(15)));
++  if(x===0)return '0e+0';
++  const parts=x.toExponential(14).split('e'), power=Number(parts[1]);
++  const exponent=notation==='ENG'?Math.floor(power/3)*3:power;
++  const coeff=Number((Number(parts[0])*10**(power-exponent)).toPrecision(15));
++  return coeff+'e'+(exponent>=0?'+':'')+exponent;
++}
++if(typeof module!=='undefined')module.exports={calculate,format};
++
++</script>
++<script>
++'use strict';
++const $=x=>document.getElementById(x);
++const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientific.v1';
++const modes=['DEG','RAD'], notations=['DEC','SCI','ENG'];
++let state={mode:'DEG',ans:0,mem:0,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
++try {
++  const s=JSON.parse(localStorage.getItem(key));
++  if(s && modes.includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
++    state.mode=s.mode; state.ans=s.ans;state.mem=s.mem;
++    state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&modes.includes(h.mode)).slice(0,30);
++    if(typeof s.draft==='string'&&s.draft.length<=240){state.draft=s.draft;state.done=s.done===true&&s.draft.length>0;}
++    if(s.theme==='light')state.theme='light';
++    if(notations.includes(s.notation))state.notation=s.notation;
++    if(typeof s.keyset==='boolean')state.keyset=s.keyset;
++    if([0,1,2].includes(s.bank))state.bank=s.bank;
++  }
++}catch(e){}
++const short=matchMedia('(max-height: 665px) and (orientation: portrait)');
++let after=state.done, displayed=state.done?state.ans:null, bad=false;
++entry.value=state.draft; entry.setSelectionRange(entry.value.length,entry.value.length);
++function save(){
++  state.draft=entry.value;state.done=after;
++  try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}
++}
++function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
++function flags(){
++  $('indicators').textContent=state.mode+(state.mem!==0?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
++  $('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');
++  $('formatLabel').textContent=state.notation+' · REAL';$('formatButton').textContent=state.notation;
++  $('formatButton').setAttribute('aria-label','Result notation '+state.notation+'. Change notation');
++}
++function write(text,err=false){
++  out.textContent=text;out.classList.toggle('error',err);
++  out.classList.toggle('long',!err&&text.length>13);
++  bad=err;$('copyButton').disabled=err||displayed===null;
++}
++function result(v){displayed=v;write(format(v,state.notation));}
++function clearResult(){displayed=null;write('0');}
++function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;clearResult();}
++function hist(){
++  const list=$('historyList');list.textContent='';$('historyEmpty').hidden=state.history.length>0;$('clearHistory').disabled=state.history.length===0;
++  for(const h of state.history){
++    const li=document.createElement('li'),b=document.createElement('button'),expr=document.createElement('span'),answer=document.createElement('strong');
++    b.type='button';expr.textContent=h.expr+' · '+h.mode;answer.textContent='= '+format(h.value,state.notation);
++    b.append(expr,answer);
++    b.addEventListener('click',()=>{state.mode=h.mode;loadExpr(h.expr);flags();save();closeSheet('history');status('Expression recalled. Ans and memory use their current values.');});
++    li.append(b);list.append(li);
++  }
++}
++function run(mem){
++  const expr=entry.value.trim();
++  try{
++    const v=(after || (mem&&!expr))?state.ans:calculate(expr,state);
++    if(mem){
++      const updated=state.mem+v;
++      if(!Number.isFinite(updated))throw Error('Memory total is outside the supported range.');
++      state.mem=updated;status('Memory: '+format(state.mem,state.notation));
++    }else{
++      const previous=state.history[0];
++      if(!previous||previous.expr!==expr||previous.value!==v||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
++      state.history=state.history.slice(0,30);state.ans=v;after=true;status();hist();
++    }
++    result(v);flags();save();
++  }catch(e){displayed=null;write(e.message,true);after=false;save();}
++}
++function press(k){
++  if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;clearResult();flags();status();save();return;}
++  if(k==='clear'){loadExpr('');status();save();return;}
++  if(k==='equals'||k==='mplus'){run(k==='mplus');return;}
++  if(k==='mc'){state.mem=0;flags();save();status('Memory cleared');return;}
++  if(k==='shift'){
++    state.bank=(state.bank+1)%3;renderScience();flags();save();status(['Standard functions','Advanced functions','Combinations and remainders'][state.bank]);return;
++  }
++  if(after && k==='E'){
++    const mantissa=format(state.ans);
++    if(mantissa.includes('e')){status('Enter a plain mantissa before EXP.');return;}
++    loadExpr(mantissa);
++  }else if(after && k!=='del')loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');
++  after=false;
++  let start=entry.selectionStart,end=entry.selectionEnd;
++  if(k==='del'){if(start===end)start=Math.max(0,start-1);k='';}
++  if(entry.value.length-(end-start)+k.length>240){status('Expression is too long.');return;}
++  entry.setRangeText(k,start,end,'end');
++  if(bad)clearResult();
++  status();save();
++}
++const make=(parent,defs)=>{
++  const p=$(parent);p.textContent='';
++  for(const [label,k,name,cls] of defs){
++    const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.key=k;
++    if(name)b.setAttribute('aria-label',name);if(cls)b.className=cls;
++    if(k==='angle'||k==='shift')b.id=k;
++    if(k==='equals'){const hint=document.createElement('small');hint.textContent='EXE';b.append(hint);}
++    b.addEventListener('mousedown',e=>{if(document.activeElement===entry)e.preventDefault();});
++    b.addEventListener('click',()=>press(k));p.append(b);
++  }
++};
++function renderScience(){
++  const d=[[
++    ['sin','sin(','Sine'],['cos','cos(','Cosine'],['tan','tan(','Tangent'],['√','sqrt(','Square root'],['x²','^2','Square'],
++    ['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial'],['EXP','E','Scientific notation exponent']
++  ],[
++    ['sin⁻¹','asin(','Inverse sine'],['cos⁻¹','acos(','Inverse cosine'],['tan⁻¹','atan(','Inverse tangent'],['∛','cbrt(','Cube root'],['|x|','abs(','Absolute value'],
++    ['sinh','sinh(','Hyperbolic sine'],['cosh','cosh(','Hyperbolic cosine'],['tanh','tanh(','Hyperbolic tangent'],['eˣ','exp(','Exponential function'],['1/x','inv(','Reciprocal']
++  ],[
++    ['nCr','ncr(','Combinations'],['nPr','npr(','Permutations'],['rem','rem(','Remainder'],[',',',','Separate function arguments'],['EXP','E','Scientific notation exponent'],
++    ['√','sqrt(','Square root'],['log','log(','Base ten logarithm'],['ln','ln(','Natural logarithm'],['xʸ','^','Raise to a power'],['x!','!','Factorial']
++  ]];
++  make('science',d[state.bank].concat([['π','π','Pi'],['e','ℯ','Euler’s number'],['(', '(','Open parenthesis'],[')',')','Close parenthesis'],['%','%','Percent']]));
++  const sh=$('shift');
++  sh.textContent=['2nd','ADV','COMB'][state.bank];
++  sh.setAttribute('aria-pressed',String(state.bank!==0));
++  sh.setAttribute('aria-label',['Standard','Advanced','Combinations'][state.bank]+' functions. Next function bank');
++}
++function applyKeyset(){
++  const enabled=state.keyset===null?!short.matches:state.keyset;
++  $('science').hidden=!enabled;$('device').classList.toggle('basic',!enabled);
++  $('keyset').textContent=enabled?'SCI':'BASIC';$('keyset').setAttribute('aria-pressed',String(enabled));
++  $('keyset').setAttribute('aria-label',enabled?'Scientific keys visible. Switch to basic keypad':'Basic keypad. Show scientific keys');
++  $('shift').disabled=!enabled;
++}
++function theme(){
++  document.documentElement.dataset.theme=state.theme;
++  $('themeButton').textContent=state.theme==='dark'?'Light':'Dark';
++  $('themeButton').setAttribute('aria-label','Switch to '+(state.theme==='dark'?'light':'dark')+' theme');
++}
++function openSheet(id){const el=$(id);if(typeof el.showModal==='function')el.showModal();else el.setAttribute('open','');}
++function closeSheet(id){const el=$(id);if(typeof el.close==='function')el.close();else el.removeAttribute('open');}
++async function copy(){
++  if(bad||displayed===null)return;
++  const value=out.textContent;
++  try{if(navigator.clipboard){await navigator.clipboard.writeText(value);status('Result copied');return;}}catch(e){}
++  if(document.execCommand){
++    const field=document.createElement('textarea');field.value=value;field.setAttribute('readonly','');
++    field.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.append(field);field.select();
++    let ok=false;try{ok=document.execCommand('copy');}catch(e){}field.remove();$('copyButton').focus();
++    if(ok){status('Result copied');return;}
++  }
++  status('Select and hold the result to copy.');
++}
++make('actions',[['DEG','angle'],['2nd','shift'],['MC','mc','Clear memory'],['MR','Mem','Recall memory'],['M+','mplus','Add current value to memory']]);
++renderScience();
++make('mainKeys',[['7','7'],['8','8'],['9','9'],['÷','÷','Divide','op'],['DEL','del','Delete','op small'],
++['4','4'],['5','5'],['6','6'],['×','×','Multiply','op'],['AC','clear','Clear expression','op small'],
++['1','1'],['2','2'],['3','3'],['−','−','Minus','op'],['Ans','Ans','Last answer','small'],
++['0','0'],['.','.','Decimal point'],['00','00'],['+','+','Plus','op'],['=','equals','Calculate','equals']]);
++document.addEventListener('keydown',e=>{
++  if($('help').open||$('history').open)return;
++  if(e.key==='Enter'&&(e.target===entry||e.target===document.body)){e.preventDefault();press('equals');}
++  else if(e.key==='Escape'){e.preventDefault();press('clear');}
++});
++entry.addEventListener('input',()=>{after=false;if(bad)clearResult();save();});
++document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);closeSheet('help');}));
++document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeSheet(b.dataset.close)));
++$('clearHistory').addEventListener('click',()=>{state.history=[];save();hist();status('History cleared');});
++$('openHistory').addEventListener('click',()=>openSheet('history'));
++$('openHelp').addEventListener('click',()=>openSheet('help'));
++$('keyset').addEventListener('click',()=>{state.keyset=$('science').hidden;applyKeyset();save();});
++if(short.addEventListener)short.addEventListener('change',applyKeyset);else short.addListener(applyKeyset);
++$('themeButton').addEventListener('click',()=>{state.theme=state.theme==='dark'?'light':'dark';theme();save();});
++$('formatButton').addEventListener('click',()=>{state.notation=notations[(notations.indexOf(state.notation)+1)%notations.length];flags();if(displayed!==null&&!bad)result(displayed);hist();save();});
++$('copyButton').addEventListener('click',copy);
++applyKeyset();theme();flags();hist();status();
++if(after)result(state.ans);else clearResult();
++</script>
++</body></html>
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java
+index 651bb4b..490eb30 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java
+@@ -75,6 +75,7 @@ class BodyTool extends Tool {
+         if (a >= 18 && a <= 100) {
+             double bmr = Everyday.bmr(w, h, a, sex.sel == 0);
+             double tdee = bmr * Everyday.ACTIVITY[act.sel];
++            if (!(bmr > 0 && Double.isFinite(tdee))) { out.note("Energy estimate unavailable for these inputs."); return; }
+             out.rule();
+             out.add("Energy at rest (BMR)", Math.round(bmr) + " kcal a day");
+             out.add("Energy for your day", Math.round(tdee) + " kcal a day", true);
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java
+index 45d4e59..cd64e48 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java
+@@ -74,7 +74,7 @@ final class Calc {
+         if (Double.isNaN(v)) return "—";
+         if (Double.isInfinite(v)) return v > 0 ? "∞" : "−∞";
+         if (v != 0 && (Math.abs(v) >= 1e15 || Math.abs(v) < 1e-6)) return String.format(java.util.Locale.US, "%.6e", v);
+-        String s = new java.math.BigDecimal(v).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
++        String s = java.math.BigDecimal.valueOf(v).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+         return s.equals("-0") ? "0" : s;
+     }
+     static String pct(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? "—" : String.format(java.util.Locale.US, "%.2f %%", v); }
+@@ -87,7 +87,7 @@ final class Calc {
+         if (s.length() > 50_000) throw new NumberFormatException("List is too long.");
+         for (String t : Nepali.ascii(s).split("[,;\\s]+")) {
+             if (t.isEmpty()) continue;
+-            double value = Double.parseDouble(t);
++            double value = NumericInput.parse(t);
+             if (!Double.isFinite(value)) throw new NumberFormatException("List contains a non-finite value.");
+             l.add(value);
+         }
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java
+index c187781..14254df 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java
+@@ -44,13 +44,12 @@ final class CalcHealth {
+     static void add(List<Calc> l) {
+         String g = "Fitness";
+         c(l, g, "bmi", "BMI calculator", "Body mass index, WHO and Asian").link("body");
+-        body(c(l, g, "calorie", "Calorie calculator", "Calories a day to keep, lose or gain weight")).choice("act", "Activity", 1, ACT)
+-                .note("Mifflin–St Jeor resting estimate × activity factor. The scenarios use fixed calorie differences, not predicted weight loss or gain. For adults, not pregnancy or breastfeeding.")
++        body(c(l, g, "calorie", "Calorie calculator", "Estimated daily maintenance energy")).choice("act", "Activity", 1, ACT)
++                .note("Mifflin–St Jeor resting estimate × activity factor. The result is an estimate, not an intake prescription. For adults, not pregnancy or breastfeeding.")
+                 .f((v, o) -> {
+                     double t = tdee(v); if (t <= 0) { o.err("Enter age, height and weight."); return; }
+-                    o.hero("To keep your weight", i(t) + " kcal a day", "");
+-                    o.row("250 kcal below estimate", i(t - 250) + " kcal/day").row("250 kcal above estimate", i(t + 250) + " kcal/day");
+-                    o.note("These are comparison scenarios, not intake targets. Actual weight response varies and changes over time.");
++                    o.hero("Estimated maintenance energy", i(t) + " kcal a day", "Model estimate, not a target");
++                    o.note("Actual energy requirements vary. A clinician or dietitian can help interpret the estimate.");
+                 });
+         body(c(l, g, "bodyfat", "Body fat calculator", "US Navy tape method and BMI method")).num("neck", "Neck (cm)", "38").num("waist", "Waist (cm: male at navel; female at narrowest)", "85").num("hip", "Hips at widest point, women only (cm)", "95")
+                 .note("US Navy circumference method (Hodgdon & Beckett); the BMI method is Deurenberg's formula. Measure in the morning, relaxed.")
+@@ -67,6 +66,7 @@ final class CalcHealth {
+                     if (!adultBody(v) || (v.has("bf") && !(v.n0("bf") > 0 && v.n0("bf") < 100))) { o.err("Enter adult age, height and weight; any body fat percentage must be between 0 and 100."); return; }
+                     boolean m = v.c("sex") == 0; double kg = v.n0("kg"), cm = v.n0("cm"), a = v.n0("age");
+                     double mif = Everyday.bmr(kg, cm, a, m), hb = m ? 88.362 + 13.397 * kg + 4.799 * cm - 5.677 * a : 447.593 + 9.247 * kg + 3.098 * cm - 4.330 * a;
++                    if (!positive(mif) || !positive(hb)) { o.err("These models do not produce a valid estimate for these inputs."); return; }
+                     o.hero("BMR (Mifflin–St Jeor)", i(mif) + " kcal a day", "Energy your body uses at complete rest");
+                     o.row("Harris–Benedict (revised)", i(hb) + " kcal");
+                     if (v.has("bf")) o.row("Katch–McArdle", i(370 + 21.6 * kg * (1 - v.n0("bf") / 100)) + " kcal");
+@@ -246,17 +246,17 @@ final class CalcHealth {
+                     if (v.c("what") == 1) o.note("If you may be dependent on alcohol, suddenly stopping can be dangerous. Ask a health professional for withdrawal support.");
+                     else o.note("Quitting reduces many health risks over time. This app cannot estimate your personal health gain.");
+                 });
+-        Calc macro = body(c(l, g, "macro", "Macro calculator", "Protein, carbs and fat by goal")).choice("act", "Activity", 1, ACT).choice("goal", "Goal", 1, "Lose", "Keep", "Gain").choice("diet", "Diet", 0, "Balanced", "Low carb", "High protein", "Low fat");
++        Calc macro = body(c(l, g, "macro", "Macro calculator", "Illustrative macronutrient energy split")).choice("act", "Activity", 1, ACT).choice("diet", "Diet", 0, "Balanced", "Low carb", "High protein", "Low fat");
+         macro.f((v, o) -> {
+-            double t = tdee(v) + (v.c("goal") - 1) * 500; if (t <= 0) { o.err("Enter age, height and weight."); return; }
++            double t = tdee(v); if (t <= 0) { o.err("Enter age, height and weight."); return; }
+             int[][] sp = {{25, 50, 25}, {30, 25, 45}, {40, 35, 25}, {25, 60, 15}}; int[] s = sp[v.c("diet")];
+-            o.hero("Calories", i(t) + " kcal a day", "Protein " + s[0] + " % · carbs " + s[1] + " % · fat " + s[2] + " %");
++            o.hero("Estimated maintenance energy", i(t) + " kcal a day", "Protein " + s[0] + " % · carbs " + s[1] + " % · fat " + s[2] + " %");
+             o.row("Protein", i(t * s[0] / 400) + " g").row("Carbohydrate", i(t * s[1] / 400) + " g").row("Fat", i(t * s[2] / 900) + " g").note("1 g protein or carbohydrate = 4 kcal; 1 g fat = 9 kcal.");
+         });
+-        body(c(l, g, "carbs", "Carbohydrate calculator", "Daily carbs by activity and goal")).choice("act", "Activity", 1, ACT).choice("goal", "Goal", 1, "Lose", "Keep", "Gain")
++        body(c(l, g, "carbs", "Carbohydrate calculator", "Illustrative carbohydrate energy range")).choice("act", "Activity", 1, ACT)
+                 .note("The US Dietary Reference Intakes list carbohydrates at 45–65% of energy, with an adult population RDA of 130 g/day. This is not a personal minimum.")
+                 .f((v, o) -> {
+-                    double t = tdee(v) + (v.c("goal") - 1) * 500; if (t <= 0) { o.err("Enter age, height and weight."); return; }
++                    double t = tdee(v); if (t <= 0) { o.err("Enter age, height and weight."); return; }
+                     o.hero("Carbohydrate a day", i(t * 0.45 / 4) + "–" + i(t * 0.65 / 4) + " g", "of " + i(t) + " kcal");
+                     o.row("40 % (lower-carb)", i(t * 0.40 / 4) + " g").row("55 % (middle)", i(t * 0.55 / 4) + " g").note("A plate of rice (1 cup cooked, ~200 g) has about 55 g of carbohydrate.");
+                 });
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
+index 965b68d..8fd93a0 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
+@@ -20,6 +20,7 @@ final class CalcMath {
+     static final class Expr {
+         final String s; int i; final boolean deg;
+         Expr(String s, boolean deg) {
++            if (Nepali.ascii(s).matches("(?s).*[0-9.]\\s+[0-9.].*")) throw new IllegalArgumentException("Separate numbers with an operator.");
+             this.s = Nepali.ascii(s).toLowerCase(Locale.ROOT).replace('×', '*').replace('÷', '/').replace('−', '-').replace("π", "pi").replace("√", "sqrt").replace(" ", "");
+             this.deg = deg;
+         }
+@@ -42,7 +43,7 @@ final class CalcMath {
+             }
+         }
+         double unary() { if (eat('-')) return -unary(); if (eat('+')) return unary(); return power(); }
+-        double power() { double b = post(); if (eat('^')) return Math.pow(b, unary()); return b; }
++        double power() { double b = post(); if (eat('^')) { double e = unary(); if (b == 0 && e <= 0) throw new IllegalArgumentException("Zero to a zero or negative power is undefined here."); return Math.pow(b, e); } return b; }
+         double post() {
+             double v = atom();
+             while (true) {
+@@ -66,11 +67,8 @@ final class CalcMath {
+             if (f.equals("pi")) return Math.PI;
+             if (f.equals("e")) return Math.E;
+             double x = post();
+-            double a = deg ? Math.toRadians(x) : x;
+             switch (f) {
+-                case "sin": return clean(Math.sin(a));
+-                case "cos": return clean(Math.cos(a));
+-                case "tan": if (Math.abs(Math.cos(a)) < 1e-15) throw new IllegalArgumentException("Tangent is undefined at this angle."); return clean(Math.tan(a));
++                case "sin": case "cos": case "tan": return trig(f, x, deg);
+                 case "asin": return deg ? Math.toDegrees(Math.asin(x)) : Math.asin(x);
+                 case "acos": return deg ? Math.toDegrees(Math.acos(x)) : Math.acos(x);
+                 case "atan": return deg ? Math.toDegrees(Math.atan(x)) : Math.atan(x);
+@@ -86,7 +84,19 @@ final class CalcMath {
+                 default: throw new IllegalArgumentException("Unknown function “" + f + "”");
+             }
+         }
+-        static double clean(double v) { return Math.abs(v) < 1e-12 ? 0 : v; }
++        static double trig(String fn, double x, boolean deg) {
++            double a = deg ? x % 360 : x % (2 * Math.PI);
++            double q = deg ? a / 90 : a / (Math.PI / 2);
++            if (q == Math.rint(q)) {
++                int k = Math.floorMod((int) q, 4);
++                if (fn.equals("sin")) return new int[]{0,1,0,-1}[k];
++                if (fn.equals("cos")) return new int[]{1,0,-1,0}[k];
++                if (k % 2 != 0) throw new IllegalArgumentException("Tangent is undefined at this angle.");
++                return 0;
++            }
++            double rad = deg ? Math.toRadians(a) : a;
++            return fn.equals("sin") ? Math.sin(rad) : fn.equals("cos") ? Math.cos(rad) : Math.tan(rad);
++        }
+         static double fact(double n) {
+             if (!Double.isFinite(n) || n < 0 || n != Math.floor(n)) throw new IllegalArgumentException("Factorial needs a non-negative whole number.");
+             if (n > 170) return Double.POSITIVE_INFINITY;
+@@ -98,31 +108,43 @@ final class CalcMath {
+     static long gcd(long a, long b) { a = Math.abs(a); b = Math.abs(b); while (b != 0) { long t = a % b; a = b; b = t; } return a; }
+ 
+     /** "3/4", "1 1/2", "-2", "0.75" → {numerator, denominator}. */
+-    static long[] frac(String t) {
+-        t = Nepali.ascii(t).trim();
+-        if (t.isEmpty()) throw new IllegalArgumentException();
+-        long whole = 0, n, d = 1; boolean neg = t.startsWith("-");
+-        if (neg) t = t.substring(1).trim();
++    static BigInteger[] frac(String input) {
++        String t = Nepali.ascii(input).trim().replace('−','-');
++        if (t.length() > 128 || !t.matches("[+-]?(?:[0-9]+(?:\\s+[0-9]+/[0-9]+|/[0-9]+|\\.[0-9]+)?|\\.[0-9]+)"))
++            throw new IllegalArgumentException("Invalid fraction.");
++        boolean negative = t.startsWith("-");
++        if (negative || t.startsWith("+")) t = t.substring(1);
++        BigInteger n, d = BigInteger.ONE, whole = BigInteger.ZERO;
+         String[] parts = t.split("\\s+");
+-        if (parts.length == 2) { whole = Long.parseLong(parts[0]); t = parts[1]; }
+-        if (t.contains("/")) { String[] x = t.split("/"); n = Long.parseLong(x[0].trim()); d = Long.parseLong(x[1].trim()); }
+-        else if (t.contains(".")) { BigDecimal b = new BigDecimal(t); d = BigInteger.TEN.pow(Math.max(0, b.scale())).longValue(); n = b.movePointRight(b.scale()).longValueExact(); }
+-        else n = Long.parseLong(t);
+-        if (d == 0) throw new ArithmeticException();
+-        n += whole * d;
+-        if (neg) n = -n;
+-        if (d < 0) { n = -n; d = -d; }
+-        long g = gcd(n, d); return new long[]{n / g, d / g};
++        if (parts.length == 2) { whole = new BigInteger(parts[0]); t = parts[1]; }
++        if (t.contains("/")) {
++            String[] pair = t.split("/");
++            n = new BigInteger(pair[0]); d = new BigInteger(pair[1]);
++        } else {
++            BigDecimal decimal = new BigDecimal(t);
++            n = decimal.unscaledValue(); d = BigInteger.TEN.pow(decimal.scale());
++        }
++        if (d.signum() == 0) throw new ArithmeticException("Zero denominator");
++        n = n.add(whole.multiply(d));
++        if (negative) n = n.negate();
++        BigInteger g = n.gcd(d);
++        return new BigInteger[]{n.divide(g), d.divide(g)};
+     }
+ 
+-    static String fracText(long n, long d) {
+-        long g = gcd(n, d); n /= g; d /= g; if (d < 0) { n = -n; d = -d; }
+-        if (d == 1) return String.valueOf(n);
+-        String s = n + "/" + d;
+-        if (Math.abs(n) > d) s += "  =  " + (n < 0 ? "−" : "") + Math.abs(n) / d + " " + Math.abs(n) % d + "/" + d;
+-        return s;
++    static String fracText(BigInteger n, BigInteger d) {
++        if (d.signum() < 0) { n = n.negate(); d = d.negate(); }
++        BigInteger gcd = n.gcd(d); n = n.divide(gcd); d = d.divide(gcd);
++        if (d.equals(BigInteger.ONE)) return n.toString();
++        String result = n + "/" + d;
++        if (n.abs().compareTo(d) > 0) {
++            BigInteger[] parts = n.abs().divideAndRemainder(d);
++            result += " = " + (n.signum() < 0 ? "−" : "") + parts[0] + " " + parts[1] + "/" + d;
++        }
++        return result;
+     }
+ 
++    static boolean boundedWhole(double n) { return Double.isFinite(n) && n == Math.rint(n) && Math.abs(n) <= 1e12; }
++
+     static List<Long> primeFactors(long n) {
+         List<Long> f = new ArrayList<>();
+         for (long p = 2; p * p <= n; p++) while (n % p == 0) { f.add(p); n /= p; }
+@@ -149,6 +171,7 @@ final class CalcMath {
+         for (String r : s.split("[\n;]")) { double[] n = nums(r); if (n.length > 0) rows.add(n); }
+         if (rows.isEmpty()) throw new IllegalArgumentException("Enter a matrix");
+         int c = rows.get(0).length;
++        if (rows.size() > 32 || c > 32) throw new IllegalArgumentException("Maximum matrix size is 32 × 32.");
+         for (double[] r : rows) if (r.length != c) throw new IllegalArgumentException("Every row needs " + c + " numbers");
+         return rows.toArray(new double[0][]);
+     }
+@@ -158,7 +181,7 @@ final class CalcMath {
+         double d = 1;
+         for (int c = 0; c < n; c++) {
+             int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+-            if (Math.abs(a[p][c]) < 1e-12) return 0;
++            if (a[p][c] == 0) return 0;
+             if (p != c) { double[] t = a[p]; a[p] = a[c]; a[c] = t; d = -d; }
+             d *= a[c][c];
+             for (int r = c + 1; r < n; r++) { double f = a[r][c] / a[c][c]; for (int k = c; k < n; k++) a[r][k] -= f * a[c][k]; }
+@@ -171,7 +194,7 @@ final class CalcMath {
+         for (int r = 0; r < n; r++) { System.arraycopy(m[r], 0, a[r], 0, n); a[r][n + r] = 1; }
+         for (int c = 0; c < n; c++) {
+             int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+-            if (Math.abs(a[p][c]) < 1e-12) return null;
++            if (a[p][c] == 0) return null;
+             double[] t = a[p]; a[p] = a[c]; a[c] = t;
+             double f = a[c][c]; for (int k = 0; k < 2 * n; k++) a[c][k] /= f;
+             for (int r = 0; r < n; r++) if (r != c) { double g = a[r][c]; for (int k = 0; k < 2 * n; k++) a[r][k] -= g * a[c][k]; }
+@@ -181,7 +204,7 @@ final class CalcMath {
+ 
+     static String mText(double[][] m) {
+         StringBuilder b = new StringBuilder();
+-        for (double[] r : m) { if (b.length() > 0) b.append('\n'); for (int k = 0; k < r.length; k++) b.append(k == 0 ? "" : "   ").append(g(Math.round(r[k] * 1e6) / 1e6)); }
++        for (double[] r : m) { if (b.length() > 0) b.append('\n'); for (int k = 0; k < r.length; k++) b.append(k == 0 ? "" : "   ").append(g(r[k])); }
+         return b.toString();
+     }
+ 
+@@ -264,7 +287,7 @@ final class CalcMath {
+ 
+     static void add(List<Calc> l) {
+         String g = "Algebra and numbers";
+-        c(l, g, "scientific", "Scientific calculator", "Type an expression: sin, cos, log, √, ^, !")
++        c(l, g, "scientific", "Scientific calculator (type)", "Type an expression: sin, cos, log, √, ^, !")
+                 .text("x", "Expression", "2 × (3 + 4)^2 − sqrt(16)").choice("ang", "Angles in", 0, "Degrees", "Radians")
+                 .note("Operators + − × ÷ ^ ! %, brackets. Functions: sin cos tan asin acos atan sinh cosh tanh sqrt cbrt ln log exp abs. Constants pi and e. 2pi and 3(4+1) multiply.")
+                 .f((v, o) -> {
+@@ -276,14 +299,15 @@ final class CalcMath {
+                 .text("a", "First fraction (e.g. 3/4 or 1 1/2)", "1 1/2").choice("op", "", 0, "+", "−", "×", "÷").text("b", "Second fraction", "2/3")
+                 .f((v, o) -> {
+                     try {
+-                        long[] a = frac(v.s("a")), b = frac(v.s("b")); long n, d;
++                        BigInteger[] a = frac(v.s("a")), b = frac(v.s("b"));
++                        BigInteger n, d;
+                         switch (v.c("op")) {
+-                            case 0: n = a[0] * b[1] + b[0] * a[1]; d = a[1] * b[1]; break;
+-                            case 1: n = a[0] * b[1] - b[0] * a[1]; d = a[1] * b[1]; break;
+-                            case 2: n = a[0] * b[0]; d = a[1] * b[1]; break;
+-                            default: if (b[0] == 0) { o.err("Can't divide by zero."); return; } n = a[0] * b[1]; d = a[1] * b[0];
++                            case 0: n = a[0].multiply(b[1]).add(b[0].multiply(a[1])); d = a[1].multiply(b[1]); break;
++                            case 1: n = a[0].multiply(b[1]).subtract(b[0].multiply(a[1])); d = a[1].multiply(b[1]); break;
++                            case 2: n = a[0].multiply(b[0]); d = a[1].multiply(b[1]); break;
++                            default: if (b[0].signum() == 0) { o.err("Can't divide by zero."); return; } n = a[0].multiply(b[1]); d = a[1].multiply(b[0]);
+                         }
+-                        o.hero("Result", fracText(n, d), "= " + g((double) n / d));
++                        o.hero("Exact result", fracText(n, d), "Decimal approximation: " + g(new BigDecimal(n).divide(new BigDecimal(d), MathContext.DECIMAL64).doubleValue()));
+                     } catch (RuntimeException e) { o.err("Write fractions like 3/4, 1 1/2 or 0.25."); }
+                 });
+         c(l, g, "percentage", "Percentage calculator", "Percent of, change and difference").link("percent");
+@@ -359,7 +383,7 @@ final class CalcMath {
+                 .num("a", "A", "3").num("b", "B", "4").num("c", "C", "15").num("d", "D (leave blank to solve)", "")
+                 .f((v, o) -> {
+                     double a = v.n0("a"), b = v.n0("b"), c = v.n0("c");
+-                    if (!v.has("d")) { if (a == 0) { o.err("A can't be 0."); return; } o.hero("D", g(b * c / a), g(a) + " : " + g(b) + " = " + g(c) + " : " + g(b * c / a)); }
++                    if (!v.has("d")) { if (a == 0) { o.err("A can't be 0."); return; } o.hero("D", g(b * c / a), g(a) + " : " + g(b) + "  =  " + g(c) + " : " + g(b * c / a)); }
+                     else o.hero("Equal ratios?", Math.abs(a * v.n0("d") - b * c) < 1e-9 ? "Yes" : "No", "");
+                     if (a == Math.rint(a) && b == Math.rint(b) && b != 0) { long gg = gcd((long) a, (long) b); if (gg > 0) o.row("A : B simplified", (long) a / gg + " : " + (long) b / gg); }
+                 });
+@@ -375,24 +399,27 @@ final class CalcMath {
+         c(l, g, "lcm", "Least common multiple calculator", "LCM with prime factors")
+                 .list("x", "Whole numbers", "12, 18, 30")
+                 .f((v, o) -> {
+-                    double[] x = nums(v.s("x")); if (x.length < 2) { o.err("Enter two or more whole numbers."); return; }
++                    double[] x = nums(v.s("x")); if (x.length < 2 || x.length > 64) { o.err("Enter 2–64 whole numbers."); return; }
++                    for (double d : x) if (!boundedWhole(d)) { o.err("Use whole numbers with absolute value at most 10¹²."); return; }
+                     BigInteger m = BigInteger.ONE;
+-                    for (double d : x) { BigInteger b = BigInteger.valueOf(Math.abs(Math.round(d))); if (b.signum() == 0) { o.err("0 has no LCM."); return; } m = m.multiply(b).divide(m.gcd(b)); }
++                    for (double d : x) { BigInteger b = BigInteger.valueOf(Math.abs(Math.round(d))); if (b.signum() == 0) { m = BigInteger.ZERO; break; } m = m.multiply(b).divide(m.gcd(b)); }
+                     o.hero("LCM", big(m), "");
+                     for (double d : x) o.row(i(d), factorText(Math.abs(Math.round(d))));
+                 });
+         c(l, g, "gcf", "Greatest common factor calculator", "GCF / GCD / HCF")
+                 .list("x", "Whole numbers", "48, 180, 72")
+                 .f((v, o) -> {
+-                    double[] x = nums(v.s("x")); if (x.length < 2) { o.err("Enter two or more whole numbers."); return; }
++                    double[] x = nums(v.s("x")); if (x.length < 2 || x.length > 64) { o.err("Enter 2–64 whole numbers."); return; }
++                    for (double d : x) if (!boundedWhole(d)) { o.err("Use whole numbers with absolute value at most 10¹²."); return; }
+                     long gg = 0; for (double d : x) gg = gcd(gg, Math.round(d));
++                    if (gg == 0) { o.err("All-zero inputs have no greatest positive common factor."); return; }
+                     o.hero("GCF (HCF)", String.valueOf(gg), "");
+                     for (double d : x) o.row(i(d), factorText(Math.abs(Math.round(d))));
+                 });
+         c(l, g, "factor", "Factor calculator", "All factors, pairs and prime factors")
+                 .num("n", "Whole number", "360")
+                 .f((v, o) -> {
+-                    long n = Math.abs(Math.round(v.n0("n"))); if (n < 1 || n > 1_000_000_000_000L) { o.err("Enter a whole number from 1 to 10¹²."); return; }
++                    double input = v.n0("n"); long n = (long) input; if (!boundedWhole(input) || n < 1) { o.err("Enter a whole number from 1 to 10¹²."); return; }
+                     List<Long> f = new ArrayList<>(), hi = new ArrayList<>();
+                     for (long k = 1; k * k <= n; k++) if (n % k == 0) { f.add(k); if (k != n / k) hi.add(0, n / k); }
+                     f.addAll(hi);
+@@ -427,8 +454,8 @@ final class CalcMath {
+                         switch (v.c("op")) {
+                             case 0: { double[][] b = matrix(v.s("b")); if (b.length != r || b[0].length != c) { o.err("A and B must be the same size."); return; } double[][] s = new double[r][c]; for (int x = 0; x < r; x++) for (int y = 0; y < c; y++) s[x][y] = a[x][y] + b[x][y]; o.hero("A + B", mText(s), ""); break; }
+                             case 1: { double[][] b = matrix(v.s("b")); if (c != b.length) { o.err("A's columns must equal B's rows."); return; } double[][] p = new double[r][b[0].length]; for (int x = 0; x < r; x++) for (int y = 0; y < b[0].length; y++) for (int k = 0; k < c; k++) p[x][y] += a[x][k] * b[k][y]; o.hero("A × B", mText(p), ""); break; }
+-                            case 2: if (r != c) { o.err("The determinant needs a square matrix."); return; } o.hero("det A", g(Math.round(det(a) * 1e9) / 1e9), ""); break;
+-                            case 3: { if (r != c) { o.err("Only square matrices have inverses."); return; } double[][] inv = inverse(a); if (inv == null) { o.err("This matrix has no inverse (det = 0)."); return; } o.hero("A⁻¹", mText(inv), ""); break; }
++                            case 2: if (r != c) { o.err("The determinant needs a square matrix."); return; } o.hero("det A", g(det(a)), "Floating-point approximation"); break;
++                            case 3: { if (r != c) { o.err("Only square matrices have inverses."); return; } double[][] inv = inverse(a); if (inv == null) { o.err("This matrix has no inverse (det = 0)."); return; } o.hero("A⁻¹", mText(inv), "Approximate; ill-conditioned matrices can amplify rounding error"); break; }
+                             default: { double[][] t = new double[c][r]; for (int x = 0; x < r; x++) for (int y = 0; y < c; y++) t[y][x] = a[x][y]; o.hero("Aᵀ", mText(t), ""); }
+                         }
+                     } catch (IllegalArgumentException e) { o.err(e.getMessage()); }
+@@ -532,7 +559,7 @@ final class CalcMath {
+         c(l, g, "permcomb", "Permutation and combination calculator", "Exact nPr and nCr")
+                 .num("n", "Total items (n)", "10").num("r", "Chosen (r)", "3")
+                 .f((v, o) -> {
+-                    int n = (int) v.n0("n"), r = (int) v.n0("r"); if (n < 0 || r < 0 || r > n || n > 5000) { o.err("Use 0 ≤ r ≤ n ≤ 5000."); return; }
++                    int n = (int) v.n0("n"), r = (int) v.n0("r"); if (!boundedWhole(v.n0("n")) || !boundedWhole(v.n0("r")) || v.n0("n") != n || v.n0("r") != r || n < 0 || r < 0 || r > n || n > 5000) { o.err("Use 0 ≤ r ≤ n ≤ 5000."); return; }
+                     BigInteger p = fact(n).divide(fact(n - r)), cc = p.divide(fact(r));
+                     o.hero("Combinations nCr", big(cc), "order doesn't matter");
+                     o.row("Permutations nPr", big(p)).row("With repetition, ordered (nʳ)", big(BigInteger.valueOf(n).pow(r))).row("With repetition, unordered", big(fact(n + r - 1).divide(fact(r).multiply(fact(n - 1 < 0 ? 0 : n - 1)))));
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java
+index 1bfbe7f..20f2224 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java
+@@ -20,13 +20,14 @@ class CalcTool extends Tool {
+     final Map<String, TextView> dayLabels = new HashMap<>();
+     TextView[] hero;
+     Ui.Table out;
+-    TextView error;
++    TextView error, copy;
++    String copyText;
+ 
+     CalcTool(Calc c) { this.c = c; }
+ 
+     @Override void build() {
+         LinearLayout card = u.card(root);
+-        u.title(card, c.title);
++        u.title(card, "Inputs");
+         u.sub(card, c.sub);
+         Patro p = p();
+         for (Calc.In in : c.ins) {
+@@ -77,8 +78,17 @@ class CalcTool extends Tool {
+                 }
+             }
+         }
+-        hero = u.hero(card);
+-        out = u.table(card);
++        LinearLayout result = u.card(root);
++        u.title(result, "Result");
++        hero = u.hero(result);
++        error = u.callout(result, "", 1);
++        error.setVisibility(View.GONE);
++        out = u.table(result);
++        copy = u.button(result, "Copy result", v -> {
++            if (copyText == null) return;
++            android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
++            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Ganana result", copyText));
++        });
+         if (!c.notes.isEmpty()) {
+             LinearLayout n = u.card(root);
+             u.title(n, "How it works · कसरी");
+@@ -109,10 +119,15 @@ class CalcTool extends Tool {
+             e.getValue().setText(label + ": " + Calc.day(p, n));
+         }
+         out.clear();
++        copyText = null;
++        copy.setVisibility(View.GONE);
++        error.setVisibility(View.GONE);
++        ((View) hero[0].getParent()).setVisibility(View.VISIBLE);
+         for (Calc.In in : c.ins) {
+             EditText field = fields.get(in.key);
+             if (field == null) continue;
+             if (field.length() > 50_000) { showError("That input is too long. Enter a shorter value or list."); return; }
++            if (in.type == Calc.NUM && !in.def.isEmpty() && field.getText().toString().trim().isEmpty()) { showError("Enter " + in.label + "."); return; }
+             if (in.type == Calc.NUM && !field.getText().toString().trim().isEmpty()
+                     && !Double.isFinite(Ui.num(field))) { showError("Enter a valid number for " + in.label + "."); return; }
+         }
+@@ -125,17 +140,21 @@ class CalcTool extends Tool {
+         hero[1].setText(o.heroBig);
+         hero[2].setText(o.heroSmall);
+         hero[2].setVisibility(o.heroSmall.isEmpty() ? View.GONE : View.VISIBLE);
++        StringBuilder report = new StringBuilder(c.title).append("\n").append(o.heroLabel).append(": ").append(o.heroBig).append("\n").append(o.heroSmall);
+         for (String[] r : o.rows) {
++            if (r.length == 3) report.append("\n").append(r[0]).append(": ").append(r[1]);
++            else if (r.length == 2) report.append("\n").append(r[1]);
+             if (r[0].equals("--")) out.rule();
+             else if (r.length == 2) out.note(r[1]);
+             else out.add(r[0], r[1], r[2].equals("1"));
+         }
++        copyText = report.toString();
++        copy.setVisibility(View.VISIBLE);
+     }
+     private void showError(String message) {
+-        hero[0].setText(c.title);
+-        hero[1].setText("—");
+-        hero[2].setText(message);
+-        hero[2].setVisibility(View.VISIBLE);
++        ((View) hero[0].getParent()).setVisibility(View.GONE);
++        error.setText(message);
++        error.setVisibility(View.VISIBLE);
+     }
+ 
+ }
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/EmiTool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/EmiTool.java
+index bb82c10..9e41ca5 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/EmiTool.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/EmiTool.java
+@@ -12,11 +12,12 @@ class EmiTool extends Tool {
+     TextView[] hero;
+     Ui.Table out, sched;
+     Ui.Seg kind;
++    LinearLayout breakdown;
+ 
+     @Override void build() {
+         LinearLayout c = u.card(root);
+         u.title(c, "Loan instalment (EMI) · किस्ता");
+-        u.sub(c, "For home, auto, personal and education loans. Nepali banks charge interest on the balance left each month (reducing balance).");
++        u.sub(c, "Compare fixed-rate reducing-balance and flat-rate loans. Actual lender schedules, fees and rate changes can differ.");
+         kind = u.seg(c, new String[]{"Reducing balance (banks)", "Flat rate offer"}, 0, i -> calc());
+         amt = u.field(c, "Loan amount (Rs)", "2000000", this::calc);
+         LinearLayout r = u.row(c);
+@@ -25,8 +26,11 @@ class EmiTool extends Tool {
+         LinearLayout r2 = u.row(c);
+         years = u.fieldIn(r2, "Years", "10", this::calc);
+         months = u.fieldIn(r2, "+ months", "0", this::calc);
+-        hero = u.hero(c);
+-        out = u.table(c);
++        LinearLayout result = u.card(root);
++        u.title(result, "Repayment overview");
++        hero = u.hero(result);
++        breakdown = u.vbox(result);
++        out = u.table(result);
+         LinearLayout s = u.card(root);
+         u.title(s, "Year by year");
+         sched = u.table(s);
+@@ -40,9 +44,15 @@ class EmiTool extends Tool {
+ 
+     void calc() {
+         if (out == null) return;
+-        double p = Ui.num0(amt), r = Ui.num0(rate), f = Ui.num0(fee);
+-        int m = (int) Math.round(Ui.num0(years) * 12 + Ui.num0(months));
+-        out.clear(); sched.clear();
++        double p = Ui.num(amt), r = Ui.num(rate), f = Ui.num(fee);
++        double term = Ui.num(years) * 12 + Ui.num(months);
++        out.clear(); sched.clear(); breakdown.removeAllViews();
++        if (!(p > 0 && p <= 1e15 && r >= 0 && r <= 10000 && f >= 0 && f <= 100
++                && Double.isFinite(term) && term == Math.rint(term) && term >= 1 && term <= Money.MAX_MONTHS)) {
++            hero[0].setText("Check your inputs"); hero[1].setText("—");
++            hero[2].setText("Enter a positive loan, non-negative rate and fee, and a whole number of months (1–600)."); return;
++        }
++        int m = (int) term;
+         if (m > Money.MAX_MONTHS) { hero[1].setText("—"); hero[2].setText("The longest term here is 50 years."); return; }
+         if (p <= 0 || m <= 0) { hero[1].setText("—"); hero[2].setText("Enter the amount and the term."); return; }
+         boolean flat = kind.sel == 1;
+@@ -53,8 +63,21 @@ class EmiTool extends Tool {
+         hero[1].setText(money(e));
+         hero[2].setText("for " + m + " months (" + (m / 12) + " y " + (m % 12) + " m)");
+         out.add("Total interest", money(interest), true);
+-        out.add("Total you pay", money(total));
++        out.add("Total instalments", money(total));
+         out.add("Service fee (once)", money(feeAmt));
++        out.add("Total including fee", money(total + feeAmt), true);
++        u.sub(breakdown, "Repayment composition");
++        LinearLayout bar = u.hbox(breakdown);
++        bar.setPadding(0,u.dp(8),0,u.dp(8));
++        double[] values = {p,Math.max(0,interest),feeAmt};
++        int[] colours = {0xFF4675B6,0xFFB43961,0xFFD8A443};
++        String[] labels = {"Principal","Interest","Fee"};
++        for (int k=0;k<values.length;k++) if(values[k]>0) {
++            android.view.View segment = new android.view.View(a);
++            segment.setBackgroundColor(colours[k]);
++            bar.addView(segment,new LinearLayout.LayoutParams(0,u.dp(12),(float)(values[k]/(total+feeAmt))));
++        }
++        for(int k=0;k<values.length;k++) u.sub(breakdown,labels[k]+" · "+pct(values[k]/(total+feeAmt)*100));
+         out.add("Interest as % of loan", pct(interest / p * 100));
+         if (flat) {
+             out.rule();
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/GuidePanel.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/GuidePanel.java
+index 5a63664..6db8bd1 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/GuidePanel.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/GuidePanel.java
+@@ -36,9 +36,11 @@ final class GuidePanel {
+         GuideBook.Guide guide = get(context, id);
+         if (guide == null) return;
+         LinearLayout card = u.card(parent);
++        u.title(card, "Understand the calculation");
++        u.sub(card, "Formula, worked example and limitations");
+         Button toggle = new Button(context);
+         toggle.setAllCaps(false);
+-        toggle.setText("Show explanation and formula");
++        toggle.setText("Read calculation guide");
+         toggle.setMinHeight(u.dp(48));
+         card.addView(toggle, u.matchWrap());
+         LinearLayout body = u.vbox(card);
+@@ -49,7 +51,7 @@ final class GuidePanel {
+         toggle.setOnClickListener(v -> {
+             boolean open = body.getVisibility() != View.VISIBLE;
+             body.setVisibility(open ? View.VISIBLE : View.GONE);
+-            toggle.setText(open ? "Hide explanation and formula" : "Show explanation and formula");
++            toggle.setText(open ? "Close calculation guide" : "Read calculation guide");
+         });
+     }
+ 
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
+index 990b494..3a41fdf 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
+@@ -79,7 +79,9 @@ public class MainActivity extends Activity {
+             item.setGravity(Gravity.CENTER);
+             item.setPadding(0, u.dp(4), 0, u.dp(4));
+             u.tappable(item, 0x00000000, 16, v -> show(k));
+-            item.setContentDescription(TABS[i][1] + (on ? ", selected" : ""));
++            item.setContentDescription(TABS[i][1]);
++            item.setSelected(on);
++            item.setMinimumHeight(u.dp(56));
+             TextView ic = u.text(item, TABS[i][0], 19, u.ink, false);
+             ic.setGravity(Gravity.CENTER);
+             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(u.dp(56), u.dp(30));
+@@ -135,6 +137,7 @@ public class MainActivity extends Activity {
+         shown = today;
+         int n = p.nOf(today);
+         header(p, today, n);
++        calculatorChoices();
+         EditText q = u.field(content, "", "", null);
+         q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
+         q.setFocusable(false);
+@@ -143,8 +146,6 @@ public class MainActivity extends Activity {
+         ((LinearLayout.LayoutParams) qbox.getLayoutParams()).setMargins(u.dp(14), u.dp(14), u.dp(14), 0);
+         ((ViewGroup) qbox).getChildAt(0).setVisibility(View.GONE);
+         if (p.hasN(n)) saait(p, n);
+-        dailyCulture(today);
+-        upcoming(p, n);
+         u.section(content, "Quick tools · छिटो");
+         String[] quick = {"calendar", "convert", "panchang", "fguide", "emi", "meter", "salary", "forex", "land", "gold", "nea", "rashifal"};
+         LinearLayout grid = u.vbox(content);
+@@ -158,10 +159,43 @@ public class MainActivity extends Activity {
+             row.addView(cell, cp);
+             smallTile(cell, Tool.entry(quick[i]));
+         }
+-        TextView all = u.text(content, "All 30 tools and 203 calculators →", 14.5f, u.primary, true);
++        TextView all = u.text(content, "See all tools and calculators →", 14.5f, u.primary, true);
+         all.setGravity(Gravity.CENTER);
+         all.setPadding(0, u.dp(14), 0, u.dp(6));
+         all.setOnClickListener(v -> show(2));
++        dailyCulture(today);
++        upcoming(p, n);
++    }
++
++    /** Keep the original expression editor and the new keypad one tap from Home. */
++    private void calculatorChoices() {
++        LinearLayout card = u.card(content);
++        TextView title = u.title(card, "Choose a calculator · गणक छान्नुहोस्");
++        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
++        calculatorChoice(card, "Type an expression", "Classic calculator · Use your keyboard",
++                Tool.CALCULATOR_TYPED, u.surface2, u.ink);
++        calculatorChoice(card, "Use the scientific keypad", "On-screen keys, memory and history",
++                Tool.CALCULATOR_KEYPAD, u.primary, u.onPrimary);
++    }
++
++    private void calculatorChoice(LinearLayout card, String title, String detail,
++                                  String id, int fill, int ink) {
++        android.widget.Button button = new android.widget.Button(this);
++        android.text.SpannableString label = new android.text.SpannableString(title + "\n" + detail);
++        label.setSpan(new android.text.style.RelativeSizeSpan(0.82f), title.length() + 1,
++                label.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        button.setText(label);
++        button.setAllCaps(false);
++        button.setTextColor(ink);
++        button.setTextSize(16);
++        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
++        button.setMinimumHeight(u.dp(56));
++        button.setPaddingRelative(u.dp(15), u.dp(10), u.dp(15), u.dp(10));
++        button.setBackgroundTintList(null);
++        u.tappable(button, fill, 14, v -> open(id));
++        LinearLayout.LayoutParams params = u.matchWrap();
++        params.topMargin = u.dp(8);
++        card.addView(button, params);
+     }
+ 
+     /** Today's moon sign and the day's main saait, tap for more. */
+@@ -248,7 +282,7 @@ public class MainActivity extends Activity {
+ 
+     // ---------- Tools ----------
+     void toolsTab() {
+-        bar("हिसाब · Tools", "30 tools and 203 calculators, all offline");
++        bar("हिसाब · Tools", "Scientific keypad, everyday tools and 203 catalogue calculators");
+         EditText q = u.field(content, "", "", null);
+         q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+         q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java
+index 39019ee..6ca79ca 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java
+@@ -76,7 +76,13 @@ public final class Money {
+     /** The reducing-balance annual rate that gives the same instalment as a flat-rate quote (bisection). */
+     public static double flatToReducing(double annualFlatPct, int months) {
+         double target = (1 + annualFlatPct / 100 * months / 12.0) / months; // instalment per rupee
+-        double lo = 0, hi = 400;
++        if (!Double.isFinite(annualFlatPct) || annualFlatPct < 0 || months <= 0 || !Double.isFinite(target)) return Double.NaN;
++        if (annualFlatPct == 0) return 0;
++        double lo = 0, hi = Math.max(400, annualFlatPct);
++        while (emi(1, hi, months) < target) {
++            hi *= 2;
++            if (!Double.isFinite(hi)) return Double.NaN;
++        }
+         for (int i = 0; i < 100; i++) { double mid = (lo + hi) / 2; if (emi(1, mid, months) < target) lo = mid; else hi = mid; }
+         return (lo + hi) / 2;
+     }
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/NumericInput.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/NumericInput.java
+new file mode 100644
+index 0000000..5b97402
+--- /dev/null
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/NumericInput.java
+@@ -0,0 +1,16 @@
++package np.com.santoshkumaradhikari.ganana;
++
++import java.util.regex.Pattern;
++
++/** Decimal input with unambiguous Western or South Asian grouping. */
++final class NumericInput {
++    private static final Pattern DECIMAL = Pattern.compile("[+-]?(?:(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?");
++    static double parse(String raw) {
++        String s = Nepali.ascii(raw).trim().replace('−','-');
++        if (s.length() > 512 || !DECIMAL.matcher(s).matches()) return Double.NaN;
++        try {
++            double x = Double.parseDouble(s.replace(",", ""));
++            return Double.isFinite(x) ? x : Double.NaN;
++        } catch (NumberFormatException e) { return Double.NaN; }
++    }
++}
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
+index 9ecf1f5..5194e43 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
+@@ -11,6 +11,8 @@ import java.time.ZoneId;
+ 
+ /** One screen of the app. Subclasses fill root and recalculate when an input changes. */
+ abstract class Tool {
++    static final String CALCULATOR_TYPED = "calc:scientific";
++    static final String CALCULATOR_KEYPAD = "scientific";
+     static final ZoneId NEPAL = ZoneId.of("Asia/Kathmandu");
+ 
+     Ui u;
+@@ -59,6 +61,7 @@ abstract class Tool {
+     }
+ 
+     static final Entry[] ALL = {
++            new Entry("Scientific · विज्ञान", CALCULATOR_KEYPAD, "🧮", "Scientific keypad", "Trig, powers, logs · वैज्ञानिक गणक", 0xFF9B264C),
+             new Entry("Calendar · पात्रो", "calendar", "📅", "Patro", "BS calendar · पात्रो", 0xFF0E5C61),
+             new Entry("Calendar · पात्रो", "convert", "🔁", "Date converter", "BS ↔ AD · मिति", 0xFF2F6FB0),
+             new Entry("Calendar · पात्रो", "panchang", "🌙", "Panchang", "Tithi, nakshatra · पञ्चाङ्ग", 0xFF6B4FB3),
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java
+index cf79448..2a19274 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/ToolActivity.java
+@@ -1,21 +1,34 @@
+ package np.com.santoshkumaradhikari.ganana;
+ 
+ import android.app.Activity;
++import android.content.Intent;
++import android.widget.Button;
+ import android.os.Bundle;
+ import android.view.Gravity;
+ import android.view.ViewGroup;
+ import android.widget.LinearLayout;
+ import android.widget.ScrollView;
+ import android.widget.TextView;
++import android.webkit.WebResourceRequest;
++import android.webkit.WebResourceResponse;
++import android.webkit.WebView;
++import android.webkit.WebViewClient;
+ 
+ /** Hosts one tool: a coloured top bar with a back button, and the tool's scrolling content. */
+ public class ToolActivity extends Activity {
++    private static final String SCIENTIFIC_ASSET = "file:///android_asset/scientific.html";
++    private WebView scientificView;
++
+     @Override protected void onCreate(Bundle b) {
+         super.onCreate(b);
+         Ui.edgeToEdge(this);
+         String id = getIntent().getStringExtra("tool");
+         Tool.Entry e = Tool.entry(id == null ? "calendar" : id);
+         Ui u = new Ui(this);
++        if (Tool.CALCULATOR_KEYPAD.equals(e.id)) {
++            openScientific(u);
++            return;
++        }
+ 
+         LinearLayout page = new LinearLayout(this);
+         page.setOrientation(LinearLayout.VERTICAL);
+@@ -43,8 +56,11 @@ public class ToolActivity extends Activity {
+         icon.setBackground(Ui.round(0x26FFFFFF, u.dp(14), 0x40FFFFFF, u.dp(1)));
+         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(u.dp(44), u.dp(44));
+         ip.setMargins(u.dp(8), 0, u.dp(14), 0);
+-        bar.addView(icon, ip);
+-
++        if (Tool.CALCULATOR_TYPED.equals(e.id)) {
++            addModeSwitch(bar, u, "Keypad", Tool.CALCULATOR_KEYPAD);
++        } else {
++            bar.addView(icon, ip);
++        }
+         ScrollView sv = new ScrollView(this);
+         sv.setFillViewport(true);
+         LinearLayout content = new LinearLayout(this);
+@@ -64,9 +80,95 @@ public class ToolActivity extends Activity {
+         });
+         setContentView(page);
+ 
+-        GuidePanel.add(this, u, content, e.id);
+         Tool t = Tool.make(e.id);
+         t.init(this, u, content);
+         t.build();
++        GuidePanel.add(this, u, content, e.id);
++    }
++
++    private void addModeSwitch(LinearLayout bar, Ui u, String label, String destination) {
++        Button other = new Button(this);
++        other.setAllCaps(false);
++        other.setText(label);
++        other.setTextSize(13);
++        other.setTextColor(0xFFFBE4ED);
++        other.setMinHeight(u.dp(44));
++        other.setPadding(u.dp(12), u.dp(3), u.dp(12), u.dp(3));
++        other.setBackgroundTintList(null);
++        u.tappable(other, 0xFF432C43, 12, v -> {
++            startActivity(new Intent(this, ToolActivity.class).putExtra("tool", destination));
++            finish();
++        });
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, u.dp(44));
++        lp.setMargins(u.dp(4), 0, u.dp(8), 0);
++        bar.addView(other, lp);
++    }
++
++    // Full-height keypad with a compact native Back / Type bar and safe display insets.
++    // Use the same self-contained face as the web edition, without a network or JavaScript bridge.
++    private void openScientific(Ui u) {
++        LinearLayout page = new LinearLayout(this);
++        page.setOrientation(LinearLayout.VERTICAL);
++        page.setBackgroundColor(0xFF11141E);
++        LinearLayout bar = new LinearLayout(this);
++        bar.setGravity(Gravity.CENTER_VERTICAL);
++        page.addView(bar, u.matchWrap());
++        TextView back = u.text(null, "‹", 30, 0xFFF6F7FD, true);
++        back.setGravity(Gravity.CENTER);
++        back.setContentDescription("Back to Ganana");
++        u.tappable(back, 0xFF11141E, 12, v -> finish());
++        bar.addView(back, new LinearLayout.LayoutParams(u.dp(48), u.dp(48)));
++        TextView label = u.text(null, "Ganana", 15, 0xFFF6F7FD, true);
++        bar.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
++        addModeSwitch(bar, u, "Type instead", Tool.CALCULATOR_TYPED);
++        WebView w = new WebView(this);
++        scientificView = w;
++        w.setBackgroundColor(0xFF171B2A);
++        w.getSettings().setJavaScriptEnabled(true);
++        w.getSettings().setDomStorageEnabled(true);
++        w.getSettings().setBlockNetworkLoads(true);
++        w.getSettings().setAllowFileAccess(false); // Packaged android_asset remains accessible.
++        w.getSettings().setAllowContentAccess(false);
++        w.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
++        w.setWebViewClient(new WebViewClient() {
++            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
++                return !req.isForMainFrame() || !SCIENTIFIC_ASSET.equals(req.getUrl().toString());
++            }
++            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
++                if (req.isForMainFrame() && SCIENTIFIC_ASSET.equals(req.getUrl().toString())) return null;
++                return new WebResourceResponse("text/plain", "UTF-8",
++                        new java.io.ByteArrayInputStream(new byte[0]));
++            }
++        });
++        page.addView(w, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
++        page.setOnApplyWindowInsetsListener((v, in) -> {
++            int[] ins = Ui.insets(in);
++            int left = in.getSystemWindowInsetLeft(), right = in.getSystemWindowInsetRight();
++            if (android.os.Build.VERSION.SDK_INT >= 30) {
++                android.graphics.Insets edges = in.getInsets(android.view.WindowInsets.Type.systemBars()
++                        | android.view.WindowInsets.Type.displayCutout());
++                left = edges.left;
++                right = edges.right;
++            } else if (android.os.Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null) {
++                left = Math.max(left, in.getDisplayCutout().getSafeInsetLeft());
++                right = Math.max(right, in.getDisplayCutout().getSafeInsetRight());
++            }
++            page.setPadding(left, ins[0], right, ins[1]);
++            return in;
++        });
++        getWindow().setStatusBarColor(0x00000000);
++        setContentView(page);
++        w.loadUrl(SCIENTIFIC_ASSET);
++    }
++
++    @Override protected void onDestroy() {
++        if (scientificView != null) {
++            if (scientificView.getParent() instanceof ViewGroup) {
++                ((ViewGroup) scientificView.getParent()).removeView(scientificView);
++            }
++            scientificView.destroy();
++            scientificView = null;
++        }
++        super.onDestroy();
+     }
+ }
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java
+index 228c8c6..2eb0391 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java
+@@ -186,7 +186,9 @@ final class Ui {
+         e.setPadding(dp(14), dp(10), dp(14), dp(10));
+         e.setSelectAllOnFocus(true);
+         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+-        e.setContentDescription(label);
++        e.setId(View.generateViewId());
++        l.setLabelFor(e.getId());
++        e.setMinHeight(dp(52));
+         LinearLayout.LayoutParams p = matchWrap();
+         p.topMargin = dp(4);
+         box.addView(e, p);
+@@ -216,9 +218,7 @@ final class Ui {
+     }
+ 
+     static double num(EditText e) {
+-        String s = Nepali.ascii(e.getText().toString()).replace(",", "").trim();
+-        if (s.isEmpty() || s.equals(".")) return Double.NaN;
+-        try { double v = Double.parseDouble(s); return Double.isFinite(v) ? v : Double.NaN; } catch (NumberFormatException x) { return Double.NaN; }
++        return NumericInput.parse(e.getText().toString());
+     }
+ 
+     static double num0(EditText e) { double v = num(e); return Double.isNaN(v) ? 0 : v; }
+@@ -242,7 +242,8 @@ final class Ui {
+                 TextView t = text(null, labels[i], 13.5f, ink, true);
+                 t.setGravity(Gravity.CENTER);
+                 t.setPadding(dp(4), dp(9), dp(4), dp(9));
+-                t.setMaxLines(2);
++                t.setMinHeight(dp(48));
++                t.setFocusable(true);
+                 r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                 t.setOnClickListener(v -> set(k, true));
+                 items[i] = t;
+@@ -255,6 +256,7 @@ final class Ui {
+                 boolean on = k == i;
+                 items[k].setBackground(on ? round(primary, dp(11), 0, 0) : null);
+                 items[k].setTextColor(on ? onPrimary : ink);
++                items[k].setSelected(on);
+             }
+             if (fire && pick != null) pick.on(i);
+         }
+@@ -291,15 +293,17 @@ final class Ui {
+     /** Big highlighted answer block. */
+     TextView[] hero(ViewGroup parent) {
+         LinearLayout b = vbox(parent);
+-        b.setBackground(round(primary, dp(16), 0, 0));
+-        b.setPadding(dp(16), dp(14), dp(16), dp(14));
++        GradientDrawable result = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF172C53, 0xFF611C40});
++        result.setCornerRadius(dp(20));
++        b.setBackground(result);
++        b.setPadding(dp(18), dp(18), dp(18), dp(18));
+         ((LinearLayout.LayoutParams) b.getLayoutParams()).topMargin = dp(14);
+-        TextView label = text(b, "", 13, onPrimary, false);
+-        label.setAlpha(0.85f);
+-        TextView big = text(b, "", 26, onPrimary, true);
++        TextView label = text(b, "", 14, 0xFFFFFFFF, false);
++        label.setAlpha(0.95f);
++        TextView big = text(b, "", 30, 0xFFFFFFFF, true);
+         big.setTextIsSelectable(true);
+-        TextView small = text(b, "", 13.5f, onPrimary, false);
+-        small.setAlpha(0.9f);
++        TextView small = text(b, "", 14, 0xFFFFFFFF, false);
++        small.setAlpha(0.95f);
+         return new TextView[]{label, big, small};
+     }
+ 
+@@ -328,7 +332,8 @@ final class Ui {
+     TextView chip(ViewGroup parent, String s, View.OnClickListener l) {
+         TextView t = text(null, s, 14, ink, true);
+         t.setGravity(Gravity.CENTER);
+-        t.setPadding(dp(14), dp(9), dp(14), dp(9));
++        t.setPadding(dp(10), dp(9), dp(10), dp(9));
++        t.setMinHeight(dp(48));
+         tappable(t, surface2, 14, l);
+         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+         if (parent.getChildCount() > 0) p.leftMargin = dp(8);
+diff --git a/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java
+new file mode 100644
+index 0000000..e8ab1fe
+--- /dev/null
++++ b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java
+@@ -0,0 +1,24 @@
++package np.com.santoshkumaradhikari.ganana;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNotEquals;
++import static org.junit.Assert.assertTrue;
++
++import java.nio.file.Files;
++import java.nio.file.Path;
++import org.junit.Test;
++
++public class CalculatorChoiceTest {
++    @Test public void typedChoiceUsesOriginalExpressionCalculator() {
++        assertEquals("calc:scientific", Tool.CALCULATOR_TYPED);
++        assertTrue(Tool.make(Tool.CALCULATOR_TYPED) instanceof CalcTool);
++        assertEquals(9.5, CalcMath.Expr.eval("sin(30)+sqrt(81)", true), 1e-12);
++    }
++
++    @Test public void keypadChoiceHasItsOwnRouteAndBundledScreen() {
++        assertNotEquals(Tool.CALCULATOR_TYPED, Tool.CALCULATOR_KEYPAD);
++        assertEquals(Tool.CALCULATOR_KEYPAD, Tool.entry(Tool.CALCULATOR_KEYPAD).id);
++        assertEquals("Scientific keypad", Tool.entry(Tool.CALCULATOR_KEYPAD).title);
++        assertTrue(Files.isRegularFile(Path.of("src/main/assets/scientific.html")));
++    }
++}
+diff --git a/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/ScientificDesignRegressionTest.java b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/ScientificDesignRegressionTest.java
+new file mode 100644
+index 0000000..7242feb
+--- /dev/null
++++ b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/ScientificDesignRegressionTest.java
+@@ -0,0 +1,31 @@
++package np.com.santoshkumaradhikari.ganana;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import static org.junit.Assert.*;
++
++public class ScientificDesignRegressionTest {
++    @BeforeClass public static void load() throws Exception { CatalogTest.load(); }
++
++    @Test public void decimalInputDoesNotSilentlyChangeMagnitude() {
++        assertEquals(123456.78, NumericInput.parse("१,२३,४५६.७८"), 1e-9);
++        assertEquals(123456.78, NumericInput.parse("123,456.78"), 1e-9);
++        for (String invalid : new String[]{"1,2,3","12,34","0x1.0p2","1 2","1e999","NaN"})
++            assertTrue(invalid, Double.isNaN(NumericInput.parse(invalid)));
++    }
++    @Test public void exactFractionsAndIntegerDomains() {
++        assertEquals("18446744073709551614", CatalogTest.run("fraction","a","9223372036854775807","b","9223372036854775807").heroBig);
++        assertNotNull(CatalogTest.run("fraction","a","1/2/3").error);
++        assertNotNull(CatalogTest.run("fraction","a","1/0").error);
++        assertNotNull(CatalogTest.run("gcf","x","1.5, 3").error);
++        assertNotNull(CatalogTest.run("lcm","x","1.5, 3").error);
++        assertEquals("0", CatalogTest.run("lcm","x","0, 3").heroBig);
++        assertNotNull(CatalogTest.run("factor","n",3.5).error);
++        assertNotNull(CatalogTest.run("permcomb","n",3.5).error);
++    }
++    @Test public void tinyNumbersAreNotRoundedToZeroBeforeCalculation() {
++        assertEquals(1e-13, CalcMath.Expr.eval("sin(1e-13)",false), 1e-25);
++        assertEquals(0, CalcMath.Expr.eval("sin(180)",true), 0);
++        assertEquals(1e-20, CalcMath.det(new double[][]{{1e-10,0},{0,1e-10}}),1e-33);
++        assertEquals(1e10, CalcMath.inverse(new double[][]{{1e-10,0},{0,1e-10}})[0][0],1e-3);
++    }
++}
