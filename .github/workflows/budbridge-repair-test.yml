@@ -1,0 +1,65 @@
+name: BudBridge 0.2.4 Repair Test APK
+on:
+  push:
+    paths:
+      - '.github/workflows/budbridge-repair-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: budbridge-repair-test
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify and apply audited source
+        run: |
+          echo '57e2944599ea2ebfd174ba6fe971c617207da625a984d1921d4ae1374d3dc49b  budbridge/budbridge-0.2.4-repair.patch' | sha256sum -c -
+          git apply --check budbridge/budbridge-0.2.4-repair.patch
+          git apply budbridge/budbridge-0.2.4-repair.patch
+      - name: Android SDK
+        run: sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Test, lint and build
+        run: gradle -p airpods-app --no-daemon -PbudbridgeStandalonePreview=true testDebugUnitTest assembleRelease lintVitalRelease
+      - name: Isolated test signing and package verification
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/budbridge-release"
+          mkdir -p "$out"
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/bud-test.jks" -storepass android -keypass android -alias budtest -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=BudBridge Repair Test"
+          "$bt/zipalign" -f -p 4 airpods-app/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          apk="$out/BudBridge-0.2.4-Repair-Test.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/bud-test.jks" --ks-key-alias budtest --ks-pass pass:android --key-pass pass:android --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee "$out/APK-signature.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/APK-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.budbridge.repairtest' versionCode='11' versionName='0.2.4-repair'" "$out/APK-badging.txt"
+          ! grep -Eq 'application-debuggable|android.permission.INTERNET' "$out/APK-badging.txt"
+          cp budbridge/budbridge-0.2.4-repair.patch "$out/"
+          zip -qr "$out/BudBridge-0.2.4-Repair-Source.zip" airpods-app -x '*/build/*' '*/.gradle/*'
+          (cd "$out"; sha256sum *.apk *.zip *.patch > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: budbridge-0.2.4-repair-test
+          path: ${{ runner.temp }}/budbridge-release/*
+          if-no-files-found: error
+      - name: Publish only after successful build and tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create budbridge-v0.2.4-repair-test "$RUNNER_TEMP/budbridge-release/"* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "BudBridge 0.2.4 Repair Test" --notes "Samsung S24 Ultra / AirPods Pro 2 compatibility candidate. Separate package and CI test signature; not an update to older BudBridge builds. Unit tests, lint, APK build and signature checks passed. Hardware popup, battery speed and noise-control response remain unverified. Keep Bluetooth permissions enabled and use only one BudBridge version at a time."
