@@ -771,6 +771,34 @@
       m.currentTime = Math.max(0,Math.min(m.duration,t+delta));
     }
   }
+  // A user-opened browser timeline, without taking over the site's playback UI.
+  var webSeekState = null, webSeekSequence = 0;
+  function webSeek(operation, token, value) {
+    if (operation === 0) webSeekState = null;
+    var m = best();
+    if (!video(m) || !document.contains(m) || m.error || m.mediaKeys || m.srcObject ||
+        !m.currentSrc || !isFinite(m.duration) || m.duration <= 0 || m.duration > 2147483 ||
+        !m.seekable || !m.seekable.length || adMedia === m || (m.closest && m.closest(adSelector))) return '';
+    var ranges = m.seekable;
+    if (operation === 0) webSeekState = { m:m, source:m.currentSrc, id:++webSeekSequence };
+    var lock=webSeekState;
+    if (!lock || lock.m!==m || lock.source!==m.currentSrc || (operation!==0 && lock.id!==token)) return '';
+    if (operation === 2 || operation === 3) {
+      if (typeof value!=='number' || !isFinite(value)) return '';
+      if (operation===3 && value!==10 && value!==-10) return '';
+      var target=operation===2 ? m.duration*Math.max(0,Math.min(10000,value))/10000 : m.currentTime+value;
+      if (!isFinite(target)) return '';
+      var nearest = ranges.start(0);
+      for (var i=0;i<ranges.length;i++) {
+        var lo=ranges.start(i), hi=ranges.end(i);
+        if (target>=lo && target<=hi) { nearest=target;break; }
+        if (Math.abs(target-lo)<Math.abs(target-nearest)) nearest=lo;
+        if (Math.abs(target-hi)<Math.abs(target-nearest)) nearest=hi;
+      }
+      try { m.currentTime=nearest; } catch (ignored) { return ''; }
+    } else if (operation!==0 && operation!==1) return '';
+    return JSON.stringify([lock.id, Math.round(Math.max(0,m.currentTime)*1000), Math.round(m.duration*1000)]);
+  }
   // Session-only visual picker. An overlay receives the tap so the underlying link never opens.
   var picks=[],cancelPick=null;
   function pickBox() {
@@ -809,7 +837,7 @@
   }
   window.__nbMedia = {
     restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
-    webTracks:webTracks, webCaption:webCaption, playerInfo:playerInfo, youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek,
+    webTracks:webTracks, webCaption:webCaption, playerInfo:playerInfo, youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek, webSeek:webSeek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();
