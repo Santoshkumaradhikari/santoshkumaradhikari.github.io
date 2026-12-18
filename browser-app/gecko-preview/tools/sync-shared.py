@@ -22,7 +22,7 @@ ASSETS_DST = ROOT / "browser-app/gecko-preview/app/src/main/assets"
 
 CLASSES = ["PipPlayback", "Shields", "Filters", "SiteDomains", "Store", "SponsorSegments", "CrashLog", "Extras", "MediaPolicy",
            "NavigationPolicy", "AccountRoute", "Res", "TrackLabel", "VideoSize", "MediaService", "ScreenCast",
-           "NativePlayback", "WatchPlayer", "StyleExtensions", "Patro", "Downloads", "DownloadActions", "BookmarkTransfer"]
+           "NativePlayback", "WebTimeline", "WatchPlayer", "StyleExtensions", "Patro", "Downloads", "DownloadActions", "BookmarkTransfer"]
 
 # Exact replacements per file: (old, new). Each old text must occur at least once.
 PATCHES = {
