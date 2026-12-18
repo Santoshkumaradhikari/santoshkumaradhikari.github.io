@@ -102,13 +102,13 @@ jobs:
           "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/gecko-signer.txt"
           grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/gecko-signer.txt"
           "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/gecko-badging.txt"
-          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='22' versionName='0.3.19-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='23' versionName='0.3.20-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "minSdkVersion:'26'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/gecko-badging.txt"
           ! grep -q 'application-debuggable' "$RUNNER_TEMP/gecko-badging.txt"
           python3 browser-app/tests/check-patro-release.py "$apk"
           mkdir -p "$RUNNER_TEMP/gecko-release"
-          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.19.apk"
+          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.20.apk"
           cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview.apk"
           (cd "$RUNNER_TEMP/gecko-release" && sha256sum *.apk > SHA256.txt)
       - uses: actions/upload-artifact@v4
@@ -122,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create nepal-browser-gecko-preview-v0.3.19 "$RUNNER_TEMP/gecko-release/"* \
+          gh release create nepal-browser-gecko-preview-v0.3.20 "$RUNNER_TEMP/gecko-release/"* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Nepal Browser GeckoView Preview 0.3.19" \
-            --notes "Android 8+ ARM64 preview. Redesigned native player with a tappable and draggable timeline, double-tap skips, hold-to-seek, left brightness and right media-volume swipes, and grouped playback controls. For compatible direct or local media only. No embedded-stream extraction or protection bypass. Signed-in streaming and physical-device testing remain unverified. Separate from the regular WebView edition."
+            --title "Nepal Browser GeckoView Preview 0.3.20" \
+            --notes "Android 8+ ARM64 preview. Tap Timeline in Nepal Browser’s fullscreen toolbar for compatible on-page video. Tap or drag the timeline or use the ten-second buttons without replacing the site’s player. Unsupported, protected, live and inaccessible frame playback keeps the site's own controls. All native player gestures from 0.3.19 remain. Physical device testing is pending. Separate from the regular WebView edition."

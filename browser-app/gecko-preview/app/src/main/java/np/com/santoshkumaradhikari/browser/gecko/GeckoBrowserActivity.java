@@ -3306,6 +3306,18 @@ public final class GeckoBrowserActivity extends Activity {
         return b;
     }
 
+    private void openWebTimeline() {
+        final Tab tab=fullTab;
+        if(tab==null || tab!=cur || tab!=mediaTab || !fullTools())return;
+        final String doc=tab.doc;
+        WebTimeline.open(this,(operation,token,value,reply)->{
+            if(tab!=fullTab || tab!=cur || !fullTools() || !doc.equals(tab.doc)){
+                reply.accept("");return;
+            }
+            page(tab,"webSeek",result->reply.accept(result instanceof String?(String)result:""),operation,token,value);
+        });
+    }
+
     /** The buttons over a full-screen video, as in the release: speed, PiP, cast, player, save, restore, size. */
     private void addFullscreenTools() {
         float d = getResources().getDisplayMetrics().density;
@@ -3313,6 +3325,7 @@ public final class GeckoBrowserActivity extends Activity {
         fullBar.setOrientation(LinearLayout.HORIZONTAL);
         speedBtn = pill(speedName(), "Playback speed", v -> cycleSpeed());
         fullBar.addView(speedBtn);
+        fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
         if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
         if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("Cast", "Direct Cast and screen mirroring", v -> doAction("cast")));

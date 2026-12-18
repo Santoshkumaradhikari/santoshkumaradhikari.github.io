@@ -1,0 +1,79 @@
+name: Nepal Browser WebView beta 33 candidate
+on:
+  workflow_dispatch:
+    inputs:
+      publish_candidate:
+        description: Upload verified APK as an opt-in beta (does not change the website default)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK and test dependencies
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          curl -fsSL https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+      - name: Build and test
+        run: JSON_JAR="$RUNNER_TEMP/json.jar" bash browser-app/build-beta33.sh "$RUNNER_TEMP/unsigned.apk"
+      - name: Upload unsigned candidate for local signing (not installable)
+        if: '!inputs.publish_candidate'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-beta33-unsigned
+          path: ${{ runner.temp }}/unsigned.apk
+          if-no-files-found: error
+      - name: Sign and verify against the existing browser signer
+        if: inputs.publish_candidate
+        env:
+          NFM_KEYSTORE_B64: ${{ secrets.NFM_KEYSTORE_B64 }}
+          NFM_KEYSTORE_PASSWORD: ${{ secrets.NFM_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NFM_KEYSTORE_B64" ] || [ -z "$NFM_KEYSTORE_PASSWORD" ]; then
+            echo "Original regular-browser signing configuration is missing."
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/nepal-browser-keystore.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$NFM_KEYSTORE_B64" | base64 -d > "$key"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p "$RUNNER_TEMP/beta33"
+          apk="$RUNNER_TEMP/beta33/nepal-browser-1.9.0-beta.33.apk"
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias nepalfm --ks-pass env:NFM_KEYSTORE_PASSWORD --key-pass env:NFM_KEYSTORE_PASSWORD --out "$apk" "$RUNNER_TEMP/unsigned.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/webview-signer.txt"
+          grep -F 'certificate SHA-256 digest: 1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5' "$RUNNER_TEMP/webview-signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/webview-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser' versionCode='51' versionName='1.9.0-beta.33'" "$RUNNER_TEMP/webview-badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/webview-badging.txt"
+          python3 browser-app/tests/check-patro-release.py "$apk"
+          (cd "$RUNNER_TEMP/beta33" && sha256sum nepal-browser-1.9.0-beta.33.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        if: inputs.publish_candidate
+        with:
+          name: nepal-browser-beta33
+          path: ${{ runner.temp }}/beta33/*
+          if-no-files-found: error
+      - name: Publish opt-in candidate without changing default
+        if: inputs.publish_candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create nepal-browser-v1.9.0-beta.33 "$RUNNER_TEMP/beta33/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Nepal Browser 1.9.0 Beta 33 (build 51)" \
+            --notes "Opt-in WebView beta with the redesigned native player and a browser-owned timeline for compatible fullscreen in-page videos. Requires the original regular-browser signing certificate. This release does not change the website default."
