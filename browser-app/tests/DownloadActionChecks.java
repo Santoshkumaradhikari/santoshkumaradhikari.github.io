@@ -25,6 +25,14 @@ public class DownloadActionChecks {
         eq("*/*",Downloads.openType(null,"bogus\nheader",null,map));
         eq("Videos",Downloads.kind("movie.mp4","application/octet-stream"));
         eq(false,Downloads.isApkName("download.apk.zip"));
+        eq("25% · 512 B of 2.0 KiB", Downloads.bannerStatus(2,512,2048,0,null));
+        eq("Downloading · 512 B received", Downloads.bannerStatus(2,512,-1,0,null));
+        eq("Downloading…", Downloads.bannerStatus(2,-1,1024,0,null));
+        eq("Waiting for Wi-Fi", Downloads.bannerStatus(4,204,1024,3,null));
+        eq("Saved · 0 B", Downloads.bannerStatus(8,0,0,0,null));
+        eq("Download cancelled", Downloads.bannerStatus(16,52,100,0,"Download cancelled"));
+        eq("HTTP 403", Downloads.bannerStatus(16,0,-1,403,null));
+        eq("Starting download…", Downloads.bannerStatus(1,0,-1,0,null));
         System.out.println(checks+" Downloads action-policy checks passed");
     }
 }
