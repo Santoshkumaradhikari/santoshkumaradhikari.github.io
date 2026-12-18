@@ -116,7 +116,8 @@ public final class GeckoBrowserActivity extends Activity {
     static final String[] FIT_TIP = {"Fit: the whole picture, with black bars", "Fit width, preserve proportions", "Fit height, preserve proportions", "Crop: fills the screen, edges are cut",
             "Stretch: fills the screen, the picture is stretched", "Zoom 125%", "Zoom 150%"};
     static final String[] BROWSER_NAMES = {"Chrome", "Brave", "Firefox", "Edge", "Samsung Internet", "Opera", "Chrome Beta"};
-    static final String[] BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "com.microsoft.emmx",
+    private static final String CHROME = "com.android.chrome";
+    static final String[] BROWSERS = {CHROME, "com.brave.browser", "org.mozilla.firefox", "com.microsoft.emmx",
             "com.sec.android.app.sbrowser", "com.opera.browser", "com.chrome.beta"};
     static final String PIP_ACTION = "np.com.santoshkumaradhikari.browser.gecko.PIP_BUTTON";
 
@@ -3905,6 +3906,10 @@ public final class GeckoBrowserActivity extends Activity {
         }
         final boolean direct = MediaPolicy.directStream(address) && !noDownloadSite(t.host);
         final boolean youtube = SponsorSegments.video(address) != null;
+        if (!direct && !youtube && MediaPolicy.shareable(address)) {
+            offerPagePlayback(t, doc, address);
+            return;
+        }
         final String fallback = direct ? "Play this direct link" : youtube ? "YouTube playback options" : "Open in another browser";
         new AlertDialog.Builder(this).setTitle("Video not playing?")
                 .setMessage("Try the original site player first. Some sites require a particular browser, codec or protected playback. A page or embedded player is not a direct video file.")
@@ -3915,6 +3920,24 @@ public final class GeckoBrowserActivity extends Activity {
                     if (direct) startNative(address,0);
                     else playbackOptions(youtube,null);
                 }).show();
+    }
+
+    /** Open the original page in an installed browser, not a guessed video file or an embedded Custom Tab. */
+    private void offerPagePlayback(Tab t, String doc, String address) {
+        if (!samePage(t, doc, address) || !MediaPolicy.shareable(address)) return;
+        Intent chrome = new Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage(CHROME);
+        boolean hasChrome = chrome.resolveActivity(getPackageManager()) != null;
+        AlertDialog.Builder prompt = new AlertDialog.Builder(this).setTitle("Video not playing?")
+                .setMessage("If the site asks for Chrome, open the original page in the full Chrome app. Only the page link is sent; your Nepal Browser cookies and sign-in stay here.")
+                .setNeutralButton("Other browser", (d,w) -> otherBrowser(t,doc,address,address))
+                .setNegativeButton("Cancel", null);
+        if (hasChrome) prompt.setPositiveButton("Open in Chrome", (d,w) -> {
+            if (samePage(t,doc,address)) launchReader(t,address,CHROME,false);
+        });
+        else prompt.setPositiveButton("Reload page", (d,w) -> {
+            if (samePage(t,doc,address)) t.session.reload();
+        });
+        prompt.show();
     }
 
     private void playbackOptions(boolean watch, String reason) {
@@ -3972,7 +3995,8 @@ public final class GeckoBrowserActivity extends Activity {
                     new AlertDialog.Builder(this).setTitle("Open in " + labels.get(i) + "?")
                             .setMessage("This browser will receive the link below and use its own cookies and protections.\n\n" + target)
                             .setNegativeButton("Cancel", null).setPositiveButton("Open", (dialog, which) -> {
-                                if (samePage(t, doc, address)) launchReader(t, target, packages.get(i), true);
+                                String selected = packages.get(i);
+                                if (samePage(t, doc, address)) launchReader(t, target, selected, !CHROME.equals(selected));
                             }).show();
                 }).setNegativeButton("Cancel", null).show();
     }
