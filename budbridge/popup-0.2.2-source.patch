@@ -1,0 +1,538 @@
+diff --git a/airpods-app/app/build.gradle b/airpods-app/app/build.gradle
+index c3a1106..177a451 100644
+--- a/airpods-app/app/build.gradle
++++ b/airpods-app/app/build.gradle
+@@ -1,16 +1,20 @@
+ plugins { id 'com.android.application' }
+ 
++def standalonePreview = providers.gradleProperty('budbridgeStandalonePreview').map { it == 'true' }.getOrElse(false)
++
+ android {
+     namespace 'np.com.santoshkumaradhikari.budbridge'
+     compileSdk 37
+     buildToolsVersion "37.0.0"
+ 
+     defaultConfig {
+-        applicationId 'np.com.santoshkumaradhikari.budbridge'
++        applicationId standalonePreview ? 'np.com.santoshkumaradhikari.budbridge.preview' : 'np.com.santoshkumaradhikari.budbridge'
++        manifestPlaceholders = [budbridgeLabel: standalonePreview ? 'BudBridge Preview' : 'BudBridge']
++        buildConfigField 'boolean', 'STANDALONE_PREVIEW', standalonePreview.toString()
+         minSdk 26
+         targetSdk 35
+-        versionCode 8
+-        versionName '0.2.1'
++        versionCode 9
++        versionName standalonePreview ? '0.2.2-preview' : '0.2.2'
+     }
+     // The release key never lives in the repository (local copy: ~/nepal-browser-keys/budbridge.jks).
+     signingConfigs {
+@@ -28,7 +32,7 @@ android {
+         release {
+             debuggable false
+             minifyEnabled false
+-            if (System.getenv("BUDBRIDGE_KEYSTORE")) signingConfig signingConfigs.release
++            if (!standalonePreview && System.getenv("BUDBRIDGE_KEYSTORE")) signingConfig signingConfigs.release
+         }
+     }
+     buildFeatures { buildConfig true }
+diff --git a/airpods-app/app/src/main/AndroidManifest.xml b/airpods-app/app/src/main/AndroidManifest.xml
+index b0fc952..844dc41 100644
+--- a/airpods-app/app/src/main/AndroidManifest.xml
++++ b/airpods-app/app/src/main/AndroidManifest.xml
+@@ -29,7 +29,7 @@
+ 
+     <application
+         android:name=".App"
+-        android:label="BudBridge"
++        android:label="${budbridgeLabel}"
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher"
+         android:allowBackup="false"
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java
+index 4793b35..5c7097d 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/App.java
+@@ -21,6 +21,7 @@ public class App extends Application {
+     /** Starts the service after a reboot, and when Bluetooth audio connects while it is stopped. */
+     public static class Starter extends BroadcastReceiver {
+         @Override public void onReceive(Context c, Intent i) {
++            if (BuildConfig.STANDALONE_PREVIEW) return; // open the preview explicitly
+             String a = i.getAction();
+             if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)
+                     && !"android.bluetooth.device.action.ACL_CONNECTED".equals(a)) return;
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/CasePopupPolicy.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/CasePopupPolicy.java
+new file mode 100644
+index 0000000..145769a
+--- /dev/null
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/CasePopupPolicy.java
+@@ -0,0 +1,36 @@
++package np.com.santoshkumaradhikari.budbridge;
++
++/** Selects one fresh case and keeps its state separate from battery/AAP updates. */
++final class CasePopupPolicy {
++    static final int IGNORE = 0, SHOW = 1, UPDATE = 2, DISMISS = 3;
++    private PopupGate gate = new PopupGate();
++    private String source;
++    private long lastOpen = -1;
++    private boolean active;
++
++    int feed(PodState reading, boolean ownOnly, boolean demo, long time, int cutoff) {
++        if (!demo && ownOnly && !reading.ours) return IGNORE;
++        String id = demo ? "demo" : reading.ours ? "verified" : reading.advertAddress;
++        if (id == null || reading.lid == PodState.Lid.UNKNOWN) return IGNORE;
++        if (!id.equals(source)) {
++            if (reading.lid != PodState.Lid.OPEN) return IGNORE;
++            if (!demo && !reading.ours && !("demo".equals(source)) && source != null &&
++                    lastOpen >= 0 && time - lastOpen <= PopupGate.REARM_GAP_MS) return IGNORE;
++            source = id;
++            gate = new PopupGate();
++            active = false;
++        }
++        boolean show = gate.feed(reading.lid, reading.rssi, reading.ours, demo, time, cutoff);
++        if (reading.lid == PodState.Lid.OPEN) {
++            lastOpen = time;
++            if (show) { active = true; return SHOW; }
++            return active ? UPDATE : IGNORE;
++        }
++        lastOpen = -1;
++        boolean had = active;
++        active = false;
++        return had ? DISMISS : IGNORE;
++    }
++
++    void reset() { source = null; lastOpen = -1; active = false; gate = new PopupGate(); }
++}
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Hub.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Hub.java
+index 1f48b9c..7617774 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Hub.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Hub.java
+@@ -80,6 +80,15 @@ public final class Hub {
+ 
+     // ---------------------------------------------------------------- input
+ 
++    /** The case UI sees fresh raw BLE only; this must not promote battery/control trust. */
++    void onPopupBle(PodState advert) {
++        PodState copy = advert.clone();
++        boolean ownOnly = irk() != null;
++        main.post(() -> {
++            if (!simulated) reactions.onCaseAdvert(copy, ownOnly, false);
++        });
++    }
++
+     /** A BLE advert that passed the nearby filter. */
+     public void onBle(PodState ble) {
+         PodState before, after;
+@@ -116,6 +125,9 @@ public final class Hub {
+             after = state.clone();
+         }
+         react(before, after, null);
++        if (after.source == PodState.Source.SIMULATED) {
++            main.post(() -> { if (simulated) reactions.onCaseAdvert(after, false, true); });
++        }
+         notifyListeners();
+     }
+ 
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/MainActivity.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/MainActivity.java
+index 4c4c693..0307167 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/MainActivity.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/MainActivity.java
+@@ -151,7 +151,7 @@ public class MainActivity extends Activity implements Hub.Listener {
+     @Override protected void onPause() {
+         super.onPause();
+         resumed = null;
+-        Popup.dismiss();
++        Popup.dismissInApp(this);
+         PodService.uiVisible = false;
+         hub.removeListener(this);
+         PodService.poke(this);
+@@ -248,7 +248,7 @@ public class MainActivity extends Activity implements Hub.Listener {
+         /** Everything outside the app that changes what this screen shows. */
+         String sig() {
+             return Perms.missingCore(MainActivity.this).length + "/" + Settings.canDrawOverlays(MainActivity.this) + "/"
+-                    + Popup.canFullScreen(MainActivity.this) + "/" + noBatteryLimit() + "/" + (hub.irk() != null);
++                    + Popup.canFullScreen(MainActivity.this) + "/" + Popup.headsUpEnabled(MainActivity.this) + "/" + noBatteryLimit() + "/" + (hub.irk() != null);
+         }
+ 
+         boolean stale() { return !sig().equals(builtSig); }
+@@ -391,14 +391,30 @@ public class MainActivity extends Activity implements Hub.Listener {
+             l.addView(Ui.header(MainActivity.this, "Case pop-up"));
+             LinearLayout pu = Ui.card(MainActivity.this);
+             Ui.add(pu, Ui.toggleRow(MainActivity.this, "Pop-up when case opens", null,
+-                    prefs.getBoolean("popup", true), on -> prefs.edit().putBoolean("popup", on).apply()).view);
+-            Ui.add(pu, Ui.toggleRow(MainActivity.this, "Fast pop-up", "Listens all the time while the screen is on, so the card appears about a second after you open the case. Uses a little more battery.",
++                    prefs.getBoolean("popup", true), on -> {
++                        prefs.edit().putBoolean("popup", on).apply();
++                        if (!on) Popup.dismiss();
++                    }).view);
++            Ui.add(pu, Ui.toggleRow(MainActivity.this, "Fast pop-up", "Listens more often while the screen is on. This can improve response time and use more battery.",
+                     prefs.getBoolean("fast_popup", true), on -> { prefs.edit().putBoolean("fast_popup", on).apply(); PodService.poke(MainActivity.this); }).view);
+             boolean ov = Settings.canDrawOverlays(MainActivity.this);
+             setupRow(pu, "Show over other apps", ov, "Needed for the card to appear while you use another app. Without it you get a notification.",
+                     () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
++            setupRow(pu, "Case notifications", Popup.headsUpEnabled(MainActivity.this),
++                    "Fallback if Android blocks the card. Allow notifications and turn on Pop-up for the case-opened category, if your phone offers it.",
++                    () -> {
++                        if (!Popup.canNotify(MainActivity.this) && Build.VERSION.SDK_INT >= 33 &&
++                                !Perms.has(MainActivity.this, android.Manifest.permission.POST_NOTIFICATIONS)) {
++                            askOrSettings(new String[]{android.Manifest.permission.POST_NOTIFICATIONS});
++                            return;
++                        }
++                        try { startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
++                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
++                                .putExtra(Settings.EXTRA_CHANNEL_ID, PodService.CH_POPUP)); }
++                        catch (Exception e) { openAppSettings(); }
++                    });
+             if (Build.VERSION.SDK_INT >= 34) {
+-                setupRow(pu, "Show on lock screen", Popup.canFullScreen(MainActivity.this), "Needed for the card to wake the screen and appear when the phone is locked. Allow \"full-screen notifications\".",
++                setupRow(pu, "Show on lock screen", Popup.canFullScreen(MainActivity.this), "Requires Android to allow full-screen notifications. If unavailable, BudBridge posts a case notification instead.",
+                         () -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))); }
+                                 catch (Exception e) { openAppSettings(); } });
+             }
+@@ -413,8 +429,13 @@ public class MainActivity extends Activity implements Hub.Listener {
+             own.sub.setVisibility(View.VISIBLE);
+             Ui.add(pu, own.view);
+             Ui.Row test = Ui.row(MainActivity.this, "Test the pop-up", null, true, v -> {
+-                Toast.makeText(MainActivity.this, "Lock the phone or open another app: the card appears in 5 seconds.", Toast.LENGTH_LONG).show();
+-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> Popup.show(getApplicationContext(), hub.snapshot()), 5000);
++                Toast.makeText(MainActivity.this, "Testing in 5 seconds. You can return to Home to test the background route.", Toast.LENGTH_LONG).show();
++                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
++                    String outcome = Popup.show(getApplicationContext(), hub.snapshot());
++                    hub.reactions().note("Test: " + outcome);
++                    if (outcome.equals("notifications unavailable"))
++                        Toast.makeText(getApplicationContext(), "Case notifications are off or blocked.", Toast.LENGTH_LONG).show();
++                }, 5000);
+             });
+             test.title.setTextColor(Ui.ACCENT);
+             Ui.add(pu, test.view);
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PodService.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PodService.java
+index c23fee8..37e8842 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PodService.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PodService.java
+@@ -192,7 +192,9 @@ public class PodService extends Service implements Hub.Listener {
+         catch (SecurityException ex) { scanStatus = "Bluetooth scan permission unavailable"; return; }
+         if (scanner == null) { scanStatus = "Scanner unavailable"; return; }
+         ScanFilter filter = new ScanFilter.Builder()
+-                .setManufacturerData(Proximity.APPLE, new byte[]{Proximity.TYPE_PROXIMITY, Proximity.LEN}, new byte[]{(byte) 0xFF, (byte) 0xFF})
++                // Proximity data can follow another Apple TLV. Keep a company filter
++                // for screen-off delivery, then validate the message in Proximity.parse.
++                .setManufacturerData(Proximity.APPLE, new byte[0])
+                 .build();
+         ScanSettings settings = new ScanSettings.Builder()
+                 .setScanMode(mode)
+@@ -239,6 +241,8 @@ public class PodService extends Service implements Hub.Listener {
+         s.ours = isOurs(addr);
+         int min = hub.prefs.getInt("min_rssi", -75);
+         if (r.getRssi() < (s.ours ? -95 : min)) return;
++        // A case-open event is independent of which device owns the battery panel.
++        hub.onPopupBle(s);
+         // Several independently owned devices may be nearby. Our own (recognised by their key) always win;
+         // otherwise follow the strongest signal, switching only when the current one has gone
+         // quiet for a few seconds.
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Popup.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Popup.java
+index f8cf197..98c920b 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Popup.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Popup.java
+@@ -40,33 +40,58 @@ final class Popup {
+     // What is showing now (main thread only).
+     private static View showing;
+     private static WindowManager showingWm;
++    private static Activity showingHost;
+     private static PodsView showingPods;
+     private static TextView showingTitle, showingSub;
+     private static Card activity;
+     private static Context appCtx;
+     private static PodState pending; // for the lock-screen activity, which starts a moment later
+ 
+-    static void show(Context app, PodState s) {
+-        if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> show(app, s)); return; }
++    /** Call on the main thread. Returns the actual route requested or the blocker. */
++    static String show(Context app, PodState s) {
++        if (Looper.myLooper() != Looper.getMainLooper()) {
++            h.post(() -> show(app, s));
++            return "case card queued";
++        }
+         appCtx = app.getApplicationContext();
+-        if (showing != null || activity != null) { update(s); restartTimer(); return; }
++        if (showing != null || activity != null) { update(s); restartTimer(); return "case card updated"; }
+         Activity a = MainActivity.resumed;
+-        if (a != null) { attach(a, a.getWindowManager(), WindowManager.LayoutParams.TYPE_APPLICATION, s); return; }
+-        if (locked(app)) {
+-            if (canFullScreen(app)) { fullScreen(app, s); return; }
+-            notify(app, s, false);
+-            return;
+-        }
+-        if (Settings.canDrawOverlays(app)) {
+-            attach(app, (WindowManager) app.getSystemService(Context.WINDOW_SERVICE), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, s);
+-            return;
++        if (a != null && !a.isFinishing() && !a.isDestroyed() && attachInApp(a, s)) return "in-app case card";
++        boolean isLocked = locked(app);
++        if (isLocked && canFullScreen(app) && canNotify(app)) {
++            pending = s;
++            if (notify(app, s, true)) {
++                h.removeCallbacksAndMessages(null);
++                h.postDelayed(Popup::dismiss, SHOW_MS + 3000);
++                return "lock-screen alert requested";
++            }
++            pending = null;
+         }
+-        notify(app, s, false);
++        if (!isLocked && Settings.canDrawOverlays(app) && attachOverlay(app, s)) return "case overlay";
++        return notify(app, s, false) ? "case notification posted" : "notifications unavailable";
++    }
++
++    static void dismissInApp(Activity a) {
++        if (showingHost == a) dismiss();
++    }
++
++    static boolean canNotify(Context c) {
++        NotificationManager nm = c.getSystemService(NotificationManager.class);
++        if (nm == null || !nm.areNotificationsEnabled()) return false;
++        android.app.NotificationChannel ch = nm.getNotificationChannel(PodService.CH_POPUP);
++        return ch != null && ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
++    }
++
++    static boolean headsUpEnabled(Context c) {
++        NotificationManager nm = c.getSystemService(NotificationManager.class);
++        android.app.NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(PodService.CH_POPUP);
++        return canNotify(c) && ch != null && ch.getImportance() >= NotificationManager.IMPORTANCE_HIGH;
+     }
+ 
+     /** New battery numbers while the card is up. */
+     static void update(PodState s) {
+         if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> update(s)); return; }
++        if (pending != null) pending = s;
+         if (showingPods == null) return;
+         showingPods.set(s);
+         showingTitle.setText(s.displayName());
+@@ -79,8 +104,11 @@ final class Popup {
+         pending = null;
+         if (showing != null) {
+             View v = showing; WindowManager wm = showingWm;
+-            showing = null; showingWm = null;
+-            try { wm.removeView(v); } catch (Exception ignored) {}
++            showing = null; showingWm = null; showingHost = null;
++            try {
++                if (wm != null) wm.removeView(v);
++                else if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
++            } catch (Exception ignored) {}
+         }
+         if (activity != null) { Card c = activity; activity = null; c.finish(); }
+         showingPods = null; showingTitle = null; showingSub = null;
+@@ -147,22 +175,39 @@ final class Popup {
+         return root;
+     }
+ 
+-    private static void attach(Context c, WindowManager wm, int type, PodState s) {
++    private static boolean attachInApp(Activity a, PodState s) {
++        FrameLayout root = build(a, s);
++        try {
++            a.addContentView(root, new ViewGroup.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        } catch (RuntimeException ignored) {
++            showingPods = null; showingTitle = null; showingSub = null;
++            return false;
++        }
++        showing = root;
++        showingHost = a;
++        restartTimer();
++        return true;
++    }
++
++    private static boolean attachOverlay(Context c, PodState s) {
++        WindowManager wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
++        if (wm == null) return false;
+         FrameLayout root = build(c, s);
+         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
++                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
++                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                 PixelFormat.TRANSLUCENT);
+         lp.gravity = Gravity.BOTTOM;
+-        try {
+-            wm.addView(root, lp);
+-        } catch (Exception e) {
++        try { wm.addView(root, lp); }
++        catch (RuntimeException ignored) {
+             showingPods = null; showingTitle = null; showingSub = null;
+-            notify(c.getApplicationContext(), s, false);
+-            return;
++            return false;
+         }
+         showing = root; showingWm = wm;
+         restartTimer();
++        return true;
+     }
+ 
+     private static void restartTimer() {
+@@ -172,20 +217,14 @@ final class Popup {
+ 
+     // ------------------------------------------------------------------ lock screen
+ 
+-    private static void fullScreen(Context c, PodState s) {
+-        pending = s;
+-        notify(c, s, true);
+-        h.removeCallbacksAndMessages(null);
+-        h.postDelayed(Popup::dismiss, SHOW_MS + 3000);
+-    }
+-
+     /** Full-screen card over the lock screen; it also turns the screen on, as on iPhone. */
+     public static final class Card extends Activity {
+         @Override protected void onCreate(Bundle b) {
+             super.onCreate(b);
+             if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+             else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+-            PodState s = pending != null ? pending : Hub.get(this).snapshot();
++            PodState s = pending;
++            if (s == null || !locked(this)) { finish(); return; }
+             pending = null;
+             if (activity != null && activity != this) activity.finish();
+             activity = this;
+@@ -201,7 +240,8 @@ final class Popup {
+ 
+     // ------------------------------------------------------------------ notification
+ 
+-    private static void notify(Context c, PodState s, boolean fullScreen) {
++    private static boolean notify(Context c, PodState s, boolean fullScreen) {
++        if (!canNotify(c)) return false;
+         PendingIntent open = PendingIntent.getActivity(c, 1, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+         Notification.Builder nb = new Notification.Builder(c, PodService.CH_POPUP)
+                 .setSmallIcon(R.drawable.ic_stat)
+@@ -216,7 +256,10 @@ final class Popup {
+             Intent i = new Intent(c, Card.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+             nb.setFullScreenIntent(PendingIntent.getActivity(c, 3, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), true);
+         }
+-        try { c.getSystemService(NotificationManager.class).notify(NOTIF_ID, nb.build()); } catch (SecurityException ignored) {}
++        try {
++            c.getSystemService(NotificationManager.class).notify(NOTIF_ID, nb.build());
++            return true;
++        } catch (RuntimeException ignored) { return false; }
+     }
+ 
+     private Popup() {}
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PopupGate.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PopupGate.java
+index cfa703d..f25dd26 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PopupGate.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PopupGate.java
+@@ -31,6 +31,7 @@ final class PopupGate {
+         if (lastOpen >= 0 && now - lastOpen > REARM_GAP_MS) { armed = true; recent.clear(); }
+         lastOpen = now;
+         recent.addLast(new long[]{now, rssi});
++        while (recent.size() > 64) recent.removeFirst();
+         while (!recent.isEmpty() && now - recent.peekFirst()[0] > RSSI_WINDOW_MS) recent.removeFirst();
+         int peak = Integer.MIN_VALUE;
+         for (long[] r : recent) peak = Math.max(peak, (int) r[1]);
+diff --git a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java
+index 6061adc..cb21e90 100644
+--- a/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java
++++ b/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/Reactions.java
+@@ -25,7 +25,7 @@ public final class Reactions {
+     private int wornWhenPaused;
+ 
+     private static int worn(PodState s) { return (s.leftInEar ? 1 : 0) + (s.rightInEar ? 1 : 0); }
+-    private final PopupGate popupGate = new PopupGate();
++    private final CasePopupPolicy popupPolicy = new CasePopupPolicy();
+     private int savedVolume = -1;
+     private boolean ringing, tracking;
+     public final ArrayDeque<String> log = new ArrayDeque<>();
+@@ -68,22 +68,9 @@ public final class Reactions {
+ 
+         // ---- conversational awareness: the earbuds only tell us; the host lowers the volume
+         if (!simulated && !hub.simulated && ReadingPolicy.trusted(b)
+-                && e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
++                && e != null && e.convoLevel && p().getBoolean("ca_duck", !BuildConfig.STANDALONE_PREVIEW)) duck(b.caVolumeLevel);
+         if (e != null && e.control && e.controlId == Aap.C_CONVO && b.caEnabled == 0) restoreVolume();
+ 
+-        // ---- case opened: pop-up
+-        // Like iPhone, only for a case opened right next to the phone (a strong signal), or for
+-        // our own earbuds once we know their key. Fed with every advert, not only changes.
+-        if (e == null) {
+-            boolean show = popupGate.feed(b.lid, b.rssi, b.ours, hub.simulated, SystemClock.elapsedRealtime(), p().getInt("popup_rssi", -68));
+-            if (show && p().getBoolean("popup", true)) {
+-                Popup.show(hub.app, b);
+-                note("Case opened: pop-up shown" + (b.ours ? " (your earbuds)" : " (signal " + b.rssi + " dBm)"));
+-            }
+-        }
+-        if (b.lid == PodState.Lid.CLOSED || b.leftInEar || b.rightInEar) Popup.dismiss(); // closed or taken out
+-        else Popup.update(b);
+-
+         // ---- head gestures
+         if (e != null && e.head) {
+             int g = gestures.feed(e.head3[0], e.head3[1], e.head3[2], SystemClock.elapsedRealtime());
+@@ -92,6 +79,20 @@ public final class Reactions {
+         }
+     }
+ 
++    void onCaseAdvert(PodState advert, boolean ownOnly, boolean demo) {
++        if (!p().getBoolean("popup", true)) { popupPolicy.reset(); return; }
++        int decision = popupPolicy.feed(advert, ownOnly, demo, SystemClock.elapsedRealtime(),
++                p().getInt("popup_rssi", -68));
++        if (decision == CasePopupPolicy.SHOW) {
++            String outcome = Popup.show(hub.app, advert);
++            note("Case opened: " + outcome);
++        } else if (decision == CasePopupPolicy.DISMISS) {
++            Popup.dismiss();
++        } else if (decision == CasePopupPolicy.UPDATE) {
++            Popup.update(advert);
++        }
++    }
++
+     // ---------------------------------------------------------------- calls + gestures
+ 
+     public void setRinging(boolean r) {
+diff --git a/airpods-app/app/src/test/java/np/com/santoshkumaradhikari/budbridge/CasePopupPolicyTest.java b/airpods-app/app/src/test/java/np/com/santoshkumaradhikari/budbridge/CasePopupPolicyTest.java
+new file mode 100644
+index 0000000..9b4256e
+--- /dev/null
++++ b/airpods-app/app/src/test/java/np/com/santoshkumaradhikari/budbridge/CasePopupPolicyTest.java
+@@ -0,0 +1,50 @@
++package np.com.santoshkumaradhikari.budbridge;
++
++import org.junit.Test;
++import static org.junit.Assert.*;
++import static np.com.santoshkumaradhikari.budbridge.CasePopupPolicy.*;
++import static np.com.santoshkumaradhikari.budbridge.PodState.Lid.*;
++
++public class CasePopupPolicyTest {
++    private PodState reading(String address, PodState.Lid lid, int signal, boolean ours) {
++        PodState s = new PodState();
++        s.advertAddress = address; s.lid = lid; s.rssi = signal; s.ours = ours;
++        return s;
++    }
++    @Test public void unknownOwnerCanShowNearbyWithoutClaimingOwnership() {
++        CasePopupPolicy p = new CasePopupPolicy();
++        PodState s = reading("fresh", OPEN, -80, false);
++        assertEquals(IGNORE, p.feed(s, false, false, 1_000, -68));
++        s.rssi = -60;
++        assertEquals(SHOW, p.feed(s, false, false, 1_200, -68));
++        assertEquals(UPDATE, p.feed(s, false, false, 1_300, -68));
++        assertFalse(s.ours); assertNull(s.address);
++    }
++    @Test public void cannotDismissOrUpdateWithOtherNearbyCase() {
++        CasePopupPolicy p = new CasePopupPolicy();
++        assertEquals(SHOW, p.feed(reading("A", OPEN, -60, false), false, false, 1_000, -68));
++        assertEquals(IGNORE, p.feed(reading("B", CLOSED, -44, false), false, false, 1_300, -68));
++        assertEquals(IGNORE, p.feed(reading("B", OPEN, -41, false), false, false, 1_500, -68));
++        assertEquals(DISMISS, p.feed(reading("A", CLOSED, -60, false), false, false, 2_000, -68));
++        assertEquals(SHOW, p.feed(reading("A", OPEN, -60, false), false, false, 6_000, -68));
++    }
++    @Test public void knownOwnerOnlyAndAddressRotationKeepsSinglePopup() {
++        CasePopupPolicy p = new CasePopupPolicy();
++        assertEquals(IGNORE, p.feed(reading("B", OPEN, -41, false), true, false, 1_000, -68));
++        assertEquals(SHOW, p.feed(reading("1", OPEN, -75, true), true, false, 1_500, -68));
++        assertEquals(UPDATE, p.feed(reading("2", OPEN, -75, true), true, false, 1_600, -68));
++        assertEquals(DISMISS, p.feed(reading("2", NOT_IN_CASE, -70, true), true, false, 2_000, -68));
++    }
++    @Test public void silenceCanRearmAndSimulatorIsSeparate() {
++        CasePopupPolicy p = new CasePopupPolicy();
++        assertEquals(SHOW, p.feed(reading("A", OPEN, -60, false), false, false, 1_000, -68));
++        assertEquals(SHOW, p.feed(reading("A", OPEN, -60, false), false, false, 12_000, -68));
++        assertEquals(SHOW, p.feed(reading(null, OPEN, -95, false), false, true, 12_010, -68));
++        assertEquals(SHOW, p.feed(reading("A", OPEN, -60, false), false, false, 12_020, -68));
++    }
++    @Test public void parserFindsCasePacketAfterAnotherAppleRecord() {
++        byte[] data = Aap.hex("01 01 00 07 19 01 14 20 44 AA 35 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
++        PodState s = Proximity.parse(data, -60, 0);
++        assertNotNull(s); assertEquals(OPEN, s.lid);
++    }
++}
