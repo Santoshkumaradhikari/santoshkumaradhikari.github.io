@@ -59,6 +59,18 @@ final class Downloads {
             default: return "Queued";
         }
     }
+    static String bannerStatus(int state,long done,long total,int code,String detail) {
+        if (state == DownloadManager.STATUS_SUCCESSFUL)
+            return done < 0 ? "Saved" : "Saved · " + bytes(done);
+        if (state == DownloadManager.STATUS_FAILED)
+            return detail != null && !detail.isEmpty() ? detail : reason(state,code);
+        if (state == DownloadManager.STATUS_PAUSED) return reason(state,code);
+        if (state != DownloadManager.STATUS_RUNNING) return "Starting download…";
+        if (done < 0) return "Downloading…";
+        int p=percent(done,total);
+        return p < 0 ? "Downloading · " + bytes(done) + " received"
+                : p + "% · " + bytes(done) + " of " + bytes(total);
+    }
     static String bytes(long n) {
         if(n<0) return "Size unknown";
         if(n<1024) return n+" B";

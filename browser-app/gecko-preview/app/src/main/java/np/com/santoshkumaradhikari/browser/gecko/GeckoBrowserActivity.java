@@ -89,6 +89,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * media.js video tools, reader, listen and offline saving the same reach into pages that WebView gives them.
  */
 public final class GeckoBrowserActivity extends Activity {
+    private final DownloadBanner downloadBanner = new DownloadBanner(this,
+            () -> this.cur != null && !this.cur.priv);
     static final String VERSION = BuildConfig.VERSION_NAME;
     static volatile GeckoBrowserActivity inst;   // for the media notification's buttons (MediaService)
     private static final String PANEL = "file:///android_asset/ui/panel.html";
@@ -331,6 +333,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        downloadBanner.resume();
         visibleNow = true;
         if (cur != null) cur.session.setActive(true);
         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
@@ -343,6 +346,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (pipWanted()) preparePip();
         if (cur != null && !pip && !keepPlaying) cur.session.setActive(false);
         saveSession(); saveStats();
+        downloadBanner.pause();
         super.onPause();
     }
 
@@ -406,6 +410,7 @@ public final class GeckoBrowserActivity extends Activity {
         for (Tab t : tabs) closeSession(t);
         tabs.clear();
         if (panel != null) { try { panel.destroy(); } catch (Throwable ignored) { } }
+        downloadBanner.destroy();
         super.onDestroy();
     }
 
@@ -665,6 +670,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (cur != null && cur != t) cur.session.setFocused(false);
         boolean cookieRule = (cur != null && cur.extraCookieBlock) || t.extraCookieBlock;
         cur = t;
+        downloadBanner.refresh();
         if (cookieRule) applyRuntime();
         for (int i = stage.getChildCount() - 1; i >= 0; i--) {
             View v = stage.getChildAt(i);
@@ -1709,7 +1715,9 @@ public final class GeckoBrowserActivity extends Activity {
             return;
         }
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
-        toast("Downloading " + name);
+        downloadBanner.start(name, () -> new DownloadBanner.Snapshot(entry.title, entry.state,
+                entry.done, entry.total, 0,
+                "Cancelled".equals(entry.error) ? "Download cancelled" : "Download failed"));
         DownloadService.begin(this);
         new Thread(() -> {
             Uri dest = null;
@@ -1753,7 +1761,9 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void legacyDownload(InputStream body, String name, String type, long total) {
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
-        toast("Downloading " + name);
+        downloadBanner.start(name, () -> new DownloadBanner.Snapshot(entry.title, entry.state,
+                entry.done, entry.total, 0,
+                "Cancelled".equals(entry.error) ? "Download cancelled" : "Download failed"));
         DownloadService.begin(this);
         new Thread(() -> {
             java.io.File file = null;
@@ -1966,6 +1976,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override public void onPictureInPictureModeChanged(boolean active, Configuration config) {
         super.onPictureInPictureModeChanged(active, config);
+        downloadBanner.refresh();
         if (active == inPip) { refreshPipLayout(); return; }
         inPip = active;
         View root = (View) main.getParent();
