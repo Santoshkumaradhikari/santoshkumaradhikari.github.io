@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nepal Video Player · Standalone Android media player</title>
+<meta name="description" content="A standalone Android player based on Nepal Browser’s native video controls, built for your own media files and direct streams.">
+<meta name="theme-color" content="#101725">
+<meta property="og:title" content="Nepal Video Player">
+<meta property="og:description" content="Your media, full screen. An independent Android player based on Nepal Browser.">
+<link rel="canonical" href="https://santoshkumaradhikari.com.np/video-player/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;--canvas:#f3f5f9;--panel:#fff;--ink:#151e31;--muted:#496079;--line:#cfd9e7;--link:#174e94;--hero:#101725;--soft:#e8eef7;--focus:#1262c9}
+@media(prefers-color-scheme:dark){:root{--canvas:#0e121b;--panel:#171e2b;--ink:#f2f6ff;--muted:#b9c9df;--line:#33435a;--link:#acd1ff;--soft:#252e40;--focus:#acd1ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--link);text-underline-offset:.2em}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:4px}
+.wrap{width:min(1100px,100%);margin-inline:auto;padding-inline:clamp(16px,4vw,32px)}
+.skip{position:absolute;left:16px;top:10px;transform:translateY(-200%);z-index:10;padding:9px 14px;background:var(--panel);color:var(--ink);border-radius:8px}.skip:focus{transform:none}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 22px;padding-block:17px}
+.brand{font-weight:800;text-decoration:none;color:var(--ink)}
+nav{display:flex;flex-wrap:wrap;gap:3px 8px} nav a{display:inline-flex;align-items:center;min-height:44px;padding:6px 10px;border-radius:9px;text-decoration:none;font-size:.88rem;font-weight:750}nav a:hover,nav a[aria-current]{background:var(--soft)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.97fr);align-items:center;gap:clamp(20px,4vw,52px);padding:clamp(22px,5vw,54px);border-radius:28px;color:#fff;background:radial-gradient(ellipse at 90% 0,#213a64 0,transparent 60%),var(--hero);box-shadow:inset 0 -4px 0 #ed4260,0 12px 28px #12182628}
+.eyebrow{text-transform:uppercase;letter-spacing:.12em;font-weight:800;font-size:.72rem;color:#c0cff0;margin:0 0 10px}.eyebrow span{display:inline-block;width:.65em;height:.65em;border-radius:50%;background:#f65372;margin-inline-end:5px}
+.hero h1{font-size:clamp(2.1rem,5vw,4.15rem);line-height:1.01;letter-spacing:-.055em;margin:0 0 14px}.hero .lead{color:#e0eafb;margin:0;max-width:42ch;font-size:clamp(1rem,1.8vw,1.15rem)}
+.hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px 14px;margin-top:21px}.hero-actions a{color:#fff;font-weight:750;min-height:44px;padding:9px 14px;border:1px solid #8398ba;border-radius:10px;text-decoration:none}.hero-actions a:hover{background:#243b61}.hero-actions a.download{color:#fff;background:#9d1534;border-color:#ee8b9d}
+.hero-art{width:100%;height:auto;display:block;filter:drop-shadow(0 10px 18px #070b15aa)}
+.section{margin-top:28px}.section h2{font-size:clamp(1.4rem,2vw,1.75rem);margin:0 0 8px;letter-spacing:-.02em;line-height:1.25}
+.box{border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,25px);background:var(--panel)}
+.box p,.item p{margin:5px 0;color:var(--muted)}.status{border-inline-start:5px solid #d12749}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.item{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:17px}.item h3{font-size:1.03rem;margin:7px 0 4px}.item p{font-size:.925rem}
+.tag{border-radius:8px;background:var(--soft);color:var(--ink);font-size:.76rem;font-weight:800;padding:4px 8px;display:inline-block}.pairs{margin:14px 0 2px;display:grid;gap:10px}.pairs div{display:grid;grid-template-columns: minmax(8em,1fr) minmax(0,3fr);gap:7px 20px;border-top:1px solid var(--line);padding-top:9px}.pairs dt{font-weight:780}.pairs dd{margin:0;color:var(--muted)}
+small,footer{font-size:.86rem;color:var(--muted)}footer{padding-block:23px 36px}.hint{overflow-wrap:anywhere}
+@media(max-width:750px){.hero{grid-template-columns:1fr}.hero-art{max-width:440px;margin-inline:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.grid,.pairs div{grid-template-columns:1fr}.top{padding-block:10px}.hero{border-radius:20px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a class="brand" href="/">Santosh Kumar Adhikari</a>
+  <nav aria-label="Site navigation"><a href="/#apps">All apps</a><a href="/browser/">Nepal Browser</a><a href="/video-player/" aria-current="page">Video Player</a></nav>
+</header>
+<main class="wrap" id="main">
+  <section class="hero" aria-labelledby="title">
+    <div>
+      <p class="eyebrow"><span aria-hidden="true"></span>Standalone Android player</p>
+      <h1 id="title">Nepal Video Player</h1>
+      <p class="lead">The fullscreen controls from Nepal Browser in a separate app. Made for media you choose, not a catalog, feed or subscription.</p>
+      <div class="hero-actions">
+        <a href="#release">Android release</a>
+        <a href="#compatibility">Format guide</a>
+      </div>
+    </div>
+    <svg class="hero-art" aria-hidden="true" focusable="false" viewBox="0 0 465 273" xmlns="http://www.w3.org/2000/svg">
+      <defs><linearGradient id="sky" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#273b65"/><stop offset="1" stop-color="#121e36"/></linearGradient><clipPath id="screen"><rect x="9" y="9" width="447" height="255" rx="19"/></clipPath></defs>
+      <rect width="465" height="273" fill="#090f1c" rx="28"/>
+      <g clip-path="url(#screen)">
+        <path fill="url(#sky)" d="M0 0h465v273H0z"/>
+        <circle cx="366" cy="75" r="34" fill="#ef6a80"/>
+        <path fill="#40648d" d="M0 208L113 106l64 52 67-91 124 125 97-35v116H0z"/>
+        <path fill="#293f64" d="M0 213l88-53 67 36 75-85 105 96 130-29v95H0z"/>
+        <path fill="#111a2d" d="M0 214l94-25 54 22 91-48 105 55 121-16v71H0z"/>
+        <circle cx="232.5" cy="130" r="26" fill="#101725" stroke="#d7e3f8" stroke-width="2"/>
+        <path fill="#f5f8ff" d="M225 118l18 12-18 12z"/>
+        <path d="M34 222h396" stroke="#8493ac" stroke-width="4" stroke-linecap="round"/>
+        <path d="M34 222h146" stroke="#f65b77" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="180" cy="222" r="6" fill="#f65b77"/>
+        <path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M35 239v12m6-12v12m19-8h6l7-4v13l-7-4h-6zM407 240h-6v5m26-5h6v5m-26 7h-6v-5m26 5h6v-5"/>
+        <rect x="369" y="238" width="20" height="14" rx="3" stroke="#fff" fill="none"/>
+        <text x="372" y="248" fill="#fff" font-family="sans-serif" font-size="9" font-weight="700">CC</text>
+      </g>
+    </svg>
+  </section>
+
+  <!-- RELEASE STATUS: replace this section only when the signed APK, link and hash have been verified. -->
+  <section class="section box status" id="release" aria-labelledby="release-title">
+    <h2 id="release-title">Android release status</h2>
+    <p>The standalone app is in preparation. A download will appear here after the APK is built, signed and checked.</p>
+  </section>
+
+  <section class="section" aria-labelledby="controls-title">
+    <h2 id="controls-title">Controls carried over from Nepal Browser</h2>
+    <div class="grid">
+      <article class="item"><span class="tag">Timeline</span><h3>Skip and scrub</h3><p>Tap or drag along the timeline. Double-tap the left or right side to move 10 seconds, or hold a side to keep seeking.</p></article>
+      <article class="item"><span class="tag">Gestures</span><h3>Brightness and volume</h3><p>Swipe vertically on the left to adjust screen brightness, or on the right to change media volume.</p></article>
+      <article class="item"><span class="tag">Playback</span><h3>Picture, speed and tracks</h3><p>Fit, crop or stretch the picture, set playback speed, and choose available audio, caption and quality options when the source supplies them.</p></article>
+    </div>
+  </section>
+
+  <section class="section box" id="compatibility" aria-labelledby="formats-title">
+    <h2 id="formats-title">What determines format support?</h2>
+    <p>A filename alone doesn’t tell you whether it will play. An MKV or MP4 file can use several different video, audio and subtitle codecs. Device support and the media’s exact tracks matter.</p>
+    <dl class="pairs">
+      <div><dt>Files and streams</dt><dd>The scope is local files you select and direct media URLs. A YouTube watch page or a signed-in streaming service is not a direct media URL.</dd></div>
+      <div><dt>Hardware decoding</dt><dd>Android’s media engine can use a device’s hardware decoder where available. Playback at 4K, HDR or high bitrates varies by phone and by codec. Hardware acceleration does not guarantee universal software fallback.</dd></div>
+      <div><dt>Container and audio formats</dt><dd>Common formats include MP4, WebM, MKV, MP3, AAC, WAV, FLAC and Ogg, with the exact codec and profile subject to device support.</dd></div>
+      <div><dt>Beyond the format guide</dt><dd>Do not assume support for optical discs, broadcast tuners, unusual legacy codecs, multicast, or protected streams. The app does not include a third-party streaming catalog or bypass content protection.</dd></div>
+    </dl>
+    <p class="hint">Reference: <a href="https://developer.android.com/media/media3/exoplayer/supported-formats">Android Media3’s official format guide</a>. This describes the engine’s capabilities, not a device-tested list for this app.</p>
+  </section>
+</main>
+<footer class="wrap"><a href="/#apps">Back to all apps</a> · <a href="/browser/">Nepal Browser</a> · An independent project by Santosh Kumar Adhikari.</footer>
+</body>
+</html>
