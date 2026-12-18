@@ -1,0 +1,228 @@
+import {PAPER, selectedPages, makePlan, MAX_SHEETS} from './layout.mjs';
+
+const $=id=>document.getElementById(id), radio=n=>document.querySelector(`input[name="${n}"]:checked`).value;
+const MAX_FILE=60*1024*1024, MAX_PDF_PAGES=1000, MAX_BITMAP=6_400_000, MAX_OUTPUT_PIXELS=45_000_000;
+const preview=$('canvas'), stage=$('stage'), printSheets=$('printSheets'), dialog=$('unlock');
+const status=(message)=>{$('status').textContent=message;};
+let source, openTask, openSeq=0, revision=0, plan, sheet=0, previewVersion=0, updateTimer, jobUrls=[], jobStyle, ready=false, busy=false;
+const jsRoot=new URL('./',import.meta.url);
+const destroy=task=>{if(task) Promise.resolve(task.destroy()).catch(()=>{});};
+const clamp=(v,min,max,fallback)=>v===''?fallback:Math.min(max,Math.max(min,Number(v)||0));
+const num=(id,min,max,fallback)=>clamp($(id).value,min,max,fallback);
+const opts=()=>({paper:$('paper').value,orientation:$('orientation').value,range:radio('range'),expression:$('pages').value,current:Number($('current').value)||1,subset:$('subset').value,reverse:$('reverse').checked,mode:radio('mode'),scaling:$('scaling').value,scale:num('scale',10,400,100),tileScale:num('tileScale',100,300,150),overlap:num('overlap',0,20,5),nup:Number($('nup').value),borders:$('borders').checked,margin:num('margin',0,30,10),dpi:Number($('dpi').value),gray:$('gray').checked});
+let binaryData;
+class PdfDataFactory {
+  async fetch({kind,filename}) {
+    binaryData ??= fetch(new URL('pdf-data.bin',jsRoot))
+      .then(response=>{if(!response.ok)throw Error('PDF support files are unavailable.');return response.arrayBuffer();})
+      .then(bytes=>{const length=new DataView(bytes).getUint32(0);
+        if(length<2||length>65536||length>bytes.byteLength-4)throw Error('Invalid PDF support data.');
+        return {bytes,start:4+length, map:JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,4,length)))};
+      }).catch(error=>{binaryData=null;throw error;});
+    const {bytes,start,map}=await binaryData;
+    const entry=map[kind+'/'+filename];
+    if(!Array.isArray(entry))throw Error('Missing PDF support resource.');
+    return new Uint8Array(bytes.slice(start+entry[0],start+entry[0]+entry[1]));
+  }
+}
+function dropJob(){
+  for(const url of jobUrls) URL.revokeObjectURL(url);
+  jobUrls=[]; printSheets.replaceChildren(); jobStyle?.remove();jobStyle=null;
+  ready=false;$('print').hidden=true;$('prepare').hidden=false;
+}
+function stopOpen(){
+  openSeq++; if(dialog.open) dialog.close('cancel');
+  destroy(openTask);openTask=null;
+  source?.image?.close?.();source=null;
+  $('current').replaceChildren();$('file').value='';$('fileInfo').textContent='No document open';
+  $('original').disabled=$('current').disabled=$('clear').disabled=true;
+}
+function displayOpts(){
+  const o=opts();
+  $('customRange').hidden=o.range!=='custom';
+  $('sizeOpts').hidden=o.mode!=='size';$('scaleWrap').hidden=o.scaling!=='custom';
+  $('posterOpts').hidden=o.mode!=='poster';$('multipleOpts').hidden=o.mode!=='multiple';$('bookletHelp').hidden=o.mode!=='booklet';
+}
+function blankPreview(){
+  plan=null;preview.hidden=true;preview.width=1;preview.height=1;$('empty').hidden=false;
+  $('prev').disabled=$('next').disabled=$('prepare').disabled=true;$('sheetInfo').textContent='No sheets';
+}
+function changed(){
+  displayOpts();revision++;previewVersion++;plan=null;dropJob();$('prepare').disabled=true;
+  clearTimeout(updateTimer);updateTimer=setTimeout(rebuild,110);
+}
+function reset(){
+  for(const [id,value] of Object.entries({paper:'A4',orientation:'auto',subset:'all',pages:'',scaling:'shrink',scale:100,tileScale:150,overlap:5,nup:2,margin:10,dpi:150})) $(id).value=value;
+  for(const id of ['reverse','borders','gray']) $(id).checked=false;
+  document.querySelector('input[name=mode][value=size]').checked=true;
+  document.querySelector('input[name=range][value=all]').checked=true;
+  sheet=0;changed();
+}
+function updateSource(){
+  const frag=document.createDocumentFragment();
+  for(let n=1;n<=source.count;n++) frag.append(new Option(String(n),String(n)));
+  $('current').replaceChildren(frag); $('current').disabled=$('clear').disabled=false;
+  $('original').disabled=!source.file;$('fileInfo').textContent=`${source.name} · ${source.count} ${source.count===1?'page':'pages'}`;
+  sheet=0;changed();
+}
+async function readFile(file) {
+  stopOpen();changed();
+  const me=openSeq;
+  if(file.size===0||file.size>MAX_FILE){status('Choose a non-empty file up to 60 MB.');return;}
+  status('Opening locally…');
+  try{
+    if(/\.pdf$/i.test(file.name)||file.type==='application/pdf'){
+      const pdfjs=await import('./pdf.mjs');if(me!==openSeq) return;
+      pdfjs.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.mjs',jsRoot).href;
+      const data=new Uint8Array(await file.arrayBuffer());
+      if(me!==openSeq)return;
+      const task=pdfjs.getDocument({data,BinaryDataFactory:PdfDataFactory,useWorkerFetch:false,cMapPacked:true,useWasm:false,isEvalSupported:false,enableXfa:false,maxImageSize:32_000_000});
+      openTask=task;
+      task.onPassword=(submit,code)=>{
+        if(me!==openSeq)return;
+        $('passwordHint').textContent=code===2?'That password didn’t unlock the PDF. Try again.':'Enter the PDF’s password. It stays on this device.';
+        $('password').value='';dialog.returnValue='cancel';dialog.showModal();$('password').focus();
+        dialog.addEventListener('close',()=>{
+          const value=$('password').value;$('password').value='';
+          if(me!==openSeq)return;
+          if(dialog.returnValue==='unlock'&&value){submit(value);return;}
+          stopOpen();changed();status('PDF opening cancelled.');
+        },{once:true});
+      };
+      const pdf=await task.promise;
+      if(me!==openSeq)return;
+      if(pdf.numPages>MAX_PDF_PAGES) throw Error('This PDF has over 1,000 pages. Open a smaller document.');
+      source={kind:'pdf',pdf,count:pdf.numPages,name:file.name,file,sizes:new Map()};
+    } else if(/\.(?:jpe?g|png|webp)$/i.test(file.name)||/^(image\/(jpeg|png|webp))$/.test(file.type)) {
+      const image=await createImageBitmap(file);
+      if(me!==openSeq){image.close();return;}
+      if(image.width*image.height>45_000_000){image.close();throw Error('This photo is too large. Resize it and try again.');}
+      source={kind:'image',image,count:1,name:file.name,file,sizes:new Map([[1,{w:image.width*.75,h:image.height*.75}]])};
+    } else throw Error('Open a PDF, JPEG, PNG or WebP file.');
+    updateSource();
+  }catch(err){
+    if(me!==openSeq)return;
+    destroy(openTask);openTask=null;source=null;blankPreview();
+    status(err?.message?.startsWith('This ')?err.message:'Could not open this file. Check the format, password or whether it is damaged.');
+  }
+}
+function demo(){
+  stopOpen();source={kind:'sample',count:4,name:'Sample print guide',sizes:new Map(Array.from({length:4},(_,i)=>[i+1,{w:595.28,h:841.89}]))};
+  updateSource();
+}
+async function rebuild(){
+  const mine=revision,o=opts(),doc=source;
+  if(!doc){blankPreview();return;}
+  try{
+    const p=selectedPages(o,doc.count);
+    const maxPages=o.mode==='booklet'?MAX_SHEETS*2:o.mode==='multiple'?MAX_SHEETS*o.nup:MAX_SHEETS;
+    if(p.length>maxPages)throw Error(`Select a smaller range (up to ${maxPages} document pages in this layout).`);
+    for(const n of p){
+      if(doc.sizes.has(n))continue;
+      const v=(await doc.pdf.getPage(n)).getViewport({scale:1});
+      if(mine!==revision)return;
+      if(!Number.isFinite(v.width*v.height)||v.width<1||v.height<1||v.width>20000||v.height>20000)throw Error('A page has unsupported dimensions.');
+      doc.sizes.set(n,{w:v.width,h:v.height});
+    }
+    if(mine!==revision)return;
+    plan=makePlan(o,p,doc.sizes);sheet=Math.min(sheet,plan.sheets.length-1);
+    status(`${p.length} document ${p.length===1?'page':'pages'} • ${plan.sheets.length} output ${plan.sheets.length===1?'side':'sides'}`);
+    showPreview();
+  }catch(e){if(mine===revision){blankPreview();status(e.message||'Could not prepare this page range.');}}
+}
+function drawSample(ctx,n,w,h){
+  ctx.save();ctx.scale(w/595.28,h/841.89);ctx.fillStyle='#fff';ctx.fillRect(0,0,596,843);
+  ctx.fillStyle='#173f9e';ctx.fillRect(48,52,56,9);ctx.font='bold 14px system-ui';ctx.fillText('NEPAL PRINT  /  SAMPLE',48,90);
+  ctx.fillStyle='#171d2b';ctx.font='bold 36px system-ui';ctx.fillText(['A better print','Check your margins','Choose a layout','Ready for paper'][n-1],48,158);
+  ctx.fillStyle='#525d70';ctx.font='16px system-ui';ctx.fillText('This is a synthetic document for checking output.',48,210);
+  for(let i=0;i<6;i++){ctx.fillStyle=i%2===0?'#dbe7ff':'#ebf1fb';ctx.fillRect(48,244+39*i,425-21*i,15);}
+  ctx.fillStyle='#173f9e'; ctx.fillRect(48,510,136,90);ctx.fillStyle='#43a78a';ctx.fillRect(197,510,136,90);ctx.fillStyle='#e8a352';ctx.fillRect(346,510,136,90);
+  ctx.fillStyle='#525d70';ctx.font='16px system-ui';ctx.fillText(`Print workspace  •  Page ${n} of 4`,48,780);ctx.restore();
+}
+const context=c=>c.getContext('2d',{alpha:false});
+async function renderSheet(doc,job,i,density,gray,invalid){
+  const temp=document.createElement('canvas');temp.width=Math.max(1,Math.floor(job.w*density));temp.height=Math.max(1,Math.floor(job.h*density));
+  const out=context(temp);out.fillStyle='#fff';out.fillRect(0,0,temp.width,temp.height);out.scale(temp.width/job.w,temp.height/job.h);
+  for(const cell of job.sheets[i]){
+    if(invalid())throw Error('Cancelled');
+    const {n,box}=cell;if(!n)continue;
+    out.save();out.beginPath();out.rect(box.x,box.y,box.w,box.h);out.clip();
+    out.filter=gray?'grayscale(100%)':'none';
+    if(doc.kind==='image')out.drawImage(doc.image,cell.x,cell.y,cell.w,cell.h);
+    else if(doc.kind==='sample') {
+      const sample=document.createElement('canvas');sample.width=596;sample.height=843;drawSample(context(sample),n,596,843);
+      out.drawImage(sample,cell.x,cell.y,cell.w,cell.h);
+    }else{
+      const p=await doc.pdf.getPage(n);if(invalid())throw Error('Cancelled');
+      const base=p.getViewport({scale:1}), d=density*cell.w/base.width;
+      const scale=Math.min(d,Math.sqrt(MAX_BITMAP/(base.width*base.height)),4096/base.width,4096/base.height);
+      const v=p.getViewport({scale});
+      const image=document.createElement('canvas');image.width=Math.max(1,Math.ceil(v.width));image.height=Math.max(1,Math.ceil(v.height));
+      await p.render({canvasContext:context(image),canvas:image,viewport:v,intent:'print',background:'#ffffff'}).promise;
+      if(invalid())throw Error('Cancelled');
+      out.drawImage(image,cell.x,cell.y,cell.w,cell.h);image.width=1;image.height=1;
+    }
+    out.restore();
+    if(cell.border){out.strokeStyle='#596274';out.lineWidth=.6;out.strokeRect(box.x,box.y,box.w,box.h);}
+  }
+  return temp;
+}
+async function showPreview(){
+  if(!plan||!source)return;
+  const token=++previewVersion, i=sheet, job=plan;
+  $('paperInfo').textContent=`${opts().paper} · ${job.wMm>job.hMm?'Landscape':'Portrait'}`; 
+  $('sheetInfo').textContent=`Side ${i+1} of ${job.sheets.length}`;
+  $('prev').disabled=i===0;$('next').disabled=i>=job.sheets.length-1;
+  try{
+    const result=await renderSheet(source,job,i,Math.min(1.6,Math.max(0.3,Math.min((stage.clientWidth-38)/job.w,(stage.clientHeight-38)/job.h))*(devicePixelRatio||1)),opts().gray,()=>token!==previewVersion);
+    if(token!==previewVersion)return;
+    preview.width=result.width;preview.height=result.height;
+    const fit=Math.min((stage.clientWidth-38)/job.w,(stage.clientHeight-38)/job.h);
+    preview.style.width=`${Math.max(1,Math.floor(fit*job.w))}px`;preview.style.height=`${Math.max(1,Math.floor(fit*job.h))}px`;
+    context(preview).drawImage(result,0,0);result.width=1;result.height=1;
+    preview.hidden=false;$('empty').hidden=true;$('prepare').disabled=busy;
+  }catch(e){if(token===previewVersion){blankPreview();status('This document page could not be rendered.');}}
+}
+async function prepare(){
+  if(!plan||!source||busy)return;
+  const token=revision,job=plan,doc=source,o=opts();
+  busy=true;$('prepare').disabled=true;
+  dropJob();
+  const density=Math.min(o.dpi/72,Math.sqrt(MAX_OUTPUT_PIXELS/(job.w*job.h*job.sheets.length)));
+  const urls=[],frag=document.createDocumentFragment();
+  try{
+    for(let i=0;i<job.sheets.length;i++){
+      if(token!==revision)throw Error('Cancelled');
+      status(`Preparing side ${i+1} of ${job.sheets.length}…`);
+      const c=await renderSheet(doc,job,i,density,o.gray,()=>token!==revision);
+      const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+      c.width=1;c.height=1;if(!blob)throw Error('Image encoding failed');
+      const url=URL.createObjectURL(blob);urls.push(url);
+      const image=new Image();image.src=url;image.alt='';await image.decode();
+      const div=document.createElement('div');div.className='print-sheet';div.style.width=`${job.wMm}mm`;div.style.height=`${job.hMm-.20}mm`;div.append(image);frag.append(div);
+    }
+    if(token!==revision)throw Error('Cancelled');
+    jobUrls=urls;printSheets.replaceChildren(frag);
+    jobStyle=document.createElement('style');
+    jobStyle.textContent=`@page { size:${job.wMm}mm ${job.hMm}mm; margin:0; }`;
+    document.head.append(jobStyle);
+    ready=true;$('prepare').hidden=true;$('print').hidden=false;$('print').focus();
+    const used=Math.floor(density*72+0.0001);
+    status(`Ready to print ${job.sheets.length} ${job.sheets.length===1?'side':'sides'}${used<o.dpi?` · ${used} dpi for this batch`:''}. Choose the matching paper size in the system dialog.`);
+  }catch(e){for(const u of urls)URL.revokeObjectURL(u);if(token===revision)status('Could not prepare this batch. Try fewer pages or Draft quality.');}
+  finally{busy=false;$('prepare').disabled=!plan;}
+}
+$('settings').addEventListener('input',()=>{sheet=0;changed();});
+$('current').addEventListener('change',()=>{sheet=0;changed();});
+$('prev').onclick=()=>{if(sheet>0){sheet--;showPreview();}};
+$('next').onclick=()=>{if(plan&&sheet+1<plan.sheets.length){sheet++;showPreview();}};
+$('file').onchange=(e)=>{const file=e.target.files[0];if(file)readFile(file);};
+$('demo').onclick=demo;
+$('clear').onclick=()=>{stopOpen();changed();status('Document closed.');};
+$('reset').onclick=reset;
+$('prepare').onclick=prepare;
+$('print').onclick=()=>{if(ready){if(typeof window.print==='function'){try{window.print();}catch{status('This browser could not open the print dialog.');}}else status('This browser does not expose a print dialog.');}};
+$('original').onclick=()=>{if(!source?.file)return;const url=URL.createObjectURL(source.file),a=document.createElement('a');a.href=url;a.download=source.file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30_000);};
+let sizeTimer;window.addEventListener('resize',()=>{clearTimeout(sizeTimer);sizeTimer=setTimeout(showPreview,120);});
+window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='p'&&!dialog.open){e.preventDefault();if(ready)$('print').click();else if(plan&&!busy)prepare();}});
+reset();
