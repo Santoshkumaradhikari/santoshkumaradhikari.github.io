@@ -92,7 +92,13 @@ async function readFile(file) {
       const pdf=await task.promise;
       if(me!==openSeq)return;
       if(pdf.numPages>MAX_PDF_PAGES) throw Error('This PDF has over 1,000 pages. Open a smaller document.');
-      source={kind:'pdf',pdf,count:pdf.numPages,name:file.name,file,sizes:new Map()};
+      if(pdf.isPureXfa)throw Error('This PDF uses an XFA form. Open it in a reader that supports XFA.');
+      const permissions=await pdf.getPermissions();
+      if(me!==openSeq)return;
+      const {PRINT,PRINT_HIGH_QUALITY}=pdfjs.PermissionFlag;
+      const allowPrint=permissions===null||permissions.has(PRINT)||permissions.has(PRINT_HIGH_QUALITY);
+      const highQuality=permissions===null||permissions.has(PRINT_HIGH_QUALITY);
+      source={kind:'pdf',pdf,count:pdf.numPages,name:file.name,file,sizes:new Map(),allowPrint,highQuality};
     } else if(/\.(?:jpe?g|png|webp)$/i.test(file.name)||/^(image\/(jpeg|png|webp))$/.test(file.type)) {
       const image=await createImageBitmap(file);
       if(me!==openSeq){image.close();return;}
@@ -126,7 +132,7 @@ async function rebuild(){
     }
     if(mine!==revision)return;
     plan=makePlan(o,p,doc.sizes);sheet=Math.min(sheet,plan.sheets.length-1);
-    status(`${p.length} document ${p.length===1?'page':'pages'} • ${plan.sheets.length} output ${plan.sheets.length===1?'side':'sides'}`);
+    status(doc.allowPrint===false?'Preview only: this PDF restricts printing.':`${p.length} document ${p.length===1?'page':'pages'} • ${plan.sheets.length} output ${plan.sheets.length===1?'side':'sides'}`);
     showPreview();
   }catch(e){if(mine===revision){blankPreview();status(e.message||'Could not prepare this page range.');}}
 }
@@ -180,15 +186,15 @@ async function showPreview(){
     const fit=Math.min((stage.clientWidth-38)/job.w,(stage.clientHeight-38)/job.h);
     preview.style.width=`${Math.max(1,Math.floor(fit*job.w))}px`;preview.style.height=`${Math.max(1,Math.floor(fit*job.h))}px`;
     context(preview).drawImage(result,0,0);result.width=1;result.height=1;
-    preview.hidden=false;$('empty').hidden=true;$('prepare').disabled=busy;
+    preview.hidden=false;$('empty').hidden=true;$('prepare').disabled=busy||source.allowPrint===false;
   }catch(e){if(token===previewVersion){blankPreview();status('This document page could not be rendered.');}}
 }
 async function prepare(){
-  if(!plan||!source||busy)return;
+  if(!plan||!source||busy||source.allowPrint===false)return;
   const token=revision,job=plan,doc=source,o=opts();
   busy=true;$('prepare').disabled=true;
   dropJob();
-  const density=Math.min(o.dpi/72,Math.sqrt(MAX_OUTPUT_PIXELS/(job.w*job.h*job.sheets.length)));
+  const density=Math.min((doc.highQuality===false?Math.min(o.dpi,150):o.dpi)/72,Math.sqrt(MAX_OUTPUT_PIXELS/(job.w*job.h*job.sheets.length)));
   const urls=[],frag=document.createDocumentFragment();
   try{
     for(let i=0;i<job.sheets.length;i++){
@@ -210,7 +216,7 @@ async function prepare(){
     const used=Math.floor(density*72+0.0001);
     status(`Ready to print ${job.sheets.length} ${job.sheets.length===1?'side':'sides'}${used<o.dpi?` · ${used} dpi for this batch`:''}. Choose the matching paper size in the system dialog.`);
   }catch(e){for(const u of urls)URL.revokeObjectURL(u);if(token===revision)status('Could not prepare this batch. Try fewer pages or Draft quality.');}
-  finally{busy=false;$('prepare').disabled=!plan;}
+  finally{busy=false;$('prepare').disabled=!plan||source?.allowPrint===false;}
 }
 $('settings').addEventListener('input',()=>{sheet=0;changed();});
 $('current').addEventListener('change',()=>{sheet=0;changed();});
