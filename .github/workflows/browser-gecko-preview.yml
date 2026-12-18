@@ -102,13 +102,13 @@ jobs:
           "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/gecko-signer.txt"
           grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/gecko-signer.txt"
           "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/gecko-badging.txt"
-          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='25' versionName='0.3.22-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='26' versionName='0.3.23-gecko-preview'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "minSdkVersion:'26'" "$RUNNER_TEMP/gecko-badging.txt"
           grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/gecko-badging.txt"
           ! grep -q 'application-debuggable' "$RUNNER_TEMP/gecko-badging.txt"
           python3 browser-app/tests/check-patro-release.py "$apk"
           mkdir -p "$RUNNER_TEMP/gecko-release"
-          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.22.apk"
+          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview-0.3.23.apk"
           cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-preview.apk"
           (cd "$RUNNER_TEMP/gecko-release" && sha256sum *.apk > SHA256.txt)
       - uses: actions/upload-artifact@v4
@@ -122,7 +122,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create nepal-browser-gecko-preview-v0.3.22 "$RUNNER_TEMP/gecko-release/"* \
+          gh release create nepal-browser-gecko-preview-v0.3.23 "$RUNNER_TEMP/gecko-release/"* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Nepal Browser GeckoView Preview 0.3.22" \
-            --notes "Android 8+ ARM64 preview. Nepal Print opens the shared local-first PDF and photo print workspace in a regular tab. Physical printer testing is pending. The app remains an experimental GeckoView preview."
+            --title "Nepal Browser GeckoView Preview 0.3.23" \
+            --notes "Android 8+ ARM64 preview. Adds full-screen web pages, keeps the original video player size on entering video full screen, and adds playback recovery choices. YouTube and protected-site playback depend on the provider and phone. Physical device testing is pending."
