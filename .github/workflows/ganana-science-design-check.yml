@@ -1,0 +1,44 @@
+name: Ganana 0.5.0 science and design preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ganana-science-design-check.yml'
+      - 'ganana/ganana-0.5.0-science-design-source.patch'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply reversible candidate source
+        run: |
+          git apply --check ganana/ganana-0.5.0-science-design-source.patch
+          git apply ganana/ganana-0.5.0-science-design-source.patch
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - name: Test and build isolated preview
+        run: gradle -p ganana-app --no-daemon -PgananaCalculatorTest=true testDebugUnitTest assembleDebug
+      - name: Verify signature and package
+        run: |
+          mkdir -p candidate
+          cp ganana-app/app/build/outputs/apk/debug/app-debug.apk candidate/ganana-0.5.0-science-test.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs candidate/ganana-0.5.0-science-test.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging candidate/ganana-0.5.0-science-test.apk | head -n 15
+          sha256sum candidate/*.apk > candidate/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ganana-0.5.0-science-design-test
+          path: candidate/
+          if-no-files-found: error
