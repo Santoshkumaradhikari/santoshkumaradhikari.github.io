@@ -64,7 +64,7 @@ import java.util.Map;
  * private tabs skip browser history and session restore. The new-tab page, menu, tabs and settings are one local page (assets/ui/panel.html).
  */
 public class BrowserActivity extends Activity {
-    public static final String VERSION = "1.9.0-beta.30";
+    public static final String VERSION = "1.9.0-beta.33";
     static final String PANEL = "file:///android_asset/ui/panel.html";
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -1115,8 +1115,8 @@ public class BrowserActivity extends Activity {
         t.sponsorId = id;
         WebView web = t.web;
         String document = t.mediaId;
-        int[] sponsorModes = SponsorSegments.modes(prefs);
-        double sponsorMinimum = SponsorSegments.minimum(prefs)/2.0;
+        int[] sponsorModes = SponsorSegments.modes(prefs());
+        double sponsorMinimum = SponsorSegments.minimum(prefs())/2.0;
         segmentWorker.execute(() -> {
             if (Thread.currentThread().isInterrupted() || !on("yt_ads_enabled", true) || !on("yt_sponsors",false) || generation != t.sponsorGeneration) return;
             String ranges = SponsorSegments.fetch(id, sponsorModes, sponsorMinimum);
@@ -2273,12 +2273,27 @@ public class BrowserActivity extends Activity {
     }
 
     /** The buttons over a full-screen video: speed, download (when the video can be saved) and size. */
+    private void openWebTimeline() {
+        final Tab tab=fullTab;
+        if(tab==null || tab!=cur || tab!=mediaTab || customView==null || siteFullscreen || inPip)return;
+        final String url=tab.url;
+        final View frame=customView;
+        WebTimeline.open(this, (operation,token,value,reply)->{
+            if(tab!=fullTab || tab!=cur || customView!=frame || inPip || !url.equals(tab.url)){
+                reply.accept("");return;
+            }
+            tab.web.evaluateJavascript("window.__nbMedia ? __nbMedia.webSeek("+
+                operation+","+token+","+value+") : ''", raw->reply.accept(Extras.unjson(raw)));
+        });
+    }
+
     View makeFitButton() {
         float d = getResources().getDisplayMetrics().density;
         fullBar = new android.widget.LinearLayout(this);
         fullBar.setOrientation(0);
         speedBtn = pill(speedName(), "Playback speed", new View.OnClickListener() { public void onClick(View v) { cycleSpeed(); } });
         fullBar.addView(speedBtn);
+        fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
         if (Build.VERSION.SDK_INT >= 24 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
             fullBar.addView(pill("PiP", "Play in picture-in-picture", new View.OnClickListener() {
                 public void onClick(View v) { doAction("pip"); }
@@ -3512,7 +3527,7 @@ public class BrowserActivity extends Activity {
     void doAction(String a) {
         if ("sponsorcategories".equals(a)) {
             if (cur == null || cur.priv || inPip) { toast("Open a regular tab to configure SponsorBlock"); return; }
-            SponsorSegments.settings(this, prefs, () -> {
+            SponsorSegments.settings(this, prefs(), () -> {
                 for (Tab tab : tabs) { tab.sponsorId=null; youtubeTools(tab); }
             });
             return;
