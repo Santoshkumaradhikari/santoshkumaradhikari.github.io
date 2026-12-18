@@ -676,7 +676,10 @@ public final class GeckoBrowserActivity extends Activity {
             View v = stage.getChildAt(i);
             if (v instanceof GeckoView) stage.removeViewAt(i);
         }
-        if (t.view == null) t.view = new GeckoView(this);
+        if (t.view == null) {
+            t.view = new GeckoView(this);
+            t.view.setActivityContextDelegate(() -> canUseSystemPrint(t) ? this : null);
+        }
         if (!t.attached) { t.view.setSession(t.session); t.attached = true; }
         if (t.view.getParent() != null) ((ViewGroup) t.view.getParent()).removeView(t.view);
         stage.addView(t.view, 0, new FrameLayout.LayoutParams(-1, -1));
@@ -1824,6 +1827,13 @@ public final class GeckoBrowserActivity extends Activity {
 
     private static void closeQuietly(InputStream s) { try { if (s != null) s.close(); } catch (Exception ignored) { } }
 
+    private static final String NEPAL_PRINT_URL = "https://santoshkumaradhikari.com.np/print/";
+
+    private boolean canUseSystemPrint(Tab tab) {
+        return tab == cur && !tab.priv && !tab.home && !isFinishing() && !isDestroyed()
+                && NEPAL_PRINT_URL.equals(tab.url);
+    }
+
     private void savePdf() {
         Tab t = cur;
         if (t == null || t.home) return;
@@ -2104,6 +2114,11 @@ public final class GeckoBrowserActivity extends Activity {
                 if (tu != null) go(tu);
                 break;
             case "print": savePdf(); break;
+            case "nepalprint":
+                if (t != null && t.priv) { toast("Open a regular tab to use Nepal Print"); break; }
+                hidePanel();
+                newTab(NEPAL_PRINT_URL, false);
+                break;
             case "desktop":
                 if (t == null) return;
                 t.desktop = !t.desktop;
