@@ -1,0 +1,71 @@
+name: Nepal Scan 0.5.0 Design Test APK
+on:
+  push:
+    paths:
+      - '.github/workflows/nepal-scan-design-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nepal-scan-design-test
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify and extract candidate source
+        run: |
+          set -euo pipefail
+          echo 'dcca318b0f78206f662f725a60a491a0f3218eee492b6036a562bd7731119970  scanner/Nepal-Scan-0.5.0-Design-Source.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/scan-project" "$RUNNER_TEMP/scan-release"
+          unzip -q scanner/Nepal-Scan-0.5.0-Design-Source.zip -d "$RUNNER_TEMP/scan-project"
+          cd "$RUNNER_TEMP/scan-project"
+          # CI uses a test key, not the existing 0.4.0 signer. Isolate app data and avoid update collisions.
+          sed -i 's/applicationIdSuffix "\.uhdtest"/applicationIdSuffix ".designtest"/' app/build.gradle
+          sed -i 's/Nepal Scan HD Test/Nepal Scan Design Test/' app/src/uhdtest/res/values/name.xml
+          printf '\nCI release packaging: separate .designtest package, non-debuggable test-signed APK. It does not update prior versions; new signing keys cannot update previously installed builds. Export documents before uninstalling.\n' >> DESIGN-TEST.md
+          zip -q -r "$RUNNER_TEMP/scan-release/Nepal-Scan-0.5.0-Design-Test-Source.zip" .
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - name: Unit tests, lint and Android APK build
+        run: |
+          cd "$RUNNER_TEMP/scan-project"
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleUhdtest :app:lintUhdtest
+      - name: Verify APK signature, package and manifest
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/scan-release"
+          apk="$out/Nepal-Scan-0.5.0-Design-Test.apk"
+          cp "$RUNNER_TEMP/scan-project/app/build/outputs/apk/uhdtest/app-uhdtest.apk" "$apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee "$out/APK-signature.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/APK-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.scan.designtest' versionCode='5' versionName='0.5.0-design-test'" "$out/APK-badging.txt"
+          ! grep -q 'application-debuggable' "$out/APK-badging.txt"
+          (cd "$out" && sha256sum *.apk *.zip > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-scan-0.5.0-design-test
+          path: ${{ runner.temp }}/scan-release/*
+          if-no-files-found: error
+      - name: Publish verified APK as separate pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create nepal-scan-v0.5.0-design-test "$RUNNER_TEMP/scan-release/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Nepal Scan 0.5.0 Design Test" \
+            --notes "Opt-in, non-debuggable Android design test. Separate package (.designtest), CI test key, not an update to earlier Nepal Scan apps. Build, unit tests, lint and APK signature/package checks passed. Physical camera/device tests pending. Export files before uninstalling; future builds need the same signer for updates. Existing website APKs remain available."
+
