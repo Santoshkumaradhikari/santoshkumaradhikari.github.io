@@ -45,6 +45,19 @@ api.seek(-10);check(v.currentTime===30);
 api.seek(-10);check(v.currentTime===10);
 api.seek(10);check(v.currentTime===30);
 api.seek(10);check(v.currentTime===35);
+// Browser-owned seek control binds to the same loaded and seekable video.
+check(api.webSeek(0,0,0)===''); // live media never opens a finite timeline
+v.duration=60;v.currentTime=31;
+const web=JSON.parse(api.webSeek(0,0,0));check(web[1]===31000 && web[2]===60000);
+check(JSON.parse(api.webSeek(2,web[0],3333))[1]===10000); // nearest edge of disjoint ranges
+check(JSON.parse(api.webSeek(3,web[0],10))[1]===10000);
+check(api.webSeek(2,web[0]+1,8000)==='' && v.currentTime===10);
+check(api.webSeek(2,web[0],NaN)==='');
+v.mediaKeys={};check(api.webSeek(0,0,0)==='');v.mediaKeys=null;
+const bound=JSON.parse(api.webSeek(0,0,0))[0];
+v.currentSrc='https://example.org/another.mp4';check(api.webSeek(2,bound,5500)==='');
+v.currentSrc=savedStream;v.seekable={length:0};check(api.webSeek(0,0,0)==='');
+v.seekable={length:2,start:i=>[0,30][i],end:i=>[10,35][i]};v.duration=Infinity;v.currentTime=35;
 api.toggle();check(v.paused);api.toggle();check(!v.paused);
 api.rate(1.5);events.ratechange();timer();check(states.at(-1).endsWith(',1.5'));
 const next={...v,videoWidth:1920,...node('VIDEO',parent)};
