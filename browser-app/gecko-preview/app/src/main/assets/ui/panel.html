@@ -58,6 +58,21 @@ body.priv #home{background:var(--priv);color:#f1ecff}
 .list small{margin-left:auto;color:var(--muted);font-size:.8rem}
 .list .chk{margin-left:auto;color:var(--red);font-weight:800}
 hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+
+/* Gecko menu groups and settings navigation */
+#menu .sheet{padding:8px 16px 24px}
+.menu-heading{font-size:.77rem;font-weight:800;color:var(--muted);letter-spacing:.045em;margin:17px 3px 7px;text-transform:uppercase}
+.menu-heading:first-of-type{margin-top:5px}
+.menu-group{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:10px;padding:3px 6px}
+.menu-group button{min-height:46px;padding:11px 9px;line-height:1.25}
+.menu-group button:disabled{opacity:.38}
+.menu-group button:not([hidden])+button:not([hidden]){border-top:1px solid var(--line)}
+.page-grid{grid-template-columns:repeat(3,minmax(0,1fr));background:var(--card);border:1px solid var(--line);border-radius:16px;padding:5px}
+.settings-jump{display:flex;flex-wrap:wrap;gap:7px;padding:4px 0 12px}
+.settings-jump button{font:inherit;font-size:.82rem;font-weight:650;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px;min-height:42px}
+#settings h2[id]{scroll-margin-top:70px}
+#menu button:focus-visible,.settings-jump button:focus-visible{outline:2px solid var(--red);outline-offset:-3px}
+@media(prefers-reduced-motion:reduce){#menu .sheet{animation:none}}
 /* ---------- pages ---------- */
 .top{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:10px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
 .top h1{margin:0;font-size:1.1rem;flex:1}
@@ -152,6 +167,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 
 <!-- ============ Menu ============ -->
 <section class="view" id="menu"><div class="dim" data-close></div><div class="sheet"><div class="grab"></div>
+<h2 class="menu-heading">Navigation</h2>
   <div class="icons">
     <button data-act="back" id="mBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
     <button data-act="forward" id="mFwd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>Forward</button>
@@ -159,7 +175,37 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="bookmark" id="mStar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Bookmark</button>
     <button data-act="share" id="mShare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>Share</button>
   </div>
-  <div class="icons">
+  <h2 class="menu-heading">Tabs &amp; library</h2>
+  <div class="list menu-group">
+    <button data-go="newtab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New tab</button>
+    <button data-go="newpriv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>New private tab</button>
+    <button data-go="bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarks</button>
+    <button data-go="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
+    <button data-act="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Downloads</button>
+    <button data-go="offlinepages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M5 7v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 3h6l2 4H7z"/></svg>Offline pages</button>
+  </div>
+  <h2 class="menu-heading">Video &amp; audio</h2>
+  <div class="list menu-group">
+    <button data-act="playbackhelp" id="mPlaybackHelp">Video not playing? · Diagnostics</button>
+    <button data-act="restorevideo" id="mRestore" hidden>Restore picture and sound</button>
+    <button data-act="pagefullscreen" id="mPageFull">Full-screen web page</button>
+    <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
+    <button data-act="webtracks" id="mWebTracks">Video quality and captions</button>
+    <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
+    <button data-act="speed" id="mSpeed" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13l4-4"/><path d="M3.5 17a9 9 0 1 1 17 0"/></svg>Video speed · <span id="speedTxt">1×</span></button>
+    <button data-act="playhere" id="mPlayHere">Play direct video in native player</button>
+    <button data-act="nativevideo" id="mNative">Native video player</button>
+    <button data-act="cast" id="mCast" hidden>Chromecast · Direct media or screen mirroring</button>
+    <button data-act="dlvideo" id="mDlVid" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5M8 21h8"/></svg><span id="dlVidTxt">Download video</span></button>
+  </div>
+  <h2 class="menu-heading">YouTube</h2>
+  <div class="list menu-group">
+    <button data-act="ytlibrary" id="mLibrary">YouTube Library · Sign in</button>
+    <button data-act="pastewatch" id="mPasteWatch">Play a YouTube link</button>
+    <button data-act="ytplayer" id="mYTPlayer">YouTube player options</button>
+  </div>
+  <h2 class="menu-heading">Reading &amp; page tools</h2>
+  <div class="icons page-grid">
     <button data-act="reader" id="mReader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-7a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h7z"/></svg>Reader</button>
     <button data-act="listen" id="mListen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><span id="listenTxt">Listen</span></button>
     <button data-act="translate" id="mTrans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-7 8"/><path d="m13 21 4-9 4 9M14.5 18h5"/></svg>Translate</button>
@@ -167,7 +213,15 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>
     <button data-act="nepalprint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Nepal Print</button>
   </div>
-  <hr>
+  <h2 class="menu-heading">Page actions</h2>
+  <div class="list menu-group">
+    <button data-go="find" id="mFind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Find in page</button>
+    <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
+    <button data-act="quickadd" id="mQuick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg><span id="quickTxt">Add to quick links</span><span class="chk" id="quickChk"></span></button>
+    <button data-act="homescreen" id="mHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 8v6M9 11h6"/></svg>Add to home screen</button>
+    <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>
+  </div>
+  <h2 class="menu-heading">Privacy &amp; site permissions</h2>
   <div class="card" id="menuAdControls">
     <div class="row"><span class="tx"><b>Ad controls</b><small id="menuAdStatus" aria-live="polite"></small></span></div>
     <div class="row" style="flex-wrap:wrap;gap:8px">
@@ -178,35 +232,14 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <label class="row"><span class="tx"><b>YouTube ad tools</b><small>Hide recognised cards, use visible Skip buttons and hide or mute detected video ads, according to your YouTube settings. Off pauses these tools without changing those settings.</small></span><span class="sw"><input type="checkbox" data-set="yt_ads_enabled" aria-label="YouTube ad tools"><i></i></span></label>
     <label class="row"><span class="tx"><b>Netflix ad masking</b><small>Experimental: hide and mute recognised web-player ad breaks. The break still takes time.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute" aria-label="Netflix ad masking"><i></i></span></label>
   </div>
-  <div class="list">
-    <button data-go="newtab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New tab</button>
-    <button data-go="newpriv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="m4 4 16 16"/></svg>New private tab</button>
-    <button data-go="bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarks</button>
-    <button data-go="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
-    <button data-go="offlinepages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M5 7v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 3h6l2 4H7z"/></svg>Offline pages</button>
-    <button data-act="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Downloads</button>
-    <button data-act="ytlibrary" id="mLibrary">YouTube Library · Sign in</button>
-    <button data-act="pastewatch" id="mPasteWatch">Play a YouTube link</button>
-    <label class="row" id="mPopups" style="border-top:0;padding:11px 8px"><span class="tx"><b>Block pop-ups</b><small>On: new windows and pop-up links are stopped. Off: they open in a new tab.</small></span><span class="sw"><input type="checkbox" data-set="block_popups" aria-label="Block pop-ups"><i></i></span></label>
-    <button data-act="ytplayer" id="mYTPlayer">YouTube player options</button>
+  <h2 class="menu-heading">Site controls</h2>
+  <div class="list menu-group">
+    <label class="row" id="mPopups" style="border-top:0;padding:11px 8px"><span class="tx"><b>Block pop-ups</b><small>Blocks automatic pop-ups. Strict blocking of user-opened windows is a separate setting.</small></span><span class="sw"><input type="checkbox" data-set="block_popups" aria-label="Block pop-ups"><i></i></span></label>
     <button data-act="siteperms" id="mSitePerms">Site permissions</button>
-    <button data-act="otherbrowser" id="mOtherBrowser">Open in another browser</button>
-    <button data-act="playbackhelp">Video not playing?</button>
-    <button data-go="find" id="mFind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Find in page</button>
-    <button data-act="quickadd" id="mQuick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg><span id="quickTxt">Add to quick links</span><span class="chk" id="quickChk"></span></button>
-    <button data-act="homescreen" id="mHome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 8v6M9 11h6"/></svg>Add to home screen</button>
-    <button data-act="desktop" id="mDesk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Desktop site<span class="chk" id="deskChk"></span></button>
     <button data-act="extensions">Site styles and Firefox add-ons</button>
-    <button data-act="cast" id="mCast" hidden>Chromecast · Direct media or screen mirroring</button>
-    <button data-act="restorevideo" id="mRestore" hidden>Restore picture and sound</button>
-    <button data-act="playhere" id="mPlayHere">Play direct video in native player</button>
-    <button data-act="pagefullscreen" id="mPageFull">Full-screen web page</button>
-    <button data-act="webtracks" id="mWebTracks">Video quality and captions</button>
-    <button data-act="nativevideo" id="mNative">Native video player</button>
-    <button data-act="pip" id="mPip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="15" rx="2"/><rect x="12" y="11" width="7" height="5.5" rx="1" fill="currentColor"/></svg>Floating video</button>
-    <button data-act="videofit" id="mFit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>Video size · <span id="fitTxt">Fit</span></button>
-    <button data-act="speed" id="mSpeed" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13l4-4"/><path d="M3.5 17a9 9 0 1 1 17 0"/></svg>Video speed · <span id="speedTxt">1×</span></button>
-    <button data-act="dlvideo" id="mDlVid" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5M8 21h8"/></svg><span id="dlVidTxt">Download video</span></button>
+  </div>
+  <h2 class="menu-heading">Browser</h2>
+  <div class="list menu-group">
     <button data-go="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Settings</button>
     <button data-act="exit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Exit</button>
   </div>
@@ -283,7 +316,8 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 <section class="view solid" id="settings">
   <div class="top"><button class="ib" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><h1>Settings · सेटिङ</h1></div>
   <div class="wrap">
-    <h2>Shields</h2>
+    <nav class="settings-jump" aria-label="Settings categories"><button data-settings-jump="settings-shields">Shields</button><button data-settings-jump="settings-privacy">Privacy</button><button data-settings-jump="settings-battery">Battery &amp; data</button><button data-settings-jump="settings-youtube">YouTube</button><button data-settings-jump="settings-video">Video playback</button><button data-settings-jump="settings-security">Security</button><button data-settings-jump="settings-network">Network</button><button data-settings-jump="settings-search">Search engine</button><button data-settings-jump="settings-appearance">Appearance</button><button data-settings-jump="settings-data">Clear data</button><button data-settings-jump="settings-about">About</button></nav>
+    <h2 tabindex="-1" id="settings-shields">Shields</h2>
     <div class="card">
       <div class="row" style="padding-bottom:0"><span class="tx"><b>Shields level</b><small>Maximum and higher can refresh missing or week-old lists on unmetered startup. Removed lists stay off until you tap Download for that list. Unsupported request types and regex rules are skipped. Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks. GeckoView preview: Mozilla's Enhanced Tracking Protection also runs from Standard up (strict lists from Aggressive up).</small></span></div><div class="row" id="maxNote" style="padding-top:0"><span class="tx"><small><b>Maximum</b> downloads 10 free block lists from their makers (about 25 MB once, then updated each week on Wi-Fi) and hides the ad boxes they name. <b>Extreme</b> adds 8 more AdGuard lists (about 15 MB more: trackers, social widgets, cookie notices, pop-ups, app banners), blocks other companies' servers named like ads (ads., pagead., tracker.) and always hides ad boxes. <b>Extreme+</b> adds the 10 lists that uBlock Origin (the ad blocker most people use in Firefox) and Brave use: uBlock filters (ads, privacy, badware, quick fixes, unbreak, annoyances), Peter Lowe's list, the URLhaus malware list and Brave's own lists (about 10 MB more), and also blocks the site's own servers named like ads. Rules that need scripts inside pages are not used. Ads that come inside a video itself (for example YouTube video ads) can still play: Nepal Browser does not change how YouTube's player works.</small></span></div>
       <div class="lv" id="lv2"><button data-level="0"><b>Off</b><small>No blocking</small></button><button data-level="1"><b>Standard</b><small>Trackers and ads. Sites keep working</small></button><button data-level="2"><b>Aggressive</b><small>Also site trackers, ad boxes, cookie pop-ups</small></button><button data-level="3"><b>Maximum</b><small>10 free block lists from around the world, and ad boxes</small></button><button data-level="4"><b>Extreme</b><small>18 lists, ad servers by name, cookie pop-ups, app banners, social widgets. Some sites may break</small></button><button data-level="5"><b>Extreme+</b><small>28 lists: also the uBlock Origin and Brave lists, malware sites, the site's own ad servers. More sites may break</small></button><button data-level="6"><b>Pro Max</b><small>Extreme+, Brave tracker aliases and selected Ghostery TrackerDB advertising and analytics filters for third-party requests. Downloads lists from providers. Some sites may break.</small></button></div>
@@ -292,26 +326,26 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <div class="row"><span class="tx"><b>Block lists</b><small id="listInfo"></small></span></div>
       <div id="lists"></div>
     </div>
-    <h2>Privacy and security</h2>
+    <div class="card"><label class="row"><span class="tx"><b>Strict pop-up blocking</b><small>Also stop new windows opened by taps with Shields on. This can interrupt sign-in and payments.</small></span><span class="sw"><input type="checkbox" data-set="strict_windows"><i></i></span></label></div>
+    <h2 tabindex="-1" id="settings-privacy">Privacy and security</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Remove tracking tags from links</b><small>Removes known tracking tags locally, including YouTube share IDs. Keeps video timestamps and skips recognised signed links.</small></span><span class="sw"><input type="checkbox" data-set="strip_tracking"><i></i></span></label>
       <label class="row"><span class="tx"><b>HTTPS first</b><small>Opens sites over HTTPS. If a site has no HTTPS, GeckoView asks before opening it over HTTP. Certificate failures stop loading.</small></span><span class="sw"><input type="checkbox" data-set="https_first"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block cross-site cookies</b><small>Stops other companies' cookies following you from site to site (Gecko Total Cookie Protection).</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
       <label class="row"><span class="tx"><b>Ask sites not to sell or share my data</b><small>Sends the Global Privacy Control and Do Not Track signals.</small></span><span class="sw"><input type="checkbox" data-set="gpc"><i></i></span></label>
-      <label class="row"><span class="tx"><b>Block videos from playing by themselves</b><small>Saves mobile data.</small></span><span class="sw"><input type="checkbox" data-set="no_autoplay"><i></i></span></label>
       <label class="row"><span class="tx"><b>Save history</b><small>Turning this off also disables both tab lists below. Existing history stays until cleared.</small></span><span class="sw"><input type="checkbox" data-set="save_history"><i></i></span></label>
       <label class="row"><span class="tx"><b>Restore regular tabs</b><small>Save open web addresses for the next launch.</small></span><span class="sw"><input type="checkbox" data-set="restore_tabs"><i></i></span></label>
       <label class="row"><span class="tx"><b>Recently closed tabs</b><small>Keep up to ten regular tabs in memory.</small></span><span class="sw"><input type="checkbox" data-set="recent_tabs"><i></i></span></label>
       <label class="row"><span class="tx"><b>Clear data when I exit</b><small>Deletes cookies, cache and history when you tap Exit.</small></span><span class="sw"><input type="checkbox" data-set="clear_on_exit"><i></i></span></label>
       <label class="row"><span class="tx"><b>JavaScript</b><small>Turn off only if you know you need to. Many sites stop working without it.</small></span><span class="sw"><input type="checkbox" data-set="js"><i></i></span></label>
     </div>
-    <h2>Battery and data</h2>
+    <h2 tabindex="-1" id="settings-battery">Battery and data</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
       <label class="row"><span class="tx"><b>Always allow zoom</b><small>Allow pinch zoom on other pages that restrict it. YouTube has a separate switch.</small></span><span class="sw"><input type="checkbox" data-set="zoom_all"><i></i></span></label>
       <label class="row"><span class="tx"><b>Data saver: don't load images</b><small>Pages open faster and use much less mobile data. Pictures show as empty boxes.</small></span><span class="sw"><input type="checkbox" data-set="no_images"><i></i></span></label>
     </div>
-    <h2>YouTube</h2>
+    <h2 tabindex="-1" id="settings-youtube">YouTube</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>YouTube ad tools</b><small>Pause these tools without changing the individual ad and sponsor settings below. General Shields filters are separate.</small></span><span class="sw"><input type="checkbox" data-set="yt_ads_enabled" aria-label="YouTube ad tools"><i></i></span></label>
       <label class="row"><span class="tx"><b>Allow YouTube page zoom</b><small>Off by default to prevent accidental page magnification. Full-screen video pinch and text size are separate. Reload to reset an enlarged page.</small></span><span class="sw"><input type="checkbox" data-set="yt_page_zoom"><i></i></span></label>
@@ -322,8 +356,10 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <button class="pill" data-act="sponsorcategories">SponsorBlock categories, timeline colours and minimum length</button>
       <label class="row"><span class="tx"><b>Hide YouTube Open App</b><small>Hide recognized app prompts in the mobile YouTube header. Turn off to show them again.</small></span><span class="sw"><input type="checkbox" data-set="yt_header"><i></i></span></label>
     </div>
-    <div class="card"><label class="row"><span class="tx"><b>Strict pop-up blocking</b><small>Also stop new windows opened by taps with Shields on. This can interrupt sign-in and payments.</small></span><span class="sw"><input type="checkbox" data-set="strict_windows"><i></i></span></label></div>
-    <h2>Video playback</h2>
+    <h2 tabindex="-1" id="settings-video">Video playback</h2>
+    <div class="card">
+      <label class="row"><span class="tx"><b>Block videos from playing by themselves</b><small>Saves mobile data.</small></span><span class="sw"><input type="checkbox" data-set="no_autoplay"><i></i></span></label>
+    </div>
     <div class="card"><label class="row"><span class="tx"><b>Hide and mute detected Netflix ads</b><small>Experimental. Requires a recognised visible ad countdown in the web player. Ad time remains. Turn off and reload if the picture stays dark.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute"><i></i></span></label></div>
     <div class="card">
       <label class="row"><span class="tx"><b>Chromecast controls</b><small>Show Cast in regular tabs. Cast a public MP4, WebM or MP3 link directly to a compatible TV, or choose screen mirroring separately. The TV receives the direct link; Google Cast handles diagnostics. Not for YouTube, Netflix or private tabs.</small></span><span class="sw"><input type="checkbox" data-set="cast_controls"><i></i></span></label>
@@ -340,25 +376,25 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Keep playing in the background</b><small>Videos and music keep playing when you switch to another tab, open another app or turn the screen off, with buttons in the notification and on the lock screen.</small></span><span class="sw"><input type="checkbox" data-set="bg_play"><i></i></span></label>
       <label class="row" id="batRow"><span class="tx"><b>Battery saver</b><small id="batTxt">Some phones (for example Samsung) stop apps in the background to save battery.</small></span><span class="sw"><input type="checkbox" id="sBat" aria-label="Battery saver"><i></i></span></label>
     </div>
-    <h2>Security</h2>
+    <h2 tabindex="-1" id="settings-security">Security</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Warn me about dangerous sites</b><small>GeckoView checks pages against Google Safe Browsing lists and warns before opening a flagged page. Detection is incomplete.</small></span><span class="sw"><input type="checkbox" data-set="safe_browsing"><i></i></span></label>
     </div>
-    <h2>Hide more from your internet provider</h2>
+    <h2 tabindex="-1" id="settings-network">Hide more from your internet provider</h2>
     <div class="card">
       <div class="tip"><b>Private DNS (free, all apps).</b> Your internet provider can see every site name you look up. Turn on Private DNS so these look-ups are encrypted: Android Settings → Network &amp; internet → Private DNS → <i>Private DNS provider hostname</i> → type <code>dns.quad9.net</code> (Quad9) or <code>one.one.one.one</code> (Cloudflare). Android 9 and newer.<br><button class="pill" data-act="privatedns" style="margin-top:8px">Open network settings</button></div>
       <div class="tip" style="border-top:1px solid var(--line)"><b>VPN.</b> Nepal Browser has no built-in VPN. To hide your address from sites, use a trusted VPN app, or the free <b>Orbot</b> app (Tor, by the Guardian Project) in VPN mode. Nepal Browser then goes through it automatically.</div>
     </div>
-    <h2>Search engine</h2>
+    <h2 tabindex="-1" id="settings-search">Search engine</h2>
     <div class="card" id="engines"></div>
-    <h2>Appearance</h2>
+    <h2 tabindex="-1" id="settings-appearance">Appearance</h2>
     <div class="card">
       <label class="row"><span class="tx"><b>Address bar at the bottom</b><small>Easier to reach with one thumb on big phones.</small></span><span class="sw"><input type="checkbox" data-set="bar_bottom"><i></i></span></label>
       <div class="row" style="display:block"><b>Text size · <span id="zoomVal">100%</span></b><small>Makes the words on web pages bigger or smaller.</small>
         <input type="range" id="zoom" min="50" max="200" step="10" style="width:100%;accent-color:var(--red);margin-top:8px"></div>
       <label class="row"><span class="tx"><b>Dark web pages</b><small>When your phone is in dark mode, pages that have a dark design use it.</small></span><span class="sw"><input type="checkbox" data-set="dark_pages"><i></i></span></label>
     </div>
-    <h2>Clear browsing data</h2>
+    <h2 tabindex="-1" id="settings-data">Clear browsing data</h2>
     <div class="card"><div class="row" style="display:block">
       <label class="chkrow"><input type="checkbox" id="cCookies" checked>Cookies and sign-ins</label>
       <label class="chkrow"><input type="checkbox" id="cCache" checked>Cached pages and images</label>
@@ -369,7 +405,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <div class="row" style="display:block"><b>Clear browsing data and close tabs</b><small>Closes all tabs and deletes cookies, sign-ins, site data, cache, saved form data, history, bookmarks and offline pages. Settings, site styles, quick links, local diagnostics and public downloads remain. This cannot be undone.</small>
       <button class="pill" id="burnBtn" style="margin-top:8px;background:#7f1d1d">🔥 Delete all browsing data</button></div>
     </div>
-    <h2>About</h2>
+    <h2 tabindex="-1" id="settings-about">About</h2>
     <button class="row" data-act="checkupdate" style="width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px"><span class="tx"><b>Check for signed update</b><small>Looks for a newer GeckoView preview on GitHub Releases, then downloads it to verify its SHA-256, package, build number and signer. Installation is manual.</small></span></button>
     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. This experimental edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages.<br><br><b>Privacy:</b> No account or app analytics. Manual update checks reveal your IP address to GitHub, which hosts the preview. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
       <div class="cred"><b>Credits and licences · धन्यवाद</b><br>
@@ -519,6 +555,7 @@ function paintMenu(){
   $("dlVidTxt").textContent = S.canSave ? "Download video" : S.noSaveSite ? "Download video · not allowed on this site" : "Download video · only plain video files";
   ["mReader","mListen","mTrans","mOff","mPrint","mPageFull","mQuick","mHome"].forEach(id => $(id).disabled = !page);
   $("mOff").disabled = !page || S.priv;
+  $("mPlaybackHelp").disabled = !page;
   $("listenTxt").textContent = S.speaking ? "Stop" : "Listen";
   $("quickChk").textContent = S.inQuick ? "✓" : "";
 }
@@ -621,6 +658,8 @@ function paintSettings(){
 
 /* ---------- taps ---------- */
 document.addEventListener("click", e => {
+  const jump = e.target.closest("[data-settings-jump]");
+  if (jump) { const target = $(jump.dataset.settingsJump); if (target) { target.scrollIntoView({block:"start"}); target.focus({preventScroll:true}); } return; }
   const c = e.target.closest("[data-close]"); if (c) { NB.hide(); return; }
   const a = e.target.closest("[data-act]"); if (a && !a.disabled) { NB.action(a.dataset.act); if (a.dataset.act === "bookmark") setTimeout(UI.refresh, 150); return; }
   const g = e.target.closest("[data-go]");

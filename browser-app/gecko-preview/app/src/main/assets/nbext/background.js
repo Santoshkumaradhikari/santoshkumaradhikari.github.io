@@ -6,16 +6,19 @@
 const APP = "browser";
 let config = { level: 0, noImages: false };
 let port = null;
-const cache = new Map();          // "tabId page url" -> reason (0 = allow), small and short lived
+const cache = new Map();          // tab, document, resource type, URL -> bounded, expiring decision
 const CACHE_MAX = 4000;
+const CACHE_TTL_MS = 2000;
+let policyEpoch = 0;
+function invalidateDecisions() { policyEpoch++; cache.clear(); }
 
 function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; cache.clear(); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); }
     });
-    port.onDisconnect.addListener(() => { port = null; setTimeout(connect, 1000); });
+    port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
   } catch (e) { port = null; setTimeout(connect, 2000); }
 }
@@ -32,7 +35,7 @@ function pageOf(d) {
 
 function remember(key, reason) {
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
-  cache.set(key, reason);
+  cache.set(key, { reason, expires: Date.now() + CACHE_TTL_MS });
 }
 
 function report(d, page, reason) {
@@ -47,10 +50,19 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   if (!/^https?:/.test(page) || !/^(https?|wss?):/.test(d.url)) return {};
   if (config.noImages && (d.type === "image" || d.type === "imageset")) return { cancel: true };
   if (!config.level) return {};
-  const key = d.tabId + " " + page + " " + d.url;
-  if (cache.has(key)) return report(d, page, cache.get(key));
+  const key = JSON.stringify([d.tabId, page, d.type, d.url]);
+  const hit = cache.get(key);
+  if (hit && hit.expires > Date.now()) return report(d, page, hit.reason);
+  if (hit) cache.delete(key);
+  const epoch = policyEpoch;
   return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type })
-    .then(r => { const reason = (r | 0); remember(key, reason); return report(d, page, reason); }, () => ({}));
+    .then(r => {
+      const reason = (r | 0);
+      // A setting changed or navigation started while the request was in flight.
+      // Never seed the new document or policy with the old decision.
+      if (epoch === policyEpoch) remember(key, reason);
+      return report(d, page, reason);
+    }, () => ({}));
 }, { urls: ["<all_urls>"] }, ["blocking"]);
 
 // Video files and streams a page loads (also those a player builds from pieces in a blob: address), so the app's
@@ -81,8 +93,8 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   if (range) size = +range[1]; else if (d.statusCode === 200 && header(d, "content-length")) size = +header(d, "content-length");
   port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), frame: d.documentUrl || "", url: d.url, mime: type, size: size, hls: playlist });
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "object"] }, ["responseHeaders"]);
-browser.tabs.onRemoved.addListener(id => seen.delete(id));
-browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) seen.delete(d.tabId); },
+browser.tabs.onRemoved.addListener(id => { seen.delete(id); invalidateDecisions(); });
+browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) { seen.delete(d.tabId); invalidateDecisions(); } },
   { urls: ["<all_urls>"], types: ["main_frame"] });
 
 // Page-world scripts: a tiny bridge, then the release's media.js (video, background play and YouTube tools).

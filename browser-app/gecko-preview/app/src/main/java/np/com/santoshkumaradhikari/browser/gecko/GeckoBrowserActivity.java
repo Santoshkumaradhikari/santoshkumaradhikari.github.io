@@ -140,6 +140,8 @@ public final class GeckoBrowserActivity extends Activity {
         String doc = "";
         int extTab = -1;
         boolean pageReady;
+        long lastRecoveryAt = -1;
+        boolean recoveryPending;
         volatile String pausedHost;
         volatile long pauseUntil;
         String sponsorId;
@@ -689,6 +691,7 @@ public final class GeckoBrowserActivity extends Activity {
             View v = stage.getChildAt(i);
             if (v instanceof GeckoView) stage.removeViewAt(i);
         }
+        if (!t.session.isOpen()) { t.session.open(runtime); }
         if (t.view == null) {
             t.view = new GeckoView(this);
             t.view.setActivityContextDelegate(() -> canUseSystemPrint(t) ? this : null);
@@ -735,13 +738,14 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
+        t.recoveryPending = false;
         t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = false;
         if (!stripHash(u).equals(stripHash(t.url))) t.title = u;     // until the page sends its own title
         t.url = u;
         t.host = host(u);
-        t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host));
+        syncTracking(t, t.host);
         t.session.loadUri(u);
         if (t == cur) { hideKeyboard(); if (panel.getVisibility() == View.VISIBLE && !"find".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } updateBar(); }
     }
@@ -853,6 +857,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (t == cur) updateDlFab();
                 String h = host(u);
                 if (h == null || !h.equals(t.pausedHost)) t.pausedHost = null;
+                syncTracking(t, h);
                 t.pageReady = false;
                 t.errorPage = false;
                 t.loading = u;
@@ -898,7 +903,7 @@ public final class GeckoBrowserActivity extends Activity {
                 String h = host(u);
                 if (h != null && !h.equals(t.host)) {
                     t.host = h;
-                    t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(h));
+                    syncTracking(t, h);
                 }
                 if (t == cur) { updateBar(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
                 saveSession();
@@ -1054,16 +1059,50 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void recover(Tab t) {
+        int i = tabs.indexOf(t);
+        if (i < 0 || isDestroyed() || isFinishing()) return;
         String u = t.home ? null : t.url;
         boolean wasCur = t == cur;
-        closeSession(t);
-        int i = tabs.indexOf(t);
-        if (i < 0) return;
-        Tab n = makeTab(t.priv, true);
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean repeated = t.lastRecoveryAt >= 0 && now - t.lastRecoveryAt < 60000;
+        if (wasCur) { endVideoFullscreen(t); clearPageFullscreen(); }
+        if (t == mediaTab) mediaGone(t);
+        if (t.extTab >= 0) extTabs.remove(t.extTab);
+        t.port = null; t.pageReady = false;
+        // Replace the tab before closing the old session so late crash callbacks cannot recover it again.
+        Tab n = makeTab(t.priv, wasCur);
+        n.lastRecoveryAt = now;
+        n.desktop = t.desktop;
+        n.scriptsOff = t.scriptsOff;
+        n.extraCookieBlock = t.extraCookieBlock;
+        n.session.getSettings().setAllowJavascript(on("js", true) && !n.scriptsOff);
+        n.session.getSettings().setUserAgentMode(n.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+        n.session.getSettings().setViewportMode(n.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
         tabs.set(i, n);
+        closeSession(t);
         if (t.view != null) stage.removeView(t.view);
-        if (u != null) { n.home = false; n.url = u; n.host = host(u); n.pending = u; }
-        if (wasCur) { cur = null; select(n); toast("The page stopped. It was reloaded."); }
+        if (u != null) {
+            n.home = false; n.url = u; n.title = t.title; n.host = host(u);
+            // An explicit reload is required after a second crash within one minute.
+            n.recoveryPending = repeated;
+            n.pending = repeated ? null : u;
+        }
+        if (wasCur) {
+            cur = null; select(n);
+            if (n.recoveryPending) {
+                new AlertDialog.Builder(this).setTitle("Page stopped again")
+                        .setMessage("To avoid a crash loop, automatic reload has stopped. You can retry manually, or close this tab.")
+                        .setNegativeButton("Stay here", null)
+                        .setPositiveButton("Retry page", (d,w) -> { if (cur == n && n.recoveryPending) reloadTab(n); }).show();
+            } else toast("The page stopped. It was reloaded.");
+        }
+        saveSession();
+    }
+
+    private void reloadTab(Tab t) {
+        if (t == null || t.home) return;
+        if (t.recoveryPending) { t.recoveryPending = false; load(t, t.url); }
+        else t.session.reload();
     }
 
     private static String category(ContentBlocking.BlockEvent e) {
@@ -1445,6 +1484,15 @@ public final class GeckoBrowserActivity extends Activity {
         return h == null || Shields.onFor(this, h);
     }
 
+    // Keep Gecko's own protection in agreement with the native filtering policy.
+    // This never turns off Safe Browsing, HTTPS checks, or global cookie settings.
+    private void syncTracking(Tab t, String host) {
+        if (t == null) return;
+        boolean paused = host != null && host.equals(t.pausedHost)
+                && android.os.SystemClock.elapsedRealtime() < t.pauseUntil;
+        t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(host) && !paused);
+    }
+
     private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); }
 
     /** Shields protect this page (the release's protectedPage). */
@@ -1519,7 +1567,7 @@ public final class GeckoBrowserActivity extends Activity {
         int sel = Math.max(0, Math.min(urls.length - 1, prefs.getInt("session_index", 0)));
         for (String u : urls) {
             if (!(u.startsWith("http://") || u.startsWith("https://"))) continue;
-            Tab t = makeTab(false, true);
+            Tab t = makeTab(false, false);  // open only the tab the user selects
             t.home = false; t.url = u; t.host = host(u); t.title = u; t.pending = u;
             tabs.add(t);
         }
@@ -1535,7 +1583,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (history) {
             prefs.edit().remove("history").apply();
             closed.clear();
-            for (Tab t : tabs) t.session.purgeHistory();
+            for (Tab t : tabs) if (t.session.isOpen()) t.session.purgeHistory();
         }
         if (flags == 0) { toast("History cleared"); notifyPanel(); return; }
         runtime.getStorageController().clearData(flags).then(v -> { ui.post(() -> toast("Browsing data cleared")); return null; },
@@ -2165,7 +2213,7 @@ public final class GeckoBrowserActivity extends Activity {
         switch (a) {
             case "back": hidePanel(); if (t != null && t.canBack) t.session.goBack(); break;
             case "forward": hidePanel(); if (t != null && t.canFwd) t.session.goForward(); break;
-            case "reload": hidePanel(); if (t != null && !t.home) t.session.reload(); break;
+            case "reload": hidePanel(); reloadTab(t); break;
             case "home": if (t != null) goHome(t); break;
             case "bookmark":
                 if (t == null || t.home) return;
@@ -2497,7 +2545,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
                 if ("no_images".equals(key)) pushConfig();
                 if ("bar_bottom".equals(key)) placeBar();
-                if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
+                if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
                 if ("dl_button".equals(key)) updateDlFab();
@@ -2522,7 +2570,7 @@ public final class GeckoBrowserActivity extends Activity {
                 for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
                 cur.resetReport();
                 pushConfig();
-                for (Tab t : GeckoBrowserActivity.this.tabs) if (t.host != null) t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host));
+                for (Tab t : GeckoBrowserActivity.this.tabs) if (t.host != null) syncTracking(t, t.host);
                 cur.session.reload();
                 updateBar();
             });
@@ -2550,7 +2598,7 @@ public final class GeckoBrowserActivity extends Activity {
                 prefs.edit().putInt("level", level).apply();
                 applyRuntime();
                 pushConfig();
-                for (Tab t : GeckoBrowserActivity.this.tabs) { t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(t.host)); youtubeTools(t); }
+                for (Tab t : GeckoBrowserActivity.this.tabs) { syncTracking(t, t.host); youtubeTools(t); }
                 if (level >= Shields.MAXIMUM) getAllLists(old != level && Math.max(old, level) >= Shields.EXTREME);
                 else if (old >= Shields.EXTREME && old != level) new Thread(() -> {
                     try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
@@ -3626,11 +3674,15 @@ public final class GeckoBrowserActivity extends Activity {
             ui.postDelayed(() -> {
                 if (isDestroyed() || !tabs.contains(owner) || deadline != owner.pauseUntil || owner.pausedHost == null) return;
                 owner.pausedHost = null;
+                syncTracking(owner, owner.host);
+                pushConfig();
                 youtubeTools(owner);
                 if (protectedPage(owner)) { pageStyles(owner); hideAds(owner); }
                 if (cur == owner) { updateBar(); notifyPanel(); }
             }, 600000L);
         }
+        syncTracking(owner, owner.host);
+        pushConfig();  // invalidate request decisions before retrying the page
         hidePanel();
         owner.session.reload();
     }
@@ -3893,33 +3945,87 @@ public final class GeckoBrowserActivity extends Activity {
         });
     }
 
+    private boolean samePlaybackPage(Tab t, String doc, String address) {
+        return !isFinishing() && !isDestroyed() && !nativeOpen && !inPip
+                && t != null && cur == t && !t.home && java.util.Objects.equals(address, t.url)
+                && java.util.Objects.equals(doc, t.doc);
+    }
+
     private void showPlaybackHelp(Tab t) {
         if (t == null || t.home || inPip || nativeOpen) return;
         final String address = t.url, doc = t.doc;
         hidePanel();
-        if (t.priv) {
-            new AlertDialog.Builder(this).setTitle("Video playback")
-                    .setMessage("Tap Play on the original site. Private tabs keep playback in this browser.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Reload page", (d,w) -> { if (cur == t && address.equals(t.url)) t.session.reload(); }).show();
-            return;
+        ArrayList<String> options = new ArrayList<>();
+        options.add("Check playback & codec support");
+        options.add("Reload original page");
+        if (!t.priv && !t.errorPage && MediaPolicy.shareable(address)) {
+            if (MediaPolicy.directStream(address) && !noDownloadSite(t.host)) options.add("Play this direct link");
+            else if (SponsorSegments.video(address) != null) options.add("YouTube playback options");
+            else options.add("Open page in an installed browser");
         }
-        final boolean direct = MediaPolicy.directStream(address) && !noDownloadSite(t.host);
-        final boolean youtube = SponsorSegments.video(address) != null;
-        if (!direct && !youtube && MediaPolicy.shareable(address)) {
-            offerPagePlayback(t, doc, address);
-            return;
-        }
-        final String fallback = direct ? "Play this direct link" : youtube ? "YouTube playback options" : "Open in another browser";
-        new AlertDialog.Builder(this).setTitle("Video not playing?")
-                .setMessage("Try the original site player first. Some sites require a particular browser, codec or protected playback. A page or embedded player is not a direct video file.")
-                .setNeutralButton("Cancel", null)
-                .setNegativeButton("Reload page", (d,w) -> { if (samePage(t,doc,address)) t.session.reload(); })
-                .setPositiveButton(fallback, (d,w) -> {
-                    if (!samePage(t,doc,address)) return;
-                    if (direct) startNative(address,0);
-                    else playbackOptions(youtube,null);
-                }).show();
+        new AlertDialog.Builder(this).setTitle("Video playback help")
+                .setItems(options.toArray(new String[0]), (d,w) -> {
+                    if (!samePlaybackPage(t,doc,address)) return;
+                    String action = options.get(w);
+                    if (w == 0) playbackDiagnostics(t,doc,address);
+                    else if (w == 1) reloadTab(t);
+                    else if (action.equals("Play this direct link")) startNative(address,0);
+                    else if (action.equals("YouTube playback options")) playbackOptions(true,null);
+                    else offerPagePlayback(t,doc,address);
+                }).setNegativeButton("Close", null).show();
+    }
+
+    private void playbackDiagnostics(Tab t, String doc, String address) {
+        try {
+            call(t, new JSONObject().put("op", "diagnostics"), raw -> {
+                if (!samePlaybackPage(t, doc, address)) return;
+                StringBuilder report = new StringBuilder("GeckoView · ").append(BuildConfig.VERSION_NAME)
+                        .append("\nJavaScript: ").append(on("js",true) && !t.scriptsOff ? "On" : "Off")
+                        .append("\nAudible autoplay: ").append(on("no_autoplay",true) ? "Requires user action" : "Allowed")
+                        .append("\nSite Shields: ").append(protectedPage(t) ? "On" : "Off / paused")
+                        .append("\nGecko tracking protection: ").append(t.session.getSettings().getUseTrackingProtection() ? "On" : "Off")
+                        .append("\nBlocked requests this load: ").append(t.blocked.get())
+                        .append("\n\n");
+                // Only bounded numbers/booleans/enums from the isolated document diagnostic. No URL, title or cookies.
+                if (raw instanceof JSONObject) {
+                    JSONObject data = (JSONObject) raw;
+                    int total = Math.max(0, Math.min(1000, data.optInt("count",0)));
+                    int frames = Math.max(0, Math.min(1000, data.optInt("frames",0)));
+                    report.append("Media elements in top page: ").append(total)
+                            .append("\nEmbedded frames: ").append(frames)
+                            .append("\nMedia Source Extensions: ").append(data.optBoolean("mse") ? "Available" : "Unavailable")
+                            .append("\nEncrypted Media API: ").append(data.optBoolean("eme") ? "Present (not proof of DRM support)" : "Not detected")
+                            .append("\n\nReported format support:");
+                    String[] names = {"H.264 + AAC (MP4)", "HEVC (MP4)", "VP9 + Opus (WebM)", "AV1 (MP4)", "HLS (native)"};
+                    JSONArray codecs = data.optJSONArray("codecs"), mse = data.optJSONArray("mseTypes");
+                    for (int i=0;i<names.length;i++) {
+                        int v = codecs == null ? -1 : codecs.optInt(i,-1);
+                        int m = mse == null ? -1 : mse.optInt(i,-1);
+                        report.append("\n").append(names[i]).append(": ")
+                                .append(v == 2 ? "probably" : v == 1 ? "maybe" : v == 0 ? "not reported" : "unknown")
+                                .append(" · MSE: ").append(m == 1 ? "yes" : m == 0 ? "no" : "unknown");
+                    }
+                    if (total == 0) report.append("\n\nNo top-page media element detected. The player may be inside an embedded frame, or playback has not initialized.");
+                    JSONArray elements = data.optJSONArray("media");
+                    String[] errors = {"none","aborted","network","decode","unsupported source"};
+                    if (elements != null) for (int i=0;i<Math.min(8,elements.length());i++) {
+                        JSONObject item = elements.optJSONObject(i);
+                        if (item == null) continue;
+                        int err = item.optInt("error",-1);
+                        int ready = item.optInt("ready",-1);
+                        report.append("\n\n").append(item.optBoolean("video") ? "Video " : "Audio ").append(i+1)
+                                .append(": ").append(item.optBoolean("paused") ? "paused" : "playing")
+                                .append("\nReady state: ").append(ready >= 0 && ready <= 4 ? String.valueOf(ready) : "unknown")
+                                .append(" / 4, error: ").append(err >= 0 && err < errors.length ? errors[err] : "unknown")
+                                .append("\nResolution: ").append(Math.max(0, Math.min(16384,item.optInt("width",0))))
+                                .append(" × ").append(Math.max(0, Math.min(16384,item.optInt("height",0))));
+                    }
+                } else report.append("Page diagnostics unavailable. Reload or try the original site's player; it may use an inaccessible frame.");
+                report.append("\n\nFormat probes are estimates, not a playback guarantee. Embedded frames, site browser policies, signed requests and DRM can still prevent playback. Tap Play on the site and retry diagnostics. No media URLs, account data or licences are collected.");
+                new AlertDialog.Builder(this).setTitle("Playback diagnostics").setMessage(report.toString())
+                        .setPositiveButton("Done",null).show();
+            }, 4000);
+        } catch (Exception e) { toast("Page diagnostics unavailable"); }
     }
 
     /** Open the original page in an installed browser, not a guessed video file or an embedded Custom Tab. */
