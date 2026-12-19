@@ -1,0 +1,160 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+index ac8f344..2a47dd7 100644
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 32
+-        versionName '0.3.25-gecko-rc5'
++        versionCode 33
++        versionName '0.3.25-gecko-rc6'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/content.js b/browser-app/gecko-preview/app/src/main/assets/nbext/content.js
+index 804f0a4..496ac1b 100644
+--- a/browser-app/gecko-preview/app/src/main/assets/nbext/content.js
++++ b/browser-app/gecko-preview/app/src/main/assets/nbext/content.js
+@@ -42,6 +42,10 @@
+ 
+   port.onMessage.addListener(m => {
+     if (!m || typeof m.op !== "string") return;
++    if (m.op === "youtube-fullscreen") {
++      try { reply(m.id, youtubeFullscreen()); } catch (_) { reply(m.id, "unavailable"); }
++      return;
++    }
+     if (m.op === "diagnostics") {
+       // This runs only after the user requests diagnostics in the app. No URL, title, cookie,
+       // network request, DRM negotiation or playback attempt is part of the report.
+@@ -61,6 +65,43 @@
+     if (m.op === "save") { savePage(m.limit || 20000000).then(v => reply(m.id, v), () => reply(m.id, null)); }
+   });
+ 
++  let youtubeFullscreenPrompt;
++  function youtubeFullscreen() {
++    const host = location.hostname.toLowerCase();
++    if (location.protocol !== "https:" || !["youtube.com","www.youtube.com","m.youtube.com"].includes(host)
++        || !(/^\/watch$|^\/shorts\/[A-Za-z0-9_-]{11}\/?$|^\/live\/[A-Za-z0-9_-]{11}\/?$/.test(location.pathname))) return "unavailable";
++    if (document.fullscreenElement) return "already";
++    const player = document.querySelector("#movie_player");
++    const video = player && player.querySelector("video");
++    if (!video || !video.videoWidth || !player.getClientRects().length) return "missing";
++    if (!document.fullscreenEnabled || typeof player.requestFullscreen !== "function" || !document.body) return "unavailable";
++    if (youtubeFullscreenPrompt) youtubeFullscreenPrompt.remove();
++    const start = location.href;
++    const button = document.createElement("button");
++    youtubeFullscreenPrompt = button;
++    button.type = "button";
++    button.textContent = "YouTube fullscreen";
++    button.style.cssText = "position:fixed;top:12px;right:12px;z-index:2147483647;border:2px solid white;"
++      + "border-radius:12px;background:#000;color:#fff;min-height:48px;padding:8px 16px;font:700 16px system-ui;cursor:pointer";
++    button.addEventListener("click", event => {
++      if (!event.isTrusted) return;
++      if (start !== location.href || !player.isConnected || !player.getClientRects().length) { button.remove(); return; }
++      // This is the real tap, so Gecko can grant transient user activation; it is not a synthetic site click.
++      button.disabled = true;
++      const rejected = () => {
++        button.setAttribute("role","status");
++        button.textContent = "Fullscreen unavailable on this page";
++        setTimeout(() => button.remove(), 2400);
++      };
++      try { Promise.resolve(player.requestFullscreen()).then(() => button.remove(), rejected); }
++      catch (_) { rejected(); }
++    });
++    document.body.append(button);
++    button.focus({preventScroll:true});
++    setTimeout(() => { button.remove(); if (youtubeFullscreenPrompt === button) youtubeFullscreenPrompt = null; }, 12000);
++    return "ready";
++  }
++
+   function mediaDiagnostics() {
+     const sample = document.createElement("video");
+     const types = [
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index d751105..e87ca20 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -4181,6 +4181,8 @@ public final class GeckoBrowserActivity extends Activity {
+         ArrayList<String> options = new ArrayList<>();
+         options.add("Check playback & codec support");
+         options.add("Reload original page");
++        if (!t.errorPage && SponsorSegments.video(address) != null)
++            options.add("YouTube fullscreen on this page");
+         if (!t.priv && !t.errorPage && MediaPolicy.shareable(address)) {
+             if (MediaPolicy.directStream(address) && !noDownloadSite(t.host)) options.add("Play this direct link");
+             else if (SponsorSegments.video(address) != null) options.add("YouTube playback options");
+@@ -4192,12 +4194,27 @@ public final class GeckoBrowserActivity extends Activity {
+                     String action = options.get(w);
+                     if (w == 0) playbackDiagnostics(t,doc,address);
+                     else if (w == 1) reloadTab(t);
++                    else if (action.equals("YouTube fullscreen on this page")) youtubeFullscreen(t,doc,address);
+                     else if (action.equals("Play this direct link")) startNative(address,0);
+                     else if (action.equals("YouTube playback options")) playbackOptions(true,null);
+                     else offerPagePlayback(t,doc,address);
+                 }).setNegativeButton("Close", null).show();
+     }
+ 
++    private void youtubeFullscreen(Tab t, String doc, String address) {
++        if (!samePlaybackPage(t, doc, address) || fullscreen || inPip
++                || SponsorSegments.video(address) == null) return;
++        if (t.scriptsOff || !on("js", true)) { toast("YouTube needs JavaScript for fullscreen"); return; }
++        try {
++            call(t, new JSONObject().put("op","youtube-fullscreen"), result -> {
++                if (!samePlaybackPage(t, doc, address)) return;
++                if ("ready".equals(result)) toast("Tap YouTube fullscreen on the page");
++                else if ("missing".equals(result)) toast("Start the YouTube video, then try fullscreen again");
++                else if (!"already".equals(result)) toast("This page does not allow fullscreen");
++            }, 3000);
++        } catch (Exception e) { toast("YouTube fullscreen unavailable"); }
++    }
++
+     private void playbackDiagnostics(Tab t, String doc, String address) {
+         try {
+             call(t, new JSONObject().put("op", "diagnostics"), raw -> {
+diff --git a/browser-app/tests/test-youtube-fullscreen.cjs b/browser-app/tests/test-youtube-fullscreen.cjs
+new file mode 100644
+index 0000000..c7f8e97
+--- /dev/null
++++ b/browser-app/tests/test-youtube-fullscreen.cjs
+@@ -0,0 +1,39 @@
++'use strict';
++const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
++const files='browser-app/gecko-preview/app/src/main/';
++const src=fs.readFileSync(files+'assets/nbext/content.js','utf8');
++const start=src.indexOf('  let youtubeFullscreenPrompt;'), end=src.indexOf('  function mediaDiagnostics()',start);
++assert(start>=0 && end>start);
++function fixture({host='www.youtube.com',path='/watch',allowed=true,loaded=true,open=false,reject=false}={}){
++  const state={count:0,buttons:[],timers:[]};
++  const location={hostname:host,protocol:'https:',pathname:path,href:'https://'+host+path+'?v=abcdefghijk'};
++  const makeButton=()=>({style:{},getClientRects:()=>[1],focus(){},setAttribute(){},addEventListener(_,f){this.click=f;},remove(){this.removed=true}});
++  const player={isConnected:true,querySelector:()=>loaded?{videoWidth:1920}:null,getClientRects:()=>[1],
++      requestFullscreen(){state.count++;return reject?Promise.reject(Error('denied')):Promise.resolve();}};
++  const document={fullscreenEnabled:allowed,fullscreenElement:open?player:null,querySelector:()=>player,
++      createElement:makeButton,body:{append:b=>state.buttons.push(b)}};
++  const ctx=vm.createContext({location,document,setTimeout:f=>state.timers.push(f)});
++  vm.runInContext(src.slice(start,end),ctx);
++  return {state,location,run:()=>vm.runInContext('youtubeFullscreen()',ctx)};
++}
++(async()=>{
++  const f=fixture();
++  assert.equal(f.run(),'ready'); assert.equal(f.state.count,0);
++  const first=f.state.buttons[0]; first.click({isTrusted:false}); assert.equal(f.state.count,0);
++  assert.equal(f.run(),'ready');assert(first.removed);
++  const button=f.state.buttons[1];button.click({isTrusted:true});assert.equal(f.state.count,1);
++  await new Promise(setImmediate);assert(button.removed);
++  assert.equal(fixture({host:'fake.youtube.com'}).run(),'unavailable');
++  assert.equal(fixture({path:'/feed'}).run(),'unavailable');
++  assert.equal(fixture({allowed:false}).run(),'unavailable');
++  assert.equal(fixture({loaded:false}).run(),'missing');
++  assert.equal(fixture({open:true}).run(),'already');
++  const old=fixture();old.run();old.location.href+='&navigation=1';
++  old.state.buttons[0].click({isTrusted:true});assert.equal(old.state.count,0);assert(old.state.buttons[0].removed);
++  const bad=fixture({reject:true});bad.run();bad.state.buttons[0].click({isTrusted:true});
++  await new Promise(setImmediate);assert.match(bad.state.buttons[0].textContent,/unavailable/);
++  const android=fs.readFileSync(files+'java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java','utf8');
++  assert(android.includes('onFullScreen(GeckoSession s, boolean active)'));
++  assert(android.includes('put("op","youtube-fullscreen")'));
++  console.log('YouTube fullscreen fixtures passed (no network or Android device).');
++})().catch(e=>{console.error(e);process.exitCode=1;});
