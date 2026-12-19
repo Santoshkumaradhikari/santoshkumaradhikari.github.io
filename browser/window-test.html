@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nepal Browser — New-window lifecycle test</title>
+<meta name="description" content="Controlled, same-origin new-window tests for Nepal Browser. No third-party resources.">
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f9;--surface:white;--text:#1e293b;--muted:#526275;--line:#dbe2ec;--accent:#bd133c;--chip:#fbe5eb;--good:#007b55}
+@media(prefers-color-scheme:dark){:root{--bg:#11131a;--surface:#1c202b;--text:#f0f3fa;--muted:#b5bfce;--line:#373d4c;--accent:#ff6b86;--chip:#3a2530;--good:#5ee5aa}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header,main,footer{max-width:780px;margin:auto;padding:20px}header a,footer a{color:var(--accent);font-weight:700}
+h1{font-size:clamp(27px,6vw,42px);letter-spacing:-.04em;line-height:1.15;margin:12px 0}h2{font-size:19px;line-height:1.25;margin:0 0 8px}
+p{margin:8px 0 16px}small,.muted{color:var(--muted)}.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+article{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:19px}button,.action{display:inline-flex;align-items:center;justify-content:center;min-height:48px;max-width:100%;text-decoration:none;font:inherit;font-weight:700;border:0;border-radius:12px;background:var(--accent);color:var(--surface);padding:11px 16px;cursor:pointer}
+button:focus-visible,.action:focus-visible{outline:3px solid var(--good);outline-offset:4px}button:disabled{opacity:.6;cursor:wait}
+.status{padding:12px;border-radius:11px;background:var(--chip);overflow-wrap:anywhere}.good{color:var(--good);font-weight:700}
+[hidden]{display:none!important}ul{padding-left:22px}footer{color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<header><a href="/browser/">Nepal Browser</a></header>
+<main>
+<section id="parent">
+<h1>New-window lifecycle test</h1>
+<p class="muted">A controlled test of the RC2 session-opening crash. All test windows remain on this website. The tests do not download content, request accounts or send telemetry.</p>
+<div class="cards">
+<article><h2>1. Link to a new tab</h2><p>Open a child with a normal HTML link. Check that the child loads, close it, and return to this tab.</p><a class="action" id="link" href="?child=link" target="_blank" rel="noopener">Open test tab</a></article>
+<article><h2>2. JavaScript window</h2><p>Open one child by tapping the button. A successful same-origin child can acknowledge that it loaded.</p><button id="scripted">Open one window</button><p class="status" id="script-status" role="status">Not started</p></article>
+<article><h2>3. Delayed popup</h2><p>Requests one window after six seconds, without a fresh click. With default popup protection, it should normally be blocked.</p><button id="delayed">Start 6-second test</button><p class="status" id="delay-status" role="status">Not started</p></article>
+<article><h2>4. Opener close</h2><p>Repeat the normal link test, quickly close the parent, then return to the browser. It should remain open without a crash.</p><p class="muted">Close test tabs when finished. Repeat tests 1 and 2 ten times, including with saved tabs and rotation.</p></article>
+</div>
+<p><strong>Interpretation:</strong> the tests demonstrate browser behaviour, not compatibility with every website. If an intended window is blocked, check your site-specific popup preference rather than disabling protection globally. A crash, blank child, unexpected extra tab or lost parent counts as a failure.</p>
+</section>
+<section id="child" hidden>
+<article><h1>Test window loaded</h1><p class="good">The child reached this page.</p><p id="child-kind"></p><p>Close this tab using Nepal Browser’s tab switcher and return to the test page.</p><button id="close">Request window close</button><p class="muted">If the browser does not accept the script close, use its tab switcher instead.</p></article>
+</section>
+</main>
+<footer><a href="/browser/playback-test.html">Video playback lab</a> · Original local test page, no analytics.</footer>
+<script>
+"use strict";
+const params=new URLSearchParams(location.search);
+const child=params.get("child");
+const id=params.get("id");
+const messageType="nepal-window-test-loaded";
+if(child){
+  document.getElementById("parent").hidden=true;
+  document.getElementById("child").hidden=false;
+  document.getElementById("child-kind").textContent="Test type: "+(child==="link"?"normal HTML link":child==="script"?"user-triggered script":child==="delayed"?"delayed script":"unknown");
+  document.getElementById("close").onclick=()=>window.close();
+  if(window.opener&&id)try{window.opener.postMessage({type:messageType,id},location.origin);}catch(_){}
+}else{
+  let pending=new Map();
+  function openTest(kind,status){
+    const id=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+    pending.set(id,status);
+    const url=new URL(location.pathname,location.origin);
+    url.searchParams.set("child",kind);url.searchParams.set("id",id);
+    let win=null;
+    try{win=window.open(url.href,"_blank");}catch(_){}
+    if(!win){status.textContent="Window not opened (blocked or unavailable).";pending.delete(id);return;}
+    status.textContent="Window requested. Waiting for child acknowledgement…";
+    setTimeout(()=>{if(pending.has(id)){pending.delete(id);status.textContent="No acknowledgement received. Check whether the child loaded or was blocked."; }},12000);
+  }
+  window.addEventListener("message",e=>{
+    if(e.origin!==location.origin||!e.data||e.data.type!==messageType)return;
+    const status=pending.get(e.data.id);if(!status)return;
+    pending.delete(e.data.id);status.textContent="Child acknowledged loading. Return to this tab and confirm no crash.";
+  });
+  document.getElementById("scripted").onclick=()=>openTest("script",document.getElementById("script-status"));
+  const delayed=document.getElementById("delayed"),ds=document.getElementById("delay-status");
+  delayed.onclick=()=>{delayed.disabled=true;ds.textContent="Waiting six seconds…";setTimeout(()=>{openTest("delayed",ds);delayed.disabled=false;},6000);};
+}
+</script>
+</body></html>

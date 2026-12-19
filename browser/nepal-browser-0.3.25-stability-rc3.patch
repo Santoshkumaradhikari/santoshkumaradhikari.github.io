@@ -1,0 +1,453 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+index ccac890..d3e8b82 100644
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 29
+-        versionName '0.3.25-gecko-rc2'
++        versionCode 30
++        versionName '0.3.25-gecko-rc3'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index 6e8308f..aa9684d 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -142,6 +142,8 @@ public final class GeckoBrowserActivity extends Activity {
+         boolean pageReady;
+         long lastRecoveryAt = -1;
+         boolean recoveryPending;
++        // Engine-owned child sessions must not be opened by the application's tab selection.
++        boolean engineOpening, closing;
+         volatile String pausedHost;
+         volatile long pauseUntil;
+         String sponsorId;
+@@ -181,6 +183,20 @@ public final class GeckoBrowserActivity extends Activity {
+     private static GeckoRuntime sharedRuntime;
+     private GeckoRuntime runtime;
+     final List<Tab> tabs = new ArrayList<>();
++    private final List<PendingWindow> pendingWindows = new ArrayList<>();
++    // Separate bounded handoff callbacks: after onDestroy they only release sessions.
++    private final Handler windowHandoffUi = new Handler(Looper.getMainLooper());
++    private static final int MAX_PENDING_WINDOWS = 8;
++
++    private final class PendingWindow {
++        final Tab opener, child;
++        final WindowHandoff handoff;
++        PendingWindow(Tab opener, Tab child) {
++            this.opener = opener;
++            this.child = child;
++            handoff = new WindowHandoff(android.os.SystemClock.elapsedRealtime());
++        }
++    }
+     private Tab cur;
+     private final List<String[]> closed = new ArrayList<>();
+ 
+@@ -675,7 +691,7 @@ public final class GeckoBrowserActivity extends Activity {
+     }
+ 
+     private void select(Tab t) {
+-        if (t == null) return;
++        if (t == null || !tabs.contains(t) || t.closing || t.engineOpening) return;
+         if (cur != t) {
+             if (fullscreen && cur != null) endVideoFullscreen(cur);
+             clearPageFullscreen();
+@@ -714,7 +730,7 @@ public final class GeckoBrowserActivity extends Activity {
+ 
+     private void closeTab(Tab t) {
+         int i = tabs.indexOf(t);
+-        if (i < 0) return;
++        if (i < 0) { cancelPendingChild(t); return; }
+         if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
+         if (!t.priv && !t.home && on("recent_tabs", on("save_history", true))) {
+             closed.add(0, new String[]{t.url, t.title});
+@@ -732,11 +748,63 @@ public final class GeckoBrowserActivity extends Activity {
+     }
+ 
+     private void closeSession(Tab t) {
++        t.closing = true;
+         try { if (t.attached && t.view != null) t.view.releaseSession(); } catch (Throwable ignored) { }
+         t.attached = false;
++        // Gecko resolves onNewSession asynchronously and still needs the opener's runtime.
++        // Retain only the session (not its view) until each outstanding handoff resolves.
++        boolean wait = false;
++        for (PendingWindow p : pendingWindows) {
++            if (p.opener == t) { p.handoff.cancel(); wait = true; }
++        }
++        if (!wait) closeSessionNow(t);
++    }
++
++    private void closeSessionNow(Tab t) {
+         try { if (t.session.isOpen()) t.session.close(); } catch (Throwable ignored) { }
+     }
+ 
++    private void cancelPendingChild(Tab t) {
++        for (PendingWindow p : pendingWindows) if (p.child == t) p.handoff.cancel();
++    }
++
++    private boolean hasPendingWindow(Tab opener) {
++        for (PendingWindow p : pendingWindows) if (p.opener == opener) return true;
++        return false;
++    }
++
++    private void finishWindowHandoff(PendingWindow request) {
++        if (!pendingWindows.contains(request)) return;
++        Tab owner = request.opener, child = request.child;
++        boolean valid = !exiting && !isFinishing() && !isDestroyed()
++                && tabs.contains(owner) && !owner.closing;
++        WindowHandoff.Decision decision = request.handoff.step(
++                child.session.isOpen(), valid, android.os.SystemClock.elapsedRealtime());
++        if (decision == WindowHandoff.Decision.WAIT) {
++            windowHandoffUi.postDelayed(() -> finishWindowHandoff(request), 25);
++            return;
++        }
++        pendingWindows.remove(request);
++        child.engineOpening = false;
++        if (decision == WindowHandoff.Decision.READY) {
++            // Gecko has adopted/opened the window. It is now safe to expose it to select().
++            tabs.add(tabs.indexOf(owner) + 1, child);
++            if (cur == owner && visibleNow && !inPip && !fullscreen) select(child);
++            else {
++                child.session.setActive(false);
++                updateBar();
++                notifyPanel();
++                saveSession();
++            }
++        } else {
++            if (child.extTab >= 0) extTabs.remove(child.extTab);
++            child.port = null;
++            child.pageReady = false;
++            closeSession(child);
++        }
++        if (owner.closing && !hasPendingWindow(owner)) closeSessionNow(owner);
++    }
++
+     private void load(Tab t, String u) {
+         t.recoveryPending = false;
+         t.upgradedFrom = null; t.httpAllowed = null;
+@@ -841,6 +909,8 @@ public final class GeckoBrowserActivity extends Activity {
+ 
+     // ================= Gecko delegates =================
+ 
++    private boolean retired(Tab t) { return t.closing || exiting || isDestroyed(); }
++
+     private static String stripHash(String u) {
+         if (u == null) return "";
+         int i = u.indexOf('#');
+@@ -851,6 +921,7 @@ public final class GeckoBrowserActivity extends Activity {
+     private void delegates(Tab t) {
+         t.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+             @Override public void onPageStart(GeckoSession s, String u) {
++                if (retired(t)) return;
+                 if (savedCopy(u) && t.offlineFile != null) return;
+                 if (t == cur && fullscreen) endVideoFullscreen(t);
+                 t.resetReport();
+@@ -866,11 +937,13 @@ public final class GeckoBrowserActivity extends Activity {
+                 if (t == cur) { progress.setVisibility(immersivePage == null && !inPip ? View.VISIBLE : View.GONE); progress.setProgress(5); updateBar(); }
+             }
+             @Override public void onProgressChange(GeckoSession s, int value) {
++                if (retired(t)) return;
+                 if (t != cur) return;
+                 progress.setProgress(value);
+                 progress.setVisibility(value >= 100 || fullscreen || immersivePage != null || inPip ? View.GONE : View.VISIBLE);
+             }
+             @Override public void onPageStop(GeckoSession s, boolean success) {
++                if (retired(t)) return;
+                 if (t == cur) progress.setVisibility(View.GONE);
+                 if (t.offlineFile != null) return;
+                 // A real page finished: the upgrade worked. (Gecko's own about:blank must not count.)
+@@ -887,6 +960,7 @@ public final class GeckoBrowserActivity extends Activity {
+             @Override public void onCanGoBack(GeckoSession s, boolean v) { t.canBack = v; }
+             @Override public void onCanGoForward(GeckoSession s, boolean v) { t.canFwd = v; }
+             @Override public void onLocationChange(GeckoSession s, String u, List<GeckoSession.PermissionDelegate.ContentPermission> perms, Boolean gesture) {
++                if (retired(t)) return;
+                 if (u == null || u.equals("about:blank")) { if (t == cur) updateBar(); return; }
+                 if (savedCopy(u) && t.offlineFile != null) {
+                     t.home = false; t.url = t.offlineFile; t.host = null;
+@@ -910,6 +984,7 @@ public final class GeckoBrowserActivity extends Activity {
+                 saveSession();
+             }
+             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
++                if (retired(t)) return GeckoResult.fromValue(AllowOrDeny.DENY);
+                 Uri uri = Uri.parse(r.uri);
+                 String h = uri.getHost();
+                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+@@ -923,6 +998,12 @@ public final class GeckoBrowserActivity extends Activity {
+                     if (NavigationPolicy.userNavigation(true, r.hasUserGesture || r.isDirectNavigation, t == cur && !t.home)) openOutside(r.uri);
+                     return GeckoResult.fromValue(AllowOrDeny.DENY);
+                 }
++                if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW
++                        && protectedPage(t) && on("block_popups", true)
++                        && !r.isRedirect && !r.hasUserGesture && !r.isDirectNavigation) {
++                    if (!t.priv) statPopups++;
++                    return GeckoResult.fromValue(AllowOrDeny.DENY);
++                }
+                 boolean siteSaysHttp = r.isRedirect && t.upgradedFrom != null && h != null && h.equalsIgnoreCase(host(t.upgradedFrom));
+                 if (scheme.equals("http") && on("https_first", true) && h != null && !isLocal(h) && !h.equalsIgnoreCase(t.httpAllowed)
+                         && !siteSaysHttp && !r.uri.equals(t.upgradedFrom) && r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
+@@ -945,6 +1026,7 @@ public final class GeckoBrowserActivity extends Activity {
+                 return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+             }
+             @Override public GeckoResult<String> onLoadError(GeckoSession s, String u, WebRequestError e) {
++                if (retired(t)) return GeckoResult.fromValue(null);
+                 String back = t.upgradedFrom;
+                 t.upgradedFrom = null;
+                 boolean upgradeFailed = back != null && u != null && u.equals("https://" + back.substring(back.indexOf("://") + 3))
+@@ -954,26 +1036,41 @@ public final class GeckoBrowserActivity extends Activity {
+                 return GeckoResult.fromValue(errorPage(u, e));   // GeckoView has no error page of its own: a blank screen
+             }
+             @Override public GeckoResult<GeckoSession> onNewSession(GeckoSession s, String u) {
++                if (exiting || isFinishing() || isDestroyed() || t.closing || t.engineOpening
++                        || !tabs.contains(t) || !s.isOpen() || pendingWindows.size() >= MAX_PENDING_WINDOWS) {
++                    return GeckoResult.fromValue(null);
++                }
+                 if (protectedPage(t) && on("block_popups", true) && on("strict_windows", false)) {
+                     if (!t.priv) statPopups++;
+                     ui.post(() -> popupBlocked());
+                     return GeckoResult.fromValue(null);
+                 }
+                 Tab child = makeTab(t.priv, false);
+-                child.home = false; child.url = u; child.host = host(u);
+-                tabs.add(tabs.indexOf(t) + 1, child);
+-                ui.post(() -> select(child));
++                child.engineOpening = true;
++                child.home = false;
++                child.url = u == null ? "about:blank" : u;
++                child.host = host(child.url);
++                // Do not add it to the tab list, attach a GeckoView, or call open().
++                // GeckoSession.NavigationDelegate requires a fresh unopened session.
++                PendingWindow request = new PendingWindow(t, child);
++                pendingWindows.add(request);
++                windowHandoffUi.post(() -> finishWindowHandoff(request));
+                 return GeckoResult.fromValue(child.session);
+             }
+         });
+         t.session.setContentDelegate(new GeckoSession.ContentDelegate() {
+             @Override public void onTitleChange(GeckoSession s, String title) {
++                if (retired(t)) return;
+                 t.title = (title == null || title.trim().isEmpty()) ? t.url : title;
+             }
+-            @Override public void onExternalResponse(GeckoSession s, WebResponse response) { saveResponse(response, t.priv); }
+-            @Override public void onFullScreen(GeckoSession s, boolean active) { if (t == cur) setFullscreen(active); }
++            @Override public void onExternalResponse(GeckoSession s, WebResponse response) {
++                if (retired(t)) { closeQuietly(response.body); return; }
++                saveResponse(response, t.priv);
++            }
++            @Override public void onFullScreen(GeckoSession s, boolean active) { if (!retired(t) && t == cur) setFullscreen(active); }
+             @Override public void onCloseRequest(GeckoSession s) { closeTab(t); }
+             @Override public void onContextMenu(GeckoSession s, int x, int y, ContextElement e) {
++                if (retired(t)) return;
+                 if (t != cur) return;
+                 ctxLink = e.linkUri;
+                 ctxImage = e.type == ContextElement.TYPE_IMAGE ? e.srcUri : null;
+@@ -989,6 +1086,7 @@ public final class GeckoBrowserActivity extends Activity {
+         });
+         t.session.setContentBlockingDelegate(new ContentBlocking.Delegate() {
+             @Override public void onContentBlocked(GeckoSession s, ContentBlocking.BlockEvent e) {
++                if (retired(t)) return;
+                 long n = t.blocked.incrementAndGet();
+                 if (!t.priv) statBlocked++;
+                 String h = host(e.uri);
+@@ -1001,11 +1099,11 @@ public final class GeckoBrowserActivity extends Activity {
+             }
+         });
+         t.session.setMediaSessionDelegate(new MediaSession.Delegate() {
+-            @Override public void onActivated(GeckoSession s, MediaSession m) { t.mediaActive = true; t.gmedia = m; if (t == cur) updateBar(); updatePip(); }
+-            @Override public void onDeactivated(GeckoSession s, MediaSession m) { t.mediaActive = false; t.playing = false; t.gmedia = null; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
+-            @Override public void onPlay(GeckoSession s, MediaSession m) { t.playing = true; t.mediaActive = true; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
+-            @Override public void onPause(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); updatePip(); }
+-            @Override public void onStop(GeckoSession s, MediaSession m) { t.playing = false; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
++            @Override public void onActivated(GeckoSession s, MediaSession m) { if (retired(t)) return; t.mediaActive = true; t.gmedia = m; if (t == cur) updateBar(); updatePip(); }
++            @Override public void onDeactivated(GeckoSession s, MediaSession m) { if (retired(t)) return; t.mediaActive = false; t.playing = false; t.gmedia = null; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
++            @Override public void onPlay(GeckoSession s, MediaSession m) { if (retired(t)) return; t.playing = true; t.mediaActive = true; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
++            @Override public void onPause(GeckoSession s, MediaSession m) { if (retired(t)) return; t.playing = false; updateScreenOn(); updatePip(); }
++            @Override public void onStop(GeckoSession s, MediaSession m) { if (retired(t)) return; t.playing = false; updateScreenOn(); if (t == cur) updateBar(); updatePip(); }
+         });
+         t.session.setPictureInPictureDelegate(new PictureInPictureController.SessionPictureInPicture.Delegate() {
+             @Override public void onEnterPictureInPicture(GeckoSession s, String token) {
+@@ -1061,7 +1159,8 @@ public final class GeckoBrowserActivity extends Activity {
+ 
+     private void recover(Tab t) {
+         int i = tabs.indexOf(t);
+-        if (i < 0 || isDestroyed() || isFinishing()) return;
++        if (i < 0) { cancelPendingChild(t); return; }
++        if (isDestroyed() || isFinishing() || t.closing) return;
+         String u = t.home ? null : t.url;
+         boolean wasCur = t == cur;
+         long now = android.os.SystemClock.elapsedRealtime();
+@@ -1574,7 +1673,11 @@ public final class GeckoBrowserActivity extends Activity {
+             tabs.add(t);
+         }
+         if (tabs.isEmpty()) return false;
+-        select(tabs.get(Math.min(sel, tabs.size() - 1)));
++        if (safeStart) {
++            // Preserve all prior tabs but avoid automatically reloading a page after interrupted startup.
++            newTab(null, false);
++            toast("Recovery start: previous tabs are saved. Open one when ready.");
++        } else select(tabs.get(Math.min(sel, tabs.size() - 1)));
+         return true;
+     }
+ 
+@@ -2658,6 +2761,7 @@ public final class GeckoBrowserActivity extends Activity {
+         ext = e;
+         e.setMessageDelegate(backgroundDelegate, "browser");
+         for (Tab t : tabs) attachExtension(t);
++        for (PendingWindow p : pendingWindows) if (!p.child.closing) attachExtension(p.child);
+     }
+ 
+     private final WebExtension.MessageDelegate backgroundDelegate = new WebExtension.MessageDelegate() {
+@@ -2776,7 +2880,15 @@ public final class GeckoBrowserActivity extends Activity {
+     private boolean countQueued;
+ 
+     private void onPageMessage(Tab t, WebExtension.Port p, Object message) {
+-        if (!(message instanceof JSONObject) || !tabs.contains(t)) return;
++        if (t.closing || exiting || isDestroyed()) return;
++        // Very fast child pages can connect before the next handoff timer. Promote only if
++        // Gecko has already opened the session, so the initial hello isn't lost.
++        if (t.engineOpening && t.session.isOpen()) {
++            for (PendingWindow request : new ArrayList<>(pendingWindows)) {
++                if (request.child == t) { finishWindowHandoff(request); break; }
++            }
++        }
++        if (!(message instanceof JSONObject) || !tabs.contains(t) || t.closing) return;
+         JSONObject m = (JSONObject) message;
+         String type = m.optString("type");
+         switch (type) {
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WindowHandoff.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WindowHandoff.java
+new file mode 100644
+index 0000000..a172c43
+--- /dev/null
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WindowHandoff.java
+@@ -0,0 +1,25 @@
++package np.com.santoshkumaradhikari.browser.gecko;
++
++/** Engine-owned session adoption: never manually open a session awaiting Gecko's new-window result. */
++final class WindowHandoff {
++    static final long TIMEOUT_MS = 5000;
++    enum Decision { WAIT, READY, DISCARD }
++    private final long start;
++    private boolean cancelled, finished;
++    WindowHandoff(long start) { this.start = start; }
++    void cancel() { cancelled = true; }
++    Decision step(boolean openedByEngine, boolean openerValid, long now) {
++        if (finished) return Decision.DISCARD;
++        if (!openerValid) cancelled = true;
++        // Even if cancelled, wait for adoption before releasing the opener/session.
++        if (openedByEngine) {
++            finished = true;
++            return cancelled ? Decision.DISCARD : Decision.READY;
++        }
++        if (now - start >= TIMEOUT_MS) {
++            finished = true;
++            return Decision.DISCARD;
++        }
++        return Decision.WAIT;
++    }
++}
+diff --git a/browser-app/tests/WindowHandoffChecks.java b/browser-app/tests/WindowHandoffChecks.java
+new file mode 100644
+index 0000000..966e3ad
+--- /dev/null
++++ b/browser-app/tests/WindowHandoffChecks.java
+@@ -0,0 +1,58 @@
++package np.com.santoshkumaradhikari.browser.gecko;
++
++/** Executable state tests of the exact handler used by GeckoBrowserActivity. */
++final class WindowHandoffChecks {
++    private static int checks;
++    private static void check(WindowHandoff.Decision actual, WindowHandoff.Decision expected, String why) {
++        checks++;
++        if (actual != expected) throw new AssertionError(why + ": " + actual + " != " + expected);
++    }
++    public static void main(String[] args) {
++        WindowHandoff.Decision wait = WindowHandoff.Decision.WAIT;
++        WindowHandoff.Decision ready = WindowHandoff.Decision.READY;
++        WindowHandoff.Decision discard = WindowHandoff.Decision.DISCARD;
++
++        WindowHandoff child = new WindowHandoff(1000);
++        // The failing interleaving: the UI callback executes before Gecko consumes the result.
++        check(child.step(false, true, 1000), wait, "UI runs before Gecko opens");
++        check(child.step(false, true, 1025), wait, "never open an unadopted child");
++        check(child.step(true, true, 1040), ready, "engine opens before foreground selection");
++        check(child.step(true, true, 1041), discard, "no duplicate promotion");
++
++        WindowHandoff immediate = new WindowHandoff(2000);
++        check(immediate.step(true, true, 2000), ready, "engine opens first");
++        WindowHandoff ownerClosed = new WindowHandoff(3000);
++        check(ownerClosed.step(false, false, 3001), wait, "retain opener until engine result");
++        check(ownerClosed.step(true, false, 3010), discard, "close adopted cancelled child");
++
++        WindowHandoff childClosed = new WindowHandoff(4000);
++        childClosed.cancel();
++        check(childClosed.step(false, true, 4001), wait, "cancel while awaiting adoption");
++        check(childClosed.step(true, true, 4020), discard, "cancel prevents resurrection");
++        WindowHandoff timeout = new WindowHandoff(10000);
++        check(timeout.step(false, true, 14999), wait, "bounded wait");
++        check(timeout.step(false, true, 15000), discard, "timeout without app open");
++        check(timeout.step(true, true, 15001), discard, "expired handoff cannot be promoted");
++
++        WindowHandoff cancelledTimeout = new WindowHandoff(30000);
++        cancelledTimeout.cancel();
++        check(cancelledTimeout.step(false, false, 30001), wait, "cancel waits briefly");
++        check(cancelledTimeout.step(false, false, 35000), discard, "cancel timeout");
++
++        WindowHandoff one = new WindowHandoff(50000), two = new WindowHandoff(50000);
++        check(one.step(false, true, 50025), wait, "first window pending");
++        check(two.step(true, true, 50025), ready, "second independently adopted");
++        one.cancel();
++        check(one.step(true, true, 50050), discard, "first cancelled independently");
++        check(two.step(true, true, 50050), discard, "second cannot be promoted twice");
++
++        // Repeat the race with different scheduling delays (all should wait, then promote once).
++        for (int delay=0; delay<250; delay++) {
++            WindowHandoff race = new WindowHandoff(0);
++            check(race.step(false, true, delay), wait, "early UI callback");
++            check(race.step(true, true, delay+1), ready, "engine acknowledgement");
++            check(race.step(true, true, delay+2), discard, "idempotent result");
++        }
++        System.out.println(checks + " deterministic new-window handoff checks passed");
++    }
++}
+diff --git a/browser-app/tests/test-window-handoff.cjs b/browser-app/tests/test-window-handoff.cjs
+new file mode 100644
+index 0000000..495efdd
+--- /dev/null
++++ b/browser-app/tests/test-window-handoff.cjs
+@@ -0,0 +1,33 @@
++"use strict";
++const fs=require("fs"), assert=require("node:assert/strict"), path=require("path");
++const s=fs.readFileSync(path.join(__dirname,"../gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java"),"utf8");
++let count=0;
++const ok=(test,msg)=>{assert.ok(test,msg);count++};
++const slice=(start,end)=>{let a=s.indexOf(start),b=s.indexOf(end,a+start.length);assert.ok(a>=0&&b>a);return s.slice(a,b)};
++const newSession=slice("public GeckoResult<GeckoSession> onNewSession(", "t.session.setContentDelegate(");
++ok(newSession.includes("makeTab(t.priv, false)"),"fresh unopened child inherits privacy");
++ok(newSession.includes("child.engineOpening = true"),"child has explicit ownership flag");
++ok(newSession.includes("pendingWindows.add(request)"),"queue independently of tabs");
++ok(!newSession.includes("tabs.add("),"not exposed before adoption");
++ok(!newSession.includes("select(child)"),"no early selection");
++ok(!newSession.includes("child.session.open("),"no direct open");
++ok(newSession.includes("return GeckoResult.fromValue(child.session)"),"returns fresh engine-owned child");
++ok(newSession.includes("pendingWindows.size() >= MAX_PENDING_WINDOWS"),"bounded pending windows");
++ok(newSession.includes('on("strict_windows", false)'),"keep existing strict policy");
++const select=slice("private void select(Tab t)", "private void closeTab(Tab t)");
++ok(select.indexOf("t.engineOpening) return")<select.indexOf("t.session.open(runtime)"),"guard before any application open");
++const finish=slice("private void finishWindowHandoff(", "private void load(Tab");
++ok(finish.includes("child.session.isOpen(), valid"),"actual engine open state determines handoff");
++ok(finish.indexOf("Decision.WAIT")<finish.indexOf("tabs.add("),"no exposure on waiting");
++ok(finish.includes("Decision.READY")&&finish.indexOf("Decision.READY")<finish.indexOf("tabs.add("),"add only ready child");
++ok(finish.includes("cur == owner && visibleNow && !inPip && !fullscreen"),"avoid late background focus takeover");
++ok(!finish.includes(".open(runtime)"),"never manually opens child");
++ok(finish.includes("closeSession(child)"),"discard cleanup");
++ok(finish.includes("owner.closing && !hasPendingWindow(owner)"),"retain opener until pending adoption settles");
++const close=slice("private void closeSession(Tab t)", "private void cancelPendingChild");
++ok(close.includes("p.handoff.cancel(); wait = true"),"cancels child while retaining opener");
++ok(close.includes("if (!wait) closeSessionNow(t)"),"defer close while engine resolving");
++ok(s.includes("if (safeStart) {\n            // Preserve all prior tabs"),"recovery start avoids automatic page reload");
++ok(s.includes("if (t.engineOpening && t.session.isOpen())"),"fast child document not lost before timer");
++ok(s.includes("TARGET_WINDOW_NEW")&&s.includes("!r.isRedirect && !r.hasUserGesture && !r.isDirectNavigation"),"block unrequested windows without rejecting user/direct/redirect navigation");
++console.log(count+" application session ownership contract checks passed");
