@@ -26,7 +26,17 @@ CLASSES = ["PipPlayback", "Shields", "Filters", "SiteDomains", "Store", "Sponsor
 
 # Exact replacements per file: (old, new). Each old text must occur at least once.
 PATCHES = {
+    "SponsorSegments": [
+        ('"Open status.sponsor.ajay.app in a browser", 0)', '"Open status.sponsor.ajay.app in a browser", android.widget.Toast.LENGTH_SHORT)'),
+    ],
+    "Shields": [
+        ('.toLowerCase()', '.toLowerCase(java.util.Locale.ROOT)'),
+    ],
+    "WebTimeline": [
+        ('bar=new SeekBar(owner){', 'bar=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(owner, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){'),
+    ],
     "NativePlayback": [
+        ('timeline=new SeekBar(this){', 'timeline=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){'),
         ('        if(downloadId>=0){',
          '        long geckoDownloadId=getIntent().getLongExtra("geckoDownloadId",-1);\n'
          '        if(geckoDownloadId>=0){\n'

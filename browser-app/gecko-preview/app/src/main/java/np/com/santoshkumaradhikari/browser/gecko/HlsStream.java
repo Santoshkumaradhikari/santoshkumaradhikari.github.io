@@ -22,13 +22,40 @@ import java.util.regex.Pattern;
 final class HlsStream {
     /** Why a stream cannot be saved, in words for the person. */
     static final class Refused extends IOException { Refused(String m) { super(m); } }
+    private static final String PROTECTED = "This stream is protected. You can watch it here, but Nepal Browser can’t save a copy.";
+
+    static final class Variant {
+        final String url;
+        final int width, height;
+        final long average, peak;
+        final boolean separateAudio;
+        Variant(String url, int width, int height, long average, long peak, boolean separateAudio) {
+            this.url = url; this.width = width; this.height = height; this.average = average;
+            this.peak = peak; this.separateAudio = separateAudio;
+        }
+        long rate() { return average > 0 ? average : peak; }
+        long estimate(double seconds) {
+            // A peak advertised rate is not a reliable average or an exact file size.
+            if (average <= 0 || !Double.isFinite(seconds) || seconds <= 0) return -1;
+            double bytes = seconds * (average / 8.0);
+            return bytes >= Long.MAX_VALUE || bytes < 1 ? -1 : Math.round(bytes);
+        }
+        String quality() {
+            if (width > 0 && height > 0) return height + "p (" + width + " × " + height + ")";
+            return height > 0 ? height + "p" : "Original quality";
+        }
+    }
+    static final class Choices {
+        final List<Variant> variants;
+        final Plan firstPlan;
+        Choices(List<Variant> variants, Plan firstPlan) { this.variants = variants; this.firstPlan = firstPlan; }
+    }
 
     static final class Plan {
         final List<String> parts = new ArrayList<>();
         String ext = "ts", mime = "video/mp2t";
         double seconds;
         int height;
-        boolean separateAudio;           // the picture's sound is in another playlist: the file may be silent
     }
 
     private static final int MAX_PLAYLIST = 4 << 20, MAX_PARTS = 40000;
@@ -45,54 +72,87 @@ final class HlsStream {
         } catch (RuntimeException e) { return false; }
     }
 
-    static Plan plan(String url, String referer, String agent) throws IOException {
+    static Choices inspect(String url, String referer, String agent) throws IOException {
         String text = fetchText(url, referer, agent);
-        if (text.contains("#EXT-X-STREAM-INF")) {
-            String best = null; long bestRate = -1; int bestHeight = 0; boolean bestSplit = true;
-            List<String> audioGroups = new ArrayList<>();
-            String[] lines = text.split("\r?\n");
-            for (String l : lines)
-                if (l.startsWith("#EXT-X-MEDIA:") && "AUDIO".equals(attr(l, "TYPE")) && attr(l, "URI") != null)
-                    audioGroups.add(attr(l, "GROUP-ID"));
-            for (int i = 0; i < lines.length; i++) {
-                if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) continue;
-                String inf = lines[i];
-                String next = null;
-                for (int k = i + 1; k < lines.length; k++) {
-                    String c = lines[k].trim();
-                    if (c.isEmpty() || c.startsWith("#")) continue;
-                    next = c; break;
-                }
-                if (next == null) continue;
-                long rate = num(attr(inf, "BANDWIDTH"));
-                String res = attr(inf, "RESOLUTION");
-                int h = res != null && res.contains("x") ? (int) num(res.substring(res.indexOf('x') + 1)) : 0;
-                boolean split = attr(inf, "AUDIO") != null && audioGroups.contains(attr(inf, "AUDIO"));
-                // Prefer a picture that carries its own sound, then the sharpest one.
-                boolean better = best == null || (bestSplit && !split) || (bestSplit == split && rate > bestRate);
-                if (better) { best = resolve(url, next); bestRate = rate; bestHeight = h; bestSplit = split; }
-            }
-            if (best == null) throw new Refused("This video stream lists no playable versions");
-            Plan media = mediaPlan(best, fetchText(best, referer, agent));
-            media.height = bestHeight;
-            media.separateAudio = bestSplit;
-            return media;
+        List<Variant> versions = variants(url, text);
+        if (versions.isEmpty()) {
+            Variant original = new Variant(url, 0, 0, 0, 0, false);
+            return new Choices(java.util.Collections.singletonList(original), mediaPlan(url, text));
         }
-        return mediaPlan(url, text);
+        // Validate one ordinary version before showing choices. Never try other variants as a
+        // fallback after a refusal. The selected variant is separately validated before saving.
+        Variant first = null;
+        for (Variant v : versions) if (!v.separateAudio) { first = v; break; }
+        if (first == null) throw new Refused("This stream keeps video and audio separate. It can be watched, but the downloader can’t save them together.");
+        return new Choices(versions, selected(first, referer, agent));
     }
 
-    private static Plan mediaPlan(String base, String text) throws IOException {
+    static Plan selected(Variant variant, String referer, String agent) throws IOException {
+        if (variant.separateAudio) throw new Refused("Separate audio isn’t supported for downloads.");
+        Plan result = mediaPlan(variant.url, fetchText(variant.url, referer, agent));
+        result.height = variant.height;
+        return result;
+    }
+
+    private static void refuseProtection(String text) throws Refused {
+        for (String line : text.split("\r?\n")) {
+            String l = line.trim();
+            if (l.equals("#EXT-X-SESSION-KEY") || l.startsWith("#EXT-X-SESSION-KEY:")) throw new Refused(PROTECTED);
+            if (l.equals("#EXT-X-KEY") || (l.startsWith("#EXT-X-KEY:") && !"NONE".equals(attr(l, "METHOD")))) throw new Refused(PROTECTED);
+        }
+    }
+
+    static List<Variant> variants(String url, String text) throws IOException {
+        refuseProtection(text);
+        List<Variant> versions = new ArrayList<>();
+        if (!text.contains("#EXT-X-STREAM-INF")) return versions;
+        java.util.Set<String> audioGroups = new java.util.HashSet<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String[] lines = text.split("\r?\n");
+        for (String raw : lines) {
+            String l = raw.trim();
+            if (l.startsWith("#EXT-X-MEDIA:") && "AUDIO".equals(attr(l, "TYPE")) && attr(l, "URI") != null) {
+                String group = attr(l, "GROUP-ID");
+                if (group != null) audioGroups.add(group);
+            }
+        }
+        for (int i = 0; i < lines.length; i++) {
+            String inf = lines[i].trim();
+            if (!inf.startsWith("#EXT-X-STREAM-INF:")) continue;
+            String next = null;
+            for (int k = i + 1; k < lines.length; k++) {
+                String l = lines[k].trim();
+                if (l.startsWith("#EXT")) break;
+                if (l.isEmpty() || l.startsWith("#")) continue;
+                next = resolve(url, l); break;
+            }
+            if (next == null || !web(next) || !seen.add(next)) continue;
+            if (versions.size() >= 128) throw new Refused("Too many download qualities to list safely.");
+            String res = attr(inf, "RESOLUTION");
+            int w = 0, h = 0;
+            if (res != null && res.matches("[0-9]{1,5}x[0-9]{1,5}")) {
+                int x = res.indexOf('x');
+                w = Integer.parseInt(res.substring(0, x)); h = Integer.parseInt(res.substring(x + 1));
+            }
+            String audio = attr(inf, "AUDIO");
+            versions.add(new Variant(next, w, h, num(attr(inf, "AVERAGE-BANDWIDTH")),
+                    num(attr(inf, "BANDWIDTH")), audio != null && audioGroups.contains(audio)));
+        }
+        if (versions.isEmpty()) throw new Refused("This video stream lists no downloadable versions.");
+        versions.sort(java.util.Comparator.comparingInt((Variant v) -> v.height)
+                .thenComparingLong(Variant::rate).reversed());
+        return versions;
+    }
+
+    static Plan mediaPlan(String base, String text) throws IOException {
+        refuseProtection(text);
         Plan p = new Plan();
         boolean ended = false, fmp4 = false;
         for (String raw : text.split("\r?\n")) {
             String l = raw.trim();
             if (l.isEmpty()) continue;
             if (l.startsWith("#EXT-X-STREAM-INF")) throw new Refused("This video stream could not be read");
-            if (l.startsWith("#EXT-X-KEY:") || l.startsWith("#EXT-X-SESSION-KEY:")) {
-                String m = attr(l, "METHOD");
-                if (m != null && !"NONE".equalsIgnoreCase(m))
-                    throw new Refused("This video is encrypted (protected by the site), so it cannot be saved");
-            } else if (l.startsWith("#EXT-X-BYTERANGE")) {
+            if (l.startsWith("#EXT-X-BYTERANGE")) {
                 throw new Refused("This video stream uses a layout the downloader does not support yet");
             } else if (l.startsWith("#EXT-X-MAP:")) {
                 String u = attr(l, "URI");
@@ -101,7 +161,7 @@ final class HlsStream {
             } else if (l.startsWith("#EXTINF:")) {
                 String d = l.substring(8);
                 int c = d.indexOf(',');
-                try { p.seconds += Double.parseDouble(c >= 0 ? d.substring(0, c) : d); } catch (NumberFormatException ignored) { }
+                try { double n = Double.parseDouble(c >= 0 ? d.substring(0, c) : d); if (Double.isFinite(n) && n > 0) p.seconds += n; } catch (NumberFormatException ignored) { }
             } else if (l.startsWith("#EXT-X-ENDLIST")) {
                 ended = true;
             } else if (!l.startsWith("#")) {
