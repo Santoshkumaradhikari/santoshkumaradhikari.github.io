@@ -1,0 +1,527 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+index 077831f..90f957f 100644
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 34
+-        versionName '0.3.26-gecko-privacy-rc1'
++        versionCode 35
++        versionName '0.3.26-gecko-privacy-rc2'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+diff --git a/browser-app/gecko-preview/app/src/main/assets/ui/panel.html b/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+index 19a53b0..4776fff 100644
+--- a/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
++++ b/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+@@ -355,7 +355,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
+   <div class="wrap">
+     <nav class="settings-jump" aria-label="Settings categories"><button data-settings-jump="settings-shields">Shields</button><button data-settings-jump="settings-privacy">Privacy</button><button data-settings-jump="settings-battery">Battery &amp; data</button><button data-settings-jump="settings-youtube">YouTube</button><button data-settings-jump="settings-video">Video playback</button><button data-settings-jump="settings-security">Security</button><button data-settings-jump="settings-network">Network</button><button data-settings-jump="settings-search">Search engine</button><button data-settings-jump="settings-appearance">Appearance</button><button data-settings-jump="settings-data">Clear data</button><button data-settings-jump="settings-about">About</button></nav>
+ <div class="privacy-dashboard"><h2>Privacy centre</h2><p>Review actual configuration and protection limitations. No privacy score or anonymity claim.</p>
+-<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site cookies</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
++<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
+ <p>Settings shown here are not proof that a particular website or the network cannot track you.</p></div>
+     <h2 tabindex="-1" id="settings-shields">Shields</h2>
+     <div class="card">
+@@ -373,17 +373,17 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
+     <div class="card">
+       <div class="privacy-category">Tracking &amp; identity signals</div>
+       <label class="row"><span class="tx"><b>Remove tracking tags from links</b><small>Removes known tracking tags locally, including YouTube share IDs. Keeps video timestamps and skips recognised signed links.</small></span><span class="sw"><input type="checkbox" data-set="strip_tracking"><i></i></span></label>
+-      <label class="row"><span class="tx"><b>Block cross-site cookies</b><small>Partitions cross-site cookies using Gecko Total Cookie Protection. Does not stop first-party accounts recognising you.</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Isolate cross-site cookies (compatibility)</b><small>Only applies when Strict privacy profile is off. Partitions cross-site cookies; accounts still recognise you.</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Ask sites not to sell or share my data</b><small>Sends the Global Privacy Control preference. Sites may not comply; this is not a technical block.</small></span><span class="sw"><input type="checkbox" data-set="gpc"><i></i></span></label>
+       <div class="privacy-category">On-device history &amp; sessions</div>
+       <label class="row"><span class="tx"><b>Save history</b><small>Turning this off also disables both tab lists below. Existing history stays until cleared.</small></span><span class="sw"><input type="checkbox" data-set="save_history"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Restore regular tabs</b><small>Save open web addresses for the next launch.</small></span><span class="sw"><input type="checkbox" data-set="restore_tabs"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Recently closed tabs</b><small>Keep up to ten regular tabs in memory.</small></span><span class="sw"><input type="checkbox" data-set="recent_tabs"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Clear data when I exit</b><small>Deletes cookies, cache and history when you tap Exit.</small></span><span class="sw"><input type="checkbox" data-set="clear_on_exit"><i></i></span></label>
+-      <div class="privacy-category">Device permissions</div><label class="row"><span class="tx"><b>Deny new camera requests</b><small>Reject new browser camera requests. Stop active calls and revoke Android permission for existing access.</small></span><span class="sw"><input type="checkbox" data-set="block_camera"><i></i></span></label><label class="row"><span class="tx"><b>Deny new microphone requests</b><small>Reject new browser microphone requests. Stop active calls and revoke Android permission for existing access.</small></span><span class="sw"><input type="checkbox" data-set="block_mic"><i></i></span></label><label class="row"><span class="tx"><b>Deny new location requests</b><small>Reject new browser location requests. Websites can still infer location from your IP. Existing site grants may need resetting.</small></span><span class="sw"><input type="checkbox" data-set="block_location"><i></i></span></label><div class="row"><button class="pill ghost" data-act="siteperms">Manage saved site permissions</button></div><div class="privacy-category">Local screen privacy</div><label class="row"><span class="tx"><b>Block regular-tab screenshots</b><small>Apply Android secure-window protection in the main browser activity; not separate player, download or external app screens.</small></span><span class="sw"><input type="checkbox" data-set="secure_regular"><i></i></span></label><div class="privacy-category">Fingerprint protection</div><label class="row"><span class="tx"><b>Request extra engine fingerprint protection</b><small>Optional Gecko setting; may affect sites. The engine readback does not establish anonymity or pass a fingerprint test.</small></span><span class="sw"><input type="checkbox" data-set="fingerprint_guard"><i></i></span></label><div class="row"><small id="fingerprintReadback" class="privacy-status">Engine status unknown</small></div><div class="privacy-category">Advanced page behaviour</div>
++      <div class="privacy-category">Device permissions</div><label class="row"><span class="tx"><b>Deny new camera requests</b><small>Reject new browser camera requests. Stop active calls and revoke Android permission for existing access.</small></span><span class="sw"><input type="checkbox" data-set="block_camera"><i></i></span></label><label class="row"><span class="tx"><b>Deny new microphone requests</b><small>Reject new browser microphone requests. Stop active calls and revoke Android permission for existing access.</small></span><span class="sw"><input type="checkbox" data-set="block_mic"><i></i></span></label><label class="row"><span class="tx"><b>Deny new location requests</b><small>Reject new browser location requests. Websites can still infer location from your IP. Existing site grants may need resetting.</small></span><span class="sw"><input type="checkbox" data-set="block_location"><i></i></span></label><div class="row"><button class="pill ghost" data-act="siteperms">Manage saved site permissions</button></div><div class="privacy-category">Local screen privacy</div><label class="row"><span class="tx"><b>Block regular-tab screenshots</b><small>Apply Android secure-window protection in the main browser activity; not separate player, download or external app screens.</small></span><span class="sw"><input type="checkbox" data-set="secure_regular"><i></i></span></label><div class="privacy-category">Fingerprint protection</div><label class="row"><span class="tx"><b>Strict privacy profile</b><small>Default on. First-party storage only, strict engine tracking and native fingerprint targets in regular and private tabs, even when Shields are paused. Turn off for compatibility. Review saved site permissions and reload pages.</small></span><span class="sw"><input type="checkbox" data-set="strict_privacy"><i></i></span></label><div class="row"><small id="strictReadback" class="privacy-status" aria-live="polite">Engine status unknown</small></div><label class="row"><span class="tx"><b>Hardware API lockdown</b><small>Optional: disable device motion/orientation sensors, Web Audio and WebGL in the engine. May break games, maps, audio tools and some players. Reload pages after readback; restart if needed.</small></span><span class="sw"><input type="checkbox" data-set="hardware_lockdown"><i></i></span></label><div class="row"><small id="hardwareReadback" class="privacy-status" aria-live="polite">Engine status unknown</small></div><label class="row"><span class="tx"><b>Extra fingerprint protection in compatibility mode</b><small>Strict profile already requests this. The engine readback does not establish anonymity or pass a fingerprint test.</small></span><span class="sw"><input type="checkbox" data-set="fingerprint_guard"><i></i></span></label><div class="row"><small id="fingerprintReadback" class="privacy-status">Engine status unknown</small></div><div class="privacy-category">Advanced page behaviour</div>
+       <label class="row"><span class="tx"><b>JavaScript</b><small>Turn off only if you know you need to. Many sites stop working without it.</small></span><span class="sw"><input type="checkbox" data-set="js"><i></i></span></label>
+     </div>
+-<div class="card" style="margin-top:10px"><div class="row"><span class="tx"><b>Full protection library</b><small>Includes existing, partial, test-required and planned features. Planned features are not active switches.</small></span></div><div class="row" style="display:block"><label for="privacyFilter" class="privacy-status">Search protections</label><input type="search" id="privacyFilter" class="privacy-select" placeholder="e.g. fingerprint, DNS, cookies"><small id="privacyMatches" aria-live="polite"></small></div><details class="privacy-detail" data-privacy-group><summary>Advertisements and interruptions · 14</summary><div class="protection-row"><b>Third-party ad domains</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Known domains; filter rules and exceptions apply.</small></div><div class="protection-row"><b>Selected ad URL paths</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Standard covers third-party paths; Aggressive adds first-party paths.</small></div><div class="protection-row"><b>Known first-party trackers</b><span class="protection-status" data-protection="tier" data-value="2"></span><small>Domain matching, not all first-party tracking.</small></div><div class="protection-row"><b>Cosmetic ad spaces</b><span class="protection-status" data-protection="tier" data-value="2"></span><small>Standard can enable separately.</small></div><div class="protection-row"><b>Cookie notice hiding</b><span class="protection-status" data-protection="tier" data-value="2"></span><small>Hiding is not consent rejection.</small></div><div class="protection-row"><b>General and regional URL rules</b><span class="protection-status" data-protection="tier" data-value="3"></span><small>Supported downloaded rules only.</small></div><div class="protection-row"><b>Mobile banners and social widgets</b><span class="protection-status" data-protection="tier" data-value="4"></span><small>Requires appropriate lists.</small></div><div class="protection-row"><b>Ad-like first-party hostnames</b><span class="protection-status" data-protection="tier" data-value="5"></span><small>Heuristic; false positives are possible.</small></div><div class="protection-row"><b>Automatic popup blocking</b><span class="protection-status" data-protection="setting" data-value="block_popups"></span><small>Separate from the seven profiles; site exceptions apply.</small></div><div class="protection-row"><b>Strict window blocking</b><span class="protection-status" data-protection="setting" data-value="strict_windows"></span><small>Can disrupt logins and payments.</small></div><div class="protection-row"><b>Automatic audible playback blocking</b><span class="protection-status" data-protection="setting" data-value="no_autoplay"></span><small>Some muted content may play.</small></div><div class="protection-row"><b>YouTube ad tools</b><span class="protection-status" data-protection="setting" data-value="yt_ads_enabled"></span><small>Some ads cannot be blocked or skipped.</small></div><div class="protection-row"><b>Server-inserted video ads</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not supported; can be indistinguishable from video content.</small></div><div class="protection-row"><b>Automatic cookie consent rejection</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Cookie hiding is not consent.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Tracking, cookies and identity · 13</summary><div class="protection-row"><b>Gecko tracking protection</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Standard engine lists; strict from Aggressive.</small></div><div class="protection-row"><b>Known cryptomining and fingerprinting scripts</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>List matching is not comprehensive identity protection.</small></div><div class="protection-row"><b>Social media trackers</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Strict social tracking from Aggressive.</small></div><div class="protection-row"><b>Known analytics and tracking pixels</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Depends on rules and request type.</small></div><div class="protection-row"><b>Email tracking resources</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Web requests only; not every tracker is identified.</small></div><div class="protection-row"><b>Cross-site cookie isolation</b><span class="protection-status" data-protection="setting" data-value="block_3p"></span><small>Partitions browser cookies; logins can still identify you.</small></div><div class="protection-row"><b>Tracking URL parameters</b><span class="protection-status" data-protection="setting" data-value="strip_tracking"></span><small>Known tags only; signed URLs may be preserved.</small></div><div class="protection-row"><b>Global Privacy Control</b><span class="protection-status" data-protection="setting" data-value="gpc"></span><small>Preference signal, not guaranteed compliance.</small></div><div class="protection-row"><b>Known CNAME aliases</b><span class="protection-status" data-protection="tier" data-value="6"></span><small>List-based only.</small></div><div class="protection-row"><b>Live DNS CNAME uncloaking</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not implemented.</small></div><div class="protection-row"><b>Bounce/redirect tracking storage cleanup</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Engine behavior requires device testing.</small></div><div class="protection-row"><b>Separate persistent profiles</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Private browsing is not a separate persistent account profile.</small></div><div class="protection-row"><b>Signed-in account anonymity</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Websites recognise accounts even with strong Shields.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Fingerprinting and device characteristics · 14</summary><div class="protection-row"><b>Engine-wide extra fingerprint protection</b><span class="protection-status" data-protection="setting" data-value="fingerprint_guard"></span><small>Opt-in API request; see engine readback below.</small></div><div class="protection-row"><b>Canvas and WebGL fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Test engine behavior; no custom spoofing.</small></div><div class="protection-row"><b>GPU and hardware details</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Values may be exposed by the engine.</small></div><div class="protection-row"><b>AudioContext fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Device validation needed.</small></div><div class="protection-row"><b>Font and language fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Do not independently spoof characteristics.</small></div><div class="protection-row"><b>Screen size and pixel ratio</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Engine behavior not measured.</small></div><div class="protection-row"><b>Timezone and locale</b><span class="protection-status" data-protection="verify" data-value=""></span><small>May remain visible.</small></div><div class="protection-row"><b>CPU and device memory</b><span class="protection-status" data-protection="verify" data-value=""></span><small>May remain visible.</small></div><div class="protection-row"><b>Sensor and network fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>May remain visible.</small></div><div class="protection-row"><b>TLS fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>No separate identity spoofing.</small></div><div class="protection-row"><b>Camera requests</b><span class="protection-status" data-protection="setting" data-value="block_camera"></span><small>Deny new browser requests; revoke OS permission for existing sessions.</small></div><div class="protection-row"><b>Microphone requests</b><span class="protection-status" data-protection="setting" data-value="block_mic"></span><small>Deny new browser requests; revoke OS permission for existing sessions.</small></div><div class="protection-row"><b>Location requests</b><span class="protection-status" data-protection="setting" data-value="block_location"></span><small>Deny new requests; IP-derived location remains.</small></div><div class="protection-row"><b>Web notification permissions</b><span class="protection-status" data-protection="existing" data-value=""></span><small>New requests rejected; no web notification delegate.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Connection and threat protection · 8</summary><div class="protection-row"><b>HTTPS-first</b><span class="protection-status" data-protection="setting" data-value="https_first"></span><small>Try HTTPS; may offer insecure fallback.</small></div><div class="protection-row"><b>HTTPS-only web connections</b><span class="protection-status" data-protection="setting" data-value="https_only"></span><small>Opt-in engine enforcement; no HTTP fallback from app prompt.</small></div><div class="protection-row"><b>Certificate error checks</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Normal engine validation; do not trust every HTTPS site.</small></div><div class="protection-row"><b>Known dangerous site warnings</b><span class="protection-status" data-protection="setting" data-value="safe_browsing"></span><small>Safe Browsing lists are incomplete.</small></div><div class="protection-row"><b>URLhaus malicious URL filters</b><span class="protection-status" data-protection="tier" data-value="5"></span><small>Downloaded list; not a full malware scanner.</small></div><div class="protection-row"><b>Verified signed update checks</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Checks APK package, version, digest and signer.</small></div><div class="protection-row"><b>Download malware scanning</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not a universal antivirus service.</small></div><div class="protection-row"><b>Security patch cadence</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Bundled Gecko requires app updates.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Network privacy · 9</summary><div class="protection-row"><b>Android system Private DNS</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Open Android settings; app cannot guarantee its status.</small></div><div class="protection-row"><b>Gecko DNS-over-HTTPS option</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Opt-in resolver choice; configuration readback is not a leak test.</small></div><div class="protection-row"><b>DNS / IPv6 / WebRTC leak testing</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Requires independent network endpoint tests.</small></div><div class="protection-row"><b>Encrypted Client Hello</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Server, network and engine support varies.</small></div><div class="protection-row"><b>External VPN / Orbot</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Requires external app routing verification.</small></div><div class="protection-row"><b>Built-in VPN and kill switch</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not implemented; requires reviewed tunnel infrastructure.</small></div><div class="protection-row"><b>Built-in Tor integration</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not implemented; requires separate architecture.</small></div><div class="protection-row"><b>Public IP masking</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Shields cannot change the source IP.</small></div><div class="protection-row"><b>ISP destination metadata privacy</b><span class="protection-status" data-protection="planned" data-value=""></span><small>DNS encryption alone cannot hide all traffic metadata.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Local data, permissions and storage · 16</summary><div class="protection-row"><b>Private browsing sessions</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Not network anonymity.</small></div><div class="protection-row"><b>Save browsing history</b><span class="protection-status" data-protection="setting" data-value="save_history"></span><small>When on, normal history remains on device.</small></div><div class="protection-row"><b>Restore normal tabs</b><span class="protection-status" data-protection="setting" data-value="restore_tabs"></span><small>Stores open addresses for next launch.</small></div><div class="protection-row"><b>Recently closed tabs</b><span class="protection-status" data-protection="setting" data-value="recent_tabs"></span><small>Stores regular tabs in memory.</small></div><div class="protection-row"><b>Clear data on Exit</b><span class="protection-status" data-protection="setting" data-value="clear_on_exit"></span><small>Only when the app Exit workflow runs.</small></div><div class="protection-row"><b>Manual clear cookies and cache</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Downloads and other public files may remain.</small></div><div class="protection-row"><b>Site permission management</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Review and reset saved choices.</small></div><div class="protection-row"><b>Private-tab screenshot restriction</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Main browser activity uses FLAG_SECURE.</small></div><div class="protection-row"><b>Regular-tab screenshot restriction</b><span class="protection-status" data-protection="setting" data-value="secure_regular"></span><small>Main browser activity only; not all Android screens.</small></div><div class="protection-row"><b>Block scripts globally</b><span class="protection-status" data-protection="setting" data-value="js"></span><small>Switch off JavaScript to block; many sites break.</small></div><div class="protection-row"><b>Private PiP control</b><span class="protection-status" data-protection="setting" data-value="private_pip"></span><small>When enabled, private video may be visible outside tabs.</small></div><div class="protection-row"><b>Local crash reports</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Stored locally; copying/sharing can disclose details.</small></div><div class="protection-row"><b>Android app backup disabled</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Manifest restricts app backup; public files may remain.</small></div><div class="protection-row"><b>Encrypted bookmark/history vault</b><span class="protection-status" data-protection="planned" data-value=""></span><small>No application-specific encrypted vault yet.</small></div><div class="protection-row"><b>Biometric privacy vault</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Requires reviewed authentication and storage design.</small></div><div class="protection-row"><b>Complete forensic wipe</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Cannot guarantee erasure from Android, website or provider logs.</small></div></details><details class="privacy-detail" data-privacy-group><summary>External services and audit · 7</summary><div class="protection-row"><b>Search provider</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Receives submitted search queries.</small></div><div class="protection-row"><b>Filter list providers</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Receive IP and requests during updates.</small></div><div class="protection-row"><b>SponsorBlock</b><span class="protection-status" data-protection="setting" data-value="yt_sponsors"></span><small>External service receives hash-prefix requests.</small></div><div class="protection-row"><b>Chromecast controls</b><span class="protection-status" data-protection="setting" data-value="cast_controls"></span><small>TV receives direct media link in supported cases.</small></div><div class="protection-row"><b>Privacy audit dashboard</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Local configuration inventory; no automatic external queries.</small></div><div class="protection-row"><b>Third-party privacy test</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Optional external EFF test, disclosed before opening.</small></div><div class="protection-row"><b>Live privacy leak certification</b><span class="protection-status" data-protection="verify" data-value=""></span><small>No independent network or physical-device certification.</small></div></details><div class="row" style="display:block"><b>Independent browser test</b><small>Opens EFF Cover Your Tracks in the browser. EFF receives your visit and runs fingerprinting tests if you opt in. No test is sent automatically.</small><button type="button" class="pill ghost" data-sgo="https://coveryourtracks.eff.org/" style="margin-top:8px">Open EFF test website</button></div></div>
++<div class="card" style="margin-top:10px"><div class="row"><span class="tx"><b>Full protection library</b><small>Includes existing, partial, test-required and planned features. Planned features are not active switches.</small></span></div><div class="row" style="display:block"><label for="privacyFilter" class="privacy-status">Search protections</label><input type="search" id="privacyFilter" class="privacy-select" placeholder="e.g. fingerprint, DNS, cookies"><small id="privacyMatches" aria-live="polite"></small></div><details class="privacy-detail" data-privacy-group><summary>Advertisements and interruptions · 14</summary><div class="protection-row"><b>Third-party ad domains</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Known domains; filter rules and exceptions apply.</small></div><div class="protection-row"><b>Selected ad URL paths</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Standard covers third-party paths; Aggressive adds first-party paths.</small></div><div class="protection-row"><b>Known first-party trackers</b><span class="protection-status" data-protection="tier" data-value="2"></span><small>Domain matching, not all first-party tracking.</small></div><div class="protection-row"><b>Cosmetic ad spaces</b><span class="protection-status" data-protection="tier" data-value="2"></span><small>Standard can enable separately.</small></div><div class="protection-row"><b>Cookie notice hiding</b><span class="protection-status" data-protection="tier" data-value="2"></span><small>Hiding is not consent rejection.</small></div><div class="protection-row"><b>General and regional URL rules</b><span class="protection-status" data-protection="tier" data-value="3"></span><small>Supported downloaded rules only.</small></div><div class="protection-row"><b>Mobile banners and social widgets</b><span class="protection-status" data-protection="tier" data-value="4"></span><small>Requires appropriate lists.</small></div><div class="protection-row"><b>Ad-like first-party hostnames</b><span class="protection-status" data-protection="tier" data-value="5"></span><small>Heuristic; false positives are possible.</small></div><div class="protection-row"><b>Automatic popup blocking</b><span class="protection-status" data-protection="setting" data-value="block_popups"></span><small>Separate from the seven profiles; site exceptions apply.</small></div><div class="protection-row"><b>Strict window blocking</b><span class="protection-status" data-protection="setting" data-value="strict_windows"></span><small>Can disrupt logins and payments.</small></div><div class="protection-row"><b>Automatic audible playback blocking</b><span class="protection-status" data-protection="setting" data-value="no_autoplay"></span><small>Some muted content may play.</small></div><div class="protection-row"><b>YouTube ad tools</b><span class="protection-status" data-protection="setting" data-value="yt_ads_enabled"></span><small>Some ads cannot be blocked or skipped.</small></div><div class="protection-row"><b>Server-inserted video ads</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not supported; can be indistinguishable from video content.</small></div><div class="protection-row"><b>Automatic cookie consent rejection</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Cookie hiding is not consent.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Tracking, cookies and identity · 13</summary><div class="protection-row"><b>Gecko tracking protection</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Standard engine lists; strict from Aggressive.</small></div><div class="protection-row"><b>Known cryptomining and fingerprinting scripts</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>List matching is not comprehensive identity protection.</small></div><div class="protection-row"><b>Social media trackers</b><span class="protection-status" data-protection="tier" data-value="1"></span><small>Strict social tracking from Aggressive.</small></div><div class="protection-row"><b>Known analytics and tracking pixels</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Depends on rules and request type.</small></div><div class="protection-row"><b>Email tracking resources</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Web requests only; not every tracker is identified.</small></div><div class="protection-row"><b>Cross-site storage isolation</b><span class="protection-status" data-protection="setting" data-value="block_3p"></span><small>Compatibility mode partitions cookies; strict profile blocks third-party storage. Accounts can still identify you.</small></div><div class="protection-row"><b>Tracking URL parameters</b><span class="protection-status" data-protection="setting" data-value="strip_tracking"></span><small>Known tags only; signed URLs may be preserved.</small></div><div class="protection-row"><b>Global Privacy Control</b><span class="protection-status" data-protection="setting" data-value="gpc"></span><small>Preference signal, not guaranteed compliance.</small></div><div class="protection-row"><b>Known CNAME aliases</b><span class="protection-status" data-protection="tier" data-value="6"></span><small>List-based only.</small></div><div class="protection-row"><b>Live DNS CNAME uncloaking</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not implemented.</small></div><div class="protection-row"><b>Bounce/redirect tracking storage cleanup</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Engine behavior requires device testing.</small></div><div class="protection-row"><b>Separate persistent profiles</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Private browsing is not a separate persistent account profile.</small></div><div class="protection-row"><b>Signed-in account anonymity</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Websites recognise accounts even with strong Shields.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Fingerprinting and device characteristics · 14</summary><div class="protection-row"><b>Strict engine privacy profile</b><span class="protection-status" data-protection="setting" data-value="strict_privacy"></span><small>First-party-only storage, strict tracking protection and engine fingerprint targets. See readback.</small></div><div class="protection-row"><b>Canvas and WebGL fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Strict profile requests native canvas extraction and WebGL capability limits, not JavaScript shims.</small></div><div class="protection-row"><b>GPU and hardware details</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Values may be exposed by the engine.</small></div><div class="protection-row"><b>AudioContext fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Strict profile requests engine audio fingerprint targets; hardware lockdown separately disables Web Audio.</small></div><div class="protection-row"><b>Font and language fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Do not independently spoof characteristics.</small></div><div class="protection-row"><b>Screen size and pixel ratio</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Engine behavior not measured.</small></div><div class="protection-row"><b>Timezone and locale</b><span class="protection-status" data-protection="verify" data-value=""></span><small>May remain visible.</small></div><div class="protection-row"><b>CPU and device memory</b><span class="protection-status" data-protection="verify" data-value=""></span><small>May remain visible.</small></div><div class="protection-row"><b>Hardware API lockdown</b><span class="protection-status" data-protection="setting" data-value="hardware_lockdown"></span><small>Requests disabled sensors, Web Audio and WebGL. Readback and device test required.</small></div><div class="protection-row"><b>TLS fingerprint resistance</b><span class="protection-status" data-protection="verify" data-value=""></span><small>No separate identity spoofing.</small></div><div class="protection-row"><b>Camera requests</b><span class="protection-status" data-protection="setting" data-value="block_camera"></span><small>Deny new browser requests; revoke OS permission for existing sessions.</small></div><div class="protection-row"><b>Microphone requests</b><span class="protection-status" data-protection="setting" data-value="block_mic"></span><small>Deny new browser requests; revoke OS permission for existing sessions.</small></div><div class="protection-row"><b>Location requests</b><span class="protection-status" data-protection="setting" data-value="block_location"></span><small>Deny new requests; IP-derived location remains.</small></div><div class="protection-row"><b>Web notification permissions</b><span class="protection-status" data-protection="existing" data-value=""></span><small>New requests rejected; no web notification delegate.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Connection and threat protection · 8</summary><div class="protection-row"><b>HTTPS-first</b><span class="protection-status" data-protection="setting" data-value="https_first"></span><small>Try HTTPS; may offer insecure fallback.</small></div><div class="protection-row"><b>HTTPS-only web connections</b><span class="protection-status" data-protection="setting" data-value="https_only"></span><small>Opt-in engine enforcement; no HTTP fallback from app prompt.</small></div><div class="protection-row"><b>Certificate error checks</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Normal engine validation; do not trust every HTTPS site.</small></div><div class="protection-row"><b>Known dangerous site warnings</b><span class="protection-status" data-protection="setting" data-value="safe_browsing"></span><small>Safe Browsing lists are incomplete.</small></div><div class="protection-row"><b>URLhaus malicious URL filters</b><span class="protection-status" data-protection="tier" data-value="5"></span><small>Downloaded list; not a full malware scanner.</small></div><div class="protection-row"><b>Verified signed update checks</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Checks APK package, version, digest and signer.</small></div><div class="protection-row"><b>Download malware scanning</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not a universal antivirus service.</small></div><div class="protection-row"><b>Security patch cadence</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Bundled Gecko requires app updates.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Network privacy · 9</summary><div class="protection-row"><b>Android system Private DNS</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Open Android settings; app cannot guarantee its status.</small></div><div class="protection-row"><b>Gecko DNS-over-HTTPS option</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Opt-in resolver choice; configuration readback is not a leak test.</small></div><div class="protection-row"><b>DNS / IPv6 / WebRTC leak testing</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Requires independent network endpoint tests.</small></div><div class="protection-row"><b>Encrypted Client Hello</b><span class="protection-status" data-protection="verify" data-value=""></span><small>Server, network and engine support varies.</small></div><div class="protection-row"><b>External VPN / Orbot</b><span class="protection-status" data-protection="partial" data-value=""></span><small>Requires external app routing verification.</small></div><div class="protection-row"><b>Built-in VPN and kill switch</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not implemented; requires reviewed tunnel infrastructure.</small></div><div class="protection-row"><b>Built-in Tor integration</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Not implemented; requires separate architecture.</small></div><div class="protection-row"><b>Public IP masking</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Shields cannot change the source IP.</small></div><div class="protection-row"><b>ISP destination metadata privacy</b><span class="protection-status" data-protection="planned" data-value=""></span><small>DNS encryption alone cannot hide all traffic metadata.</small></div></details><details class="privacy-detail" data-privacy-group><summary>Local data, permissions and storage · 16</summary><div class="protection-row"><b>Private browsing sessions</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Not network anonymity.</small></div><div class="protection-row"><b>Save browsing history</b><span class="protection-status" data-protection="setting" data-value="save_history"></span><small>When on, normal history remains on device.</small></div><div class="protection-row"><b>Restore normal tabs</b><span class="protection-status" data-protection="setting" data-value="restore_tabs"></span><small>Stores open addresses for next launch.</small></div><div class="protection-row"><b>Recently closed tabs</b><span class="protection-status" data-protection="setting" data-value="recent_tabs"></span><small>Stores regular tabs in memory.</small></div><div class="protection-row"><b>Clear data on Exit</b><span class="protection-status" data-protection="setting" data-value="clear_on_exit"></span><small>Only when the app Exit workflow runs.</small></div><div class="protection-row"><b>Manual clear cookies and cache</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Downloads and other public files may remain.</small></div><div class="protection-row"><b>Site permission management</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Review and reset saved choices.</small></div><div class="protection-row"><b>Private-tab screenshot restriction</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Main browser activity uses FLAG_SECURE.</small></div><div class="protection-row"><b>Regular-tab screenshot restriction</b><span class="protection-status" data-protection="setting" data-value="secure_regular"></span><small>Main browser activity only; not all Android screens.</small></div><div class="protection-row"><b>Block scripts globally</b><span class="protection-status" data-protection="setting" data-value="js"></span><small>Switch off JavaScript to block; many sites break.</small></div><div class="protection-row"><b>Private PiP control</b><span class="protection-status" data-protection="setting" data-value="private_pip"></span><small>When enabled, private video may be visible outside tabs.</small></div><div class="protection-row"><b>Local crash reports</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Stored locally; copying/sharing can disclose details.</small></div><div class="protection-row"><b>Android app backup disabled</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Manifest restricts app backup; public files may remain.</small></div><div class="protection-row"><b>Encrypted bookmark/history vault</b><span class="protection-status" data-protection="planned" data-value=""></span><small>No application-specific encrypted vault yet.</small></div><div class="protection-row"><b>Biometric privacy vault</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Requires reviewed authentication and storage design.</small></div><div class="protection-row"><b>Complete forensic wipe</b><span class="protection-status" data-protection="planned" data-value=""></span><small>Cannot guarantee erasure from Android, website or provider logs.</small></div></details><details class="privacy-detail" data-privacy-group><summary>External services and audit · 7</summary><div class="protection-row"><b>Search provider</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Receives submitted search queries.</small></div><div class="protection-row"><b>Filter list providers</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Receive IP and requests during updates.</small></div><div class="protection-row"><b>SponsorBlock</b><span class="protection-status" data-protection="setting" data-value="yt_sponsors"></span><small>External service receives hash-prefix requests.</small></div><div class="protection-row"><b>Chromecast controls</b><span class="protection-status" data-protection="setting" data-value="cast_controls"></span><small>TV receives direct media link in supported cases.</small></div><div class="protection-row"><b>Privacy audit dashboard</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Local configuration inventory; no automatic external queries.</small></div><div class="protection-row"><b>Third-party privacy test</b><span class="protection-status" data-protection="existing" data-value=""></span><small>Optional external EFF test, disclosed before opening.</small></div><div class="protection-row"><b>Live privacy leak certification</b><span class="protection-status" data-protection="verify" data-value=""></span><small>No independent network or physical-device certification.</small></div></details><div class="row" style="display:block"><b>Independent browser test</b><small>Opens EFF Cover Your Tracks in the browser. EFF receives your visit and runs fingerprinting tests if you opt in. No test is sent automatically.</small><button type="button" class="pill ghost" data-sgo="https://coveryourtracks.eff.org/" style="margin-top:8px">Open EFF test website</button></div></div>
+     <h2 tabindex="-1" id="settings-battery">Battery and data</h2>
+     <div class="card">
+       <label class="row"><span class="tx"><b>Let background tabs sleep</b><small>Tabs you are not looking at pause, so the phone uses less battery.</small></span><span class="sw"><input type="checkbox" data-set="sleep_tabs"><i></i></span></label>
+@@ -698,7 +698,9 @@ function paintPrivacyCentre(){
+   const status = (id,value) => { const e=$(id); if(e) e.textContent=value; };
+   const setting = k => k in s ? (s[k] ? "On (configured)" : "Off (configured)") : "Unknown";
+   status("privacyLevelStatus", LVNAME[S.level] || "Unknown");
+-  status("privacyCookieStatus",setting("block_3p"));
++  status("privacyCookieStatus",s.strict_privacy ? "First-party only (configured)" : setting("block_3p"));
++  status("strictReadback",S.strictStatus || "Engine configuration unknown");
++  status("hardwareReadback",S.hardwareStatus || "Engine configuration unknown");
+   status("privacyHttpsStatus",s.https_only ? "HTTPS-only requested" : (s.https_first ? "HTTPS-first" : "Not enforced by app"));
+   const lists=S.lists && Array.isArray(S.lists.items)?S.lists.items:null;
+   status("privacyListStatus",lists?lists.filter(x=>x.has).length+" / "+lists.length:"Unknown");
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index 328f685..d52daa2 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -182,6 +182,7 @@ public final class GeckoBrowserActivity extends Activity {
+ 
+     private static GeckoRuntime sharedRuntime;
+     private static PrivacyEngineOptions enginePrivacy;
++    private static final HardwarePrivacy hardwarePrivacy = new HardwarePrivacy();
+     private GeckoRuntime runtime;
+     final List<Tab> tabs = new ArrayList<>();
+     private final List<PendingWindow> pendingWindows = new ArrayList<>();
+@@ -688,7 +689,7 @@ public final class GeckoBrowserActivity extends Activity {
+         t.priv = priv;
+         t.session = new GeckoSession(new GeckoSessionSettings.Builder()
+                 .usePrivateMode(priv)
+-                .useTrackingProtection(level > 0)
++                .useTrackingProtection(on("strict_privacy", true) || level > 0)
+                 .allowJavascript(on("js", true))
+                 .build());
+         delegates(t);
+@@ -1248,6 +1249,7 @@ public final class GeckoBrowserActivity extends Activity {
+ 
+             @androidx.annotation.OptIn(markerClass = org.mozilla.geckoview.ExperimentalGeckoViewApi.class)
+             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission p) {
++                if (p.permission == PERMISSION_STORAGE_ACCESS && on("strict_privacy", true)) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+                 if (p.permission == PERMISSION_GEOLOCATION && on("block_location", false)) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+                 if (p.permission == PERMISSION_AUTOPLAY_AUDIBLE)
+                     return GeckoResult.fromValue(on("no_autoplay", true) ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW);
+@@ -1270,7 +1272,7 @@ public final class GeckoBrowserActivity extends Activity {
+                         .setMessage(Uri.parse(p.uri).getHost() + " wants to use " + label.toLowerCase(Locale.ROOT) + ".")
+                         .setNegativeButton("Block", (d, w) -> result.complete(ContentPermission.VALUE_DENY))
+                         .setPositiveButton("Allow", (d, w) -> result.complete(
+-                                (cur == null || cur.session != session || (p.permission == PERMISSION_GEOLOCATION && on("block_location", false)))
++                                (cur == null || cur.session != session || (p.permission == PERMISSION_GEOLOCATION && on("block_location", false)) || (p.permission == PERMISSION_STORAGE_ACCESS && on("strict_privacy", true)))
+                                         ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW))
+                         .setOnCancelListener(d -> result.complete(ContentPermission.VALUE_DENY))
+                         .create();
+@@ -1567,11 +1569,12 @@ public final class GeckoBrowserActivity extends Activity {
+         ContentBlocking.Settings cb = s.getContentBlocking();
+         // Gecko's own tracking protection runs under the release's Shields levels: default lists from Standard,
+         // strict lists from Aggressive up. The release's lists and rules are applied by the page tools extension.
+-        if (level <= 0) {
++        boolean strict = on("strict_privacy", true);
++        if (!strict && level <= 0) {
+             cb.setEnhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.NONE);
+             cb.setAntiTracking(ContentBlocking.AntiTracking.NONE);
+             cb.setStrictSocialTrackingProtection(false);
+-        } else if (level == 1) {
++        } else if (!strict && level == 1) {
+             cb.setEnhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.DEFAULT);
+             cb.setAntiTracking(ContentBlocking.AntiTracking.DEFAULT | ContentBlocking.AntiTracking.STP
+                     | ContentBlocking.AntiTracking.CRYPTOMINING | ContentBlocking.AntiTracking.FINGERPRINTING);
+@@ -1582,10 +1585,10 @@ public final class GeckoBrowserActivity extends Activity {
+             cb.setStrictSocialTrackingProtection(true);
+         }
+         boolean tabBlock = cur != null && cur.extraCookieBlock;
+-        int cookies = on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
++        int cookies = strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+                 : level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS : ContentBlocking.CookieBehavior.ACCEPT_ALL;
+         cb.setCookieBehavior(cookies);
+-        cb.setCookieBehaviorPrivateMode(on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
++        cb.setCookieBehaviorPrivateMode(strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
+         cb.setSafeBrowsing(on("safe_browsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE);
+         cb.setQueryParameterStrippingEnabled(on("strip_tracking", true));
+         cb.setQueryParameterStrippingPrivateBrowsingEnabled(on("strip_tracking", true));
+@@ -1594,7 +1597,8 @@ public final class GeckoBrowserActivity extends Activity {
+         // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
+         // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
+         s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
+-        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false));
++        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false), strict);
++        hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
+         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
+         s.setAutomaticFontSizeAdjustment(false);
+         s.setFontSizeFactor(Math.max(50, Math.min(200, prefs.getInt("text_zoom", 100))) / 100f);
+@@ -1612,7 +1616,7 @@ public final class GeckoBrowserActivity extends Activity {
+         if (t == null) return;
+         boolean paused = host != null && host.equals(t.pausedHost)
+                 && android.os.SystemClock.elapsedRealtime() < t.pauseUntil;
+-        t.session.getSettings().setUseTrackingProtection(level > 0 && siteOn(host) && !paused);
++        t.session.getSettings().setUseTrackingProtection(on("strict_privacy", true) || (level > 0 && siteOn(host) && !paused));
+     }
+ 
+     private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); }
+@@ -2442,7 +2446,7 @@ public final class GeckoBrowserActivity extends Activity {
+                 hidePanel(); t.session.reload(); break;
+             case "tabcookies":
+                 if (t == null || t.home) return;
+-                if (on("block_3p", true)) { toast("Cross-site cookies are already blocked globally"); return; }
++                if (on("strict_privacy", true) || on("block_3p", true)) { toast("Global cookie policy already applies"); return; }
+                 // Gecko has one cookie rule per browser: this tab's choice is applied while it is the current tab.
+                 t.extraCookieBlock = !t.extraCookieBlock;
+                 applyRuntime();
+@@ -2578,17 +2582,19 @@ public final class GeckoBrowserActivity extends Activity {
+         b.append(",\"set\":{");
+         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
+                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
+-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard"};
++                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown"};
+         boolean hist = on("save_history", true);
+         // Same defaults as the release
+         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
+-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false};
++                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false};
+         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
+-        b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
+-                .append(",\"dnsStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.dnsStatus()))
+-                .append(",\"fingerprintStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.fingerprintStatus()));
+         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
+                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
++        b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
++                .append(",\"dnsStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.dnsStatus()))
++                .append(",\"fingerprintStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.fingerprintStatus()))
++                .append(",\"strictStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.strictStatus()))
++                .append(",\"hardwareStatus\":").append(q(hardwarePrivacy.status()));
+         b.append(",\"video\":").append(t != null && t == mediaTab && mediaVideo).append(",\"canSave\":").append(canSaveVideo(t))
+                 .append(",\"noSaveSite\":").append(t != null && t == mediaTab && mediaVideo && noDownloadSite(t.host));
+         b.append(",\"speaking\":").append(tts != null && tts.isSpeaking());
+@@ -2698,7 +2704,12 @@ public final class GeckoBrowserActivity extends Activity {
+                 if ("yt_ads_enabled".equals(key) || "netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
+                     for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
+                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
+-                if ("fingerprint_guard".equals(key) || "https_only".equals(key)) notifyPanel();
++                if ("strict_privacy".equals(key)) {
++                    for (Tab t : GeckoBrowserActivity.this.tabs) syncTracking(t, t.host);
++                    toast("Privacy profile changed · reload open pages");
++                }
++                if ("hardware_lockdown".equals(key)) toast("Hardware policy changed · reload after engine readback");
++                if ("fingerprint_guard".equals(key) || "https_only".equals(key) || "strict_privacy".equals(key) || "hardware_lockdown".equals(key)) notifyPanel();
+                 if ("no_images".equals(key)) pushConfig();
+                 if ("bar_bottom".equals(key)) placeBar();
+                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HardwarePrivacy.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HardwarePrivacy.java
+new file mode 100644
+index 0000000..89f5f37
+--- /dev/null
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HardwarePrivacy.java
+@@ -0,0 +1,84 @@
++package np.com.santoshkumaradhikari.browser.gecko;
++
++import androidx.annotation.OptIn;
++import org.mozilla.geckoview.ExperimentalGeckoViewApi;
++import org.mozilla.geckoview.GeckoPreferenceController;
++import org.mozilla.geckoview.GeckoPreferenceController.GeckoPreference;
++import org.mozilla.geckoview.GeckoPreferenceController.SetGeckoPreference;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/** Main-thread-only, serialized preference requests. Defaults are process-local and reversible.
++ *  Never writes arbitrary names or the persistent user branch. Readback is not a page-side test.
++ */
++@OptIn(markerClass = ExperimentalGeckoViewApi.class)
++final class HardwarePrivacy {
++    private static final Map<String,Boolean> LOCK = new LinkedHashMap<>();
++    static {
++        LOCK.put("device.sensors.enabled", false);
++        LOCK.put("dom.webaudio.enabled", false);
++        LOCK.put("webgl.disabled", true);
++    }
++    private final Map<String,Boolean> original = new LinkedHashMap<>();
++    private Boolean attempted = false;
++    private boolean busy, requested;
++    private String status = "Hardware APIs use engine defaults";
++    private Runnable updated;
++    String status() { return status; }
++
++    void apply(boolean enabled, Runnable changed) {
++        requested = enabled;
++        if (busy) { updated = changed; return; }
++        if (attempted == requested) return;
++        updated = changed;
++        final boolean desired = requested;
++        busy = true;
++        status = "Applying hardware policy; not yet verified";
++        try {
++            GeckoPreferenceController.getGeckoPrefs(new ArrayList<>(LOCK.keySet())).accept(
++                prefs -> {
++                    try {
++                        List<SetGeckoPreference<?>> writes = new ArrayList<>();
++                        for (GeckoPreference<?> pref : prefs) {
++                            if (!LOCK.containsKey(pref.pref) || !(pref.defaultValue instanceof Boolean)) continue;
++                            if (desired) original.putIfAbsent(pref.pref, (Boolean)pref.defaultValue);
++                            Boolean value = desired ? LOCK.get(pref.pref) : original.get(pref.pref);
++                            if (value != null) writes.add(SetGeckoPreference.setBoolPref(pref.pref, value,
++                                    GeckoPreferenceController.PREF_BRANCH_DEFAULT));
++                        }
++                        if (writes.isEmpty()) { finish(desired, "Hardware preferences unavailable; unverified"); return; }
++                        GeckoPreferenceController.setGeckoPrefs(writes).accept(
++                            results -> verify(desired), error -> finish(desired, "Hardware preference write failed; unverified"));
++                    } catch (RuntimeException | LinkageError error) { finish(desired, "Hardware preference API unavailable; unverified"); }
++                }, error -> finish(desired, "Hardware preference read failed; unverified"));
++        } catch (RuntimeException | LinkageError error) { finish(desired, "Hardware preference API unavailable; unverified"); }
++    }
++
++    private void verify(boolean desired) {
++        try {
++            GeckoPreferenceController.getGeckoPrefs(new ArrayList<>(LOCK.keySet())).accept(prefs -> {
++                int matched = 0;
++                Map<String,Boolean> expected = desired ? LOCK : original;
++                for (GeckoPreference<?> pref : prefs) {
++                    if (!expected.containsKey(pref.pref)) continue;
++                    Boolean value = expected.get(pref.pref);
++                    if (value.equals(pref.defaultValue) && (!desired || value.equals(pref.getValue()))) matched++;
++                }
++                finish(desired, (desired ? "Hardware API disable readback " : "Hardware default restore readback ")
++                        + matched + "/" + LOCK.size() + " · reload pages; device test required");
++                // Keep original values even if a write fails so later toggles can retry restoration.
++            }, error -> finish(desired, "Hardware preference readback failed; unverified"));
++        } catch (RuntimeException | LinkageError error) { finish(desired, "Hardware preference readback unavailable; unverified"); }
++    }
++    private void finish(boolean desired, String message) {
++        status = message;
++        attempted = desired;
++        busy = false;
++        Runnable callback = updated;
++        updated = null;
++        if (callback != null) callback.run();
++        if (requested != desired) apply(requested, callback);
++    }
++}
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/PrivacyEngineOptions.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/PrivacyEngineOptions.java
+index b7d45c2..4d76041 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/PrivacyEngineOptions.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/PrivacyEngineOptions.java
+@@ -5,7 +5,15 @@ package np.com.santoshkumaradhikari.browser.gecko;
+  */
+ final class PrivacyEngineOptions {
+     private final Object settings;
+-    private final Boolean initialFingerprint;
++    private Boolean initialFingerprint;
++    private Boolean initialPrivate;
++    private String initialOverrides;
++    private Boolean appliedStrict;
++    private String strictStatus = "Compatibility profile; native defaults";
++    static final String[] STRICT_TARGETS = {"NavigatorUserAgent","HttpUserAgent","NavigatorAppVersion",
++            "NavigatorPlatform","NavigatorOscpu","DeviceSensors","AudioContext","AudioSampleRate",
++            "CanvasExtractionFromThirdPartiesIsBlocked","CanvasExtractionBeforeUserInputIsBlocked",
++            "WebGLRenderInfo","WebGLRenderCapability"};
+     private String appliedDns = "", dnsStatus = "Engine default; not measured";
+     private Boolean appliedFingerprint;
+     private String fingerprintStatus = "Engine default; not measured";
+@@ -14,6 +22,11 @@ final class PrivacyEngineOptions {
+         Boolean initial = null;
+         try { initial = (Boolean)get("getFingerprintingProtection"); } catch (Exception ignored) {}
+         initialFingerprint = initial;
++        Boolean privateInitial = null; String overrides = null;
++        try { privateInitial = (Boolean)get("getFingerprintingProtectionPrivateBrowsing"); } catch (Exception ignored) {}
++        try { overrides = (String)get("getFingerprintingProtectionOverrides"); } catch (Exception ignored) {}
++        initialPrivate = privateInitial;
++        initialOverrides = overrides;
+     }
+     private Object get(String name) throws Exception { return settings.getClass().getMethod(name).invoke(settings); }
+     private void set(String name, Class<?> type, Object value) throws Exception { settings.getClass().getMethod(name,type).invoke(settings,value); }
+@@ -36,6 +49,51 @@ final class PrivacyEngineOptions {
+             appliedFingerprint = fingerprint;
+         }
+     }
++    String strictStatus() { return strictStatus; }
++    void apply(String dns, boolean fingerprint, boolean strict) {
++        // PrefWithoutDefault getters can be null before the embedding app sets a value.
++        // Use explicit compatibility policy values, but only for APIs that actually exist.
++        if (strict) {
++            try {
++                if (initialFingerprint == null && get("getFingerprintingProtection") == null) initialFingerprint = false;
++                if (initialPrivate == null && get("getFingerprintingProtectionPrivateBrowsing") == null) initialPrivate = true;
++                if (initialOverrides == null && get("getFingerprintingProtectionOverrides") == null) initialOverrides = "";
++            } catch (Exception ignored) {}
++        }
++        apply(dns, fingerprint || strict);
++        if (appliedStrict != null && appliedStrict == strict) return;
++        if (!strict && appliedStrict == null) { appliedStrict = false; return; }
++        appliedStrict = strict;
++        if (initialOverrides == null || initialPrivate == null) {
++            strictStatus = "Native target or private-mode API unavailable; unverified";
++            return;
++        }
++        try {
++            String desired = strict ? strictOverrides(initialOverrides) : initialOverrides;
++            boolean privateDesired = strict || initialPrivate;
++            set("setFingerprintingProtectionOverrides", String.class, desired);
++            set("setFingerprintingProtectionPrivateBrowsing", boolean.class, privateDesired);
++            if (!desired.equals(get("getFingerprintingProtectionOverrides")) ||
++                    !Boolean.valueOf(privateDesired).equals(get("getFingerprintingProtectionPrivateBrowsing")) ||
++                    (strict && !Boolean.TRUE.equals(get("getFingerprintingProtection")))) throw new IllegalStateException();
++            strictStatus = strict ? "Native privacy targets requested; readback matches. Reload and test." : "Compatibility target settings restored";
++        } catch (Exception ex) {
++            strictStatus = "Native privacy target configuration incomplete; unverified";
++        }
++    }
++    static String strictOverrides(String original) {
++        java.util.List<String> rules = new java.util.ArrayList<>();
++        for (String rule : original.split(",")) {
++            String trimmed = rule.trim();
++            if (trimmed.isEmpty()) continue;
++            boolean replaced = false;
++            for (String target : STRICT_TARGETS)
++                if (trimmed.equals("+" + target) || trimmed.equals("-" + target)) { replaced = true; break; }
++            if (!replaced) rules.add(trimmed);
++        }
++        for (String target : STRICT_TARGETS) rules.add("+" + target);
++        return String.join(",", rules);
++    }
+     private void applyDns(String id) {
+         // Unmodified installs retain the engine's default. "default" is not an option after explicit selection.
+         if ("default".equals(id)) { dnsStatus = "Engine default; not measured"; return; }
+diff --git a/browser-app/gecko-preview/tools/privacy_centre.py b/browser-app/gecko-preview/tools/privacy_centre.py
+index 954ccfe..4a211f1 100644
+--- a/browser-app/gecko-preview/tools/privacy_centre.py
++++ b/browser-app/gecko-preview/tools/privacy_centre.py
+@@ -26,7 +26,7 @@ CATALOGUE = [
+  ("Social media trackers","tier",1,"Strict social tracking from Aggressive."),
+  ("Known analytics and tracking pixels","partial",None,"Depends on rules and request type."),
+  ("Email tracking resources","partial",None,"Web requests only; not every tracker is identified."),
+- ("Cross-site cookie isolation","setting","block_3p","Partitions browser cookies; logins can still identify you."),
++ ("Cross-site storage isolation","setting","block_3p","Compatibility mode partitions cookies; strict profile blocks third-party storage. Accounts can still identify you."),
+  ("Tracking URL parameters","setting","strip_tracking","Known tags only; signed URLs may be preserved."),
+  ("Global Privacy Control","setting","gpc","Preference signal, not guaranteed compliance."),
+  ("Known CNAME aliases","tier",6,"List-based only."),
+@@ -35,15 +35,15 @@ CATALOGUE = [
+  ("Separate persistent profiles","planned",None,"Private browsing is not a separate persistent account profile."),
+  ("Signed-in account anonymity","planned",None,"Websites recognise accounts even with strong Shields.")]),
+  ("Fingerprinting and device characteristics", [
+- ("Engine-wide extra fingerprint protection","setting","fingerprint_guard","Opt-in API request; see engine readback below."),
+- ("Canvas and WebGL fingerprint resistance","verify",None,"Test engine behavior; no custom spoofing."),
++ ("Strict engine privacy profile","setting","strict_privacy","First-party-only storage, strict tracking protection and engine fingerprint targets. See readback."),
++ ("Canvas and WebGL fingerprint resistance","verify",None,"Strict profile requests native canvas extraction and WebGL capability limits, not JavaScript shims."),
+  ("GPU and hardware details","verify",None,"Values may be exposed by the engine."),
+- ("AudioContext fingerprint resistance","verify",None,"Device validation needed."),
++ ("AudioContext fingerprint resistance","verify",None,"Strict profile requests engine audio fingerprint targets; hardware lockdown separately disables Web Audio."),
+  ("Font and language fingerprint resistance","verify",None,"Do not independently spoof characteristics."),
+  ("Screen size and pixel ratio","verify",None,"Engine behavior not measured."),
+  ("Timezone and locale","verify",None,"May remain visible."),
+  ("CPU and device memory","verify",None,"May remain visible."),
+- ("Sensor and network fingerprint resistance","verify",None,"May remain visible."),
++ ("Hardware API lockdown","setting","hardware_lockdown","Requests disabled sensors, Web Audio and WebGL. Readback and device test required."),
+  ("TLS fingerprint resistance","verify",None,"No separate identity spoofing."),
+  ("Camera requests","setting","block_camera","Deny new browser requests; revoke OS permission for existing sessions."),
+  ("Microphone requests","setting","block_mic","Deny new browser requests; revoke OS permission for existing sessions."),
+@@ -119,14 +119,16 @@ def add_centre(html):
+     # Overview immediately after the existing settings navigation. Keep old jump targets unchanged.
+     marker='    <h2 tabindex="-1" id="settings-shields">Shields</h2>'
+     overview='''<div class="privacy-dashboard"><h2>Privacy centre</h2><p>Review actual configuration and protection limitations. No privacy score or anonymity claim.</p>
+-<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site cookies</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
++<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
+ <p>Settings shown here are not proof that a particular website or the network cannot track you.</p></div>'''
+     replace(marker,overview+'\n'+marker)
+-    # Six native boolean settings; existing defaults and Shield IDs remain intact.
++    # Compatibility cookie switch no longer implies full third-party storage blocking.
++    replace("Block cross-site cookies</b><small>Partitions cross-site cookies using Gecko Total Cookie Protection. Does not stop first-party accounts recognising you.", "Isolate cross-site cookies (compatibility)</b><small>Only applies when Strict privacy profile is off. Partitions cross-site cookies; accounts still recognise you.")
++    # Native boolean settings; existing defaults and Shield IDs remain intact.
+     security='<div class="privacy-category">Connection &amp; threat protection</div>'
+     replace(security,security+switch("https_only","HTTPS-only web connections","Use Gecko HTTPS-only mode; the browser does not offer its HTTP fallback. Reload open tabs after switching. Existing downloads and external apps are outside this setting. May break local devices."))
+     privacy='<div class="privacy-category">Advanced page behaviour</div>'
+-    replace(privacy,'<div class="privacy-category">Device permissions</div>'+switch("block_camera","Deny new camera requests","Reject new browser camera requests. Stop active calls and revoke Android permission for existing access.")+switch("block_mic","Deny new microphone requests","Reject new browser microphone requests. Stop active calls and revoke Android permission for existing access.")+switch("block_location","Deny new location requests","Reject new browser location requests. Websites can still infer location from your IP. Existing site grants may need resetting.")+'<div class="row"><button class="pill ghost" data-act="siteperms">Manage saved site permissions</button></div><div class="privacy-category">Local screen privacy</div>'+switch("secure_regular","Block regular-tab screenshots","Apply Android secure-window protection in the main browser activity; not separate player, download or external app screens.")+'<div class="privacy-category">Fingerprint protection</div>'+switch("fingerprint_guard","Request extra engine fingerprint protection","Optional Gecko setting; may affect sites. The engine readback does not establish anonymity or pass a fingerprint test.")+'<div class="row"><small id="fingerprintReadback" class="privacy-status">Engine status unknown</small></div>'+privacy)
++    replace(privacy,'<div class="privacy-category">Device permissions</div>'+switch("block_camera","Deny new camera requests","Reject new browser camera requests. Stop active calls and revoke Android permission for existing access.")+switch("block_mic","Deny new microphone requests","Reject new browser microphone requests. Stop active calls and revoke Android permission for existing access.")+switch("block_location","Deny new location requests","Reject new browser location requests. Websites can still infer location from your IP. Existing site grants may need resetting.")+'<div class="row"><button class="pill ghost" data-act="siteperms">Manage saved site permissions</button></div><div class="privacy-category">Local screen privacy</div>'+switch("secure_regular","Block regular-tab screenshots","Apply Android secure-window protection in the main browser activity; not separate player, download or external app screens.")+'<div class="privacy-category">Fingerprint protection</div>'+switch("strict_privacy","Strict privacy profile","Default on. First-party storage only, strict engine tracking and native fingerprint targets in regular and private tabs, even when Shields are paused. Turn off for compatibility. Review saved site permissions and reload pages.")+'<div class="row"><small id="strictReadback" class="privacy-status" aria-live="polite">Engine status unknown</small></div>'+switch("hardware_lockdown","Hardware API lockdown","Optional: disable device motion/orientation sensors, Web Audio and WebGL in the engine. May break games, maps, audio tools and some players. Reload pages after readback; restart if needed.")+'<div class="row"><small id="hardwareReadback" class="privacy-status" aria-live="polite">Engine status unknown</small></div>'+switch("fingerprint_guard","Extra fingerprint protection in compatibility mode","Strict profile already requests this. The engine readback does not establish anonymity or pass a fingerprint test.")+'<div class="row"><small id="fingerprintReadback" class="privacy-status">Engine status unknown</small></div>'+privacy)
+     network='<h2 tabindex="-1" id="settings-network">Network privacy</h2>\n    <div class="card">'
+     replace(network,network+'''<div class="row" style="display:block"><b>Browser DNS-over-HTTPS</b><small>Optional. Only Gecko web DNS is configured; Android services and direct downloads may use other resolvers. Providers receive DNS queries. Encrypted-only mode may break captive portals or local names.</small>
+ <label for="privacyDns" class="privacy-status">Requested resolver</label><select class="privacy-select" id="privacyDns"><option value="default" disabled>Engine default (untouched)</option><option value="system">System DNS</option><option value="quad9">Quad9 · encrypted only</option><option value="cloudflare">Cloudflare · encrypted only</option></select><small id="dnsReadback" aria-live="polite">Configuration unknown</small></div>''')
+@@ -157,7 +159,9 @@ function paintPrivacyCentre(){
+   const status = (id,value) => { const e=$(id); if(e) e.textContent=value; };
+   const setting = k => k in s ? (s[k] ? "On (configured)" : "Off (configured)") : "Unknown";
+   status("privacyLevelStatus", LVNAME[S.level] || "Unknown");
+-  status("privacyCookieStatus",setting("block_3p"));
++  status("privacyCookieStatus",s.strict_privacy ? "First-party only (configured)" : setting("block_3p"));
++  status("strictReadback",S.strictStatus || "Engine configuration unknown");
++  status("hardwareReadback",S.hardwareStatus || "Engine configuration unknown");
+   status("privacyHttpsStatus",s.https_only ? "HTTPS-only requested" : (s.https_first ? "HTTPS-first" : "Not enforced by app"));
+   const lists=S.lists && Array.isArray(S.lists.items)?S.lists.items:null;
+   status("privacyListStatus",lists?lists.filter(x=>x.has).length+" / "+lists.length:"Unknown");
+diff --git a/browser-app/tests/PrivacyEngineChecks.java b/browser-app/tests/PrivacyEngineChecks.java
+index fb6127a..56452d5 100644
+--- a/browser-app/tests/PrivacyEngineChecks.java
++++ b/browser-app/tests/PrivacyEngineChecks.java
+@@ -5,13 +5,18 @@ public final class PrivacyEngineChecks {
+     public static final class Fake {
+         int mode=0, writes=0;
+         String uri="https://engine-default.invalid/dns-query";
+-        Boolean fp=false;
++        Boolean fp=false, privateFp=true;
++        String overrides="-DeviceSensors,+OtherTarget";
+         boolean refuseMode, refuseFingerprint, badReadback;
+         public Integer getTrustedRecusiveResolverMode(){return mode;}
+         public String getTrustedRecursiveResolverUri(){return uri;}
+         public void setTrustedRecursiveResolverMode(int mode){if(refuseMode && mode==3)throw new IllegalStateException();this.mode=mode;writes++;}
+         public void setTrustedRecursiveResolverUri(String uri){this.uri=uri;writes++;}
+         public Boolean getFingerprintingProtection(){return fp;}
++        public Boolean getFingerprintingProtectionPrivateBrowsing(){return privateFp;}
++        public void setFingerprintingProtectionPrivateBrowsing(boolean enabled){privateFp=enabled;writes++;}
++        public String getFingerprintingProtectionOverrides(){return overrides;}
++        public void setFingerprintingProtectionOverrides(String value){overrides=value;writes++;}
+         public void setFingerprintingProtection(boolean enabled){if(refuseFingerprint)throw new IllegalStateException();if(!badReadback)fp=enabled;writes++;}
+     }
+     static void ok(boolean v){if(!v)throw new AssertionError("check "+(checks+1));checks++;}
+@@ -34,6 +39,18 @@ public final class PrivacyEngineChecks {
+         Fake bad=new Fake();bad.badReadback=true;PrivacyEngineOptions b=new PrivacyEngineOptions(bad);
+         b.apply("default",true);ok(b.fingerprintStatus().contains("failed"));ok(!bad.fp);
+         PrivacyEngineOptions absent=new PrivacyEngineOptions(new Object());absent.apply("quad9",true);ok(absent.dnsStatus().contains("unavailable"));ok(absent.fingerprintStatus().contains("unavailable"));
++        Fake strict=new Fake();strict.fp=null;strict.privateFp=null;strict.overrides=null;
++        PrivacyEngineOptions hard=new PrivacyEngineOptions(strict);
++        hard.apply("default",false,true);ok(Boolean.TRUE.equals(strict.fp));ok(Boolean.TRUE.equals(strict.privateFp));
++        ok(strict.overrides.contains("+HttpUserAgent"));ok(strict.overrides.contains("+DeviceSensors"));
++        ok(strict.overrides.contains("+AudioContext"));ok(strict.overrides.contains("+WebGLRenderInfo"));
++        ok(strict.overrides.contains("+CanvasExtractionFromThirdPartiesIsBlocked"));
++        ok(hard.strictStatus().contains("readback matches"));
++        int beforeWrites=strict.writes;hard.apply("default",false,true);ok(strict.writes==beforeWrites);
++        hard.apply("default",false,false);ok(Boolean.FALSE.equals(strict.fp));ok(Boolean.TRUE.equals(strict.privateFp));ok(strict.overrides.isEmpty());
++        Fake preserved=new Fake();PrivacyEngineOptions restore=new PrivacyEngineOptions(preserved);
++        restore.apply("default",false,true);ok(!preserved.overrides.contains("-DeviceSensors"));ok(preserved.overrides.contains("+OtherTarget"));
++        restore.apply("default",false,false);ok(preserved.overrides.equals("-DeviceSensors,+OtherTarget"));
+         for(int mask=0;mask<16;mask++){
+             boolean v=(mask&1)!=0,a=(mask&2)!=0,c=(mask&4)!=0,m=(mask&8)!=0;
+             ok(PrivacyEngineOptions.blocksMedia(v,a,c,m)==((v&&c)||(a&&m)));
+diff --git a/browser-app/tests/test-privacy-centre.cjs b/browser-app/tests/test-privacy-centre.cjs
+index 777ad0c..d2e238f 100644
+--- a/browser-app/tests/test-privacy-centre.cjs
++++ b/browser-app/tests/test-privacy-centre.cjs
+@@ -8,7 +8,7 @@ const entries=[...panel.matchAll(/data-protection="([^"]+)" data-value="([^"]*)"
+ eq(entries.length,81);eq((panel.match(/data-privacy-group>/g)||[]).length,7);
+ let rows=[{textContent:'Camera permissions'},{textContent:'DNS'}];
+ let group={querySelectorAll:()=>rows,open:false};
+-const inputs=['block_camera','block_mic','block_location','secure_regular','https_only','fingerprint_guard'].map(k=>({dataset:{set:k}}));
++const inputs=['block_camera','block_mic','block_location','secure_regular','https_only','fingerprint_guard','strict_privacy','hardware_lockdown'].map(k=>({dataset:{set:k}}));
+ const nodes=new Map(),listeners={},calls=[];
+ const el=id=>{if(!nodes.has(id)) nodes.set(id,{id,dataset:{},value:'',innerHTML:'',textContent:'',addEventListener(){},classList:{add(){},remove(){},toggle(){}},querySelectorAll(){return []}});return nodes.get(id)};
+ const status={level:3,set:{block_3p:true,https_first:true,js:true,save_history:true},lists:{items:[]},privacyDns:'default',dnsStatus:'Engine default; not measured',fingerprintStatus:'Engine default; not measured'};
+@@ -21,6 +21,12 @@ ok(entries.filter(e=>e.dataset.protection==='planned').every(e=>e.textContent.in
+ ok(entries.filter(e=>e.dataset.protection==='verify').every(e=>e.textContent==='Needs verification'));
+ for(const i of inputs){i.checked=true;listeners.change.forEach(f=>f({target:i}));eq(calls.at(-1),[i.dataset.set,true]);}
+ eq(el('privacyHttpsStatus').textContent,'HTTPS-only requested');
++eq(el('privacyCookieStatus').textContent,'First-party only (configured)');
++status.strictStatus='Native target readback matches'; status.hardwareStatus='Hardware API disable readback 3/3';
++window.UI.refresh(); eq(el('strictReadback').textContent,status.strictStatus); eq(el('hardwareReadback').textContent,status.hardwareStatus);
++ok(java.includes('strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY'));
++ok(java.includes('PERMISSION_STORAGE_ACCESS && on("strict_privacy", true)'));
++ok(java.includes('setUseTrackingProtection(on("strict_privacy", true) ||'));
+ const dns={id:'privacyDns',dataset:{},value:'quad9'};listeners.change.forEach(f=>f({target:dns}));
+ eq(calls.at(-1),['dns','quad9']);ok(el('dnsReadback').textContent.includes('Applying'));
+ window.UI.refresh();ok(el('dnsReadback').textContent.includes('leak test required'));
+diff --git a/browser-app/tests/test-privacy-groups-browser.cjs b/browser-app/tests/test-privacy-groups-browser.cjs
+index 512a72d..9cc0489 100644
+--- a/browser-app/tests/test-privacy-groups-browser.cjs
++++ b/browser-app/tests/test-privacy-groups-browser.cjs
+@@ -14,7 +14,7 @@ let count=0; function eq(a,b){assert.deepEqual(a,b);count++}
+ function ok(a){assert.ok(a);count++}
+ const settings=s=>s.split('<section class="view solid" id="settings">')[1].split("</section>")[0];
+ const keys=s=>[...settings(s).matchAll(/data-set="([^"]+)"/g)].map(m=>m[1]).sort();
+-eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard"]).sort()); eq(ids.length,31);
++eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort()); eq(ids.length,31);
+ (async()=>{
+  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:["--no-sandbox"]});
+  try {
+diff --git a/browser-app/tests/test-privacy-groups.cjs b/browser-app/tests/test-privacy-groups.cjs
+index e6ed6dc..97dcbce 100644
+--- a/browser-app/tests/test-privacy-groups.cjs
++++ b/browser-app/tests/test-privacy-groups.cjs
+@@ -8,7 +8,7 @@ const sources=[...java.split('public static final String[][] LISTS = {')[1].spli
+ let count=0;const eq=(a,b)=>{assert.deepEqual(a,b);count++};const ok=a=>{assert.ok(a);count++};
+ const settings=s=>s.split('<section class="view solid" id="settings">')[1].split('</section>')[0];
+ const keys=s=>[...settings(s).matchAll(/data-set="([^"]+)"/g)].map(m=>m[1]).sort();
+-eq(keys(panel),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard"]).sort());eq(sources.length,31);
++eq(keys(panel),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort());eq(sources.length,31);
+ const levels=[...panel.matchAll(/<button[^>]*data-level="([0-6])"[^>]*>/g)].map(m=>({dataset:{level:m[1]},attrs:{},setAttribute(k,v){this.attrs[k]=v}}));
+ eq(levels.map(b=>+b.dataset.level).sort((a,b)=>a-b),[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,6]);
+ const inputs=keys(panel).map(k=>({dataset:{set:k}}));
