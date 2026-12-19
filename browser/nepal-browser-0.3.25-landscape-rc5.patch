@@ -1,0 +1,243 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+index 52bcb00..ac8f344 100644
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 31
+-        versionName '0.3.25-gecko-rc4'
++        versionCode 32
++        versionName '0.3.25-gecko-rc5'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index f30d785..d751105 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -263,6 +263,8 @@ public final class GeckoBrowserActivity extends Activity {
+     private TextView fitBtn, speedBtn, dlFullBtn, gestureTip, dlFab;
+     private int previousOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+     private Tab fullTab;
++    private boolean restoreFullscreenOrientationInPip;
++    private int fullscreenCutoutMode;
+     private boolean siteFullscreen;
+ 
+     // ================= lifecycle =================
+@@ -456,6 +458,7 @@ public final class GeckoBrowserActivity extends Activity {
+         super.onConfigurationChanged(c);
+         if (inPip) { refreshPipLayout(); return; }
+         updateBar();
++        if (fullscreen || immersivePage != null) updateImmersiveUi();
+     }
+ 
+     // ================= chrome (same layout as the WebView release) =================
+@@ -2198,8 +2201,10 @@ public final class GeckoBrowserActivity extends Activity {
+                 // The floating window was closed (not expanded): stop unless background play is on.
+                 if (!visibleNow && !on("bg_play", true) && t == mediaTab && mediaPlaying) mediaCmd("pause");
+             }
+-            if (!fullscreen && getRequestedOrientation() == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+-                try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); } catch (Throwable ignored) { }
++            if (restoreFullscreenOrientationInPip) {
++                restoreFullscreenOrientationInPip = false;
++                if (!fullscreen) restoreVideoOrientation();
++            }
+             updateDlFab();
+         }
+         updateImmersiveUi();
+@@ -2243,6 +2248,10 @@ public final class GeckoBrowserActivity extends Activity {
+         final boolean hide = (fullscreen || immersivePage != null) && !inPip;
+         final View decor = getWindow().getDecorView();
+         final View root = (View) main.getParent();
++        final int backing = fullscreen || inPip ? android.graphics.Color.BLACK : getColor(R.color.bar);
++        root.setBackgroundColor(backing);
++        content.setBackgroundColor(fullscreen || inPip ? android.graphics.Color.BLACK : android.graphics.Color.TRANSPARENT);
++        stage.setBackgroundColor(fullscreen || inPip ? android.graphics.Color.BLACK : android.graphics.Color.TRANSPARENT);
+         if (hide && !immersiveApplied) priorSystemUi = decor.getSystemUiVisibility();
+         if (Build.VERSION.SDK_INT >= 30 && decor.getWindowInsetsController() != null) {
+             WindowInsetsController controller = decor.getWindowInsetsController();
+@@ -2268,6 +2277,20 @@ public final class GeckoBrowserActivity extends Activity {
+         root.requestApplyInsets();
+     }
+ 
++    private void restoreVideoOrientation() {
++        try { setRequestedOrientation(previousOrientation); } catch (IllegalStateException ignored) { }
++    }
++
++    private void videoCutoutMode(boolean entering) {
++        if (Build.VERSION.SDK_INT < 28) return;
++        final WindowManager.LayoutParams attrs = getWindow().getAttributes();
++        if (entering) fullscreenCutoutMode = attrs.layoutInDisplayCutoutMode;
++        attrs.layoutInDisplayCutoutMode = entering
++                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
++                : fullscreenCutoutMode;
++        getWindow().setAttributes(attrs);
++    }
++
+     private void setFullscreen(boolean active) {
+         if (fullscreen == active) return;
+         fullscreen = active;
+@@ -2277,12 +2300,15 @@ public final class GeckoBrowserActivity extends Activity {
+             siteFullscreen = on("site_fullscreen", false);
+             previousOrientation = getRequestedOrientation();
+             if (!siteFullscreen && cur == mediaTab && mediaVideo) addFullscreenTools();
+-            // Site fullscreen owns the video size until the user explicitly chooses a browser resize control.
+-            if (!inPip && on("auto_rotate", true) && cur == mediaTab && mediaVideo && mediaW > mediaH && mediaH > 0)
+-                try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); } catch (Throwable ignored) { }
++            videoCutoutMode(true);
++            // Fullscreen can arrive before the media report, including for a player inside a frame.
++            // Rotate on the fullscreen event itself; the page-wide fullscreen command is separate.
++            if (!inPip && on("auto_rotate", true))
++                try { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); } catch (IllegalStateException ignored) { }
+         } else {
+             removeFullscreenTools();
+-            if (!inPip) try { setRequestedOrientation(previousOrientation); } catch (Throwable ignored) { }
++            if (inPip) restoreFullscreenOrientationInPip = true; else restoreVideoOrientation();
++            videoCutoutMode(false);
+             resetBrightness();
+             if ("custom".equals(videoFit)) { videoFit = prefs.getString("video_fit", "fit"); videoZoom = VideoSize.factor(videoFit); }
+             if (fullTab != null) resetSize(fullTab);
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java
+index 304e943..0b8c230 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java
+@@ -196,7 +196,14 @@ public final class NativePlayback extends Activity {
+                 if(downloaded==null || !"content".equals(downloaded.getScheme()))throw new IllegalStateException();
+             }catch(RuntimeException unavailable){failure();return;}
+         }else if (youtube ? !MediaPolicy.youtubeProgressive(url) : !MediaPolicy.directStream(url)) { finish(); return; }
++        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
+         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
++        if(Build.VERSION.SDK_INT>=28){
++            WindowManager.LayoutParams window=getWindow().getAttributes();
++            window.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
++            getWindow().setAttributes(window);
++        }
++        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+         root=new FrameLayout(this);
+         root.setBackgroundColor(Color.BLACK);
+         screen=new SurfaceView(this);
+@@ -219,6 +226,7 @@ public final class NativePlayback extends Activity {
+         cc.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);
+         root.addView(subtitles,cc);
+         setContentView(root);
++        immersivePlayer();
+         audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+         buildControls();
+@@ -255,6 +263,10 @@ public final class NativePlayback extends Activity {
+                     if(width>0 && height>0 && ratio>0) {
+                         aspect=width*ratio/height;
+                         if(rotation==90 || rotation==270) aspect=1/aspect;
++                        if(!hasVideo && !pip && Shields.prefs(NativePlayback.this).getBoolean("auto_rotate",true)){
++                            try {setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);}
++                            catch(IllegalStateException ignored){ }
++                        }
+                         hasVideo=true; refreshPip();
+                         size();
+                     }
+@@ -649,7 +661,22 @@ public final class NativePlayback extends Activity {
+ 
+     @Override public void onWindowFocusChanged(boolean hasFocus){
+         super.onWindowFocusChanged(hasFocus);
+-        if(!hasFocus)stopHold();
++        if(!hasFocus)stopHold(); else immersivePlayer();
++    }
++
++    private void immersivePlayer(){
++        if(pip || root==null || isFinishing() || isDestroyed())return;
++        if(Build.VERSION.SDK_INT>=30){
++            WindowInsetsController controller=getWindow().getDecorView().getWindowInsetsController();
++            if(controller!=null){
++                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
++                controller.hide(WindowInsets.Type.systemBars());
++                return;
++            }
++        }
++        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
++            |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
++            |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+     }
+ 
+     private void size(){
+@@ -698,7 +725,7 @@ public final class NativePlayback extends Activity {
+         pip=value;
+         if(pip && tracksDialog!=null) tracksDialog.dismiss();
+         applyCaptionStyle();
+-        if(pip) {stopHold();hide.run();} else reveal();
++        if(pip) {stopHold();hide.run();} else {immersivePlayer();reveal();}
+         if(root!=null)size();
+     }
+     @Override protected void onSaveInstanceState(Bundle b){
+diff --git a/browser-app/src/np/com/santoshkumaradhikari/browser/NativePlayback.java b/browser-app/src/np/com/santoshkumaradhikari/browser/NativePlayback.java
+index 41b3794..f0e2962 100644
+--- a/browser-app/src/np/com/santoshkumaradhikari/browser/NativePlayback.java
++++ b/browser-app/src/np/com/santoshkumaradhikari/browser/NativePlayback.java
+@@ -188,7 +188,14 @@ public final class NativePlayback extends Activity {
+                 if(downloaded==null || !"content".equals(downloaded.getScheme()))throw new IllegalStateException();
+             }catch(RuntimeException unavailable){failure();return;}
+         }else if (youtube ? !MediaPolicy.youtubeProgressive(url) : !MediaPolicy.directStream(url)) { finish(); return; }
++        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
+         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
++        if(Build.VERSION.SDK_INT>=28){
++            WindowManager.LayoutParams window=getWindow().getAttributes();
++            window.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
++            getWindow().setAttributes(window);
++        }
++        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+         root=new FrameLayout(this);
+         root.setBackgroundColor(Color.BLACK);
+         screen=new SurfaceView(this);
+@@ -211,6 +218,7 @@ public final class NativePlayback extends Activity {
+         cc.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);
+         root.addView(subtitles,cc);
+         setContentView(root);
++        immersivePlayer();
+         audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+         buildControls();
+@@ -247,6 +255,10 @@ public final class NativePlayback extends Activity {
+                     if(width>0 && height>0 && ratio>0) {
+                         aspect=width*ratio/height;
+                         if(rotation==90 || rotation==270) aspect=1/aspect;
++                        if(!hasVideo && !pip && Shields.prefs(NativePlayback.this).getBoolean("auto_rotate",true)){
++                            try {setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);}
++                            catch(IllegalStateException ignored){ }
++                        }
+                         hasVideo=true; refreshPip();
+                         size();
+                     }
+@@ -641,7 +653,22 @@ public final class NativePlayback extends Activity {
+ 
+     @Override public void onWindowFocusChanged(boolean hasFocus){
+         super.onWindowFocusChanged(hasFocus);
+-        if(!hasFocus)stopHold();
++        if(!hasFocus)stopHold(); else immersivePlayer();
++    }
++
++    private void immersivePlayer(){
++        if(pip || root==null || isFinishing() || isDestroyed())return;
++        if(Build.VERSION.SDK_INT>=30){
++            WindowInsetsController controller=getWindow().getDecorView().getWindowInsetsController();
++            if(controller!=null){
++                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
++                controller.hide(WindowInsets.Type.systemBars());
++                return;
++            }
++        }
++        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
++            |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
++            |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+     }
+ 
+     private void size(){
+@@ -690,7 +717,7 @@ public final class NativePlayback extends Activity {
+         pip=value;
+         if(pip && tracksDialog!=null) tracksDialog.dismiss();
+         applyCaptionStyle();
+-        if(pip) {stopHold();hide.run();} else reveal();
++        if(pip) {stopHold();hide.run();} else {immersivePlayer();reveal();}
+         if(root!=null)size();
+     }
+     @Override protected void onSaveInstanceState(Bundle b){
