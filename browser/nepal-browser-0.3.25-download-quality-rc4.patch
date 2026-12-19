@@ -1,0 +1,455 @@
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index aa9684d..f30d785 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -425,6 +425,8 @@ public final class GeckoBrowserActivity extends Activity {
+         ui.removeCallbacksAndMessages(null);       // timers (calendar refresh, battery tip, recovery) must not outlive the screen
+         if (updates != null) updates.discard();
+         if (downloadPrompt != null) downloadPrompt.dismiss();
++        dismissVideoSaveDialog();
++        if (videoCheckWorker != null) videoCheckWorker.interrupt();
+         closeQuietly(confirmingDownloadBody);
+         confirmingDownloadBody = null;
+         closeQuietly(storageBody);
+@@ -3366,16 +3368,37 @@ public final class GeckoBrowserActivity extends Activity {
+      * and HLS streams the page loaded (from the page tools extension). One is saved after you confirm; with several
+      * you choose. DRM and encrypted streams, live streams, and sites that forbid downloads are refused.
+      */
++    private long videoCheckGeneration;
++    private Thread videoCheckWorker;
++    private AlertDialog videoSaveDialog;
++    private boolean sameVideoPage(Tab t, String pageUrl, long generation) {
++        return !exiting && !isFinishing() && !isDestroyed() && cur == t && !t.priv
++                && pageUrl.equals(t.url) && generation == videoCheckGeneration;
++    }
++
++    private void dismissVideoSaveDialog() {
++        if (videoSaveDialog != null) videoSaveDialog.dismiss();
++        videoSaveDialog = null;
++    }
++
+     private void saveVideo(final Tab t) {
+         if (t == null) return;
+         final String pageUrl = t.url;
+         if (t.priv) { toast("Videos are not saved from private tabs"); return; }
++        if (videoCheckWorker != null) { toast("Still checking the video…"); return; }
++        dismissVideoSaveDialog();
++        final long generation = ++videoCheckGeneration;
+         if (noDownloadSite(t.host)) { toast("This site does not allow saving its videos. Use the site's own app if it offers downloads."); return; }
+         page(t, "src", v -> {
+-            if (t != cur || !pageUrl.equals(t.url)) return;
++            if (!sameVideoPage(t, pageUrl, generation)) return;
+             final String u = v instanceof String ? (String) v : "";
+             final List<Found> items = new ArrayList<>();
+-            if (MediaPolicy.videoUrl(u) && !noDownloadSite(Uri.parse(u).getHost())) items.add(new Found(u, null, -1, false));
++            if (MediaPolicy.videoUrl(u) && !noDownloadSite(Uri.parse(u).getHost())) {
++                Found known = t.found.get(u);
++                String path = Uri.parse(u).getPath();
++                boolean hls = path != null && path.toLowerCase(Locale.ROOT).endsWith(".m3u8");
++                items.add(known != null ? known : new Found(u, null, -1, hls));
++            }
+             List<Found> loaded = new ArrayList<>(t.found.values());
+             // A player loads the main playlist first, then one of the versions it lists, usually from the same folder
+             // or one below: those versions are the same video, so only the first playlist of a folder is offered.
+@@ -3399,11 +3422,11 @@ public final class GeckoBrowserActivity extends Activity {
+                 toast("Nothing to save yet. Start the video, then tap ⬇ again. Protected (DRM) videos cannot be saved.");
+                 return;
+             }
+-            if (items.size() == 1) { confirmVideo(t, pageUrl, items.get(0)); return; }
++            if (items.size() == 1) { confirmVideo(t, pageUrl, generation, items.get(0)); return; }
+             String[] names = new String[items.size()];
+             for (int i = 0; i < names.length; i++) names[i] = videoLabel(items.get(i));
+-            new AlertDialog.Builder(this).setTitle("Choose the video to save")
+-                    .setItems(names, (d, w) -> confirmVideo(t, pageUrl, items.get(w)))
++            videoSaveDialog = new AlertDialog.Builder(this).setTitle("Choose the video to save")
++                    .setItems(names, (d, w) -> confirmVideo(t, pageUrl, generation, items.get(w)))
+                     .setNegativeButton("Cancel", null).show();
+         });
+     }
+@@ -3416,20 +3439,99 @@ public final class GeckoBrowserActivity extends Activity {
+         return (f.hls ? "▶ Stream" + (file == null ? "" : " · " + file) : name) + "\n" + kind + (host == null ? "" : " · " + host);
+     }
+ 
+-    private void confirmVideo(Tab t, String pageUrl, Found f) {
+-        String title = t.title == null || t.title.equals(t.url) ? "video" : t.title;
+-        String name = f.hls ? title : android.webkit.URLUtil.guessFileName(f.url, null, f.mime);
+-        new AlertDialog.Builder(this)
+-                .setTitle("Download video? · भिडियो डाउनलोड")
+-                .setMessage(name + (f.hls ? "\n\nA streamed video: its pieces are saved and joined into one file." : "")
+-                        + "\n\nSaved in Downloads. Please save only videos you have the right to keep (for example your own, "
+-                        + "free or Creative Commons videos). · आफूलाई अधिकार भएका भिडियो मात्र राख्नुहोस्।")
++    private void confirmVideo(Tab t, String pageUrl, long generation, Found f) {
++        if (!sameVideoPage(t, pageUrl, generation)) return;
++        if (f.hls) {
++            inspectVideo(t, pageUrl, generation, () -> HlsStream.inspect(f.url, pageUrl, agent()),
++                    choices -> showVideoQualities(t, pageUrl, generation, choices));
++            return;
++        }
++        String name = android.webkit.URLUtil.guessFileName(f.url, null, f.mime);
++        String size = f.size > 0 ? Downloads.bytes(f.size) : "Size unknown";
++        confirmSelectedVideo(t, pageUrl, generation, name, "Original quality · " + size,
++                () -> downloadUrl(f.url, pageUrl, name));
++    }
++
++    private <V> void inspectVideo(Tab t, String pageUrl, long generation,
++                                 Callable<V> read, java.util.function.Consumer<V> next) {
++        if (!sameVideoPage(t, pageUrl, generation) || videoCheckWorker != null) return;
++        toast("Checking video quality and download availability…");
++        videoCheckWorker = new Thread(() -> {
++            V result = null;
++            String refusal = null;
++            try { result = read.call(); }
++            catch (HlsStream.Refused e) { refusal = e.getMessage(); }
++            catch (Exception e) { refusal = "Couldn’t check this stream. Check your connection and try again."; }
++            final V checked = result; final String error = refusal;
++            ui.post(() -> {
++                videoCheckWorker = null;
++                if (!sameVideoPage(t, pageUrl, generation)) return;
++                if (error == null) next.accept(checked);
++                else videoSaveDialog = new AlertDialog.Builder(this).setTitle("Video can’t be saved")
++                        .setMessage(error + "\n\nIf the service offers an official download, use that option.")
++                        .setPositiveButton("OK", null).show();
++            });
++        }, "gecko-video-check");
++        videoCheckWorker.start();
++    }
++
++    private String streamSize(HlsStream.Variant v, double seconds) {
++        long estimate = v.estimate(seconds);
++        return estimate > 0 ? "About " + Downloads.bytes(estimate) : "Size unknown";
++    }
++
++    private void showVideoQualities(Tab t, String pageUrl, long generation, HlsStream.Choices choices) {
++        if (!sameVideoPage(t, pageUrl, generation)) return;
++        HlsStream.Variant first = null;
++        for (HlsStream.Variant v : choices.variants) if (!v.separateAudio) { first = v; break; }
++        final HlsStream.Variant checked = first;
++        if (choices.variants.size() == 1) {
++            confirmStream(t, pageUrl, generation, checked, choices.firstPlan);
++            return;
++        }
++        String[] labels = new String[choices.variants.size()];
++        for (int i = 0; i < labels.length; i++) {
++            HlsStream.Variant v = choices.variants.get(i);
++            String rate = v.rate() > 0 ? String.format(Locale.ROOT, " · %.2f Mb/s%s", v.rate() / 1_000_000.0,
++                    v.average > 0 ? "" : " peak") : "";
++            labels[i] = v.quality() + rate + "\n" + (v.separateAudio
++                    ? "Unavailable: separate audio" : streamSize(v, choices.firstPlan.seconds));
++        }
++        android.widget.ArrayAdapter<String> list = new android.widget.ArrayAdapter<String>(this,
++                android.R.layout.simple_list_item_1, labels) {
++            @Override public boolean areAllItemsEnabled() { return false; }
++            @Override public boolean isEnabled(int position) { return !choices.variants.get(position).separateAudio; }
++        };
++        videoSaveDialog = new AlertDialog.Builder(this).setTitle("Choose download quality")
++                .setAdapter(list, (d, i) -> {
++                    if (!sameVideoPage(t, pageUrl, generation)) return;
++                    HlsStream.Variant selected = choices.variants.get(i);
++                    if (selected.separateAudio) return;
++                    if (selected == checked) confirmStream(t, pageUrl, generation, selected, choices.firstPlan);
++                    else inspectVideo(t, pageUrl, generation, () -> HlsStream.selected(selected, pageUrl, agent()),
++                            plan -> confirmStream(t, pageUrl, generation, selected, plan));
++                }).setNegativeButton("Cancel", null).show();
++    }
++
++    private void confirmStream(Tab t, String pageUrl, long generation, HlsStream.Variant selected, HlsStream.Plan plan) {
++        if (selected == null || plan == null) return;
++        String title = t.title == null || t.title.isEmpty() || t.title.equals(t.url) ? "video" : t.title;
++        String name = safeName(title.replaceAll("\\s+", " "));
++        if (name.length() > 80) name = name.substring(0, 80).trim();
++        if (selected.height > 0) name += " " + selected.height + "p";
++        final String file = name + "." + plan.ext;
++        confirmSelectedVideo(t, pageUrl, generation, file, selected.quality() + " · " + streamSize(selected, plan.seconds),
++                () -> writeDownload(HlsStream.open(plan, pageUrl, agent()), file, plan.mime, -1));
++    }
++
++    private void confirmSelectedVideo(Tab t, String pageUrl, long generation, String name, String detail, Runnable start) {
++        if (!sameVideoPage(t, pageUrl, generation)) return;
++        videoSaveDialog = new AlertDialog.Builder(this).setTitle("Download video? · भिडियो डाउनलोड")
++                .setMessage(name + "\n" + detail + "\n\nSaved in Downloads. Save only videos you have permission to keep.")
+                 .setPositiveButton("Download", (d, w) -> {
+-                    if (cur != t || !pageUrl.equals(t.url)) { toast("The page changed; tap ⬇ again"); return; }
+-                    if (f.hls) downloadHls(f.url, pageUrl, name); else downloadUrl(f.url, pageUrl, name);
+-                })
+-                .setNegativeButton("Cancel", null)
+-                .show();
++                    if (!sameVideoPage(t, pageUrl, generation)) { toast("The page changed; tap the download button again"); return; }
++                    start.run();
++                }).setNegativeButton("Cancel", null).show();
+     }
+ 
+     /** The engine's own browser name, so file servers treat the download like the page's own request. */
+@@ -3457,28 +3559,6 @@ public final class GeckoBrowserActivity extends Activity {
+         }, "gecko-video").start();
+     }
+ 
+-    /** An HLS stream: picks the best version that has its own sound, then saves all pieces as one file. */
+-    private void downloadHls(String src, String referer, String title) {
+-        toast("Reading the video stream…");
+-        new Thread(() -> {
+-            try {
+-                String agent = agent();
+-                HlsStream.Plan p = HlsStream.plan(src, referer, agent);
+-                String base = safeName(title.replaceAll("\\s+", " "));
+-                if (base.length() > 80) base = base.substring(0, 80).trim();
+-                if (p.height > 0) base += " " + p.height + "p";
+-                final String name = base + "." + p.ext;
+-                final InputStream in = HlsStream.open(p, referer, agent);
+-                final HlsStream.Plan plan = p;
+-                ui.post(() -> {
+-                    if (plan.separateAudio) toast("This stream keeps its sound apart; the saved video may be silent");
+-                    writeDownload(in, name, plan.mime, -1);
+-                });
+-            } catch (HlsStream.Refused e) { ui.post(() -> toast(e.getMessage()));
+-            } catch (Throwable e) { ui.post(() -> toast("Download failed: " + (e.getMessage() == null ? "no connection" : e.getMessage()))); }
+-        }, "gecko-hls").start();
+-    }
+-
+     private String speedName() {
+         String s = speed == (int) speed ? String.valueOf((int) speed) : String.valueOf(speed);
+         return s + "×";
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HlsStream.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HlsStream.java
+index 426f687..084d4e5 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HlsStream.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HlsStream.java
+@@ -22,13 +22,40 @@ import java.util.regex.Pattern;
+ final class HlsStream {
+     /** Why a stream cannot be saved, in words for the person. */
+     static final class Refused extends IOException { Refused(String m) { super(m); } }
++    private static final String PROTECTED = "This stream is protected. You can watch it here, but Nepal Browser can’t save a copy.";
++
++    static final class Variant {
++        final String url;
++        final int width, height;
++        final long average, peak;
++        final boolean separateAudio;
++        Variant(String url, int width, int height, long average, long peak, boolean separateAudio) {
++            this.url = url; this.width = width; this.height = height; this.average = average;
++            this.peak = peak; this.separateAudio = separateAudio;
++        }
++        long rate() { return average > 0 ? average : peak; }
++        long estimate(double seconds) {
++            // A peak advertised rate is not a reliable average or an exact file size.
++            if (average <= 0 || !Double.isFinite(seconds) || seconds <= 0) return -1;
++            double bytes = seconds * (average / 8.0);
++            return bytes >= Long.MAX_VALUE || bytes < 1 ? -1 : Math.round(bytes);
++        }
++        String quality() {
++            if (width > 0 && height > 0) return height + "p (" + width + " × " + height + ")";
++            return height > 0 ? height + "p" : "Original quality";
++        }
++    }
++    static final class Choices {
++        final List<Variant> variants;
++        final Plan firstPlan;
++        Choices(List<Variant> variants, Plan firstPlan) { this.variants = variants; this.firstPlan = firstPlan; }
++    }
+ 
+     static final class Plan {
+         final List<String> parts = new ArrayList<>();
+         String ext = "ts", mime = "video/mp2t";
+         double seconds;
+         int height;
+-        boolean separateAudio;           // the picture's sound is in another playlist: the file may be silent
+     }
+ 
+     private static final int MAX_PLAYLIST = 4 << 20, MAX_PARTS = 40000;
+@@ -45,54 +72,87 @@ final class HlsStream {
+         } catch (RuntimeException e) { return false; }
+     }
+ 
+-    static Plan plan(String url, String referer, String agent) throws IOException {
++    static Choices inspect(String url, String referer, String agent) throws IOException {
+         String text = fetchText(url, referer, agent);
+-        if (text.contains("#EXT-X-STREAM-INF")) {
+-            String best = null; long bestRate = -1; int bestHeight = 0; boolean bestSplit = true;
+-            List<String> audioGroups = new ArrayList<>();
+-            String[] lines = text.split("\r?\n");
+-            for (String l : lines)
+-                if (l.startsWith("#EXT-X-MEDIA:") && "AUDIO".equals(attr(l, "TYPE")) && attr(l, "URI") != null)
+-                    audioGroups.add(attr(l, "GROUP-ID"));
+-            for (int i = 0; i < lines.length; i++) {
+-                if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) continue;
+-                String inf = lines[i];
+-                String next = null;
+-                for (int k = i + 1; k < lines.length; k++) {
+-                    String c = lines[k].trim();
+-                    if (c.isEmpty() || c.startsWith("#")) continue;
+-                    next = c; break;
+-                }
+-                if (next == null) continue;
+-                long rate = num(attr(inf, "BANDWIDTH"));
+-                String res = attr(inf, "RESOLUTION");
+-                int h = res != null && res.contains("x") ? (int) num(res.substring(res.indexOf('x') + 1)) : 0;
+-                boolean split = attr(inf, "AUDIO") != null && audioGroups.contains(attr(inf, "AUDIO"));
+-                // Prefer a picture that carries its own sound, then the sharpest one.
+-                boolean better = best == null || (bestSplit && !split) || (bestSplit == split && rate > bestRate);
+-                if (better) { best = resolve(url, next); bestRate = rate; bestHeight = h; bestSplit = split; }
++        List<Variant> versions = variants(url, text);
++        if (versions.isEmpty()) {
++            Variant original = new Variant(url, 0, 0, 0, 0, false);
++            return new Choices(java.util.Collections.singletonList(original), mediaPlan(url, text));
++        }
++        // Validate one ordinary version before showing choices. Never try other variants as a
++        // fallback after a refusal. The selected variant is separately validated before saving.
++        Variant first = null;
++        for (Variant v : versions) if (!v.separateAudio) { first = v; break; }
++        if (first == null) throw new Refused("This stream keeps video and audio separate. It can be watched, but the downloader can’t save them together.");
++        return new Choices(versions, selected(first, referer, agent));
++    }
++
++    static Plan selected(Variant variant, String referer, String agent) throws IOException {
++        if (variant.separateAudio) throw new Refused("Separate audio isn’t supported for downloads.");
++        Plan result = mediaPlan(variant.url, fetchText(variant.url, referer, agent));
++        result.height = variant.height;
++        return result;
++    }
++
++    private static void refuseProtection(String text) throws Refused {
++        for (String line : text.split("\r?\n")) {
++            String l = line.trim();
++            if (l.equals("#EXT-X-SESSION-KEY") || l.startsWith("#EXT-X-SESSION-KEY:")) throw new Refused(PROTECTED);
++            if (l.equals("#EXT-X-KEY") || (l.startsWith("#EXT-X-KEY:") && !"NONE".equals(attr(l, "METHOD")))) throw new Refused(PROTECTED);
++        }
++    }
++
++    static List<Variant> variants(String url, String text) throws IOException {
++        refuseProtection(text);
++        List<Variant> versions = new ArrayList<>();
++        if (!text.contains("#EXT-X-STREAM-INF")) return versions;
++        java.util.Set<String> audioGroups = new java.util.HashSet<>();
++        java.util.Set<String> seen = new java.util.HashSet<>();
++        String[] lines = text.split("\r?\n");
++        for (String raw : lines) {
++            String l = raw.trim();
++            if (l.startsWith("#EXT-X-MEDIA:") && "AUDIO".equals(attr(l, "TYPE")) && attr(l, "URI") != null) {
++                String group = attr(l, "GROUP-ID");
++                if (group != null) audioGroups.add(group);
++            }
++        }
++        for (int i = 0; i < lines.length; i++) {
++            String inf = lines[i].trim();
++            if (!inf.startsWith("#EXT-X-STREAM-INF:")) continue;
++            String next = null;
++            for (int k = i + 1; k < lines.length; k++) {
++                String l = lines[k].trim();
++                if (l.startsWith("#EXT")) break;
++                if (l.isEmpty() || l.startsWith("#")) continue;
++                next = resolve(url, l); break;
++            }
++            if (next == null || !web(next) || !seen.add(next)) continue;
++            if (versions.size() >= 128) throw new Refused("Too many download qualities to list safely.");
++            String res = attr(inf, "RESOLUTION");
++            int w = 0, h = 0;
++            if (res != null && res.matches("[0-9]{1,5}x[0-9]{1,5}")) {
++                int x = res.indexOf('x');
++                w = Integer.parseInt(res.substring(0, x)); h = Integer.parseInt(res.substring(x + 1));
+             }
+-            if (best == null) throw new Refused("This video stream lists no playable versions");
+-            Plan media = mediaPlan(best, fetchText(best, referer, agent));
+-            media.height = bestHeight;
+-            media.separateAudio = bestSplit;
+-            return media;
++            String audio = attr(inf, "AUDIO");
++            versions.add(new Variant(next, w, h, num(attr(inf, "AVERAGE-BANDWIDTH")),
++                    num(attr(inf, "BANDWIDTH")), audio != null && audioGroups.contains(audio)));
+         }
+-        return mediaPlan(url, text);
++        if (versions.isEmpty()) throw new Refused("This video stream lists no downloadable versions.");
++        versions.sort(java.util.Comparator.comparingInt((Variant v) -> v.height)
++                .thenComparingLong(Variant::rate).reversed());
++        return versions;
+     }
+ 
+-    private static Plan mediaPlan(String base, String text) throws IOException {
++    static Plan mediaPlan(String base, String text) throws IOException {
++        refuseProtection(text);
+         Plan p = new Plan();
+         boolean ended = false, fmp4 = false;
+         for (String raw : text.split("\r?\n")) {
+             String l = raw.trim();
+             if (l.isEmpty()) continue;
+             if (l.startsWith("#EXT-X-STREAM-INF")) throw new Refused("This video stream could not be read");
+-            if (l.startsWith("#EXT-X-KEY:") || l.startsWith("#EXT-X-SESSION-KEY:")) {
+-                String m = attr(l, "METHOD");
+-                if (m != null && !"NONE".equalsIgnoreCase(m))
+-                    throw new Refused("This video is encrypted (protected by the site), so it cannot be saved");
+-            } else if (l.startsWith("#EXT-X-BYTERANGE")) {
++            if (l.startsWith("#EXT-X-BYTERANGE")) {
+                 throw new Refused("This video stream uses a layout the downloader does not support yet");
+             } else if (l.startsWith("#EXT-X-MAP:")) {
+                 String u = attr(l, "URI");
+@@ -101,7 +161,7 @@ final class HlsStream {
+             } else if (l.startsWith("#EXTINF:")) {
+                 String d = l.substring(8);
+                 int c = d.indexOf(',');
+-                try { p.seconds += Double.parseDouble(c >= 0 ? d.substring(0, c) : d); } catch (NumberFormatException ignored) { }
++                try { double n = Double.parseDouble(c >= 0 ? d.substring(0, c) : d); if (Double.isFinite(n) && n > 0) p.seconds += n; } catch (NumberFormatException ignored) { }
+             } else if (l.startsWith("#EXT-X-ENDLIST")) {
+                 ended = true;
+             } else if (!l.startsWith("#")) {
+diff --git a/browser-app/tests/GeckoDownloadQualityChecks.java b/browser-app/tests/GeckoDownloadQualityChecks.java
+new file mode 100644
+index 0000000..6516100
+--- /dev/null
++++ b/browser-app/tests/GeckoDownloadQualityChecks.java
+@@ -0,0 +1,45 @@
++package np.com.santoshkumaradhikari.browser.gecko;
++
++import java.util.List;
++
++public final class GeckoDownloadQualityChecks {
++    static final String URL = "https://example.invalid/master.m3u8";
++    static int count;
++    static void check(boolean ok) { if (!ok) throw new AssertionError("Check " + (count + 1)); count++; }
++    static void refused(String text, boolean master, String reason) throws Exception {
++        try {
++            if (master) HlsStream.variants(URL, text);
++            else HlsStream.mediaPlan(URL, text);
++            throw new AssertionError("Expected refusal: " + reason);
++        } catch (HlsStream.Refused e) { check(e.getMessage().contains(reason)); }
++    }
++    public static void main(String[] args) throws Exception {
++        String vod = "#EXTM3U\n#EXTINF:3,\nseg.ts\n#EXT-X-ENDLIST\n";
++        String master = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"external\",URI=\"audio.m3u8\"\n"
++                + "#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360\nlow.m3u8\n"
++                + "#EXT-X-STREAM-INF:BANDWIDTH=4500000,AVERAGE-BANDWIDTH=2400000,RESOLUTION=1920x1080,FRAME-RATE=60\nhigh.m3u8\n"
++                + "#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=2000000,RESOLUTION=1920x1080\nhigh-small.m3u8\n"
++                + "#EXT-X-STREAM-INF:BANDWIDTH=7000000,RESOLUTION=3840x2160,AUDIO=\"external\"\nuhd.m3u8\n"
++                + "#EXT-X-STREAM-INF:BANDWIDTH=4500000\nhigh.m3u8\n";
++        List<HlsStream.Variant> v = HlsStream.variants(URL, master);
++        check(v.size() == 4);
++        check(v.get(0).height == 2160 && v.get(0).separateAudio);
++        check(v.get(1).quality().equals("1080p (1920 × 1080)"));
++        check(!v.get(1).separateAudio && v.get(1).url.equals("https://example.invalid/high.m3u8"));
++        check(v.get(1).estimate(120) == 36_000_000);
++        check(v.get(2).estimate(120) == 30_000_000);
++        check(v.get(3).rate() == 1_000_000 && v.get(3).estimate(120) == -1);
++        check(v.get(1).estimate(Double.NaN) == -1 && v.get(1).estimate(0) == -1);
++        check(HlsStream.variants(URL, vod).isEmpty());
++        check(HlsStream.mediaPlan(URL, vod).seconds == 3 && HlsStream.mediaPlan(URL, vod).parts.size() == 1);
++        check(HlsStream.mediaPlan(URL, vod.replace("#EXTINF:3", "#EXT-X-KEY:METHOD=NONE\n#EXTINF:3")).seconds == 3);
++        refused(master + "#EXT-X-SESSION-KEY:METHOD=AES-128,URI=\"secret.key\"\n", true, "protected");
++        refused(vod.replace("#EXTINF:3", "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"secret.key\"\n#EXTINF:3"), false, "protected");
++        refused(vod + "#EXT-X-KEY:URI=\"secret.key\"\n", false, "protected");
++        refused(vod + "#EXT-X-KEY\n", false, "protected");
++        refused(vod.replace("#EXT-X-ENDLIST", ""), false, "live stream");
++        refused(vod.replace("seg.ts", "#EXT-X-BYTERANGE:12@0\nseg.ts"), false, "layout");
++        refused(master, false, "could not be read");
++        System.out.println(count + " fixture checks passed.");
++    }
++}
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 30
+-        versionName '0.3.25-gecko-rc3'
++        versionCode 31
++        versionName '0.3.25-gecko-rc4'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
