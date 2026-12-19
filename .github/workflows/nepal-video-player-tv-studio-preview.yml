@@ -20,7 +20,7 @@ jobs:
       - name: Verify and extract reviewed candidate
         run: |
           set -euo pipefail
-          echo '2100467a8a9e87015542bb76d2f1900167da67b4c90fe5b1967b855d8f04d004  video-player/Nepal-Video-Player-0.5.0-TV-Studio-Source.zip' | sha256sum -c -
+          echo '3c188e31bedcadd39dd655c1c00795d9ea017ce6ea89fd7c740cb9ecf48683e9  video-player/Nepal-Video-Player-0.5.0-TV-Studio-Source.zip' | sha256sum -c -
           unzip -q video-player/Nepal-Video-Player-0.5.0-TV-Studio-Source.zip -d candidate-src
       - uses: actions/setup-java@v4
         with:
@@ -39,7 +39,11 @@ jobs:
       - name: Run playback and library model tests
         run: bash candidate-src/nepal-video-player-app/tests/run.sh
       - name: Compile non-debuggable isolated preview
-        run: gradle -p candidate-src/nepal-video-player-app --no-daemon :app:assemblePublicPreview :app:lintPublicPreview
+        run: |
+          gradle -p candidate-src/nepal-video-player-app --no-daemon :app:assemblePublicPreview :app:lintPublicPreview || {
+            find candidate-src -name 'lint-results-publicPreview.txt' -exec cat {} \;
+            exit 1
+          }
       - name: Sign and verify the isolated tv-studio preview
         run: |
           set -euo pipefail
