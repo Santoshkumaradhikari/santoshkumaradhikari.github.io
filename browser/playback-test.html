@@ -31,7 +31,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-off
 <body>
 <header><img src="icon-192.png" width="34" height="34" alt=""><a href="/browser/">Nepal Browser</a></header>
 <main>
-<section class="hero"><h1>Playback compatibility lab</h1><p>Test the browser and your device using the same original six-second video in two formats. No account, advertising, tracking, external player or DRM is involved.</p></section>
+<section class="hero"><h1>Playback compatibility lab</h1><p>Test the browser and your device using the same original six-second video in two formats. Play one clip at a time and let it finish before starting the next. No account, advertising, tracking, external player or DRM is involved.</p></section>
 <div class="grid">
 <section class="card" data-test="mp4"><h2>H.264 + AAC</h2><p>MP4 · 640 × 360 · 24 fps</p><video controls playsinline preload="none" src="playback-test.mp4" aria-label="MP4 test video"></video><div class="actions"><button data-action="play">Play MP4 test</button><button class="secondary" data-action="reset">Reset</button></div><p class="status" role="status">Not tested yet</p><div class="stats"><div><small>Position</small><span class="time">—</span></div><div><small>Decoded size</small><span class="size">—</span></div><div><small>Frames</small><span class="frames">—</span></div><div><small>Dropped frames</small><span class="dropped">—</span></div></div></section>
 <section class="card" data-test="webm"><h2>VP9 + Opus</h2><p>WebM · 640 × 360 · 24 fps</p><video controls playsinline preload="none" src="playback-test.webm" aria-label="WebM test video"></video><div class="actions"><button data-action="play">Play WebM test</button><button class="secondary" data-action="reset">Reset</button></div><p class="status" role="status">Not tested yet</p><div class="stats"><div><small>Position</small><span class="time">—</span></div><div><small>Decoded size</small><span class="size">—</span></div><div><small>Frames</small><span class="frames">—</span></div><div><small>Dropped frames</small><span class="dropped">—</span></div></div></section>
@@ -58,7 +58,7 @@ for(const card of videos){
     tested=true;advanced=false;
     for(const other of videos)if(other!==card)other.querySelector('video').pause();
     state('Starting…');try{if(video.ended)video.currentTime=0;await video.play();}
-    catch(e){state('Could not start: '+(e.name==='NotAllowedError'?'playback permission':e.name==='NotSupportedError'?'unsupported source':e.name),'bad');stats();}
+    catch(e){if(!tested)return;if(e.name==='AbortError'){state('Playback interrupted — try this clip on its own');stats();return;}state('Could not start: '+(e.name==='NotAllowedError'?'playback permission':e.name==='NotSupportedError'?'unsupported source':e.name),'bad');stats();}
   };
   card.querySelector('[data-action=play]').addEventListener('click',run);
   card.querySelector('[data-action=reset]').addEventListener('click',()=>{

@@ -26,7 +26,7 @@ index e2287ae..44fb8b6 100644
          android:hardwareAccelerated="true">
          <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
 diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
-index e12ac00..665073b 100644
+index e12ac00..6e8308f 100644
 --- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
 +++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
 @@ -245,7 +245,7 @@ public final class GeckoBrowserActivity extends Activity {
@@ -63,18 +63,17 @@ index e12ac00..665073b 100644
              @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission p) {
                  if (p.permission == PERMISSION_AUTOPLAY_AUDIBLE)
                      return GeckoResult.fromValue(on("no_autoplay", true) ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW);
-@@ -2144,7 +2146,9 @@ public final class GeckoBrowserActivity extends Activity {
+@@ -2144,7 +2146,8 @@ public final class GeckoBrowserActivity extends Activity {
                  controller.hide(WindowInsets.Type.systemBars());
              } else if (immersiveApplied) {
                  controller.show(WindowInsets.Type.systemBars());
 -                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
-+                controller.setSystemBarsBehavior(Build.VERSION.SDK_INT >= 31
-+                        ? WindowInsetsController.BEHAVIOR_DEFAULT
-+                        : WindowInsetsController.BEHAVIOR_SHOW_BARS_BY_SWIPE);
++                androidx.core.view.WindowCompat.getInsetsController(getWindow(), decor)
++                        .setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
              }
          } else if (hide) {
              decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-@@ -2642,14 +2646,16 @@ public final class GeckoBrowserActivity extends Activity {
+@@ -2642,14 +2645,16 @@ public final class GeckoBrowserActivity extends Activity {
      // ================= page tools extension (Gecko's way into pages) =================
  
      private void installExtension() {
@@ -95,7 +94,7 @@ index e12ac00..665073b 100644
          ext = e;
          e.setMessageDelegate(backgroundDelegate, "browser");
          for (Tab t : tabs) attachExtension(t);
-@@ -3098,7 +3104,7 @@ public final class GeckoBrowserActivity extends Activity {
+@@ -3098,7 +3103,7 @@ public final class GeckoBrowserActivity extends Activity {
          askedNotif = true;
          if (prefs.getBoolean("asked_notif", false)) return;
          try {
@@ -104,7 +103,7 @@ index e12ac00..665073b 100644
                  prefs.edit().putBoolean("asked_notif", true).apply();
                  requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 31);
              }
-@@ -3196,8 +3202,8 @@ public final class GeckoBrowserActivity extends Activity {
+@@ -3196,8 +3201,8 @@ public final class GeckoBrowserActivity extends Activity {
              }
          };
          android.content.IntentFilter f = new android.content.IntentFilter(PIP_ACTION);
