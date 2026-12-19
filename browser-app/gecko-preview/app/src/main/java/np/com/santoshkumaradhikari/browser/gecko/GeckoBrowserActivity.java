@@ -181,6 +181,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private static GeckoRuntime sharedRuntime;
+    private static PrivacyEngineOptions enginePrivacy;
     private GeckoRuntime runtime;
     final List<Tab> tabs = new ArrayList<>();
     private final List<PendingWindow> pendingWindows = new ArrayList<>();
@@ -292,6 +293,7 @@ public final class GeckoBrowserActivity extends Activity {
                 .consoleOutput(false)
                 .build());
         runtime = sharedRuntime;
+        if (enginePrivacy == null) enginePrivacy = new PrivacyEngineOptions(runtime.getSettings());
         userAddons = new UserAddons(this, runtime.getWebExtensionController());
         applyRuntime();
         buildChrome();
@@ -647,7 +649,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void secureWindow() {
-        boolean secure = cur != null && cur.priv;
+        boolean secure = on("secure_regular", false) || cur != null && cur.priv;
         if ("tabs".equals(panelMode)) for (Tab t : tabs) if (t.priv) secure = true;
         if (secure) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -1144,12 +1146,13 @@ public final class GeckoBrowserActivity extends Activity {
     /** The release's "HTTPS unavailable" choice: stay safe, or open the plain HTTP address once. */
     private void httpsUnavailable(Tab t, String back, String secure) {
         if (!tabs.contains(t) || t != cur || t.home || isFinishing() || isDestroyed()) return;
+        if (on("https_only", false)) { toast("HTTPS-only is on. Insecure pages are not allowed."); return; }
         new AlertDialog.Builder(this)
                 .setTitle("HTTPS unavailable")
                 .setMessage("An unencrypted connection to " + Uri.parse(back).getHost() + " could expose your data.")
                 .setNegativeButton("Stay safe", null)
                 .setPositiveButton("Open HTTP", (d, w) -> {
-                    if (cur == t && tabs.contains(t) && !t.home) {
+                    if (cur == t && tabs.contains(t) && !t.home && !on("https_only", false)) {
                         t.httpAllowed = host(back);
                         t.url = back;
                         t.session.loadUri(back);
@@ -1219,10 +1222,15 @@ public final class GeckoBrowserActivity extends Activity {
         return "tracker";
     }
 
+    private boolean blockedAndroidPermission(String p) {
+        return PrivacyEngineOptions.blocksAndroidPermission(p, on("block_camera", false), on("block_mic", false), on("block_location", false));
+    }
+
     private GeckoSession.PermissionDelegate permissions() {
         return new GeckoSession.PermissionDelegate() {
             @Override public void onAndroidPermissionsRequest(GeckoSession session, String[] perms, Callback callback) {
                 if (perms == null || perms.length == 0) { callback.grant(); return; }
+                for (String p : perms) if (blockedAndroidPermission(p)) { callback.reject(); return; }
                 boolean granted = true;
                 for (String p : perms) if (checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED) granted = false;
                 if (granted) callback.grant();
@@ -1235,6 +1243,7 @@ public final class GeckoBrowserActivity extends Activity {
 
             @androidx.annotation.OptIn(markerClass = org.mozilla.geckoview.ExperimentalGeckoViewApi.class)
             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission p) {
+                if (p.permission == PERMISSION_GEOLOCATION && on("block_location", false)) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
                 if (p.permission == PERMISSION_AUTOPLAY_AUDIBLE)
                     return GeckoResult.fromValue(on("no_autoplay", true) ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW);
                 if (p.permission == PERMISSION_AUTOPLAY_INAUDIBLE)
@@ -1255,7 +1264,9 @@ public final class GeckoBrowserActivity extends Activity {
                         .setTitle("Allow " + label + "?")
                         .setMessage(Uri.parse(p.uri).getHost() + " wants to use " + label.toLowerCase(Locale.ROOT) + ".")
                         .setNegativeButton("Block", (d, w) -> result.complete(ContentPermission.VALUE_DENY))
-                        .setPositiveButton("Allow", (d, w) -> result.complete(ContentPermission.VALUE_ALLOW))
+                        .setPositiveButton("Allow", (d, w) -> result.complete(
+                                (cur == null || cur.session != session || (p.permission == PERMISSION_GEOLOCATION && on("block_location", false)))
+                                        ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW))
                         .setOnCancelListener(d -> result.complete(ContentPermission.VALUE_DENY))
                         .create();
                 prompt.setOnShowListener(d -> p.notifyShown());
@@ -1266,14 +1277,17 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onMediaPermissionRequest(GeckoSession session, String uri, MediaSource[] video, MediaSource[] audio, MediaCallback callback) {
                 String host = Uri.parse(uri).getHost();
                 boolean v = video != null && video.length > 0, a = audio != null && audio.length > 0;
-                if (!v && !a) { callback.reject(); return; }
+                if (!v && !a || PrivacyEngineOptions.blocksMedia(v, a, on("block_camera", false), on("block_mic", false))) { callback.reject(); return; }
                 if (cur == null || cur.session != session || isFinishing() || isDestroyed()) { callback.reject(); return; }
                 String what = (v ? "camera" : "") + (v && a ? " and " : "") + (a ? "microphone" : "");
                 new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle("Allow camera or microphone?")
                         .setMessage(host + " wants to use your " + what + ".")
                         .setNegativeButton("Block", (d, w) -> callback.reject())
                         .setOnCancelListener(d -> callback.reject())
-                        .setPositiveButton("Allow", (d, w) -> callback.grant(v ? video[0] : null, a ? audio[0] : null)).show();
+                        .setPositiveButton("Allow", (d, w) -> {
+                            if (cur == null || cur.session != session || PrivacyEngineOptions.blocksMedia(v, a, on("block_camera", false), on("block_mic", false))) callback.reject();
+                            else callback.grant(v ? video[0] : null, a ? audio[0] : null);
+                        }).show();
             }
         };
     }
@@ -1533,6 +1547,7 @@ public final class GeckoBrowserActivity extends Activity {
         }
         if (requestCode != REQ_PERMS || androidPermissionCallback == null) return;
         boolean granted = grantResults.length > 0;
+        if (permissions != null) for (String p : permissions) if (blockedAndroidPermission(p)) granted = false;
         for (int v : grantResults) if (v != android.content.pm.PackageManager.PERMISSION_GRANTED) granted = false;
         if (granted) androidPermissionCallback.grant(); else androidPermissionCallback.reject();
         androidPermissionCallback = null;
@@ -1573,7 +1588,8 @@ public final class GeckoBrowserActivity extends Activity {
         s.setJavaScriptEnabled(on("js", true));
         // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
         // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
-        s.setAllowInsecureConnections(GeckoRuntimeSettings.ALLOW_ALL);
+        s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
+        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false));
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
         s.setAutomaticFontSizeAdjustment(false);
         s.setFontSizeFactor(Math.max(50, Math.min(200, prefs.getInt("text_zoom", 100))) / 100f);
@@ -2534,12 +2550,15 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true};
+                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
+        b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
+                .append(",\"dnsStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.dnsStatus()))
+                .append(",\"fingerprintStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.fingerprintStatus()));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
         b.append(",\"video\":").append(t != null && t == mediaTab && mediaVideo).append(",\"canSave\":").append(canSaveVideo(t))
@@ -2632,6 +2651,8 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void set(String key, boolean v) {
             run(() -> {
                 prefs.edit().putBoolean(key, v).apply();
+                if ("secure_regular".equals(key)) secureWindow();
+                if ("https_only".equals(key) && v) for (Tab t : tabs) t.httpAllowed = null;
                 // The menu's one pop-up switch: off lets every pop-up and new window open, strict blocking included.
                 if ("block_popups".equals(key)) {
                     if (!v) prefs.edit().putBoolean("strict_windows", false).apply();
@@ -2649,6 +2670,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("yt_ads_enabled".equals(key) || "netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
                     for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
+                if ("fingerprint_guard".equals(key) || "https_only".equals(key)) notifyPanel();
                 if ("no_images".equals(key)) pushConfig();
                 if ("bar_bottom".equals(key)) placeBar();
                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
@@ -2664,6 +2686,13 @@ public final class GeckoBrowserActivity extends Activity {
                         MediaService.stop(GeckoBrowserActivity.this);
                     }
                 }
+            });
+        }
+        @JavascriptInterface public void setPrivacyDns(String id) {
+            run(() -> {
+                if (!PrivacyEngineOptions.dnsAllowed(id) || "default".equals(id)) return;
+                prefs.edit().putString("privacy_dns", id).apply();
+                applyRuntime(); notifyPanel();
             });
         }
         @JavascriptInterface public void videoFit(String mode) { run(() -> setFit(mode)); }

@@ -13,6 +13,9 @@ import pathlib
 import re
 import sys
 
+from privacy_groups import organise_privacy
+from privacy_centre import add_centre
+
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
 DST = ROOT / "browser-app/gecko-preview/app/src/main/assets/ui/panel.html"
@@ -170,7 +173,7 @@ def main():
     start = html.index("<b>Built with:</b>")
     end = html.index("<b>Names</b>")
     html = html[:start] + "<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>\n" + html[end:]
-    html = organise(html)
+    html = add_centre(organise_privacy(organise(html)))
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")
     print("wrote", DST.relative_to(ROOT))
