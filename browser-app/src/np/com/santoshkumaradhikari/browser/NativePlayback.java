@@ -188,7 +188,14 @@ public final class NativePlayback extends Activity {
                 if(downloaded==null || !"content".equals(downloaded.getScheme()))throw new IllegalStateException();
             }catch(RuntimeException unavailable){failure();return;}
         }else if (youtube ? !MediaPolicy.youtubeProgressive(url) : !MediaPolicy.directStream(url)) { finish(); return; }
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if(Build.VERSION.SDK_INT>=28){
+            WindowManager.LayoutParams window=getWindow().getAttributes();
+            window.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(window);
+        }
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         root=new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         screen=new SurfaceView(this);
@@ -211,6 +218,7 @@ public final class NativePlayback extends Activity {
         cc.bottomMargin=(int)(24*getResources().getDisplayMetrics().density);
         root.addView(subtitles,cc);
         setContentView(root);
+        immersivePlayer();
         audio=(AudioManager)getSystemService(AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         buildControls();
@@ -247,6 +255,10 @@ public final class NativePlayback extends Activity {
                     if(width>0 && height>0 && ratio>0) {
                         aspect=width*ratio/height;
                         if(rotation==90 || rotation==270) aspect=1/aspect;
+                        if(!hasVideo && !pip && Shields.prefs(NativePlayback.this).getBoolean("auto_rotate",true)){
+                            try {setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);}
+                            catch(IllegalStateException ignored){ }
+                        }
                         hasVideo=true; refreshPip();
                         size();
                     }
@@ -641,7 +653,22 @@ public final class NativePlayback extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus){
         super.onWindowFocusChanged(hasFocus);
-        if(!hasFocus)stopHold();
+        if(!hasFocus)stopHold(); else immersivePlayer();
+    }
+
+    private void immersivePlayer(){
+        if(pip || root==null || isFinishing() || isDestroyed())return;
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController controller=getWindow().getDecorView().getWindowInsetsController();
+            if(controller!=null){
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+                return;
+            }
+        }
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     private void size(){
@@ -690,7 +717,7 @@ public final class NativePlayback extends Activity {
         pip=value;
         if(pip && tracksDialog!=null) tracksDialog.dismiss();
         applyCaptionStyle();
-        if(pip) {stopHold();hide.run();} else reveal();
+        if(pip) {stopHold();hide.run();} else {immersivePlayer();reveal();}
         if(root!=null)size();
     }
     @Override protected void onSaveInstanceState(Bundle b){
