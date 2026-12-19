@@ -1,0 +1,75 @@
+name: Nepal Video Player 0.6.0 Focus Preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nepal-video-player-focus-preview.yml'
+      - 'video-player/Nepal-Video-Player-0.6.0-Focus-Source.zip'
+permissions:
+  contents: write
+concurrency:
+  group: nepal-video-player-focus-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract reviewed candidate
+        run: |
+          set -euo pipefail
+          echo '9f71c3e73d0c105e9f6d2c1c627e05aefc01908c1bc3c7ddc71f02a03d9fe3be  video-player/Nepal-Video-Player-0.6.0-Focus-Source.zip' | sha256sum -c -
+          unzip -q video-player/Nepal-Video-Player-0.6.0-Focus-Source.zip -d candidate-src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Install current Android SDK packages
+        run: |
+          set -euo pipefail
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Run playback and library model tests
+        run: bash candidate-src/nepal-video-player-app/tests/run.sh
+      - name: Compile non-debuggable isolated preview
+        run: |
+          gradle -p candidate-src/nepal-video-player-app --no-daemon :app:assemblePublicPreview :app:lintPublicPreview || {
+            find candidate-src -name 'lint-results-publicPreview.txt' -exec cat {} \;
+            exit 1
+          }
+      - name: Sign and verify the isolated focus preview
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          keytool -genkeypair -keystore "$RUNNER_TEMP/focus.jks" -storepass preview-only -keypass preview-only -alias preview -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Nepal Video Player Focus Preview"
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          input=$(find candidate-src -name '*publicPreview-unsigned.apk' -o -name '*public-preview-unsigned.apk' | head -n 1)
+          test -n "$input"
+          "$bt/zipalign" -f -p 4 "$input" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/focus.jks" --ks-pass pass:preview-only --key-pass pass:preview-only --out output/nepal-video-player-0.6.0-focus-preview.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs output/*.apk
+          "$bt/aapt2" dump badging output/*.apk > output/package.txt
+          cat output/package.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.videoplayer.focuspreview' versionCode='6' versionName='0.6.0-public-preview'" output/package.txt
+          if grep -q application-debuggable output/package.txt; then exit 1; fi
+          if grep -Eq 'MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_AUDIO' output/package.txt; then echo 'Unexpected broad storage permission'; exit 1; fi
+          (cd output && sha256sum *.apk > SHA256SUMS-0.6.0.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-video-player-0.6.0-focus-preview
+          path: output/
+          if-no-files-found: error
+      - name: Publish verified signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-video-player-v0.6.0-focus-preview output/nepal-video-player-0.6.0-focus-preview.apk output/SHA256SUMS-0.6.0.txt video-player/Nepal-Video-Player-0.6.0-Focus-Source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal Video Player 0.6.0 Focus Preview" --notes "Focus controls adapted from Unlicense Just Player layout, retaining Nepal library and Cast sender. Isolated test package; physical phone and TV testing pending. Local transfer is unencrypted on trusted Wi-Fi."
+
