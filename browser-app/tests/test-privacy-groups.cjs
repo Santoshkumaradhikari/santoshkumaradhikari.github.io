@@ -8,7 +8,7 @@ const sources=[...java.split('public static final String[][] LISTS = {')[1].spli
 let count=0;const eq=(a,b)=>{assert.deepEqual(a,b);count++};const ok=a=>{assert.ok(a);count++};
 const settings=s=>s.split('<section class="view solid" id="settings">')[1].split('</section>')[0];
 const keys=s=>[...settings(s).matchAll(/data-set="([^"]+)"/g)].map(m=>m[1]).sort();
-eq(keys(panel),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard"]).sort());eq(sources.length,31);
+eq(keys(panel),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort());eq(sources.length,31);
 const levels=[...panel.matchAll(/<button[^>]*data-level="([0-6])"[^>]*>/g)].map(m=>({dataset:{level:m[1]},attrs:{},setAttribute(k,v){this.attrs[k]=v}}));
 eq(levels.map(b=>+b.dataset.level).sort((a,b)=>a-b),[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,6]);
 const inputs=keys(panel).map(k=>({dataset:{set:k}}));

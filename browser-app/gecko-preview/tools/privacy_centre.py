@@ -26,7 +26,7 @@ CATALOGUE = [
  ("Social media trackers","tier",1,"Strict social tracking from Aggressive."),
  ("Known analytics and tracking pixels","partial",None,"Depends on rules and request type."),
  ("Email tracking resources","partial",None,"Web requests only; not every tracker is identified."),
- ("Cross-site cookie isolation","setting","block_3p","Partitions browser cookies; logins can still identify you."),
+ ("Cross-site storage isolation","setting","block_3p","Compatibility mode partitions cookies; strict profile blocks third-party storage. Accounts can still identify you."),
  ("Tracking URL parameters","setting","strip_tracking","Known tags only; signed URLs may be preserved."),
  ("Global Privacy Control","setting","gpc","Preference signal, not guaranteed compliance."),
  ("Known CNAME aliases","tier",6,"List-based only."),
@@ -35,15 +35,15 @@ CATALOGUE = [
  ("Separate persistent profiles","planned",None,"Private browsing is not a separate persistent account profile."),
  ("Signed-in account anonymity","planned",None,"Websites recognise accounts even with strong Shields.")]),
  ("Fingerprinting and device characteristics", [
- ("Engine-wide extra fingerprint protection","setting","fingerprint_guard","Opt-in API request; see engine readback below."),
- ("Canvas and WebGL fingerprint resistance","verify",None,"Test engine behavior; no custom spoofing."),
+ ("Strict engine privacy profile","setting","strict_privacy","First-party-only storage, strict tracking protection and engine fingerprint targets. See readback."),
+ ("Canvas and WebGL fingerprint resistance","verify",None,"Strict profile requests native canvas extraction and WebGL capability limits, not JavaScript shims."),
  ("GPU and hardware details","verify",None,"Values may be exposed by the engine."),
- ("AudioContext fingerprint resistance","verify",None,"Device validation needed."),
+ ("AudioContext fingerprint resistance","verify",None,"Strict profile requests engine audio fingerprint targets; hardware lockdown separately disables Web Audio."),
  ("Font and language fingerprint resistance","verify",None,"Do not independently spoof characteristics."),
  ("Screen size and pixel ratio","verify",None,"Engine behavior not measured."),
  ("Timezone and locale","verify",None,"May remain visible."),
  ("CPU and device memory","verify",None,"May remain visible."),
- ("Sensor and network fingerprint resistance","verify",None,"May remain visible."),
+ ("Hardware API lockdown","setting","hardware_lockdown","Requests disabled sensors, Web Audio and WebGL. Readback and device test required."),
  ("TLS fingerprint resistance","verify",None,"No separate identity spoofing."),
  ("Camera requests","setting","block_camera","Deny new browser requests; revoke OS permission for existing sessions."),
  ("Microphone requests","setting","block_mic","Deny new browser requests; revoke OS permission for existing sessions."),
@@ -119,14 +119,16 @@ def add_centre(html):
     # Overview immediately after the existing settings navigation. Keep old jump targets unchanged.
     marker='    <h2 tabindex="-1" id="settings-shields">Shields</h2>'
     overview='''<div class="privacy-dashboard"><h2>Privacy centre</h2><p>Review actual configuration and protection limitations. No privacy score or anonymity claim.</p>
-<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site cookies</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
+<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
 <p>Settings shown here are not proof that a particular website or the network cannot track you.</p></div>'''
     replace(marker,overview+'\n'+marker)
-    # Six native boolean settings; existing defaults and Shield IDs remain intact.
+    # Compatibility cookie switch no longer implies full third-party storage blocking.
+    replace("Block cross-site cookies</b><small>Partitions cross-site cookies using Gecko Total Cookie Protection. Does not stop first-party accounts recognising you.", "Isolate cross-site cookies (compatibility)</b><small>Only applies when Strict privacy profile is off. Partitions cross-site cookies; accounts still recognise you.")
+    # Native boolean settings; existing defaults and Shield IDs remain intact.
     security='<div class="privacy-category">Connection &amp; threat protection</div>'
     replace(security,security+switch("https_only","HTTPS-only web connections","Use Gecko HTTPS-only mode; the browser does not offer its HTTP fallback. Reload open tabs after switching. Existing downloads and external apps are outside this setting. May break local devices."))
     privacy='<div class="privacy-category">Advanced page behaviour</div>'
-    replace(privacy,'<div class="privacy-category">Device permissions</div>'+switch("block_camera","Deny new camera requests","Reject new browser camera requests. Stop active calls and revoke Android permission for existing access.")+switch("block_mic","Deny new microphone requests","Reject new browser microphone requests. Stop active calls and revoke Android permission for existing access.")+switch("block_location","Deny new location requests","Reject new browser location requests. Websites can still infer location from your IP. Existing site grants may need resetting.")+'<div class="row"><button class="pill ghost" data-act="siteperms">Manage saved site permissions</button></div><div class="privacy-category">Local screen privacy</div>'+switch("secure_regular","Block regular-tab screenshots","Apply Android secure-window protection in the main browser activity; not separate player, download or external app screens.")+'<div class="privacy-category">Fingerprint protection</div>'+switch("fingerprint_guard","Request extra engine fingerprint protection","Optional Gecko setting; may affect sites. The engine readback does not establish anonymity or pass a fingerprint test.")+'<div class="row"><small id="fingerprintReadback" class="privacy-status">Engine status unknown</small></div>'+privacy)
+    replace(privacy,'<div class="privacy-category">Device permissions</div>'+switch("block_camera","Deny new camera requests","Reject new browser camera requests. Stop active calls and revoke Android permission for existing access.")+switch("block_mic","Deny new microphone requests","Reject new browser microphone requests. Stop active calls and revoke Android permission for existing access.")+switch("block_location","Deny new location requests","Reject new browser location requests. Websites can still infer location from your IP. Existing site grants may need resetting.")+'<div class="row"><button class="pill ghost" data-act="siteperms">Manage saved site permissions</button></div><div class="privacy-category">Local screen privacy</div>'+switch("secure_regular","Block regular-tab screenshots","Apply Android secure-window protection in the main browser activity; not separate player, download or external app screens.")+'<div class="privacy-category">Fingerprint protection</div>'+switch("strict_privacy","Strict privacy profile","Default on. First-party storage only, strict engine tracking and native fingerprint targets in regular and private tabs, even when Shields are paused. Turn off for compatibility. Review saved site permissions and reload pages.")+'<div class="row"><small id="strictReadback" class="privacy-status" aria-live="polite">Engine status unknown</small></div>'+switch("hardware_lockdown","Hardware API lockdown","Optional: disable device motion/orientation sensors, Web Audio and WebGL in the engine. May break games, maps, audio tools and some players. Reload pages after readback; restart if needed.")+'<div class="row"><small id="hardwareReadback" class="privacy-status" aria-live="polite">Engine status unknown</small></div>'+switch("fingerprint_guard","Extra fingerprint protection in compatibility mode","Strict profile already requests this. The engine readback does not establish anonymity or pass a fingerprint test.")+'<div class="row"><small id="fingerprintReadback" class="privacy-status">Engine status unknown</small></div>'+privacy)
     network='<h2 tabindex="-1" id="settings-network">Network privacy</h2>\n    <div class="card">'
     replace(network,network+'''<div class="row" style="display:block"><b>Browser DNS-over-HTTPS</b><small>Optional. Only Gecko web DNS is configured; Android services and direct downloads may use other resolvers. Providers receive DNS queries. Encrypted-only mode may break captive portals or local names.</small>
 <label for="privacyDns" class="privacy-status">Requested resolver</label><select class="privacy-select" id="privacyDns"><option value="default" disabled>Engine default (untouched)</option><option value="system">System DNS</option><option value="quad9">Quad9 · encrypted only</option><option value="cloudflare">Cloudflare · encrypted only</option></select><small id="dnsReadback" aria-live="polite">Configuration unknown</small></div>''')
@@ -157,7 +159,9 @@ function paintPrivacyCentre(){
   const status = (id,value) => { const e=$(id); if(e) e.textContent=value; };
   const setting = k => k in s ? (s[k] ? "On (configured)" : "Off (configured)") : "Unknown";
   status("privacyLevelStatus", LVNAME[S.level] || "Unknown");
-  status("privacyCookieStatus",setting("block_3p"));
+  status("privacyCookieStatus",s.strict_privacy ? "First-party only (configured)" : setting("block_3p"));
+  status("strictReadback",S.strictStatus || "Engine configuration unknown");
+  status("hardwareReadback",S.hardwareStatus || "Engine configuration unknown");
   status("privacyHttpsStatus",s.https_only ? "HTTPS-only requested" : (s.https_first ? "HTTPS-first" : "Not enforced by app"));
   const lists=S.lists && Array.isArray(S.lists.items)?S.lists.items:null;
   status("privacyListStatus",lists?lists.filter(x=>x.has).length+" / "+lists.length:"Unknown");

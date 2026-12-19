@@ -8,7 +8,7 @@ const entries=[...panel.matchAll(/data-protection="([^"]+)" data-value="([^"]*)"
 eq(entries.length,81);eq((panel.match(/data-privacy-group>/g)||[]).length,7);
 let rows=[{textContent:'Camera permissions'},{textContent:'DNS'}];
 let group={querySelectorAll:()=>rows,open:false};
-const inputs=['block_camera','block_mic','block_location','secure_regular','https_only','fingerprint_guard'].map(k=>({dataset:{set:k}}));
+const inputs=['block_camera','block_mic','block_location','secure_regular','https_only','fingerprint_guard','strict_privacy','hardware_lockdown'].map(k=>({dataset:{set:k}}));
 const nodes=new Map(),listeners={},calls=[];
 const el=id=>{if(!nodes.has(id)) nodes.set(id,{id,dataset:{},value:'',innerHTML:'',textContent:'',addEventListener(){},classList:{add(){},remove(){},toggle(){}},querySelectorAll(){return []}});return nodes.get(id)};
 const status={level:3,set:{block_3p:true,https_first:true,js:true,save_history:true},lists:{items:[]},privacyDns:'default',dnsStatus:'Engine default; not measured',fingerprintStatus:'Engine default; not measured'};
@@ -21,6 +21,12 @@ ok(entries.filter(e=>e.dataset.protection==='planned').every(e=>e.textContent.in
 ok(entries.filter(e=>e.dataset.protection==='verify').every(e=>e.textContent==='Needs verification'));
 for(const i of inputs){i.checked=true;listeners.change.forEach(f=>f({target:i}));eq(calls.at(-1),[i.dataset.set,true]);}
 eq(el('privacyHttpsStatus').textContent,'HTTPS-only requested');
+eq(el('privacyCookieStatus').textContent,'First-party only (configured)');
+status.strictStatus='Native target readback matches'; status.hardwareStatus='Hardware API disable readback 3/3';
+window.UI.refresh(); eq(el('strictReadback').textContent,status.strictStatus); eq(el('hardwareReadback').textContent,status.hardwareStatus);
+ok(java.includes('strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY'));
+ok(java.includes('PERMISSION_STORAGE_ACCESS && on("strict_privacy", true)'));
+ok(java.includes('setUseTrackingProtection(on("strict_privacy", true) ||'));
 const dns={id:'privacyDns',dataset:{},value:'quad9'};listeners.change.forEach(f=>f({target:dns}));
 eq(calls.at(-1),['dns','quad9']);ok(el('dnsReadback').textContent.includes('Applying'));
 window.UI.refresh();ok(el('dnsReadback').textContent.includes('leak test required'));

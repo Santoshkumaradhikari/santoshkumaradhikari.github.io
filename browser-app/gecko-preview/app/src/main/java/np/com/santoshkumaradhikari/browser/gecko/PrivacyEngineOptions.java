@@ -5,7 +5,15 @@ package np.com.santoshkumaradhikari.browser.gecko;
  */
 final class PrivacyEngineOptions {
     private final Object settings;
-    private final Boolean initialFingerprint;
+    private Boolean initialFingerprint;
+    private Boolean initialPrivate;
+    private String initialOverrides;
+    private Boolean appliedStrict;
+    private String strictStatus = "Compatibility profile; native defaults";
+    static final String[] STRICT_TARGETS = {"NavigatorUserAgent","HttpUserAgent","NavigatorAppVersion",
+            "NavigatorPlatform","NavigatorOscpu","DeviceSensors","AudioContext","AudioSampleRate",
+            "CanvasExtractionFromThirdPartiesIsBlocked","CanvasExtractionBeforeUserInputIsBlocked",
+            "WebGLRenderInfo","WebGLRenderCapability"};
     private String appliedDns = "", dnsStatus = "Engine default; not measured";
     private Boolean appliedFingerprint;
     private String fingerprintStatus = "Engine default; not measured";
@@ -14,6 +22,11 @@ final class PrivacyEngineOptions {
         Boolean initial = null;
         try { initial = (Boolean)get("getFingerprintingProtection"); } catch (Exception ignored) {}
         initialFingerprint = initial;
+        Boolean privateInitial = null; String overrides = null;
+        try { privateInitial = (Boolean)get("getFingerprintingProtectionPrivateBrowsing"); } catch (Exception ignored) {}
+        try { overrides = (String)get("getFingerprintingProtectionOverrides"); } catch (Exception ignored) {}
+        initialPrivate = privateInitial;
+        initialOverrides = overrides;
     }
     private Object get(String name) throws Exception { return settings.getClass().getMethod(name).invoke(settings); }
     private void set(String name, Class<?> type, Object value) throws Exception { settings.getClass().getMethod(name,type).invoke(settings,value); }
@@ -35,6 +48,51 @@ final class PrivacyEngineOptions {
             applyFingerprint(fingerprint);
             appliedFingerprint = fingerprint;
         }
+    }
+    String strictStatus() { return strictStatus; }
+    void apply(String dns, boolean fingerprint, boolean strict) {
+        // PrefWithoutDefault getters can be null before the embedding app sets a value.
+        // Use explicit compatibility policy values, but only for APIs that actually exist.
+        if (strict) {
+            try {
+                if (initialFingerprint == null && get("getFingerprintingProtection") == null) initialFingerprint = false;
+                if (initialPrivate == null && get("getFingerprintingProtectionPrivateBrowsing") == null) initialPrivate = true;
+                if (initialOverrides == null && get("getFingerprintingProtectionOverrides") == null) initialOverrides = "";
+            } catch (Exception ignored) {}
+        }
+        apply(dns, fingerprint || strict);
+        if (appliedStrict != null && appliedStrict == strict) return;
+        if (!strict && appliedStrict == null) { appliedStrict = false; return; }
+        appliedStrict = strict;
+        if (initialOverrides == null || initialPrivate == null) {
+            strictStatus = "Native target or private-mode API unavailable; unverified";
+            return;
+        }
+        try {
+            String desired = strict ? strictOverrides(initialOverrides) : initialOverrides;
+            boolean privateDesired = strict || initialPrivate;
+            set("setFingerprintingProtectionOverrides", String.class, desired);
+            set("setFingerprintingProtectionPrivateBrowsing", boolean.class, privateDesired);
+            if (!desired.equals(get("getFingerprintingProtectionOverrides")) ||
+                    !Boolean.valueOf(privateDesired).equals(get("getFingerprintingProtectionPrivateBrowsing")) ||
+                    (strict && !Boolean.TRUE.equals(get("getFingerprintingProtection")))) throw new IllegalStateException();
+            strictStatus = strict ? "Native privacy targets requested; readback matches. Reload and test." : "Compatibility target settings restored";
+        } catch (Exception ex) {
+            strictStatus = "Native privacy target configuration incomplete; unverified";
+        }
+    }
+    static String strictOverrides(String original) {
+        java.util.List<String> rules = new java.util.ArrayList<>();
+        for (String rule : original.split(",")) {
+            String trimmed = rule.trim();
+            if (trimmed.isEmpty()) continue;
+            boolean replaced = false;
+            for (String target : STRICT_TARGETS)
+                if (trimmed.equals("+" + target) || trimmed.equals("-" + target)) { replaced = true; break; }
+            if (!replaced) rules.add(trimmed);
+        }
+        for (String target : STRICT_TARGETS) rules.add("+" + target);
+        return String.join(",", rules);
     }
     private void applyDns(String id) {
         // Unmodified installs retain the engine's default. "default" is not an option after explicit selection.

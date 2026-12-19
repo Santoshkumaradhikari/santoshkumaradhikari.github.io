@@ -5,13 +5,18 @@ public final class PrivacyEngineChecks {
     public static final class Fake {
         int mode=0, writes=0;
         String uri="https://engine-default.invalid/dns-query";
-        Boolean fp=false;
+        Boolean fp=false, privateFp=true;
+        String overrides="-DeviceSensors,+OtherTarget";
         boolean refuseMode, refuseFingerprint, badReadback;
         public Integer getTrustedRecusiveResolverMode(){return mode;}
         public String getTrustedRecursiveResolverUri(){return uri;}
         public void setTrustedRecursiveResolverMode(int mode){if(refuseMode && mode==3)throw new IllegalStateException();this.mode=mode;writes++;}
         public void setTrustedRecursiveResolverUri(String uri){this.uri=uri;writes++;}
         public Boolean getFingerprintingProtection(){return fp;}
+        public Boolean getFingerprintingProtectionPrivateBrowsing(){return privateFp;}
+        public void setFingerprintingProtectionPrivateBrowsing(boolean enabled){privateFp=enabled;writes++;}
+        public String getFingerprintingProtectionOverrides(){return overrides;}
+        public void setFingerprintingProtectionOverrides(String value){overrides=value;writes++;}
         public void setFingerprintingProtection(boolean enabled){if(refuseFingerprint)throw new IllegalStateException();if(!badReadback)fp=enabled;writes++;}
     }
     static void ok(boolean v){if(!v)throw new AssertionError("check "+(checks+1));checks++;}
@@ -34,6 +39,18 @@ public final class PrivacyEngineChecks {
         Fake bad=new Fake();bad.badReadback=true;PrivacyEngineOptions b=new PrivacyEngineOptions(bad);
         b.apply("default",true);ok(b.fingerprintStatus().contains("failed"));ok(!bad.fp);
         PrivacyEngineOptions absent=new PrivacyEngineOptions(new Object());absent.apply("quad9",true);ok(absent.dnsStatus().contains("unavailable"));ok(absent.fingerprintStatus().contains("unavailable"));
+        Fake strict=new Fake();strict.fp=null;strict.privateFp=null;strict.overrides=null;
+        PrivacyEngineOptions hard=new PrivacyEngineOptions(strict);
+        hard.apply("default",false,true);ok(Boolean.TRUE.equals(strict.fp));ok(Boolean.TRUE.equals(strict.privateFp));
+        ok(strict.overrides.contains("+HttpUserAgent"));ok(strict.overrides.contains("+DeviceSensors"));
+        ok(strict.overrides.contains("+AudioContext"));ok(strict.overrides.contains("+WebGLRenderInfo"));
+        ok(strict.overrides.contains("+CanvasExtractionFromThirdPartiesIsBlocked"));
+        ok(hard.strictStatus().contains("readback matches"));
+        int beforeWrites=strict.writes;hard.apply("default",false,true);ok(strict.writes==beforeWrites);
+        hard.apply("default",false,false);ok(Boolean.FALSE.equals(strict.fp));ok(Boolean.TRUE.equals(strict.privateFp));ok(strict.overrides.isEmpty());
+        Fake preserved=new Fake();PrivacyEngineOptions restore=new PrivacyEngineOptions(preserved);
+        restore.apply("default",false,true);ok(!preserved.overrides.contains("-DeviceSensors"));ok(preserved.overrides.contains("+OtherTarget"));
+        restore.apply("default",false,false);ok(preserved.overrides.equals("-DeviceSensors,+OtherTarget"));
         for(int mask=0;mask<16;mask++){
             boolean v=(mask&1)!=0,a=(mask&2)!=0,c=(mask&4)!=0,m=(mask&8)!=0;
             ok(PrivacyEngineOptions.blocksMedia(v,a,c,m)==((v&&c)||(a&&m)));
