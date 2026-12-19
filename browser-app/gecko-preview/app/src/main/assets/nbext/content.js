@@ -42,6 +42,12 @@
 
   port.onMessage.addListener(m => {
     if (!m || typeof m.op !== "string") return;
+    if (m.op === "diagnostics") {
+      // This runs only after the user requests diagnostics in the app. No URL, title, cookie,
+      // network request, DRM negotiation or playback attempt is part of the report.
+      try { reply(m.id, mediaDiagnostics()); } catch (e) { reply(m.id, null); }
+      return;
+    }
     if (m.op === "page") {
       if (toPage.size > 500) toPage.clear();
       toPage.add(String(m.id));
@@ -54,6 +60,33 @@
     }
     if (m.op === "save") { savePage(m.limit || 20000000).then(v => reply(m.id, v), () => reply(m.id, null)); }
   });
+
+  function mediaDiagnostics() {
+    const sample = document.createElement("video");
+    const types = [
+      'video/mp4; codecs="avc1.42E01E, mp4a.40.2"',
+      'video/mp4; codecs="hvc1.1.6.L93.B0"',
+      'video/webm; codecs="vp9, opus"',
+      'video/mp4; codecs="av01.0.05M.08"',
+      'application/vnd.apple.mpegurl'
+    ];
+    const mse = typeof MediaSource !== "undefined" && typeof MediaSource.isTypeSupported === "function";
+    const codec = type => { try { const v = sample.canPlayType(type); return v === "probably" ? 2 : v === "maybe" ? 1 : 0; } catch (_) { return -1; } };
+    const mseType = type => { try { return mse ? (MediaSource.isTypeSupported(type) ? 1 : 0) : -1; } catch (_) { return -1; } };
+    const media = document.querySelectorAll("video,audio");
+    return {
+      count: Math.min(media.length,1000), frames: Math.min(document.querySelectorAll("iframe,frame").length,1000),
+      mse, eme: typeof navigator.requestMediaKeySystemAccess === "function",
+      codecs: types.map(codec), mseTypes: types.map(mseType),
+      media: Array.from(media).slice(0,8).map(v => ({
+        video: v.tagName === "VIDEO", paused: !!v.paused,
+        ready: Number.isInteger(v.readyState) ? v.readyState : -1,
+        error: v.error && Number.isInteger(v.error.code) ? v.error.code : 0,
+        width: Number.isInteger(v.videoWidth) ? v.videoWidth : 0,
+        height: Number.isInteger(v.videoHeight) ? v.videoHeight : 0
+      }))
+    };
+  }
 
   // ---- Save for offline reading: one HTML file, scripts removed, pictures and styles kept inside it. ----
   function dataUrl(blob) {

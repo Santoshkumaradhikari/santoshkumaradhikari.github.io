@@ -73,7 +73,7 @@ final class SponsorSegments {
                             a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
                                     android.net.Uri.parse("https://status.sponsor.ajay.app/")));
                         } catch (RuntimeException unavailable) {
-                            android.widget.Toast.makeText(a, "Open status.sponsor.ajay.app in a browser", 0).show();
+                            android.widget.Toast.makeText(a, "Open status.sponsor.ajay.app in a browser", android.widget.Toast.LENGTH_SHORT).show();
                         }
                         return;
                     }

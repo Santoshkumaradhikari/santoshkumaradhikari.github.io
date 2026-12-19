@@ -86,7 +86,7 @@ final class WebTimeline {
         clock.setTextSize(17);
         clock.setGravity(Gravity.CENTER);
         panel.addView(clock,new LinearLayout.LayoutParams(-1,-2));
-        bar=new SeekBar(owner){
+        bar=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(owner, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){
             @Override public boolean onTouchEvent(MotionEvent e){
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN)cancelled=false;
                 if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)cancelled=true;

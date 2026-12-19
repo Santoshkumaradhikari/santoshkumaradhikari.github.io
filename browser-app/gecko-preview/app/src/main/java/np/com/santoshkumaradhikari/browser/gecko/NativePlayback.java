@@ -393,7 +393,7 @@ public final class NativePlayback extends Activity {
         controls.setPadding(dp(12),dp(4),dp(12),dp(8));
         controls.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{0xAA08111D,0xF5070F1B}));
-        timeline=new SeekBar(this){
+        timeline=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){
             @Override public boolean onTouchEvent(MotionEvent e){
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN) scrubCancelled=false;
                 if(e.getActionMasked()==MotionEvent.ACTION_CANCEL) scrubCancelled=true;
