@@ -393,7 +393,7 @@ public final class Shields {
         if (d.endsWith("^")) d = d.substring(0, d.length() - 1);
         if (d.startsWith("*.")) d = d.substring(2);
         if (d.startsWith(".")) d = d.substring(1);
-        d = d.toLowerCase();
+        d = d.toLowerCase(java.util.Locale.ROOT);
         if (d.indexOf('.') < 1 || d.equals("0.0.0.0") || d.endsWith(".localdomain") || d.equals("localhost")) return null;
         char prev = '.';
         for (int i = 0; i < d.length(); i++) {
@@ -429,7 +429,7 @@ public final class Shields {
     /** Same, but stops before reaching stopAt (used to block only a site's own tracker sub-domains). */
     public static boolean isBlocked(String host, String stopAt) {
         if (host == null) return false;
-        host = host.toLowerCase();
+        host = host.toLowerCase(java.util.Locale.ROOT);
         long[] a = dom;
         while (true) {
             if (stopAt != null && host.equals(stopAt)) return false;
@@ -443,7 +443,7 @@ public final class Shields {
 
     public static String site(String host) {
         if (host == null) return "";
-        host = host.toLowerCase();
+        host = host.toLowerCase(java.util.Locale.ROOT);
         if (host.startsWith("www.")) host = host.substring(4);
         return host;
     }
