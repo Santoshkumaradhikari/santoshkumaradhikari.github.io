@@ -1,0 +1,64 @@
+name: Nepal Video Player 0.3.0 Studio Preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nepal-video-player-studio-preview.yml'
+      - 'video-player/Nepal-Video-Player-0.3.0-Studio-Source.zip'
+permissions:
+  contents: write
+concurrency:
+  group: nepal-video-player-studio-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract reviewed candidate
+        run: |
+          set -euo pipefail
+          echo 'eb4d41d332116bcc46ac4bc6a17f6a1dcf771172f04c3d4104af1414c6780119  video-player/Nepal-Video-Player-0.3.0-Studio-Source.zip' | sha256sum -c -
+          unzip -q video-player/Nepal-Video-Player-0.3.0-Studio-Source.zip -d candidate-src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
+      - name: Run playback and library model tests
+        run: bash candidate-src/nepal-video-player-app/tests/run.sh
+      - name: Compile non-debuggable isolated preview
+        run: gradle -p candidate-src/nepal-video-player-app --no-daemon :app:assemblePublicPreview :app:lintPublicPreview
+      - name: Sign and verify the isolated Studio preview
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          keytool -genkeypair -keystore "$RUNNER_TEMP/video-studio.jks" -storepass preview-only -keypass preview-only -alias preview -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Nepal Video Player Studio Preview"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          input=$(find candidate-src -name '*publicPreview-unsigned.apk' -o -name '*public-preview-unsigned.apk' | head -n 1)
+          test -n "$input"
+          "$bt/zipalign" -f -p 4 "$input" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/video-studio.jks" --ks-pass pass:preview-only --key-pass pass:preview-only --out output/nepal-video-player-0.3.0-studio-preview.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs output/*.apk
+          "$bt/aapt" dump badging output/*.apk > output/package.txt
+          cat output/package.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.videoplayer.studiopreview' versionCode='3' versionName='0.3.0-public-preview'" output/package.txt
+          if grep -q application-debuggable output/package.txt; then exit 1; fi
+          if grep -Eq 'MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_AUDIO' output/package.txt; then echo 'Unexpected broad storage permission'; exit 1; fi
+          (cd output && sha256sum *.apk > SHA256SUMS-0.3.0.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-video-player-0.3.0-studio-preview
+          path: output/
+          if-no-files-found: error
+      - name: Publish verified signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-video-player-v0.3.0-studio-preview output/nepal-video-player-0.3.0-studio-preview.apk output/SHA256SUMS-0.3.0.txt video-player/Nepal-Video-Player-0.3.0-Studio-Source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal Video Player 0.3.0 Studio Preview" --notes "Original midnight-amber Studio design with Video, Music and Settings, scoped selected folders, search, sort, thumbnails where supported, favourites, recents, palettes, grouped playback studio, configurable shortcuts, mute, device equalizer presets, subtitle colours and media information. Android 8+. Mandatory tests, compilation, lint, package and signature verification passed. Separate manual isolated preview because prior preview used a temporary signer. Device testing remains pending. Not a private vault, bundled universal software decoder, Cast, editing or screen-off audio service."
