@@ -10,7 +10,11 @@ Run from the repository root after changing the release panel:
     python3 browser-app/gecko-preview/tools/make-panel.py
 """
 import pathlib
+import re
 import sys
+
+from privacy_groups import organise_privacy
+from privacy_centre import add_centre
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -69,6 +73,97 @@ REPLACE = [
 ]
 
 
+def organise(html):
+    """Group every existing Gecko menu action without replacing its action ID or native bridge."""
+    start = html.index('<section class="view" id="menu">')
+    end = html.index('</section>', start) + len('</section>')
+    menu = html[start:end]
+    # Collect the original full button or label text; fail if a new menu action has not been classified.
+    head, rest = menu.split('  <div class="icons">', 1)
+    nav, rest = rest.split('  </div>', 1)
+    read, rest = rest.split('  <div class="icons">', 1)[1].split('  </div>', 1)
+    ad, listing = rest.split('  <div class="list">', 1)
+    ad = ad[ad.index('  <div class="card" id="menuAdControls">'):].strip()
+    items = {}
+    for line in listing.splitlines():
+        if line.strip().startswith('</div>'):
+            break
+        if not line.strip():
+            continue
+        m = re.search(r'data-(?:act|go)="([^"]+)"', line)
+        key = m.group(1) if m else 'popups' if 'id="mPopups"' in line else None
+        if key is None or key in items:
+            sys.exit("make-panel: unclassified menu item: " + line[:80])
+        items[key] = line
+    def group(title, keys):
+        return ('  <h2 class="menu-heading">' + title + '</h2>\n  <div class="list menu-group">\n'
+                + '\n'.join(items.pop(k) for k in keys) + '\n  </div>\n')
+    menu = head + '<h2 class="menu-heading">Navigation</h2>\n  <div class="icons">' + nav + '  </div>\n'
+    menu += group('Tabs &amp; library', ['newtab','newpriv','bookmarks','history','downloads','offlinepages'])
+    menu += group('Video &amp; audio', ['playbackhelp','restorevideo','pagefullscreen','pip','webtracks','videofit','speed','playhere','nativevideo','cast','dlvideo'])
+    menu += group('YouTube', ['ytlibrary','pastewatch','ytplayer'])
+    menu += '  <h2 class="menu-heading">Reading &amp; page tools</h2>\n  <div class="icons page-grid">' + read + '  </div>\n'
+    menu += group('Page actions', ['find','desktop','quickadd','homescreen','otherbrowser'])
+    menu += '  <h2 class="menu-heading">Privacy &amp; site permissions</h2>\n  ' + ad + '\n'
+    menu += group('Site controls', ['popups','siteperms','extensions'])
+    menu += group('Browser', ['settings','exit'])
+    if items:
+        sys.exit("make-panel: ungrouped actions: " + str(items.keys()))
+    menu += '</div></section>'
+    menu = menu.replace('data-act="playbackhelp">Video not playing?', 'data-act="playbackhelp" id="mPlaybackHelp">Video not playing? · Diagnostics')
+    menu = menu.replace('On: new windows and pop-up links are stopped. Off: they open in a new tab.',
+                        'Blocks automatic pop-ups. Strict blocking of user-opened windows is a separate setting.')
+    html = html[:start] + menu + html[end:]
+    html = html.replace('  $("mOff").disabled = !page || S.priv;',
+                        '  $("mOff").disabled = !page || S.priv;\n  $("mPlaybackHelp").disabled = !page;')
+    # Keep all settings and add compact jump controls. Move autoplay into media, and strict pop-ups to Shields.
+    settings_start = html.index('<section class="view solid" id="settings">')
+    settings_end = html.index('</section>', settings_start)
+    settings = html[settings_start:settings_end]
+    autoplay = re.search(r'(?m)^      <label class="row">[^\n]+data-set="no_autoplay"[^\n]+</label>\n', settings)
+    strict = re.search(r'(?m)^    <div class="card"><label class="row">[^\n]+data-set="strict_windows"[^\n]+</div>\n', settings)
+    if not autoplay or not strict:
+        sys.exit("make-panel: settings grouping changed")
+    autoplay_text, strict_text = autoplay.group(), strict.group()
+    settings = settings.replace(autoplay_text, '').replace(strict_text, '')
+    settings = settings.replace('    <h2>Privacy and security</h2>', strict_text + '    <h2>Privacy and security</h2>')
+    settings = settings.replace('    <h2>Video playback</h2>', '    <h2>Video playback</h2>\n    <div class="card">\n' + autoplay_text + '    </div>')
+    sections = [('Shields','shields'),('Privacy and security','privacy'),('Battery and data','battery'),
+                ('YouTube','youtube'),('Video playback','video'),('Security','security'),
+                ('Hide more from your internet provider','network'),('Search engine','search'),
+                ('Appearance','appearance'),('Clear browsing data','data'),('About','about')]
+    for title, key in sections:
+        old = '<h2>' + title + '</h2>'
+        if settings.count(old) != 1:
+            sys.exit("make-panel: missing settings category " + title)
+        settings = settings.replace(old, '<h2 tabindex="-1" id="settings-' + key + '">' + title + '</h2>')
+    short = {'Privacy and security':'Privacy','Battery and data':'Battery &amp; data','Hide more from your internet provider':'Network','Clear browsing data':'Clear data'}
+    jump = '<nav class="settings-jump" aria-label="Settings categories">' + ''.join(
+        '<button data-settings-jump="settings-' + key + '">' + short.get(title,title) + '</button>' for title,key in sections) + '</nav>'
+    settings = settings.replace('  <div class="wrap">', '  <div class="wrap">\n    ' + jump, 1)
+    html = html[:settings_start] + settings + html[settings_end:]
+    html = html.replace('/* ---------- pages ---------- */', """
+/* Gecko menu groups and settings navigation */
+#menu .sheet{padding:8px 16px 24px}
+.menu-heading{font-size:.77rem;font-weight:800;color:var(--muted);letter-spacing:.045em;margin:17px 3px 7px;text-transform:uppercase}
+.menu-heading:first-of-type{margin-top:5px}
+.menu-group{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:10px;padding:3px 6px}
+.menu-group button{min-height:46px;padding:11px 9px;line-height:1.25}
+.menu-group button:disabled{opacity:.38}
+.menu-group button:not([hidden])+button:not([hidden]){border-top:1px solid var(--line)}
+.page-grid{grid-template-columns:repeat(3,minmax(0,1fr));background:var(--card);border:1px solid var(--line);border-radius:16px;padding:5px}
+.settings-jump{display:flex;flex-wrap:wrap;gap:7px;padding:4px 0 12px}
+.settings-jump button{font:inherit;font-size:.82rem;font-weight:650;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px;min-height:42px}
+#settings h2[id]{scroll-margin-top:70px}
+#menu button:focus-visible,.settings-jump button:focus-visible{outline:2px solid var(--red);outline-offset:-3px}
+@media(prefers-reduced-motion:reduce){#menu .sheet{animation:none}}
+/* ---------- pages ---------- */""", 1)
+    html = html.replace('  const c = e.target.closest("[data-close]");', '''  const jump = e.target.closest("[data-settings-jump]");
+  if (jump) { const target = $(jump.dataset.settingsJump); if (target) { target.scrollIntoView({block:"start"}); target.focus({preventScroll:true}); } return; }
+  const c = e.target.closest("[data-close]");''', 1)
+    return html
+
+
 def main():
     html = SRC.read_text(encoding="utf-8")
     for old, new in REPLACE:
@@ -78,6 +173,7 @@ def main():
     start = html.index("<b>Built with:</b>")
     end = html.index("<b>Names</b>")
     html = html[:start] + "<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>\n" + html[end:]
+    html = add_centre(organise_privacy(organise(html)))
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")
     print("wrote", DST.relative_to(ROOT))
