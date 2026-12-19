@@ -1,0 +1,285 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+index 11bab1c..ccac890 100644
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 28
+-        versionName '0.3.25-gecko-rc1'
++        versionCode 29
++        versionName '0.3.25-gecko-rc2'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+diff --git a/browser-app/gecko-preview/app/src/main/AndroidManifest.xml b/browser-app/gecko-preview/app/src/main/AndroidManifest.xml
+index e2287ae..44fb8b6 100644
+--- a/browser-app/gecko-preview/app/src/main/AndroidManifest.xml
++++ b/browser-app/gecko-preview/app/src/main/AndroidManifest.xml
+@@ -44,6 +44,7 @@
+         android:icon="@mipmap/ic_launcher"
+         android:roundIcon="@mipmap/ic_launcher"
+         android:allowBackup="false"
++        android:dataExtractionRules="@xml/browser_data_extraction_rules"
+         android:usesCleartextTraffic="true"
+         android:hardwareAccelerated="true">
+         <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index e12ac00..665073b 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -245,7 +245,7 @@ public final class GeckoBrowserActivity extends Activity {
+     private View toolsOverlay;
+     private LinearLayout fullBar;
+     private TextView fitBtn, speedBtn, dlFullBtn, gestureTip, dlFab;
+-    private int previousOrientation = -1;
++    private int previousOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+     private Tab fullTab;
+     private boolean siteFullscreen;
+ 
+@@ -847,6 +847,7 @@ public final class GeckoBrowserActivity extends Activity {
+         return i < 0 ? u : u.substring(0, i);
+     }
+ 
++    @androidx.annotation.OptIn(markerClass = org.mozilla.geckoview.ExperimentalGeckoViewApi.class)
+     private void delegates(Tab t) {
+         t.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+             @Override public void onPageStart(GeckoSession s, String u) {
+@@ -1115,7 +1116,7 @@ public final class GeckoBrowserActivity extends Activity {
+         if ((c & ContentBlocking.AntiTracking.EMAIL) != 0) return "email tracker";
+         if ((c & ContentBlocking.AntiTracking.CONTENT) != 0) return "tracking content";
+         if (e.getSafeBrowsingCategory() != 0) return "dangerous site";
+-        if (e.getCookieBehaviorCategory() != 0) return "cross-site cookie";
++        if (e.getCookieBehaviorCategory() != ContentBlocking.CookieBehavior.ACCEPT_ALL) return "cross-site cookie";
+         return "tracker";
+     }
+ 
+@@ -1133,6 +1134,7 @@ public final class GeckoBrowserActivity extends Activity {
+                 }
+             }
+ 
++            @androidx.annotation.OptIn(markerClass = org.mozilla.geckoview.ExperimentalGeckoViewApi.class)
+             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission p) {
+                 if (p.permission == PERMISSION_AUTOPLAY_AUDIBLE)
+                     return GeckoResult.fromValue(on("no_autoplay", true) ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW);
+@@ -2144,7 +2146,9 @@ public final class GeckoBrowserActivity extends Activity {
+                 controller.hide(WindowInsets.Type.systemBars());
+             } else if (immersiveApplied) {
+                 controller.show(WindowInsets.Type.systemBars());
+-                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
++                controller.setSystemBarsBehavior(Build.VERSION.SDK_INT >= 31
++                        ? WindowInsetsController.BEHAVIOR_DEFAULT
++                        : WindowInsetsController.BEHAVIOR_SHOW_BARS_BY_SWIPE);
+             }
+         } else if (hide) {
+             decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+@@ -2642,14 +2646,16 @@ public final class GeckoBrowserActivity extends Activity {
+     // ================= page tools extension (Gecko's way into pages) =================
+ 
+     private void installExtension() {
+-        runtime.getWebExtensionController().ensureBuiltIn(EXT_URL, EXT_ID).accept(e -> {
+-            if (e == null) return;
++        runtime.getWebExtensionController().ensureBuiltIn(EXT_URL, EXT_ID).accept(e -> ui.post(() -> {
++            if (e == null || isDestroyed() || isFinishing()) return;
+             runtime.getWebExtensionController().setAllowedInPrivateBrowsing(e, true).accept(
+-                    x -> extensionReady(x != null ? x : e), err -> extensionReady(e));
+-        }, err -> problem("page tools extension", err));
++                    x -> ui.post(() -> extensionReady(x != null ? x : e)),
++                    err -> ui.post(() -> extensionReady(e)));
++        }), err -> ui.post(() -> problem("page tools extension", err)));
+     }
+ 
+     private void extensionReady(WebExtension e) {
++        if (isDestroyed() || isFinishing()) return;
+         ext = e;
+         e.setMessageDelegate(backgroundDelegate, "browser");
+         for (Tab t : tabs) attachExtension(t);
+@@ -3098,7 +3104,7 @@ public final class GeckoBrowserActivity extends Activity {
+         askedNotif = true;
+         if (prefs.getBoolean("asked_notif", false)) return;
+         try {
+-            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
++            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                 prefs.edit().putBoolean("asked_notif", true).apply();
+                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 31);
+             }
+@@ -3196,8 +3202,8 @@ public final class GeckoBrowserActivity extends Activity {
+             }
+         };
+         android.content.IntentFilter f = new android.content.IntentFilter(PIP_ACTION);
+-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipRx, f, Context.RECEIVER_NOT_EXPORTED);
+-        else registerReceiver(pipRx, f);
++        androidx.core.content.ContextCompat.registerReceiver(this, pipRx, f,
++                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+     }
+ 
+     // ================= full-screen video tools =================
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java
+index 22e077f..304e943 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NativePlayback.java
+@@ -393,7 +393,7 @@ public final class NativePlayback extends Activity {
+         controls.setPadding(dp(12),dp(4),dp(12),dp(8));
+         controls.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+             new int[]{0xAA08111D,0xF5070F1B}));
+-        timeline=new SeekBar(this){
++        timeline=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){
+             @Override public boolean onTouchEvent(MotionEvent e){
+                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN) scrubCancelled=false;
+                 if(e.getActionMasked()==MotionEvent.ACTION_CANCEL) scrubCancelled=true;
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/Shields.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/Shields.java
+index aec9b76..ec7f925 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/Shields.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/Shields.java
+@@ -393,7 +393,7 @@ public final class Shields {
+         if (d.endsWith("^")) d = d.substring(0, d.length() - 1);
+         if (d.startsWith("*.")) d = d.substring(2);
+         if (d.startsWith(".")) d = d.substring(1);
+-        d = d.toLowerCase();
++        d = d.toLowerCase(java.util.Locale.ROOT);
+         if (d.indexOf('.') < 1 || d.equals("0.0.0.0") || d.endsWith(".localdomain") || d.equals("localhost")) return null;
+         char prev = '.';
+         for (int i = 0; i < d.length(); i++) {
+@@ -429,7 +429,7 @@ public final class Shields {
+     /** Same, but stops before reaching stopAt (used to block only a site's own tracker sub-domains). */
+     public static boolean isBlocked(String host, String stopAt) {
+         if (host == null) return false;
+-        host = host.toLowerCase();
++        host = host.toLowerCase(java.util.Locale.ROOT);
+         long[] a = dom;
+         while (true) {
+             if (stopAt != null && host.equals(stopAt)) return false;
+@@ -443,7 +443,7 @@ public final class Shields {
+ 
+     public static String site(String host) {
+         if (host == null) return "";
+-        host = host.toLowerCase();
++        host = host.toLowerCase(java.util.Locale.ROOT);
+         if (host.startsWith("www.")) host = host.substring(4);
+         return host;
+     }
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/SponsorSegments.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/SponsorSegments.java
+index 85c5cd7..bae6a5b 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/SponsorSegments.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/SponsorSegments.java
+@@ -73,7 +73,7 @@ final class SponsorSegments {
+                             a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                     android.net.Uri.parse("https://status.sponsor.ajay.app/")));
+                         } catch (RuntimeException unavailable) {
+-                            android.widget.Toast.makeText(a, "Open status.sponsor.ajay.app in a browser", 0).show();
++                            android.widget.Toast.makeText(a, "Open status.sponsor.ajay.app in a browser", android.widget.Toast.LENGTH_SHORT).show();
+                         }
+                         return;
+                     }
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WebTimeline.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WebTimeline.java
+index 4a39cb7..e7f1496 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WebTimeline.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WebTimeline.java
+@@ -86,7 +86,7 @@ final class WebTimeline {
+         clock.setTextSize(17);
+         clock.setGravity(Gravity.CENTER);
+         panel.addView(clock,new LinearLayout.LayoutParams(-1,-2));
+-        bar=new SeekBar(owner){
++        bar=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(owner, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){
+             @Override public boolean onTouchEvent(MotionEvent e){
+                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN)cancelled=false;
+                 if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)cancelled=true;
+diff --git a/browser-app/gecko-preview/app/src/main/res/layout/main.xml b/browser-app/gecko-preview/app/src/main/res/layout/main.xml
+index 8b60e09..5aea64f 100644
+--- a/browser-app/gecko-preview/app/src/main/res/layout/main.xml
++++ b/browser-app/gecko-preview/app/src/main/res/layout/main.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+     android:layout_width="match_parent" android:layout_height="match_parent">
+     <LinearLayout android:id="@+id/main" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+         <LinearLayout android:id="@+id/bar" android:layout_width="match_parent" android:layout_height="56dp"
+@@ -7,26 +7,26 @@
+             android:paddingLeft="4dp" android:paddingRight="4dp">
+             <FrameLayout android:id="@+id/b_shield" android:layout_width="46dp" android:layout_height="46dp"
+                 android:clickable="true" android:focusable="true" android:contentDescription="Shields">
+-                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="center" android:src="@drawable/ic_shield"/>
+-                <TextView android:id="@+id/t_count" android:layout_width="wrap_content" android:layout_height="16dp" android:minWidth="16dp"
++                <ImageView android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="center" android:src="@drawable/ic_shield" android:contentDescription="@null" android:importantForAccessibility="no"/>
++                <TextView android:id="@+id/t_count" android:layout_width="wrap_content" android:layout_height="18dp" android:minWidth="18dp"
+                     android:layout_gravity="top|right" android:layout_marginTop="4dp" android:layout_marginRight="2dp"
+                     android:background="@drawable/badge" android:gravity="center" android:paddingLeft="4dp" android:paddingRight="4dp"
+-                    android:textColor="#FFFFFFFF" android:textSize="9sp" android:textStyle="bold" android:visibility="gone"/>
++                    android:textColor="#FFFFFFFF" android:textSize="11sp" android:textStyle="bold" android:visibility="gone"/>
+             </FrameLayout>
+             <EditText android:id="@+id/url" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1"
+                 android:background="@drawable/url_bg" android:paddingLeft="16dp" android:paddingRight="16dp"
+                 android:singleLine="true" android:inputType="textUri" android:imeOptions="actionGo|flagNoExtractUi"
+                 android:selectAllOnFocus="true" android:textSize="15sp" android:textColor="@color/ink" android:textColorHint="@color/muted"
+                 android:hint="Search or type an address"/>
+-            <ImageView android:id="@+id/b_pip" android:layout_width="44dp" android:layout_height="48dp"
++            <androidx.appcompat.widget.AppCompatImageView android:theme="@style/Theme.AppCompat.NoActionBar" android:id="@+id/b_pip" android:layout_width="44dp" android:layout_height="48dp"
+                 android:padding="9dp" android:visibility="gone" android:src="@drawable/ic_pip_inline"
+-                android:tint="@color/ink" android:clickable="true" android:focusable="true"
++                app:tint="@color/ink" android:clickable="true" android:focusable="true"
+                 android:contentDescription="Picture-in-picture"/>
+             <TextView android:id="@+id/b_tabs" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginLeft="4dp"
+                 android:background="@drawable/tabs_bg" android:gravity="center" android:text="1" android:textColor="@color/ink"
+                 android:textSize="13sp" android:textStyle="bold" android:clickable="true" android:focusable="true" android:contentDescription="Tabs"/>
+-            <ImageView android:id="@+id/b_menu" android:layout_width="44dp" android:layout_height="44dp" android:padding="10dp"
+-                android:src="@drawable/ic_menu" android:tint="@color/ink" android:clickable="true" android:focusable="true" android:contentDescription="Menu"/>
++            <androidx.appcompat.widget.AppCompatImageView android:theme="@style/Theme.AppCompat.NoActionBar" android:id="@+id/b_menu" android:layout_width="44dp" android:layout_height="44dp" android:padding="10dp"
++                android:src="@drawable/ic_menu" app:tint="@color/ink" android:clickable="true" android:focusable="true" android:contentDescription="Menu"/>
+         </LinearLayout>
+         <ProgressBar android:id="@+id/progress" style="@android:style/Widget.Material.ProgressBar.Horizontal"
+             android:layout_width="match_parent" android:layout_height="3dp" android:max="100" android:indeterminate="false"
+diff --git a/browser-app/gecko-preview/app/src/main/res/xml/browser_data_extraction_rules.xml b/browser-app/gecko-preview/app/src/main/res/xml/browser_data_extraction_rules.xml
+new file mode 100644
+index 0000000..335ebf6
+--- /dev/null
++++ b/browser-app/gecko-preview/app/src/main/res/xml/browser_data_extraction_rules.xml
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="utf-8"?>
++<data-extraction-rules>
++    <cloud-backup disableIfNoEncryptionCapabilities="true">
++        <exclude domain="root" path="." />
++        <exclude domain="file" path="." />
++        <exclude domain="database" path="." />
++        <exclude domain="sharedpref" path="." />
++        <exclude domain="external" path="." />
++        <exclude domain="device_root" path="." />
++        <exclude domain="device_file" path="." />
++        <exclude domain="device_database" path="." />
++        <exclude domain="device_sharedpref" path="." />
++    </cloud-backup>
++    <device-transfer>
++        <exclude domain="root" path="." />
++        <exclude domain="file" path="." />
++        <exclude domain="database" path="." />
++        <exclude domain="sharedpref" path="." />
++        <exclude domain="external" path="." />
++        <exclude domain="device_root" path="." />
++        <exclude domain="device_file" path="." />
++        <exclude domain="device_database" path="." />
++        <exclude domain="device_sharedpref" path="." />
++    </device-transfer>
++</data-extraction-rules>
+diff --git a/browser-app/gecko-preview/tools/sync-shared.py b/browser-app/gecko-preview/tools/sync-shared.py
+index 1a983f7..5abff25 100644
+--- a/browser-app/gecko-preview/tools/sync-shared.py
++++ b/browser-app/gecko-preview/tools/sync-shared.py
+@@ -26,7 +26,17 @@ CLASSES = ["PipPlayback", "Shields", "Filters", "SiteDomains", "Store", "Sponsor
+ 
+ # Exact replacements per file: (old, new). Each old text must occur at least once.
+ PATCHES = {
++    "SponsorSegments": [
++        ('"Open status.sponsor.ajay.app in a browser", 0)', '"Open status.sponsor.ajay.app in a browser", android.widget.Toast.LENGTH_SHORT)'),
++    ],
++    "Shields": [
++        ('.toLowerCase()', '.toLowerCase(java.util.Locale.ROOT)'),
++    ],
++    "WebTimeline": [
++        ('bar=new SeekBar(owner){', 'bar=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(owner, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){'),
++    ],
+     "NativePlayback": [
++        ('timeline=new SeekBar(this){', 'timeline=new androidx.appcompat.widget.AppCompatSeekBar(new android.view.ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)){'),
+         ('        if(downloadId>=0){',
+          '        long geckoDownloadId=getIntent().getLongExtra("geckoDownloadId",-1);\n'
+          '        if(geckoDownloadId>=0){\n'
