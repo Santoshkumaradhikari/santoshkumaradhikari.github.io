@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Playback compatibility lab · Nepal Browser</title>
+<meta name="description" content="Run a local browser playback and codec capability test with two original synthetic video clips.">
+<link rel="canonical" href="https://santoshkumaradhikari.com.np/browser/playback-test.html">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:#f1f4f9;--card:#fff;--text:#18243a;--muted:#53647c;--line:#ccd8e7;--accent:#a41434;--sub:#eef3f9;--ok:#107044;--bad:#ad2831}
+@media(prefers-color-scheme:dark){:root{--bg:#101725;--card:#172336;--text:#f0f5ff;--muted:#a8bed6;--line:#34465d;--accent:#f48ba0;--sub:#202e44;--ok:#91e2b0;--bad:#ffadb4}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}a{color:var(--accent)}main,header,footer{max-width:1080px;padding:16px clamp(15px,4vw,32px);margin:auto}
+header{display:flex;align-items:center;gap:10px;font-weight:750}header img{border-radius:10px}
+.hero{background:linear-gradient(125deg,#11233d,#223d5c);border-radius:24px;padding:clamp(20px,4vw,42px);color:white}
+h1{font-size:clamp(1.8rem,4.8vw,3rem);letter-spacing:-.04em;margin:0 0 6px;line-height:1.14}.hero p{max-width:66ch;margin:0;color:#dce9fb}
+h2{font-size:1.25rem;margin:0 0 8px}h3{font-size:1rem;margin:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(13px,3vw,22px)}.card p{margin:5px 0;color:var(--muted)}
+video{width:100%;background:#0e1628;aspect-ratio:16/9;display:block;border-radius:12px;margin:14px 0}
+button{background:#a41434;color:#fff;border:0;border-radius:10px;min-height:44px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+button.secondary{background:var(--sub);color:var(--text);border:1px solid var(--line)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.status{margin-top:14px!important;padding:10px 12px;border-radius:10px;background:var(--sub);font-weight:750;color:var(--text)!important}.status[data-state=ok]{color:var(--ok)!important}.status[data-state=bad]{color:var(--bad)!important}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:10px 0 0}.stats div{background:var(--sub);border-radius:10px;padding:9px}.stats span{display:block;font-weight:750;font-variant-numeric:tabular-nums}.stats small{color:var(--muted)}
+.probe{margin-top:16px}.table{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:420px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:.82rem}footer{color:var(--muted);font-size:.9rem}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" width="34" height="34" alt=""><a href="/browser/">Nepal Browser</a></header>
+<main>
+<section class="hero"><h1>Playback compatibility lab</h1><p>Test the browser and your device using the same original six-second video in two formats. No account, advertising, tracking, external player or DRM is involved.</p></section>
+<div class="grid">
+<section class="card" data-test="mp4"><h2>H.264 + AAC</h2><p>MP4 · 640 × 360 · 24 fps</p><video controls playsinline preload="none" src="playback-test.mp4" aria-label="MP4 test video"></video><div class="actions"><button data-action="play">Play MP4 test</button><button class="secondary" data-action="reset">Reset</button></div><p class="status" role="status">Not tested yet</p><div class="stats"><div><small>Position</small><span class="time">—</span></div><div><small>Decoded size</small><span class="size">—</span></div><div><small>Frames</small><span class="frames">—</span></div><div><small>Dropped frames</small><span class="dropped">—</span></div></div></section>
+<section class="card" data-test="webm"><h2>VP9 + Opus</h2><p>WebM · 640 × 360 · 24 fps</p><video controls playsinline preload="none" src="playback-test.webm" aria-label="WebM test video"></video><div class="actions"><button data-action="play">Play WebM test</button><button class="secondary" data-action="reset">Reset</button></div><p class="status" role="status">Not tested yet</p><div class="stats"><div><small>Position</small><span class="time">—</span></div><div><small>Decoded size</small><span class="size">—</span></div><div><small>Frames</small><span class="frames">—</span></div><div><small>Dropped frames</small><span class="dropped">—</span></div></div></section>
+</div>
+<section class="card probe"><h2>Reported format capabilities</h2><p>These browser API answers are estimates, not proof that a particular stream will play. Encrypted Media support must be tested separately by the licensed service.</p><div class="table"><table><thead><tr><th scope="col">Format</th><th scope="col">HTML video</th><th scope="col">MediaSource (MSE)</th></tr></thead><tbody id="probes"></tbody></table></div><p id="eme"></p></section>
+<section class="card probe"><h2>Interpret your results</h2><p>If both clips play with sound, the browser can decode these test formats. If a particular streaming site still rejects it, investigate that site's format, browser policy, permissions or protection requirements rather than assuming every video is broken. In the release candidate, use Menu → Video &amp; audio → Video not playing? → Check playback &amp; codec support.</p><p>If a clip fails, compare the same test on a supported installed browser on the same device. Note the error, clip, phone and browser version. This page stores nothing and sends no report.</p></section>
+</main><footer>Original synthetic test patterns with a quiet tone, generated for this compatibility lab. <a href="/browser/">Return to Nepal Browser</a>.</footer>
+<script>
+'use strict';
+const errorNames={1:'Playback aborted',2:'Network failure',3:'Decoder error',4:'Unsupported media source'};
+const videos=[...document.querySelectorAll('[data-test]')];
+for(const card of videos){
+  const video=card.querySelector('video'),status=card.querySelector('.status');
+  let tested=false, advanced=false;
+  const state=(message,kind='')=>{status.textContent=message; status.dataset.state=kind;};
+  const stats=()=>{
+    card.querySelector('.time').textContent=video.currentTime.toFixed(2)+' s';
+    card.querySelector('.size').textContent=video.videoWidth?video.videoWidth+' × '+video.videoHeight:'—';
+    let q;try{q=video.getVideoPlaybackQuality?.()}catch(_){}
+    card.querySelector('.frames').textContent=q?String(q.totalVideoFrames):'Not reported';
+    card.querySelector('.dropped').textContent=q?String(q.droppedVideoFrames):'Not reported';
+  };
+  const run=async()=>{
+    tested=true;advanced=false;
+    for(const other of videos)if(other!==card)other.querySelector('video').pause();
+    state('Starting…');try{if(video.ended)video.currentTime=0;await video.play();}
+    catch(e){state('Could not start: '+(e.name==='NotAllowedError'?'playback permission':e.name==='NotSupportedError'?'unsupported source':e.name),'bad');stats();}
+  };
+  card.querySelector('[data-action=play]').addEventListener('click',run);
+  card.querySelector('[data-action=reset]').addEventListener('click',()=>{
+    tested=false;advanced=false;video.pause();video.load();state('Not tested yet');
+    for(const name of ['time','size','frames','dropped'])card.querySelector('.'+name).textContent='—';
+  });
+  video.addEventListener('playing',()=>{tested=true;state('Playing — waiting for frame/time progress');stats();});
+  video.addEventListener('timeupdate',()=>{if(!tested)return;stats();if(video.currentTime>0.3&&video.videoWidth>0&&!video.paused){advanced=true;state('Playback advancing','ok');}});
+  video.addEventListener('loadedmetadata',()=>{if(tested)stats();});
+  video.addEventListener('waiting',()=>{if(tested)state('Buffering…');});
+  video.addEventListener('pause',()=>{if(tested&&!video.ended&&!video.error)state(advanced?'Paused after playback':'Paused');});
+  video.addEventListener('ended',()=>{stats();state(advanced?'Completed — playback test passed':'Ended; frame/time progress not observed',advanced?'ok':'');});
+  video.addEventListener('error',()=>{if(tested){stats();state(errorNames[video.error?.code]||'Media error','bad');}});
+}
+const types=[['H.264 + AAC','video/mp4; codecs="avc1.42E01E, mp4a.40.2"'],['HEVC','video/mp4; codecs="hvc1.1.6.L93.B0"'],['VP9 + Opus','video/webm; codecs="vp9, opus"'],['AV1','video/mp4; codecs="av01.0.05M.08"'],['Native HLS','application/vnd.apple.mpegurl']];
+for(const [name,type] of types){
+  const tr=document.createElement('tr');let support='Unknown',mse='Unavailable';
+  try{support=document.createElement('video').canPlayType(type)||'Not reported';if(typeof MediaSource!=='undefined')mse=MediaSource.isTypeSupported(type)?'Reported supported':'Not supported'}catch(_){}
+  for(const value of [name,support,mse]){const td=document.createElement('td');td.textContent=value;tr.append(td)}document.querySelector('#probes').append(tr);
+}
+document.querySelector('#eme').textContent='Encrypted Media API: '+(typeof navigator.requestMediaKeySystemAccess==='function'?'present; no key system or license checked.':'not detected.');
+</script>
+</body></html>
