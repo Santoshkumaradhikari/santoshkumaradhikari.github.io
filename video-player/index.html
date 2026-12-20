@@ -4,36 +4,115 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nepal Video Player · Standalone Android media player</title>
-<meta name="description" content="A standalone Android player based on Nepal Browser’s native video controls, built for your own media files and direct streams.">
-<meta name="theme-color" content="#101725">
+<meta name="description" content="A standalone Android video player for your own videos and direct streams: automatic video library, precise playback controls and Google Cast. Free, no ads, no account.">
+<meta name="theme-color" content="#c8102e" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#140b10" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="Nepal Video Player">
-<meta property="og:description" content="Your media, full screen. An independent Android player based on Nepal Browser.">
+<meta property="og:description" content="Your videos, full screen. A free Android player with an automatic video library, precise controls and Cast.">
 <link rel="canonical" href="https://santoshkumaradhikari.com.np/video-player/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
-:root{color-scheme:light dark;--canvas:#f3f5f9;--panel:#fff;--ink:#151e31;--muted:#496079;--line:#cfd9e7;--link:#174e94;--hero:#101725;--soft:#e8eef7;--focus:#1262c9}
-@media(prefers-color-scheme:dark){:root{--canvas:#0e121b;--panel:#171e2b;--ink:#f2f6ff;--muted:#b9c9df;--line:#33435a;--link:#acd1ff;--soft:#252e40;--focus:#acd1ff}}
-*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--link);text-underline-offset:.2em}
-a:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:4px}
-.wrap{width:min(1100px,100%);margin-inline:auto;padding-inline:clamp(16px,4vw,32px)}
-.skip{position:absolute;left:16px;top:10px;transform:translateY(-200%);z-index:10;padding:9px 14px;background:var(--panel);color:var(--ink);border-radius:8px}.skip:focus{transform:none}
-.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 22px;padding-block:17px}
-.brand{font-weight:800;text-decoration:none;color:var(--ink)}
-nav{display:flex;flex-wrap:wrap;gap:3px 8px} nav a{display:inline-flex;align-items:center;min-height:44px;padding:6px 10px;border-radius:9px;text-decoration:none;font-size:.88rem;font-weight:750}nav a:hover,nav a[aria-current]{background:var(--soft)}
-.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.97fr);align-items:center;gap:clamp(20px,4vw,52px);padding:clamp(22px,5vw,54px);border-radius:28px;color:#fff;background:radial-gradient(ellipse at 90% 0,#213a64 0,transparent 60%),var(--hero);box-shadow:inset 0 -4px 0 #ed4260,0 12px 28px #12182628}
-.eyebrow{text-transform:uppercase;letter-spacing:.12em;font-weight:800;font-size:.72rem;color:#c0cff0;margin:0 0 10px}.eyebrow span{display:inline-block;width:.65em;height:.65em;border-radius:50%;background:#f65372;margin-inline-end:5px}
-.hero h1{font-size:clamp(2.1rem,5vw,4.15rem);line-height:1.01;letter-spacing:-.055em;margin:0 0 14px}.hero .lead{color:#e0eafb;margin:0;max-width:42ch;font-size:clamp(1rem,1.8vw,1.15rem)}
-.hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px 14px;margin-top:21px}.hero-actions a{color:#fff;font-weight:750;min-height:44px;padding:9px 14px;border:1px solid #8398ba;border-radius:10px;text-decoration:none}.hero-actions a:hover{background:#243b61}.hero-actions a.download{color:#fff;background:#9d1534;border-color:#ee8b9d}
-.hero-art{width:100%;height:auto;display:block;filter:drop-shadow(0 10px 18px #070b15aa)}
-.section{margin-top:28px}.section h2{font-size:clamp(1.4rem,2vw,1.75rem);margin:0 0 8px;letter-spacing:-.02em;line-height:1.25}
-.box{border:1px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,25px);background:var(--panel)}
-.box p,.item p{margin:5px 0;color:var(--muted)}.status{border-inline-start:5px solid #d12749}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
-.item{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:17px}.item h3{font-size:1.03rem;margin:7px 0 4px}.item p{font-size:.925rem}
-.tag{border-radius:8px;background:var(--soft);color:var(--ink);font-size:.76rem;font-weight:800;padding:4px 8px;display:inline-block}.pairs{margin:14px 0 2px;display:grid;gap:10px}.pairs div{display:grid;grid-template-columns: minmax(8em,1fr) minmax(0,3fr);gap:7px 20px;border-top:1px solid var(--line);padding-top:9px}.pairs dt{font-weight:780}.pairs dd{margin:0;color:var(--muted)}
-small,footer{font-size:.86rem;color:var(--muted)}footer{padding-block:23px 36px}.hint{overflow-wrap:anywhere}
-@media(max-width:750px){.hero{grid-template-columns:1fr}.hero-art{max-width:440px;margin-inline:auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:480px){.grid,.pairs div{grid-template-columns:1fr}.top{padding-block:10px}.hero{border-radius:20px}}
+:root{
+  --crimson:#c8102e;--crimson-d:#9e0b24;--blue:#1c3f94;--blue-d:#112a6b;--gold:#e8b04a;
+  --bg:#f7f3ec;--surface:#fff;--surface2:#f1ebe1;--line:#e6ddcf;--ink:#1c1a1e;--muted:#5b5660;
+  --link:#1c3f94;--accent:#c8102e;--accent-soft:#fbe5e9;--ok:#157347;--ok-soft:#e3f3ea;
+  --shadow:0 1px 2px rgba(40,20,20,.06),0 8px 24px rgba(40,20,20,.08);--r:18px;color-scheme:light dark
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#120d10;--surface:#1c1519;--surface2:#261d22;--line:#3a2e34;--ink:#f4eef0;--muted:#c4b8bd;
+  --link:#a4bcff;--accent:#ff5a72;--accent-soft:#3d1520;--ok:#4ade80;--ok-soft:#14301f;--shadow:0 1px 2px rgba(0,0,0,.5)}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--link);text-underline-offset:.2em}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:6px}
+code{font:.82em ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.wrap{width:min(1120px,100%);margin-inline:auto;padding-inline:clamp(16px,4vw,32px)}
+.skip{position:absolute;left:16px;top:10px;transform:translateY(-200%);z-index:20;padding:9px 14px;background:var(--surface);color:var(--ink);border-radius:8px}.skip:focus{transform:none}
+
+/* Hero */
+.hero{position:relative;overflow:hidden;color:#fff;background:
+  radial-gradient(900px 420px at 85% -10%,rgba(200,16,46,.55),transparent 60%),
+  radial-gradient(700px 380px at -10% 110%,rgba(28,63,148,.65),transparent 60%),
+  linear-gradient(160deg,#1a0c14,#0c1024);border-bottom:4px solid var(--crimson)}
+.hero:after{content:"";position:absolute;inset:auto 0 0 0;height:4px;background:var(--blue);transform:translateY(4px)}
+.hero-in{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center;padding-block:clamp(36px,7vw,84px) clamp(40px,7vw,88px)}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0 0 16px;padding:5px 12px 5px 8px;border:1px solid rgba(255,255,255,.22);border-radius:99px;background:rgba(255,255,255,.07);font-size:.8rem;font-weight:700;letter-spacing:.02em}
+.eyebrow b{background:var(--crimson);border-radius:99px;padding:1px 8px;font-size:.72rem;letter-spacing:.06em}
+h1{font-size:clamp(2.4rem,6vw,4.4rem);line-height:1;letter-spacing:-.045em;margin:0 0 16px;font-weight:850}
+h1 span{background:linear-gradient(90deg,#ff7a8e,#ffb3bf);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(1.05rem,1.9vw,1.22rem);color:#e6e2ec;max-width:44ch;margin:0}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:11px 20px;border-radius:12px;font-weight:750;text-decoration:none;border:1px solid transparent;transition:transform .15s,background .15s,box-shadow .15s}
+.btn svg{width:20px;height:20px;flex:none}
+.btn-primary{background:var(--crimson);color:#fff;box-shadow:0 8px 24px rgba(200,16,46,.45)}
+.btn-primary:hover{background:#dd1638;transform:translateY(-1px)}
+.btn-primary small{display:block;font-weight:600;font-size:.74rem;opacity:.85;line-height:1.2}
+.btn-primary .t{line-height:1.2}
+.btn-ghost{color:#fff;border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.05)}.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;margin:18px 0 0;padding:0;list-style:none;font-size:.86rem;color:#cfc8d6}
+.meta li:before{content:"✓";color:#7ee2a8;font-weight:800;margin-right:6px}
+
+/* Device mock */
+.device{position:relative;justify-self:center;width:min(100%,520px)}
+.device svg{width:100%;height:auto;display:block;filter:drop-shadow(0 30px 50px rgba(0,0,0,.55))}
+.badge-float{position:absolute;left:-10px;bottom:-22px;background:#fff;color:#1c1a1e;border-radius:14px;padding:10px 14px;font-size:.8rem;font-weight:700;box-shadow:0 14px 30px rgba(0,0,0,.35);display:flex;gap:10px;align-items:center}
+.badge-float i{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--crimson);color:#fff;font-style:normal}
+.badge-float small{display:block;color:#5b5660;font-weight:600}
+
+/* Sections */
+section.s{padding-block:clamp(40px,6vw,72px) 0}
+.kicker{color:var(--accent);font-weight:800;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;margin:0 0 6px}
+h2{font-size:clamp(1.6rem,3.2vw,2.3rem);letter-spacing:-.03em;line-height:1.15;margin:0 0 10px}
+.sub{color:var(--muted);max-width:62ch;margin:0 0 26px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+
+/* What's new */
+.new{display:grid;grid-template-columns:1.2fr 1fr;gap:0;overflow:hidden}
+.new .l{padding:clamp(22px,4vw,36px)}
+.new .r{padding:clamp(22px,4vw,36px);background:linear-gradient(150deg,var(--blue-d),var(--blue));color:#fff}
+.new .r h3{margin:0 0 12px;font-size:1.05rem}
+.new .r ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.new .r li{display:flex;gap:10px;font-size:.95rem;color:#e3e8f7}.new .r li:before{content:"";flex:none;width:8px;height:8px;margin-top:.55em;border-radius:50%;background:var(--gold)}
+.new h3.big{font-size:1.35rem;margin:0 0 8px;letter-spacing:-.02em}
+.new p{color:var(--muted);margin:0 0 12px}
+.pill{display:inline-block;font-size:.74rem;font-weight:800;padding:3px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent);letter-spacing:.02em}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:7px 13px;border-radius:10px;border:1px solid var(--line);background:var(--surface2);color:var(--ink);text-decoration:none;font-weight:650;font-size:.9rem}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip.dl{background:var(--crimson);border-color:var(--crimson);color:#fff}.chip.dl:hover{background:var(--crimson-d);color:#fff}
+
+/* Features */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.feat{padding:22px}
+.ico{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent);margin-bottom:12px}
+.ico svg{width:22px;height:22px}
+.feat h3{margin:0 0 6px;font-size:1.05rem}.feat p{margin:0;color:var(--muted);font-size:.94rem}
+
+/* Versions */
+.versions{display:grid;gap:12px}
+.ver{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 18px;align-items:center;padding:18px 20px}
+.ver .num{display:grid;place-items:center;width:58px;height:58px;border-radius:14px;background:var(--surface2);font-weight:850;font-size:1.05rem;letter-spacing:-.02em}
+.ver.latest{border:2px solid var(--crimson)}
+.ver.latest .num{background:var(--crimson);color:#fff}
+.ver h3{margin:0;font-size:1.08rem;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ver p{margin:2px 0 0;color:var(--muted);font-size:.92rem}
+.ver .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.ver details{grid-column:2 / -1;font-size:.86rem;color:var(--muted)}
+.ver summary{cursor:pointer;font-weight:650;color:var(--link);width:max-content}
+.ver details p{font-size:.86rem}
+
+/* Format guide */
+.fmt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.fmt .card{padding:20px}.fmt h3{margin:0 0 6px;font-size:1rem}.fmt p{margin:0;color:var(--muted);font-size:.93rem}
+.note{margin-top:14px;padding:16px 18px;border-radius:14px;background:var(--surface2);color:var(--muted);font-size:.9rem;border-left:4px solid var(--blue)}
+
+footer{margin-top:clamp(48px,7vw,80px);padding-block:26px 40px;border-top:1px solid var(--line);color:var(--muted);font-size:.88rem}
+
+@media(max-width:860px){.hero-in{grid-template-columns:1fr}.device{max-width:460px}.new{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.grid,.fmt{grid-template-columns:1fr}.ver{grid-template-columns:auto minmax(0,1fr)}.ver .acts{grid-column:1 / -1;justify-content:flex-start}.ver details{grid-column:1 / -1}.badge-float{display:none}.btn{width:100%;justify-content:center}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 <link rel="stylesheet" href="/site-navigation.css">
 <script src="/site-navigation.js" defer></script>
@@ -83,103 +162,183 @@ small,footer{font-size:.86rem;color:var(--muted)}footer{padding-block:23px 36px}
 </nav>
 <!-- public-site-navigation:end -->
 
-<header class="wrap top">
-  <a class="brand" href="/">Santosh Kumar Adhikari</a>
-  <nav aria-label="Site navigation"><a href="/#apps">All apps</a><a href="/browser/">Nepal Browser</a><a href="/video-player/" aria-current="page">Video Player</a></nav>
-</header>
-<main class="wrap" id="main">
-  <section class="hero" aria-labelledby="title">
-    <div>
-      <p class="eyebrow"><span aria-hidden="true"></span>Standalone Android player</p>
-      <h1 id="title">Nepal Video Player</h1>
-      <p class="lead">A dedicated media player for your own videos and direct streams, with precise playback controls and an organised local library.</p>
-      <div class="hero-actions">
-        <a class="download" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.4.0-video-only-preview/nepal-video-player-0.4.0-video-only-preview.apk">Download Video-only 0.4.0 Preview</a><a href="#library">New video library 0.7.0 APK</a> · <a href="#focus">Focus 0.6.0 preview APK</a> <a href="#tv-studio">TV Studio 0.5.0 preview APK</a> <a href="#video-only">Release details</a> <a href="#release">Previous previews</a>
-        <a href="Nepal-Video-Player-Studio-Design-Preview.html">Explore Studio design</a> <a href="#compatibility">Format guide</a>
-      </div>
-    </div>
-    <svg class="hero-art" aria-hidden="true" focusable="false" viewBox="0 0 465 273" xmlns="http://www.w3.org/2000/svg">
-      <defs><linearGradient id="sky" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#273b65"/><stop offset="1" stop-color="#121e36"/></linearGradient><clipPath id="screen"><rect x="9" y="9" width="447" height="255" rx="19"/></clipPath></defs>
-      <rect width="465" height="273" fill="#090f1c" rx="28"/>
-      <g clip-path="url(#screen)">
-        <path fill="url(#sky)" d="M0 0h465v273H0z"/>
-        <circle cx="366" cy="75" r="34" fill="#ef6a80"/>
-        <path fill="#40648d" d="M0 208L113 106l64 52 67-91 124 125 97-35v116H0z"/>
-        <path fill="#293f64" d="M0 213l88-53 67 36 75-85 105 96 130-29v95H0z"/>
-        <path fill="#111a2d" d="M0 214l94-25 54 22 91-48 105 55 121-16v71H0z"/>
-        <circle cx="232.5" cy="130" r="26" fill="#101725" stroke="#d7e3f8" stroke-width="2"/>
-        <path fill="#f5f8ff" d="M225 118l18 12-18 12z"/>
-        <path d="M34 222h396" stroke="#8493ac" stroke-width="4" stroke-linecap="round"/>
-        <path d="M34 222h146" stroke="#f65b77" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="180" cy="222" r="6" fill="#f65b77"/>
-        <path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M35 239v12m6-12v12m19-8h6l7-4v13l-7-4h-6zM407 240h-6v5m26-5h6v5m-26 7h-6v-5m26 5h6v-5"/>
-        <rect x="369" y="238" width="20" height="14" rx="3" stroke="#fff" fill="none"/>
-        <text x="372" y="248" fill="#fff" font-family="sans-serif" font-size="9" font-weight="700">CC</text>
+<main id="main">
+<section class="hero" aria-labelledby="title">
+ <div class="wrap hero-in">
+  <div>
+   <p class="eyebrow"><b>NEW</b> 0.7.0 · Automatic video library</p>
+   <h1 id="title">Nepal <span>Video Player</span></h1>
+   <p class="lead">A dedicated Android player for your own videos and direct streams. It finds your videos automatically and gives you precise, full-screen playback controls.</p>
+   <div class="cta">
+    <a class="btn btn-primary" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.7.0-library-preview/nepal-video-player-0.7.0-library-preview.apk">
+     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+     <span class="t">Download 0.7.0 APK<small>7.1 MB · Android 8 or later</small></span></a>
+    <a class="btn btn-ghost" href="#versions">All versions</a>
+   </div>
+   <ul class="meta"><li>Free, no ads</li><li>No account</li><li>No all-files permission</li></ul>
+  </div>
+  <div class="device">
+   <svg viewBox="0 0 520 330" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+     <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2a3f7c"/><stop offset="1" stop-color="#160c20"/></linearGradient>
+     <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".75"/></linearGradient>
+     <clipPath id="sc"><rect x="14" y="14" width="492" height="302" rx="20"/></clipPath>
+    </defs>
+    <rect width="520" height="330" rx="32" fill="#07070c"/>
+    <rect x="3" y="3" width="514" height="324" rx="29" fill="none" stroke="#2b2b38"/>
+    <g clip-path="url(#sc)">
+     <rect x="14" y="14" width="492" height="302" fill="url(#g1)"/>
+     <circle cx="402" cy="92" r="38" fill="#ff6b81"/>
+     <path d="M14 246 120 140l70 56 80-104 132 130 104-40v134H14z" fill="#3c5a9a"/>
+     <path d="M14 254 104 196l74 38 82-90 116 104 130-30v98H14z" fill="#24366a"/>
+     <path d="M14 260l100-26 60 22 98-50 116 58 118-18v70H14z" fill="#121a36"/>
+     <rect x="14" y="200" width="492" height="116" fill="url(#g2)"/>
+     <text x="36" y="52" fill="#fff" font-family="system-ui,sans-serif" font-size="15" font-weight="700">Himalaya trek · day 3.mp4</text>
+     <text x="36" y="72" fill="#d8d3e2" font-family="system-ui,sans-serif" font-size="11">Camera · 1080p · 12:48</text>
+     <g transform="translate(260 156)">
+      <circle r="34" fill="#c8102e"/><path d="M-10 -15 18 0-10 15z" fill="#fff"/>
+      <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".9">
+       <path d="M-92 -10a14 14 0 1 0 4 -6M-92 -18v8h8"/><text x="-104" y="26" fill="#fff" stroke="none" font-family="system-ui" font-size="10" font-weight="700">10</text>
+       <path d="M92 -10a14 14 0 1 1 -4 -6M92 -18v8h-8"/><text x="85" y="26" fill="#fff" stroke="none" font-family="system-ui" font-size="10" font-weight="700">10</text>
       </g>
-    </svg>
-  </section>
-
-  <section class="section box status" id="library" aria-labelledby="library-title">
-<h2 id="library-title">Nepal Video Player 0.7.0 · Video Library Preview</h2>
-<p><strong>Automatic video discovery.</strong> Tap Scan videos and grant Android video access. The app lists accessible indexed videos, grouped by their real folder, with counts, list/grid view, thumbnails, duration and resolution where available. Photos, music and documents are excluded. Android 14+ supports selected videos; manual folder access remains available for unindexed files. No all-files permission. The Android 8–12 legacy storage read permission is limited by the app to video queries.</p>
-<p><a href="Nepal-Video-Player-0.7.0-Library-Source.zip" download>Download 0.7.0 Android source</a> · <a href="SHA256SUMS-0.7.0-source.txt">Source checksum</a></p>
-<p><a class="download" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.7.0-library-preview/nepal-video-player-0.7.0-library-preview.apk">Download 0.7.0 preview APK</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/workflows/nepal-video-player-library-preview.yml">Build status</a></p>
-<p>The APK download becomes available after the automated compile, lint and signing checks succeed. 119 local logic checks passed. Physical phone and TV testing is pending. Separate Android 8+ preview package; previous versions remain available. Private or unindexed files may require manual folder selection, and inaccessible files cannot be scanned.</p>
-  </section>
-  <section class="section box status" id="focus" aria-labelledby="focus-title">
-<h2 id="focus-title">Nepal Video Player 0.6.0 · Focus Preview</h2>
-<p><strong>Signed Android test release · 19 December 2026.</strong> A minimal playback screen adapted from the openly licensed <a href="https://github.com/moneytoo/Player/tree/87e148a0b8f290cf9ab5d3e4ae63b549d9dd7286">Just Player</a> control hierarchy: central play/pause and seek, slim timeline and bottom actions, with Nepal's existing folder library, playback tools and Cast sender.</p>
-<p><a href="Nepal-Video-Player-0.6.0-Focus-Source.zip" download>Download Focus Android source</a> · <a href="SHA256SUMS-0.6.0-source.txt">Source checksum</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/workflows/nepal-video-player-focus-preview.yml">Build status</a></p>
-<p><a class="download" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.6.0-focus-preview/nepal-video-player-0.6.0-focus-preview.apk">Download signed Focus 0.6.0 APK (7.07 MB)</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.6.0-focus-preview/SHA256SUMS-0.6.0.txt">APK checksum</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/50540136899">Verified build results</a></p><p>109 logic checks, Android compilation, lint and APK signature verification passed. Physical phone and TV testing remains pending. Separate Android 8+ preview installation; future signing-key changes may require uninstalling. TV Studio 0.5.0 remains available. Focus is independent, not an official Just Player build; no upstream branding or FFmpeg binary extensions are included.</p><p>APK SHA-256: <code>d45d688b2b678f989515214efda219eab76303c0061e706eea38ebc87dd60c3a</code></p>
+     </g>
+     <text x="36" y="270" fill="#fff" font-family="system-ui,sans-serif" font-size="11" font-weight="600">4:12</text>
+     <text x="454" y="270" fill="#d8d3e2" font-family="system-ui,sans-serif" font-size="11">12:48</text>
+     <rect x="36" y="280" width="448" height="5" rx="2.5" fill="#ffffff40"/>
+     <rect x="36" y="280" width="148" height="5" rx="2.5" fill="#ff5a72"/>
+     <circle cx="184" cy="282.5" r="8" fill="#fff"/>
+     <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="436" y="36" width="22" height="16" rx="3"/><path d="M466 46a10 10 0 0 1 10 10"/><path d="M466 40a16 16 0 0 1 16 16"/>
+      <path d="M38 300h10M38 306h6"/>
+     </g>
+     <rect x="420" y="296" width="62" height="16" rx="5" fill="#ffffff22"/>
+     <text x="428" y="308" fill="#fff" font-family="system-ui" font-size="10" font-weight="700">1.25× · CC</text>
+    </g>
+   </svg>
+   <div class="badge-float"><i>▦</i><span>Library scanned<small>Grouped by real folder</small></span></div>
+  </div>
+ </div>
 </section>
-<section class="section box status" id="tv-studio" aria-labelledby="tv-title">
-    <h2 id="tv-title">Nepal Video Player 0.5.0 · TV Studio</h2>
-    <p><strong>Signed Android test release · 19 December 2026.</strong> Video-only folder library, resume shortcut, playing queue, grouped playback controls, Google Cast sender and local-file transfer, plus Android wireless display / Samsung Smart View guidance.</p>
-    <p><a href="Nepal-Video-Player-TV-Studio-Design.html">Explore the TV Studio design</a> · <a href="Nepal-Video-Player-0.5.0-TV-Studio-Source.zip" download>Download Android source (ZIP)</a> · <a href="SHA256SUMS-0.5.0-source.txt">Source checksum</a></p>
-    <p><a class="download" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.5.0-tv-studio-preview/nepal-video-player-0.5.0-tv-studio-preview.apk">Download signed TV Studio 0.5.0 APK (7.07 MB)</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.5.0-tv-studio-preview/SHA256SUMS-0.5.0.txt">APK SHA-256 checksum</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/50537975641">Android build checks</a></p><p>109 JVM checks, Android compilation, lint and APK signature verification passed. Physical phone and TV testing is pending. This is a separate Android 8+ preview installation; it does not replace earlier releases. A future preview signed with a different key may require uninstalling this test package. The 0.4.0 download remains available. The design preview is not a running Android player.</p><p>APK SHA-256: <code>b17c4205574ab0ed037830f260771fbe1ed02b43b90f91a811dd2e2dbad3c36e</code></p>
-    <p>Local Cast shares a selected seekable file over unencrypted trusted Wi-Fi with the selected receiver only while the controller is open. TV codec and network support may vary. Screen mirroring uses system or vendor features and may show notifications.</p>
-  </section>
-  <section class="section box" id="video-only" aria-labelledby="video-only-title"><h2 id="video-only-title">Nepal Video Player 0.4.0 · Video-only Preview</h2><p><strong>Local videos opens to folders.</strong> Each folder shows its video count. Tap a folder to browse its videos, or use All videos, search or sort. Music, photos, PDFs and subtitles do not appear in the library. You can still attach subtitles inside playback.</p><p>On first use, tap <strong>Choose folder</strong> and select a folder in Android Files. The app does not request access to all device storage. Android may restrict which folders you can select. This is a separate test installation for Android 8+; it does not replace Studio 0.3.0. Phone testing is still pending.</p><p><a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.4.0-video-only-preview/nepal-video-player-0.4.0-video-only-preview.apk">Download signed APK</a> · <a href="Nepal-Video-Player-0.4.0-Video-Only-Source.zip">Source ZIP</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.4.0-video-only-preview/SHA256SUMS-0.4.0.txt">SHA-256 checksum</a></p></section>
-  <section class="section box" id="studio" aria-labelledby="studio-title"><h2 id="studio-title">Introducing Nepal Video Player Studio 0.3.0</h2><p>Original Studio design: organised Video, Music and Settings; selected-folder browsing with search, sort, favourites and recents; grouped playback tools, configurable shortcuts, palette options, subtitle colours, device equalizer presets and media information.</p><p><a href="Nepal-Video-Player-Studio-Design-Preview.html">Explore the interactive design preview</a> · <a href="Nepal-Video-Player-0.3.0-Studio-RC2-Source.zip" download>Download Studio source</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/workflows/nepal-video-player-studio-preview.yml">Android build status</a></p><p><strong>Preview status:</strong> Signed and built with passing Android compilation, lint and 57 logic tests. <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.3.0-studio-preview/nepal-video-player-0.3.0-studio-preview.apk">Download Studio 0.3.0 APK (2.92 MB)</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.3.0-studio-preview/SHA256SUMS-0.3.0.txt">Checksum</a>. Android 8+. Separate install alongside 0.2.0; physical device testing remains pending. The design preview is a mock-up, not the installed app.</p><p class="hint"><small>APK SHA-256: <code>bf68b13015764468cbae77d0706aa3d264a119a4b071126574017114ac476347</code></small></p></section> <!-- RELEASE STATUS: replace this section only when the signed APK, link and hash have been verified. -->
-  <section class="section box status" id="release" aria-labelledby="release-title">
-    <h2 id="release-title">Android release status</h2>
-    <p><strong>0.2.0 Pro Preview</strong> · Android 8.0 or later · No ads or account required.</p>
-    <p><a href="nepal-video-player-0.2.0-pro-preview.apk" download>Download signed Pro Preview APK</a> · <a href="Nepal-Video-Player-0.2.0-source.zip" download>Source code (ZIP)</a> · <a href="SHA256SUMS-0.2.0.txt">SHA-256 checksum</a></p>
-    <p>Compiled and signature-checked by GitHub Actions. This isolated preview installs alongside 0.1.0. Device testing is still required; future signing-key changes may require reinstalling. Report device-specific issues before relying on it as your main player.</p>
-    <p class="hint"><small>APK SHA-256: <code>97eac21746fc1f1bed6d79fdda29453915ddb51fd001be41239fb1d5ef76d105</code></small></p>
-    <hr>
-    <h3>Earlier release</h3>
-    <p><strong>0.1.0 Public Preview</strong> · Android 8.0 or later · No ads or account required.</p>
-    <p><a href="nepal-video-player-0.1.0-public-preview.apk" download>Download the signed preview APK</a> · <a href="Nepal-Video-Player-0.1.0-source.zip" download>Source code (ZIP)</a> · <a href="SHA256SUMS.txt">Download checksums</a></p>
-    <p>This non-debug preview installs separately from Nepal Browser and the future permanent release. It also installs separately from the private debug preview. A future preview signed with another key may require a fresh install. Build, signature and package checked; not yet tested on a physical Android device.</p>
-    <p class="hint"><small>APK SHA-256: <code>cac588ae8c01d2f3209df1c2135c4563e1b891e21abd07b2c0cbd48f6cb5e20d</code></small></p>
-  </section>
 
-  <section class="section" aria-labelledby="controls-title">
-    <h2 id="controls-title">Playback controls and new Pro tools</h2>
-    <div class="grid">
-      <article class="item"><span class="tag">Timeline</span><h3>Skip and scrub</h3><p>Tap or drag along the timeline. Double-tap the left or right side to move 10 seconds, or hold a side to keep seeking.</p></article>
-      <article class="item"><span class="tag">Gestures</span><h3>Brightness and volume</h3><p>Swipe vertically on the left to adjust screen brightness, or on the right to change media volume.</p></article>
-      <article class="item"><span class="tag">Playback</span><h3>Picture, speed and tracks</h3><p>Fit, crop or stretch the picture, set playback speed, and choose available audio, caption and quality options when the source supplies them.</p></article>
-    <article class="item"><span class="tag">Library</span><h3>Favourites and resume</h3><p>Save local files, resume playback at your last position and set bookmarks.</p></article>
-      <article class="item"><span class="tag">Audio</span><h3>Device equalizer</h3><p>Adjust available equalizer bands on supported audio sessions; unavailable devices show a clear message.</p></article>
-      <article class="item"><span class="tag">Tools</span><h3>A–B repeat, frame capture and lock</h3><p>Repeat a selected interval, save a video frame, choose orientation and protect playback controls against accidental taps.</p></article>
-    </div>
-  </section>
+<div class="wrap">
 
-  <section class="section box" id="compatibility" aria-labelledby="formats-title">
-    <h2 id="formats-title">What determines format support?</h2>
-    <p>A filename alone doesn’t tell you whether it will play. An MKV or MP4 file can use several different video, audio and subtitle codecs. Device support and the media’s exact tracks matter.</p>
-    <dl class="pairs">
-      <div><dt>Files and streams</dt><dd>Open a local file or direct HTTPS media URL, including HLS and DASH, or a compatible RTSP stream. RTSP can use unencrypted transport. A YouTube watch page or a signed-in streaming service is not a direct media URL.</dd></div>
-      <div><dt>Hardware decoding</dt><dd>Android’s media engine can use a device’s hardware decoder where available. Playback at 4K, HDR or high bitrates varies by phone and by codec. Hardware acceleration does not guarantee universal software fallback. The Focus and TV Studio previews include Google Cast sender support for compatible media, but do not bundle a separate software decoder, background audio service, video editor or private vault.</dd></div>
-      <div><dt>Container and audio formats</dt><dd>Common formats include MP4, WebM, MKV, MP3, AAC, WAV, FLAC and Ogg, with the exact codec and profile subject to device support.</dd></div>
-      <div><dt>Beyond the format guide</dt><dd>Do not assume support for optical discs, broadcast tuners, unusual legacy codecs, multicast, or protected streams. The app does not include a third-party streaming catalog or bypass content protection.</dd></div>
-    </dl>
-    <p class="hint">Reference: <a href="https://developer.android.com/media/media3/exoplayer/supported-formats">Android Media3’s official format guide</a>. This describes the engine’s capabilities, not a device-tested list for this app.</p>
-  </section>
+<section class="s" id="library" aria-labelledby="new-title">
+ <p class="kicker">What's new</p>
+ <h2 id="new-title">0.7.0 finds your videos for you</h2>
+ <p class="sub">Tap <strong>Scan videos</strong> and grant Android video access. No folder picking needed for indexed videos.</p>
+ <div class="card new">
+  <div class="l">
+   <span class="pill">Latest preview</span> <span class="pill ok">Build checks passed</span>
+   <h3 class="big" style="margin-top:12px">Video Library Preview</h3>
+   <p>The app lists the indexed videos it can access, grouped by their real folder, with counts, list or grid view, thumbnails, duration and resolution where available. Photos, music and documents are left out.</p>
+   <p>Android 14 and later lets you share only selected videos. Manual folder access is still there for unindexed files. On Android 8–12 the legacy storage read permission is used only for video queries.</p>
+   <div class="links">
+    <a class="chip dl" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.7.0-library-preview/nepal-video-player-0.7.0-library-preview.apk">Download APK</a>
+    <a class="chip" href="Nepal-Video-Player-0.7.0-Library-Source.zip" download>Source code</a>
+    <a class="chip" href="SHA256SUMS-0.7.0-source.txt">Source checksum</a>
+    <a class="chip" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/workflows/nepal-video-player-library-preview.yml">Build status</a>
+   </div>
+  </div>
+  <div class="r">
+   <h3>At a glance</h3>
+   <ul>
+    <li>Automatic video-only library with folder counts</li>
+    <li>List or grid, with thumbnails, duration and resolution</li>
+    <li>No all-files permission; selected videos on Android 14+</li>
+    <li>119 local logic checks passed; compiled, linted and signed by GitHub Actions</li>
+    <li>Separate Android 8+ install; earlier versions keep working</li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<section class="s" aria-labelledby="controls-title">
+ <p class="kicker">Playback</p>
+ <h2 id="controls-title">Controls that stay out of the way</h2>
+ <p class="sub">Everything you need while watching, one tap or swipe away.</p>
+ <div class="grid">
+  <article class="card feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h18"/><circle cx="9" cy="12" r="3" fill="currentColor"/></svg></div><h3>Skip and scrub</h3><p>Tap or drag the timeline. Double-tap left or right to move 10 seconds, or hold a side to keep seeking.</p></article>
+  <article class="card feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2"/></svg></div><h3>Brightness and volume</h3><p>Swipe up or down on the left for screen brightness, or on the right for media volume.</p></article>
+  <article class="card feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M14 15h3M7 11h10"/></svg></div><h3>Picture, speed and tracks</h3><p>Fit, crop or stretch the picture, change speed, and pick audio, caption and quality tracks when the source has them.</p></article>
+  <article class="card feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></div><h3>Favourites and resume</h3><p>Save favourites, pick up where you left off and set bookmarks.</p></article>
+  <article class="card feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/></svg></div><h3>Cast to your TV</h3><p>Google Cast sender (Focus and TV Studio) and help with Android wireless display or Samsung Smart View.</p></article>
+  <article class="card feat"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div><h3>A–B repeat, capture and lock</h3><p>Repeat a section, save a frame, set orientation and lock the controls against accidental taps.</p></article>
+ </div>
+</section>
+
+<section class="s" id="versions" aria-labelledby="ver-title">
+ <p class="kicker">Downloads</p>
+ <h2 id="ver-title">Choose a version</h2>
+ <p class="sub">Every preview installs separately, so you can keep more than one. Most people should take 0.7.0.</p>
+ <div class="versions">
+
+  <article class="card ver latest">
+   <div class="num">0.7</div>
+   <div><h3>Video Library <span class="pill">Recommended</span></h3><p>Automatic video library, folder counts, list or grid, selected-video access.</p></div>
+   <div class="acts"><a class="chip dl" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.7.0-library-preview/nepal-video-player-0.7.0-library-preview.apk">APK · 7.1 MB</a><a class="chip" href="Nepal-Video-Player-0.7.0-Library-Source.zip" download>Source</a></div>
+   <details><summary>Checksums and notes</summary><p>APK SHA-256: <code>18bf9a9935dae5975165a70a0ed7c911b84457ff16da07988a3b52253db7847e</code> · <a href="SHA256SUMS-0.7.0-source.txt">Source checksum</a></p><p>Private or unindexed files may need manual folder selection; files the app can't access can't be scanned. Physical phone and TV testing is pending.</p></details>
+  </article>
+
+  <article class="card ver" id="focus">
+   <div class="num">0.6</div>
+   <div><h3>Focus</h3><p>Minimal playback screen: central play and seek, slim timeline, bottom actions, Cast sender. 19 Dec 2026.</p></div>
+   <div class="acts"><a class="chip dl" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.6.0-focus-preview/nepal-video-player-0.6.0-focus-preview.apk">APK · 7.07 MB</a><a class="chip" href="Nepal-Video-Player-0.6.0-Focus-Source.zip" download>Source</a></div>
+   <details><summary>Checksums and notes</summary><p>APK SHA-256: <code>d45d688b2b678f989515214efda219eab76303c0061e706eea38ebc87dd60c3a</code> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.6.0-focus-preview/SHA256SUMS-0.6.0.txt">APK checksum</a> · <a href="SHA256SUMS-0.6.0-source.txt">Source checksum</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/50540136899">Verified build results</a></p><p>Control layout adapted from the openly licensed <a href="https://github.com/moneytoo/Player/tree/87e148a0b8f290cf9ab5d3e4ae63b549d9dd7286">Just Player</a>. Focus is independent, not an official Just Player build; no upstream branding or FFmpeg extensions are included. 109 logic checks, compilation, lint and signature verification passed.</p></details>
+  </article>
+
+  <article class="card ver" id="tv-studio">
+   <div class="num">0.5</div>
+   <div><h3>TV Studio</h3><p>Video-only folder library, resume, playing queue, Google Cast and local-file transfer. 19 Dec 2026.</p></div>
+   <div class="acts"><a class="chip dl" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.5.0-tv-studio-preview/nepal-video-player-0.5.0-tv-studio-preview.apk">APK · 7.07 MB</a><a class="chip" href="Nepal-Video-Player-0.5.0-TV-Studio-Source.zip" download>Source</a><a class="chip" href="Nepal-Video-Player-TV-Studio-Design.html">Design</a></div>
+   <details><summary>Checksums and notes</summary><p>APK SHA-256: <code>b17c4205574ab0ed037830f260771fbe1ed02b43b90f91a811dd2e2dbad3c36e</code> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.5.0-tv-studio-preview/SHA256SUMS-0.5.0.txt">APK checksum</a> · <a href="SHA256SUMS-0.5.0-source.txt">Source checksum</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/50537975641">Android build checks</a></p><p>Local Cast shares one selected file over unencrypted trusted Wi-Fi, only with the chosen receiver and only while the controller is open. TV codec and network support vary. The design page is a mock-up, not the running app.</p></details>
+  </article>
+
+  <article class="card ver" id="video-only">
+   <div class="num">0.4</div>
+   <div><h3>Video-only</h3><p>Library opens to folders with video counts; you choose a folder in Android Files.</p></div>
+   <div class="acts"><a class="chip dl" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.4.0-video-only-preview/nepal-video-player-0.4.0-video-only-preview.apk">APK</a><a class="chip" href="Nepal-Video-Player-0.4.0-Video-Only-Source.zip">Source</a></div>
+   <details><summary>Checksums and notes</summary><p><a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.4.0-video-only-preview/SHA256SUMS-0.4.0.txt">SHA-256 checksum</a>. Music, photos, PDFs and subtitles are hidden from the library; you can still attach subtitles during playback. No access to all device storage.</p></details>
+  </article>
+
+  <article class="card ver" id="studio">
+   <div class="num">0.3</div>
+   <div><h3>Studio</h3><p>Video, Music and Settings; search, sort, favourites, shortcuts, palettes, subtitle colours, equalizer presets.</p></div>
+   <div class="acts"><a class="chip dl" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.3.0-studio-preview/nepal-video-player-0.3.0-studio-preview.apk">APK · 2.92 MB</a><a class="chip" href="Nepal-Video-Player-0.3.0-Studio-RC2-Source.zip" download>Source</a><a class="chip" href="Nepal-Video-Player-Studio-Design-Preview.html">Design</a></div>
+   <details><summary>Checksums and notes</summary><p>APK SHA-256: <code>bf68b13015764468cbae77d0706aa3d264a119a4b071126574017114ac476347</code> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.3.0-studio-preview/SHA256SUMS-0.3.0.txt">Checksum</a> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/workflows/nepal-video-player-studio-preview.yml">Build status</a></p><p>Compilation, lint and 57 logic tests passed. The design page is a mock-up, not the installed app.</p></details>
+  </article>
+
+  <article class="card ver" id="release">
+   <div class="num">0.2</div>
+   <div><h3>Pro Preview</h3><p>The first Pro tools preview. No ads or account.</p></div>
+   <div class="acts"><a class="chip dl" href="nepal-video-player-0.2.0-pro-preview.apk" download>APK</a><a class="chip" href="Nepal-Video-Player-0.2.0-source.zip" download>Source</a></div>
+   <details><summary>Checksums and notes</summary><p>APK SHA-256: <code>97eac21746fc1f1bed6d79fdda29453915ddb51fd001be41239fb1d5ef76d105</code> · <a href="SHA256SUMS-0.2.0.txt">Checksum file</a></p><p>Compiled and signature-checked by GitHub Actions; installs alongside 0.1.0.</p></details>
+  </article>
+
+  <article class="card ver">
+   <div class="num">0.1</div>
+   <div><h3>Public Preview</h3><p>The first public build, separate from Nepal Browser.</p></div>
+   <div class="acts"><a class="chip dl" href="nepal-video-player-0.1.0-public-preview.apk" download>APK</a><a class="chip" href="Nepal-Video-Player-0.1.0-source.zip" download>Source</a></div>
+   <details><summary>Checksums and notes</summary><p>APK SHA-256: <code>cac588ae8c01d2f3209df1c2135c4563e1b891e21abd07b2c0cbd48f6cb5e20d</code> · <a href="SHA256SUMS.txt">Checksums</a></p><p>Build, signature and package checked.</p></details>
+  </article>
+ </div>
+ <p class="note"><strong>About these previews.</strong> All are test releases for Android 8 or later. They passed automated build checks but have not yet been tested on a physical phone or TV. A future preview signed with a different key may need you to uninstall the test package first.</p>
+</section>
+
+<section class="s" id="compatibility" aria-labelledby="formats-title">
+ <p class="kicker">Format guide</p>
+ <h2 id="formats-title">Will my video play?</h2>
+ <p class="sub">A file name alone doesn't tell you. An MKV or MP4 can hold many different video, audio and subtitle codecs, so your phone and the file's exact tracks decide.</p>
+ <div class="fmt">
+  <div class="card"><h3>Files and streams</h3><p>Local files, or direct HTTPS media links including HLS and DASH, and compatible RTSP streams (RTSP may be unencrypted). A YouTube page or a signed-in streaming service is not a direct media link.</p></div>
+  <div class="card"><h3>Hardware decoding</h3><p>Android's media engine uses your phone's hardware decoder where it can. 4K, HDR and high bitrates depend on the phone and codec. No separate software decoder, background audio service, editor or private vault is bundled.</p></div>
+  <div class="card"><h3>Common formats</h3><p>MP4, WebM, MKV, MP3, AAC, WAV, FLAC and Ogg, with the exact codec and profile depending on your device.</p></div>
+  <div class="card"><h3>Not supported</h3><p>Don't expect optical discs, broadcast tuners, unusual legacy codecs, multicast or protected streams. There is no streaming catalogue, and content protection is never bypassed.</p></div>
+ </div>
+ <p class="note">Reference: <a href="https://developer.android.com/media/media3/exoplayer/supported-formats">Android Media3's official format guide</a>. It describes the engine's abilities, not a device-tested list for this app.</p>
+</section>
+
+</div>
 </main>
-<footer class="wrap"><a href="/#apps">Back to all apps</a> · <a href="/browser/">Nepal Browser</a> · An independent project by Santosh Kumar Adhikari.</footer>
+<footer><div class="wrap"><a href="/#apps">All apps</a> · <a href="/browser/">Nepal Browser</a> · <a href="/radio/">Nepal FM Radio</a> · An independent project by Santosh Kumar Adhikari.</div></footer>
 </body>
 </html>
-
