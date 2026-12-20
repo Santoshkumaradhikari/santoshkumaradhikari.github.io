@@ -6,7 +6,9 @@ Station fields: `id`, `n` name, `f` MHz (missing = online only), `p` place, `v` 
 
 A link is **official** when the stream is embedded on the station's own website (checked 20 Dec 2026 on the station sites listed by the old directory and OnlineRadioBox) or served from the broadcaster's own host (BBC, ekantipur). Official links are tried first. `streams.json` gives the type and evidence for every link.
 
-Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages), NepalRadio.com station pages and Radio Artha Sarokar's partner-station list (`https://radio.arthasarokar.com/wp-json/ras/v1/stations`; its own live stream is the official link for Radio Artha Sarokar). Streema and myTuner were checked but do not publish stream addresses in their pages.
+Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages), NepalRadio.com station pages and Radio Artha Sarokar's partner-station list (`https://radio.arthasarokar.com/wp-json/ras/v1/stations`; its own live stream is the official link for Radio Artha Sarokar). Also checked on 20 Dec 2026: Live Online Radio (290 station pages; only links that clearly match a Nepali station were used, since many of its "Nepali" entries point to foreign stations), World's Radio (its stations are radio-browser's), TuneIn (returns only placeholder audio for Nepali stations outside Nepal), Streema and myTuner (no stream addresses in their pages).
+
+The page's "More Nepali radio websites" section links to ten other Nepali radio sites, including Hamro Patro and Radio Garden. Linking to them is fine; their relay streams are still not used in the player.
 
 Rules for streams:
 
