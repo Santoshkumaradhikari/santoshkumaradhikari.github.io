@@ -6,7 +6,7 @@ Station fields: `id`, `n` name, `f` MHz (missing = online only), `p` place, `v` 
 
 A link is **official** when the stream is embedded on the station's own website (checked 20 Dec 2026 on the station sites listed by the old directory and OnlineRadioBox) or served from the broadcaster's own host (BBC, ekantipur). Official links are tried first. `streams.json` gives the type and evidence for every link.
 
-Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages) and NepalRadio.com station pages. Streema and myTuner were checked but do not publish stream addresses in their pages.
+Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages), NepalRadio.com station pages and Radio Artha Sarokar's partner-station list (`https://radio.arthasarokar.com/wp-json/ras/v1/stations`; its own live stream is the official link for Radio Artha Sarokar). Streema and myTuner were checked but do not publish stream addresses in their pages.
 
 Rules for streams:
 
