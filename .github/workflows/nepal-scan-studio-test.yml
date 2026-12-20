@@ -1,0 +1,73 @@
+name: Nepal Scan 0.6.0 Studio Test APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scanner/Nepal-Scan-0.6.0-Studio-Source.zip'
+      - '.github/workflows/nepal-scan-studio-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nepal-scan-studio-test
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify and extract candidate source
+        run: |
+          set -euo pipefail
+          echo 'f95dabab5816443bd35a5a564963d9a40c9ed25315d0c3f9ab5f82eb4cbedc4a  scanner/Nepal-Scan-0.6.0-Studio-Source.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/scan-project" "$RUNNER_TEMP/scan-release"
+          unzip -q scanner/Nepal-Scan-0.6.0-Studio-Source.zip -d "$RUNNER_TEMP/scan-project"
+          cd "$RUNNER_TEMP/scan-project"
+          cp "$GITHUB_WORKSPACE/scanner/Nepal-Scan-0.6.0-Studio-Source.zip" "$RUNNER_TEMP/scan-release/"
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
+      - name: Unit tests, lint and Android APK build
+        run: |
+          cd "$RUNNER_TEMP/scan-project"
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleUhdtest :app:lintUhdtest
+      - name: Verify APK signature, package and manifest
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/scan-release"
+          apk="$out/Nepal-Scan-0.6.0-Studio-Test.apk"
+          cp "$RUNNER_TEMP/scan-project/app/build/outputs/apk/uhdtest/app-uhdtest.apk" "$apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee "$out/APK-signature.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/APK-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.scan.studiotest' versionCode='6' versionName='0.6.0-document-studio'" "$out/APK-badging.txt"
+          ! grep -q 'application-debuggable' "$out/APK-badging.txt"
+          ! grep -q 'android.permission.INTERNET' "$out/APK-badging.txt"
+          (cd "$out" && sha256sum *.apk *.zip > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-scan-0.6.0-studio-test
+          path: ${{ runner.temp }}/scan-release/*
+          if-no-files-found: error
+      - name: Publish verified APK as separate pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create nepal-scan-v0.6.0-studio-test "$RUNNER_TEMP/scan-release/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Nepal Scan 0.6.0 Studio Test" \
+            --notes "Opt-in, non-debuggable Android document studio test. Separate package (.studiotest), CI test key, not an update to earlier Nepal Scan apps. Build, unit tests, lint and APK signature/package checks passed. Physical camera/device tests pending. Export files before uninstalling; future builds need the same signer for updates. Existing website APKs remain available."
+
+
