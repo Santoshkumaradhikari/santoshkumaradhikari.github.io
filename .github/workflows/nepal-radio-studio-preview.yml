@@ -48,6 +48,23 @@ jobs:
           npx --no-install tsc --noEmit
           node tests/catalogue.test.cjs
           npx --no-install expo prebuild --platform android --no-install
+      - name: Fix generated splash theme for Android 7 through 12
+        working-directory: candidate/app/android
+        run: |
+          set -euo pipefail
+          # Expo's optional API 33 splash behavior is not available on all minSdk 24 devices.
+          # Keep the default system splash behavior rather than suppressing Android lint.
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          import re
+          p = Path("app/src/main/res/values/styles.xml")
+          text = p.read_text()
+          text, count = re.subn(r'^\s*<item name="android:windowSplashScreenBehavior">[^<]*</item>\s*\n', '\n', text, flags=re.MULTILINE)
+          if count != 1:
+              raise SystemExit("Expected one generated API 33 splash preference; review Expo theme")
+          p.write_text(text)
+          assert "android:windowSplashScreenBehavior" not in text
+          PYFIX
       - name: Build ARM64 non-debuggable APK and lint
         working-directory: candidate/app/android
         env:
