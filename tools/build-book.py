@@ -238,10 +238,54 @@ TEMPLATE = """<!DOCTYPE html>
 
   @page {{ margin: 18mm 16mm; }}
 </style>
+<link rel="stylesheet" href="/site-navigation.css">
+<script src="/site-navigation.js" defer></script>
 </head>
 <body>
 
 <a href="#main" class="skip-link">Skip to main content</a>
+<!-- public-site-navigation:start -->
+<nav class="sna sna-bar" aria-label="Site-wide navigation">
+<div class="sna-bar-inner">
+<a class="sna-overview" href="/"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></svg>Santosh Adhikari</a>
+<details data-sna-group><summary class="sna-trigger">Explore site</summary>
+<div class="sna-panel">
+<section><h2>Investing</h2><ul>
+<li><a href="/investors-canon/">The Investor’s Canon</a></li>
+<li><a href="/investors-canon/first-purchase.html">First Purchase</a></li>
+<li><a href="/research/">Research &amp; case studies</a></li>
+<li><a href="/#work">Projects &amp; writing</a></li>
+</ul></section>
+<section><h2>Listen &amp; watch</h2><ul>
+<li><a href="/radio/">Nepal FM Radio</a></li>
+<li><a href="/stream/">Nepal Stream</a></li>
+<li><a href="/video-player/">Nepal Video Player</a></li>
+</ul></section>
+<section><h2>Everyday tools</h2><ul>
+<li><a href="/patro/">Nepali Patro</a></li>
+<li><a href="/ganana/">Ganana Calculator</a></li>
+<li><a href="/ask/">Nepal Ask</a></li>
+<li><a href="/scanner/">Nepal Scan</a></li>
+<li><a href="/print/">Nepal Print</a></li>
+</ul></section>
+<section><h2>Browser &amp; Android</h2><ul>
+<li><a href="/browser/">Nepal Browser</a></li>
+<li><a href="/battery/">Battery Monitor</a></li>
+<li><a href="/budbridge/">BudBridge</a></li>
+<li><a href="/glass-home/">Glass Home Launcher</a></li>
+<li><a href="/ember/">Ember Icons</a></li>
+<li><a href="/#apps">All apps</a></li>
+</ul></section>
+<section><h2>About Santosh</h2><ul>
+<li><a href="/#strengths">Strengths</a></li>
+<li><a href="/#background">Background</a></li>
+<li><a href="/#contact">Contact</a></li>
+</ul></section>
+</div>
+</details>
+</div>
+</nav>
+<!-- public-site-navigation:end -->
 
 <header class="site-header">
   <div class="wrap">
