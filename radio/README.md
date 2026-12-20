@@ -4,6 +4,8 @@
 
 Station fields: `id`, `n` name, `f` MHz (missing = online only), `p` place, `v` province (1 Koshi … 7 Sudurpashchim, 0 unknown), `g` group (`news`, `ktm`, `music`, `online`, `local`), `s` HTTPS streams in the order the player tries them, `w` official website if known.
 
+Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages) and NepalRadio.com station pages. Streema and myTuner were checked but do not publish stream addresses in their pages.
+
 Rules for streams:
 
 - HTTPS only, so there are no mixed-content errors. HTTP-only links were retried as HTTPS and dropped if that failed.
