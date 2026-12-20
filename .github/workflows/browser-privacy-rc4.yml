@@ -1,0 +1,373 @@
+name: Nepal Browser 0.3.26 Privacy RC4 candidate (build 37)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/browser-privacy-rc4.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  assemble-preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply reviewed privacy changes to the signed RC3 source
+        run: |
+          set -euo pipefail
+          # Base64 preserves the reviewed Git patch exactly in a YAML block.
+          base64 -d > "$RUNNER_TEMP/rc4.patch" <<'PATCH_B64'
+          ZGlmZiAtLWdpdCBhL2Jyb3dzZXItYXBwL2dlY2tvLXByZXZpZXcvYXBwL2J1aWxkLmdyYWRsZSBiL2Jyb3dzZXItYXBwL2dlY2tv
+          LXByZXZpZXcvYXBwL2J1aWxkLmdyYWRsZQppbmRleCAzNDQ4MzQ0Li5iYmUxOGYxIDEwMDY0NAotLS0gYS9icm93c2VyLWFwcC9n
+          ZWNrby1wcmV2aWV3L2FwcC9idWlsZC5ncmFkbGUKKysrIGIvYnJvd3Nlci1hcHAvZ2Vja28tcHJldmlldy9hcHAvYnVpbGQuZ3Jh
+          ZGxlCkBAIC0xMSw4ICsxMSw4IEBAIGFuZHJvaWQgewogICAgICAgICBuZGsgewogICAgICAgICAgICAgYWJpRmlsdGVycyAnYXJt
+          NjQtdjhhJwogICAgICAgICB9Ci0gICAgICAgIHZlcnNpb25Db2RlIDM2Ci0gICAgICAgIHZlcnNpb25OYW1lICcwLjMuMjYtZ2Vj
+          a28tcHJpdmFjeS1yYzMnCisgICAgICAgIHZlcnNpb25Db2RlIDM3CisgICAgICAgIHZlcnNpb25OYW1lICcwLjMuMjYtZ2Vja28t
+          cHJpdmFjeS1yYzQnCiAgICAgfQogICAgIHNpZ25pbmdDb25maWdzIHsKICAgICAgICAgLy8gQ0k6IGEgc3RhYmxlIHByZXZpZXcg
+          a2V5IGZyb20gdGhlIEdFQ0tPX1BSRVZJRVdfKiBzZWNyZXRzLCB3aGVuIHRoZXkgZXhpc3QgKHNlZSB0aGUgd29ya2Zsb3cpLgpk
+          aWZmIC0tZ2l0IGEvYnJvd3Nlci1hcHAvZ2Vja28tcHJldmlldy9hcHAvc3JjL21haW4vamF2YS9ucC9jb20vc2FudG9zaGt1bWFy
+          YWRoaWthcmkvYnJvd3Nlci9nZWNrby9Qcml2YWN5RW5naW5lT3B0aW9ucy5qYXZhIGIvYnJvd3Nlci1hcHAvZ2Vja28tcHJldmll
+          dy9hcHAvc3JjL21haW4vamF2YS9ucC9jb20vc2FudG9zaGt1bWFyYWRoaWthcmkvYnJvd3Nlci9nZWNrby9Qcml2YWN5RW5naW5l
+          T3B0aW9ucy5qYXZhCmluZGV4IDRkNzYwNDEuLmJjNjZjM2MgMTAwNjQ0Ci0tLSBhL2Jyb3dzZXItYXBwL2dlY2tvLXByZXZpZXcv
+          YXBwL3NyYy9tYWluL2phdmEvbnAvY29tL3NhbnRvc2hrdW1hcmFkaGlrYXJpL2Jyb3dzZXIvZ2Vja28vUHJpdmFjeUVuZ2luZU9w
+          dGlvbnMuamF2YQorKysgYi9icm93c2VyLWFwcC9nZWNrby1wcmV2aWV3L2FwcC9zcmMvbWFpbi9qYXZhL25wL2NvbS9zYW50b3No
+          a3VtYXJhZGhpa2FyaS9icm93c2VyL2dlY2tvL1ByaXZhY3lFbmdpbmVPcHRpb25zLmphdmEKQEAgLTEzLDcgKzEzLDEwIEBAIGZp
+          bmFsIGNsYXNzIFByaXZhY3lFbmdpbmVPcHRpb25zIHsKICAgICBzdGF0aWMgZmluYWwgU3RyaW5nW10gU1RSSUNUX1RBUkdFVFMg
+          PSB7Ik5hdmlnYXRvclVzZXJBZ2VudCIsIkh0dHBVc2VyQWdlbnQiLCJOYXZpZ2F0b3JBcHBWZXJzaW9uIiwKICAgICAgICAgICAg
+          ICJOYXZpZ2F0b3JQbGF0Zm9ybSIsIk5hdmlnYXRvck9zY3B1IiwiRGV2aWNlU2Vuc29ycyIsIkF1ZGlvQ29udGV4dCIsIkF1ZGlv
+          U2FtcGxlUmF0ZSIsCiAgICAgICAgICAgICAiQ2FudmFzRXh0cmFjdGlvbkZyb21UaGlyZFBhcnRpZXNJc0Jsb2NrZWQiLCJDYW52
+          YXNFeHRyYWN0aW9uQmVmb3JlVXNlcklucHV0SXNCbG9ja2VkIiwKLSAgICAgICAgICAgICJXZWJHTFJlbmRlckluZm8iLCJXZWJH
+          TFJlbmRlckNhcGFiaWxpdHkifTsKKyAgICAgICAgICAgIC8vIFJldGFpbiBHZWNrbydzIGdlbmVyaWMgcmVuZGVyZXIgYW5kIGNh
+          cGFiaWxpdHkgbGltaXRzLiBEbyBub3QgYWxzbyBlbmFibGUgdGhlCisgICAgICAgICAgICAvLyBhbHRlcm5hdGl2ZSB2ZW5kb3Ig
+          bW9kZXM6IFdlYkdMUmVuZGVySW5mbyB0YWtlcyBwcmVjZWRlbmNlLgorICAgICAgICAgICAgIldlYkdMUmVuZGVySW5mbyIsIldl
+          YkdMUmVuZGVyQ2FwYWJpbGl0eSIsIldlYkdMUmFuZG9taXphdGlvbiIsCisgICAgICAgICAgICAiRWZmaWNpZW50Q2FudmFzUmFu
+          ZG9taXphdGlvbiIsIk5hdmlnYXRvckhXQ29uY3VycmVuY3kifTsKICAgICBwcml2YXRlIFN0cmluZyBhcHBsaWVkRG5zID0gIiIs
+          IGRuc1N0YXR1cyA9ICJFbmdpbmUgZGVmYXVsdDsgbm90IG1lYXN1cmVkIjsKICAgICBwcml2YXRlIEJvb2xlYW4gYXBwbGllZEZp
+          bmdlcnByaW50OwogICAgIHByaXZhdGUgU3RyaW5nIGZpbmdlcnByaW50U3RhdHVzID0gIkVuZ2luZSBkZWZhdWx0OyBub3QgbWVh
+          c3VyZWQiOwpkaWZmIC0tZ2l0IGEvYnJvd3Nlci1hcHAvZ2Vja28tcHJldmlldy90b29scy9wcml2YWN5X2NlbnRyZS5weSBiL2Jy
+          b3dzZXItYXBwL2dlY2tvLXByZXZpZXcvdG9vbHMvcHJpdmFjeV9jZW50cmUucHkKaW5kZXggNGEyMTFmMS4uMGYzODI0YyAxMDA2
+          NDQKLS0tIGEvYnJvd3Nlci1hcHAvZ2Vja28tcHJldmlldy90b29scy9wcml2YWN5X2NlbnRyZS5weQorKysgYi9icm93c2VyLWFw
+          cC9nZWNrby1wcmV2aWV3L3Rvb2xzL3ByaXZhY3lfY2VudHJlLnB5CkBAIC0zNiwxNCArMzYsMTQgQEAgQ0FUQUxPR1VFID0gWwog
+          ICgiU2lnbmVkLWluIGFjY291bnQgYW5vbnltaXR5IiwicGxhbm5lZCIsTm9uZSwiV2Vic2l0ZXMgcmVjb2duaXNlIGFjY291bnRz
+          IGV2ZW4gd2l0aCBzdHJvbmcgU2hpZWxkcy4iKV0pLAogICgiRmluZ2VycHJpbnRpbmcgYW5kIGRldmljZSBjaGFyYWN0ZXJpc3Rp
+          Y3MiLCBbCiAgKCJTdHJpY3QgZW5naW5lIHByaXZhY3kgcHJvZmlsZSIsInNldHRpbmciLCJzdHJpY3RfcHJpdmFjeSIsIkZpcnN0
+          LXBhcnR5LW9ubHkgc3RvcmFnZSwgc3RyaWN0IHRyYWNraW5nIHByb3RlY3Rpb24gYW5kIGVuZ2luZSBmaW5nZXJwcmludCB0YXJn
+          ZXRzLiBTZWUgcmVhZGJhY2suIiksCi0gKCJDYW52YXMgYW5kIFdlYkdMIGZpbmdlcnByaW50IHJlc2lzdGFuY2UiLCJ2ZXJpZnki
+          LE5vbmUsIlN0cmljdCBwcm9maWxlIHJlcXVlc3RzIG5hdGl2ZSBjYW52YXMgZXh0cmFjdGlvbiBhbmQgV2ViR0wgY2FwYWJpbGl0
+          eSBsaW1pdHMsIG5vdCBKYXZhU2NyaXB0IHNoaW1zLiIpLAotICgiR1BVIGFuZCBoYXJkd2FyZSBkZXRhaWxzIiwidmVyaWZ5IixO
+          b25lLCJWYWx1ZXMgbWF5IGJlIGV4cG9zZWQgYnkgdGhlIGVuZ2luZS4iKSwKKyAoIkNhbnZhcyBhbmQgV2ViR0wgZmluZ2VycHJp
+          bnQgcmVzaXN0YW5jZSIsInZlcmlmeSIsTm9uZSwiU3RyaWN0IHJlcXVlc3RzIEdlY2tv4oCZcyBlZmZpY2llbnQgY2FudmFzIG5v
+          aXNlLCBXZWJHTCByZWFkYmFjayBub2lzZSBhbmQgV2ViR0wgY2FwYWJpbGl0eSBsaW1pdHMuIE5laXRoZXIgdGVzdCB1bmlxdWVu
+          ZXNzIG5vciBhIGRpZmZlcmVudCBoYXNoIG9uIGV2ZXJ5IHZpc2l0IGlzIGd1YXJhbnRlZWQuIiksCisgKCJHUFUgYW5kIGhhcmR3
+          YXJlIGRldGFpbHMiLCJ2ZXJpZnkiLE5vbmUsIlN0cmljdCByZXF1ZXN0cyBhIGdlbmVyaWMgV2ViR0wgcmVuZGVyZXIvdmVuZG9y
+          IHdoZXJlIEdlY2tvIGFwcGxpZXMgdGhhdCB0YXJnZXQuIE90aGVyIGdyYXBoaWNzIHNpZ25hbHMgbWF5IHN0aWxsIGJlIHZpc2li
+          bGUuIiksCiAgKCJBdWRpb0NvbnRleHQgZmluZ2VycHJpbnQgcmVzaXN0YW5jZSIsInZlcmlmeSIsTm9uZSwiU3RyaWN0IHByb2Zp
+          bGUgcmVxdWVzdHMgZW5naW5lIGF1ZGlvIGZpbmdlcnByaW50IHRhcmdldHM7IGhhcmR3YXJlIGxvY2tkb3duIHNlcGFyYXRlbHkg
+          ZGlzYWJsZXMgV2ViIEF1ZGlvLiIpLAogICgiRm9udCBhbmQgbGFuZ3VhZ2UgZmluZ2VycHJpbnQgcmVzaXN0YW5jZSIsInZlcmlm
+          eSIsTm9uZSwiRG8gbm90IGluZGVwZW5kZW50bHkgc3Bvb2YgY2hhcmFjdGVyaXN0aWNzLiIpLAogICgiU2NyZWVuIHNpemUgYW5k
+          IHBpeGVsIHJhdGlvIiwidmVyaWZ5IixOb25lLCJFbmdpbmUgYmVoYXZpb3Igbm90IG1lYXN1cmVkLiIpLAogICgiVGltZXpvbmUg
+          YW5kIGxvY2FsZSIsInZlcmlmeSIsTm9uZSwiTWF5IHJlbWFpbiB2aXNpYmxlLiIpLAotICgiQ1BVIGFuZCBkZXZpY2UgbWVtb3J5
+          IiwidmVyaWZ5IixOb25lLCJNYXkgcmVtYWluIHZpc2libGUuIiksCi0gKCJIYXJkd2FyZSBBUEkgbG9ja2Rvd24iLCJzZXR0aW5n
+          IiwiaGFyZHdhcmVfbG9ja2Rvd24iLCJSZXF1ZXN0cyBkaXNhYmxlZCBzZW5zb3JzLCBXZWIgQXVkaW8gYW5kIFdlYkdMLiBSZWFk
+          YmFjayBhbmQgZGV2aWNlIHRlc3QgcmVxdWlyZWQuIiksCisgKCJDUFUgYW5kIGRldmljZSBtZW1vcnkiLCJ2ZXJpZnkiLE5vbmUs
+          IlN0cmljdCByZXF1ZXN0cyBHZWNrb+KAmXMgZml4ZWQgd2Vic2l0ZS12aXNpYmxlIENQVSBjb3VudCAoNCBvbiBBbmRyb2lkKS4g
+          VGhpcyBkb2VzIG5vdCBjaGFuZ2UgdGhlIGRldmljZeKAmXMgYWN0dWFsIGNvcmVzIG9yIGhpZGUgZXZlcnkgaGFyZHdhcmUgc2ln
+          bmFsLiIpLAorICgiSGFyZHdhcmUgQVBJIGxvY2tkb3duIiwic2V0dGluZyIsImhhcmR3YXJlX2xvY2tkb3duIiwiU2VwYXJhdGUg
+          aGFyZGVuaW5nIG9wdGlvbiwgb2ZmIGJ5IGRlZmF1bHQuIERpc2FibGVkIEFQSXMgYXJlIGRldGVjdGFibGUgYW5kIGNhbiBtYWtl
+          IGEgZmluZ2VycHJpbnQgbW9yZSBkaXN0aW5jdGl2ZS4iKSwKICAoIlRMUyBmaW5nZXJwcmludCByZXNpc3RhbmNlIiwidmVyaWZ5
+          IixOb25lLCJObyBzZXBhcmF0ZSBpZGVudGl0eSBzcG9vZmluZy4iKSwKICAoIkNhbWVyYSByZXF1ZXN0cyIsInNldHRpbmciLCJi
+          bG9ja19jYW1lcmEiLCJEZW55IG5ldyBicm93c2VyIHJlcXVlc3RzOyByZXZva2UgT1MgcGVybWlzc2lvbiBmb3IgZXhpc3Rpbmcg
+          c2Vzc2lvbnMuIiksCiAgKCJNaWNyb3Bob25lIHJlcXVlc3RzIiwic2V0dGluZyIsImJsb2NrX21pYyIsIkRlbnkgbmV3IGJyb3dz
+          ZXIgcmVxdWVzdHM7IHJldm9rZSBPUyBwZXJtaXNzaW9uIGZvciBleGlzdGluZyBzZXNzaW9ucy4iKSwKQEAgLTEyOCw3ICsxMjgs
+          NyBAQCBkZWYgYWRkX2NlbnRyZShodG1sKToKICAgICBzZWN1cml0eT0nPGRpdiBjbGFzcz0icHJpdmFjeS1jYXRlZ29yeSI+Q29u
+          bmVjdGlvbiAmYW1wOyB0aHJlYXQgcHJvdGVjdGlvbjwvZGl2PicKICAgICByZXBsYWNlKHNlY3VyaXR5LHNlY3VyaXR5K3N3aXRj
+          aCgiaHR0cHNfb25seSIsIkhUVFBTLW9ubHkgd2ViIGNvbm5lY3Rpb25zIiwiVXNlIEdlY2tvIEhUVFBTLW9ubHkgbW9kZTsgdGhl
+          IGJyb3dzZXIgZG9lcyBub3Qgb2ZmZXIgaXRzIEhUVFAgZmFsbGJhY2suIFJlbG9hZCBvcGVuIHRhYnMgYWZ0ZXIgc3dpdGNoaW5n
+          LiBFeGlzdGluZyBkb3dubG9hZHMgYW5kIGV4dGVybmFsIGFwcHMgYXJlIG91dHNpZGUgdGhpcyBzZXR0aW5nLiBNYXkgYnJlYWsg
+          bG9jYWwgZGV2aWNlcy4iKSkKICAgICBwcml2YWN5PSc8ZGl2IGNsYXNzPSJwcml2YWN5LWNhdGVnb3J5Ij5BZHZhbmNlZCBwYWdl
+          IGJlaGF2aW91cjwvZGl2PicKLSAgICByZXBsYWNlKHByaXZhY3ksJzxkaXYgY2xhc3M9InByaXZhY3ktY2F0ZWdvcnkiPkRldmlj
+          ZSBwZXJtaXNzaW9uczwvZGl2Picrc3dpdGNoKCJibG9ja19jYW1lcmEiLCJEZW55IG5ldyBjYW1lcmEgcmVxdWVzdHMiLCJSZWpl
+          Y3QgbmV3IGJyb3dzZXIgY2FtZXJhIHJlcXVlc3RzLiBTdG9wIGFjdGl2ZSBjYWxscyBhbmQgcmV2b2tlIEFuZHJvaWQgcGVybWlz
+          c2lvbiBmb3IgZXhpc3RpbmcgYWNjZXNzLiIpK3N3aXRjaCgiYmxvY2tfbWljIiwiRGVueSBuZXcgbWljcm9waG9uZSByZXF1ZXN0
+          cyIsIlJlamVjdCBuZXcgYnJvd3NlciBtaWNyb3Bob25lIHJlcXVlc3RzLiBTdG9wIGFjdGl2ZSBjYWxscyBhbmQgcmV2b2tlIEFu
+          ZHJvaWQgcGVybWlzc2lvbiBmb3IgZXhpc3RpbmcgYWNjZXNzLiIpK3N3aXRjaCgiYmxvY2tfbG9jYXRpb24iLCJEZW55IG5ldyBs
+          b2NhdGlvbiByZXF1ZXN0cyIsIlJlamVjdCBuZXcgYnJvd3NlciBsb2NhdGlvbiByZXF1ZXN0cy4gV2Vic2l0ZXMgY2FuIHN0aWxs
+          IGluZmVyIGxvY2F0aW9uIGZyb20geW91ciBJUC4gRXhpc3Rpbmcgc2l0ZSBncmFudHMgbWF5IG5lZWQgcmVzZXR0aW5nLiIpKyc8
+          ZGl2IGNsYXNzPSJyb3ciPjxidXR0b24gY2xhc3M9InBpbGwgZ2hvc3QiIGRhdGEtYWN0PSJzaXRlcGVybXMiPk1hbmFnZSBzYXZl
+          ZCBzaXRlIHBlcm1pc3Npb25zPC9idXR0b24+PC9kaXY+PGRpdiBjbGFzcz0icHJpdmFjeS1jYXRlZ29yeSI+TG9jYWwgc2NyZWVu
+          IHByaXZhY3k8L2Rpdj4nK3N3aXRjaCgic2VjdXJlX3JlZ3VsYXIiLCJCbG9jayByZWd1bGFyLXRhYiBzY3JlZW5zaG90cyIsIkFw
+          cGx5IEFuZHJvaWQgc2VjdXJlLXdpbmRvdyBwcm90ZWN0aW9uIGluIHRoZSBtYWluIGJyb3dzZXIgYWN0aXZpdHk7IG5vdCBzZXBh
+          cmF0ZSBwbGF5ZXIsIGRvd25sb2FkIG9yIGV4dGVybmFsIGFwcCBzY3JlZW5zLiIpKyc8ZGl2IGNsYXNzPSJwcml2YWN5LWNhdGVn
+          b3J5Ij5GaW5nZXJwcmludCBwcm90ZWN0aW9uPC9kaXY+Jytzd2l0Y2goInN0cmljdF9wcml2YWN5IiwiU3RyaWN0IHByaXZhY3kg
+          cHJvZmlsZSIsIkRlZmF1bHQgb24uIEZpcnN0LXBhcnR5IHN0b3JhZ2Ugb25seSwgc3RyaWN0IGVuZ2luZSB0cmFja2luZyBhbmQg
+          bmF0aXZlIGZpbmdlcnByaW50IHRhcmdldHMgaW4gcmVndWxhciBhbmQgcHJpdmF0ZSB0YWJzLCBldmVuIHdoZW4gU2hpZWxkcyBh
+          cmUgcGF1c2VkLiBUdXJuIG9mZiBmb3IgY29tcGF0aWJpbGl0eS4gUmV2aWV3IHNhdmVkIHNpdGUgcGVybWlzc2lvbnMgYW5kIHJl
+          bG9hZCBwYWdlcy4iKSsnPGRpdiBjbGFzcz0icm93Ij48c21hbGwgaWQ9InN0cmljdFJlYWRiYWNrIiBjbGFzcz0icHJpdmFjeS1z
+          dGF0dXMiIGFyaWEtbGl2ZT0icG9saXRlIj5FbmdpbmUgc3RhdHVzIHVua25vd248L3NtYWxsPjwvZGl2Picrc3dpdGNoKCJoYXJk
+          d2FyZV9sb2NrZG93biIsIkhhcmR3YXJlIEFQSSBsb2NrZG93biIsIk9wdGlvbmFsOiBkaXNhYmxlIGRldmljZSBtb3Rpb24vb3Jp
+          ZW50YXRpb24gc2Vuc29ycywgV2ViIEF1ZGlvIGFuZCBXZWJHTCBpbiB0aGUgZW5naW5lLiBNYXkgYnJlYWsgZ2FtZXMsIG1hcHMs
+          IGF1ZGlvIHRvb2xzIGFuZCBzb21lIHBsYXllcnMuIFJlbG9hZCBwYWdlcyBhZnRlciByZWFkYmFjazsgcmVzdGFydCBpZiBuZWVk
+          ZWQuIikrJzxkaXYgY2xhc3M9InJvdyI+PHNtYWxsIGlkPSJoYXJkd2FyZVJlYWRiYWNrIiBjbGFzcz0icHJpdmFjeS1zdGF0dXMi
+          IGFyaWEtbGl2ZT0icG9saXRlIj5FbmdpbmUgc3RhdHVzIHVua25vd248L3NtYWxsPjwvZGl2Picrc3dpdGNoKCJmaW5nZXJwcmlu
+          dF9ndWFyZCIsIkV4dHJhIGZpbmdlcnByaW50IHByb3RlY3Rpb24gaW4gY29tcGF0aWJpbGl0eSBtb2RlIiwiU3RyaWN0IHByb2Zp
+          bGUgYWxyZWFkeSByZXF1ZXN0cyB0aGlzLiBUaGUgZW5naW5lIHJlYWRiYWNrIGRvZXMgbm90IGVzdGFibGlzaCBhbm9ueW1pdHkg
+          b3IgcGFzcyBhIGZpbmdlcnByaW50IHRlc3QuIikrJzxkaXYgY2xhc3M9InJvdyI+PHNtYWxsIGlkPSJmaW5nZXJwcmludFJlYWRi
+          YWNrIiBjbGFzcz0icHJpdmFjeS1zdGF0dXMiPkVuZ2luZSBzdGF0dXMgdW5rbm93bjwvc21hbGw+PC9kaXY+Jytwcml2YWN5KQor
+          ICAgIHJlcGxhY2UocHJpdmFjeSwnPGRpdiBjbGFzcz0icHJpdmFjeS1jYXRlZ29yeSI+RGV2aWNlIHBlcm1pc3Npb25zPC9kaXY+
+          Jytzd2l0Y2goImJsb2NrX2NhbWVyYSIsIkRlbnkgbmV3IGNhbWVyYSByZXF1ZXN0cyIsIlJlamVjdCBuZXcgYnJvd3NlciBjYW1l
+          cmEgcmVxdWVzdHMuIFN0b3AgYWN0aXZlIGNhbGxzIGFuZCByZXZva2UgQW5kcm9pZCBwZXJtaXNzaW9uIGZvciBleGlzdGluZyBh
+          Y2Nlc3MuIikrc3dpdGNoKCJibG9ja19taWMiLCJEZW55IG5ldyBtaWNyb3Bob25lIHJlcXVlc3RzIiwiUmVqZWN0IG5ldyBicm93
+          c2VyIG1pY3JvcGhvbmUgcmVxdWVzdHMuIFN0b3AgYWN0aXZlIGNhbGxzIGFuZCByZXZva2UgQW5kcm9pZCBwZXJtaXNzaW9uIGZv
+          ciBleGlzdGluZyBhY2Nlc3MuIikrc3dpdGNoKCJibG9ja19sb2NhdGlvbiIsIkRlbnkgbmV3IGxvY2F0aW9uIHJlcXVlc3RzIiwi
+          UmVqZWN0IG5ldyBicm93c2VyIGxvY2F0aW9uIHJlcXVlc3RzLiBXZWJzaXRlcyBjYW4gc3RpbGwgaW5mZXIgbG9jYXRpb24gZnJv
+          bSB5b3VyIElQLiBFeGlzdGluZyBzaXRlIGdyYW50cyBtYXkgbmVlZCByZXNldHRpbmcuIikrJzxkaXYgY2xhc3M9InJvdyI+PGJ1
+          dHRvbiBjbGFzcz0icGlsbCBnaG9zdCIgZGF0YS1hY3Q9InNpdGVwZXJtcyI+TWFuYWdlIHNhdmVkIHNpdGUgcGVybWlzc2lvbnM8
+          L2J1dHRvbj48L2Rpdj48ZGl2IGNsYXNzPSJwcml2YWN5LWNhdGVnb3J5Ij5Mb2NhbCBzY3JlZW4gcHJpdmFjeTwvZGl2Picrc3dp
+          dGNoKCJzZWN1cmVfcmVndWxhciIsIkJsb2NrIHJlZ3VsYXItdGFiIHNjcmVlbnNob3RzIiwiQXBwbHkgQW5kcm9pZCBzZWN1cmUt
+          d2luZG93IHByb3RlY3Rpb24gaW4gdGhlIG1haW4gYnJvd3NlciBhY3Rpdml0eTsgbm90IHNlcGFyYXRlIHBsYXllciwgZG93bmxv
+          YWQgb3IgZXh0ZXJuYWwgYXBwIHNjcmVlbnMuIikrJzxkaXYgY2xhc3M9InByaXZhY3ktY2F0ZWdvcnkiPkZpbmdlcnByaW50IHBy
+          b3RlY3Rpb248L2Rpdj4nK3N3aXRjaCgic3RyaWN0X3ByaXZhY3kiLCJTdHJpY3QgcHJpdmFjeSBwcm9maWxlIiwiRGVmYXVsdCBv
+          bi4gRmlyc3QtcGFydHkgc3RvcmFnZSBvbmx5LCBzdHJpY3QgZW5naW5lIHRyYWNraW5nLCBjYW52YXMgYW5kIFdlYkdMIHJlYWRi
+          YWNrIHByb3RlY3Rpb24sIGEgZ2VuZXJpYyBXZWJHTCByZW5kZXJlciBhbmQgYSBmaXhlZCB3ZWJzaXRlLXZpc2libGUgQ1BVIGNv
+          dW50IGluIHJlZ3VsYXIgYW5kIHByaXZhdGUgdGFicywgZXZlbiB3aGVuIFNoaWVsZHMgYXJlIHBhdXNlZC4gVHVybiBvZmYgZm9y
+          IGNvbXBhdGliaWxpdHkuIFJldmlldyBzYXZlZCBzaXRlIHBlcm1pc3Npb25zIGFuZCByZWxvYWQgcGFnZXMuIikrJzxkaXYgY2xh
+          c3M9InJvdyI+PHNtYWxsIGlkPSJzdHJpY3RSZWFkYmFjayIgY2xhc3M9InByaXZhY3ktc3RhdHVzIiBhcmlhLWxpdmU9InBvbGl0
+          ZSI+RW5naW5lIHN0YXR1cyB1bmtub3duPC9zbWFsbD48L2Rpdj4nK3N3aXRjaCgiaGFyZHdhcmVfbG9ja2Rvd24iLCJIYXJkd2Fy
+          ZSBBUEkgbG9ja2Rvd24iLCJPcHRpb25hbCBhbmQgb2ZmIGJ5IGRlZmF1bHQuIExlYXZlIG9mZiBmb3IgZXZlcnlkYXkgYnJvd3Np
+          bmc6IGJsb2NraW5nIHNlbnNvcnMsIFdlYiBBdWRpbyBhbmQgV2ViR0wgY2FuIGJyZWFrIHdlYnNpdGVzLCBhbmQgdGhlaXIgYWJz
+          ZW5jZSBtYXkgbWFrZSB5b3VyIGJyb3dzZXIgZWFzaWVyIHRvIGRpc3Rpbmd1aXNoLiBFeGlzdGluZyBjaG9pY2VzIGFyZSBrZXB0
+          LiBSZWxvYWQgYWZ0ZXIgY2hhbmdpbmc7IHJlc3RhcnQgaWYgbmVlZGVkLiIpKyc8ZGl2IGNsYXNzPSJyb3ciPjxzbWFsbCBpZD0i
+          aGFyZHdhcmVSZWFkYmFjayIgY2xhc3M9InByaXZhY3ktc3RhdHVzIiBhcmlhLWxpdmU9InBvbGl0ZSI+RW5naW5lIHN0YXR1cyB1
+          bmtub3duPC9zbWFsbD48L2Rpdj4nK3N3aXRjaCgiZmluZ2VycHJpbnRfZ3VhcmQiLCJFeHRyYSBmaW5nZXJwcmludCBwcm90ZWN0
+          aW9uIGluIGNvbXBhdGliaWxpdHkgbW9kZSIsIlN0cmljdCBwcm9maWxlIGFscmVhZHkgcmVxdWVzdHMgdGhpcy4gVGhlIGVuZ2lu
+          ZSByZWFkYmFjayBkb2VzIG5vdCBlc3RhYmxpc2ggYW5vbnltaXR5IG9yIHBhc3MgYSBmaW5nZXJwcmludCB0ZXN0LiIpKyc8ZGl2
+          IGNsYXNzPSJyb3ciPjxzbWFsbCBpZD0iZmluZ2VycHJpbnRSZWFkYmFjayIgY2xhc3M9InByaXZhY3ktc3RhdHVzIj5FbmdpbmUg
+          c3RhdHVzIHVua25vd248L3NtYWxsPjwvZGl2PicrcHJpdmFjeSkKICAgICBuZXR3b3JrPSc8aDIgdGFiaW5kZXg9Ii0xIiBpZD0i
+          c2V0dGluZ3MtbmV0d29yayI+TmV0d29yayBwcml2YWN5PC9oMj5cbiAgICA8ZGl2IGNsYXNzPSJjYXJkIj4nCiAgICAgcmVwbGFj
+          ZShuZXR3b3JrLG5ldHdvcmsrJycnPGRpdiBjbGFzcz0icm93IiBzdHlsZT0iZGlzcGxheTpibG9jayI+PGI+QnJvd3NlciBETlMt
+          b3Zlci1IVFRQUzwvYj48c21hbGw+T3B0aW9uYWwuIE9ubHkgR2Vja28gd2ViIEROUyBpcyBjb25maWd1cmVkOyBBbmRyb2lkIHNl
+          cnZpY2VzIGFuZCBkaXJlY3QgZG93bmxvYWRzIG1heSB1c2Ugb3RoZXIgcmVzb2x2ZXJzLiBQcm92aWRlcnMgcmVjZWl2ZSBETlMg
+          cXVlcmllcy4gRW5jcnlwdGVkLW9ubHkgbW9kZSBtYXkgYnJlYWsgY2FwdGl2ZSBwb3J0YWxzIG9yIGxvY2FsIG5hbWVzLjwvc21h
+          bGw+CiA8bGFiZWwgZm9yPSJwcml2YWN5RG5zIiBjbGFzcz0icHJpdmFjeS1zdGF0dXMiPlJlcXVlc3RlZCByZXNvbHZlcjwvbGFi
+          ZWw+PHNlbGVjdCBjbGFzcz0icHJpdmFjeS1zZWxlY3QiIGlkPSJwcml2YWN5RG5zIj48b3B0aW9uIHZhbHVlPSJkZWZhdWx0IiBk
+          aXNhYmxlZD5FbmdpbmUgZGVmYXVsdCAodW50b3VjaGVkKTwvb3B0aW9uPjxvcHRpb24gdmFsdWU9InN5c3RlbSI+U3lzdGVtIERO
+          Uzwvb3B0aW9uPjxvcHRpb24gdmFsdWU9InF1YWQ5Ij5RdWFkOSDCtyBlbmNyeXB0ZWQgb25seTwvb3B0aW9uPjxvcHRpb24gdmFs
+          dWU9ImNsb3VkZmxhcmUiPkNsb3VkZmxhcmUgwrcgZW5jcnlwdGVkIG9ubHk8L29wdGlvbj48L3NlbGVjdD48c21hbGwgaWQ9ImRu
+          c1JlYWRiYWNrIiBhcmlhLWxpdmU9InBvbGl0ZSI+Q29uZmlndXJhdGlvbiB1bmtub3duPC9zbWFsbD48L2Rpdj4nJycpCmRpZmYg
+          LS1naXQgYS9icm93c2VyLWFwcC90ZXN0cy9Qcml2YWN5RW5naW5lQ2hlY2tzLmphdmEgYi9icm93c2VyLWFwcC90ZXN0cy9Qcml2
+          YWN5RW5naW5lQ2hlY2tzLmphdmEKaW5kZXggNTY0NTJkNS4uZTdjZGU3OSAxMDA2NDQKLS0tIGEvYnJvd3Nlci1hcHAvdGVzdHMv
+          UHJpdmFjeUVuZ2luZUNoZWNrcy5qYXZhCisrKyBiL2Jyb3dzZXItYXBwL3Rlc3RzL1ByaXZhY3lFbmdpbmVDaGVja3MuamF2YQpA
+          QCAtNDUsNiArNDUsMTkgQEAgcHVibGljIGZpbmFsIGNsYXNzIFByaXZhY3lFbmdpbmVDaGVja3MgewogICAgICAgICBvayhzdHJp
+          Y3Qub3ZlcnJpZGVzLmNvbnRhaW5zKCIrSHR0cFVzZXJBZ2VudCIpKTtvayhzdHJpY3Qub3ZlcnJpZGVzLmNvbnRhaW5zKCIrRGV2
+          aWNlU2Vuc29ycyIpKTsKICAgICAgICAgb2soc3RyaWN0Lm92ZXJyaWRlcy5jb250YWlucygiK0F1ZGlvQ29udGV4dCIpKTtvayhz
+          dHJpY3Qub3ZlcnJpZGVzLmNvbnRhaW5zKCIrV2ViR0xSZW5kZXJJbmZvIikpOwogICAgICAgICBvayhzdHJpY3Qub3ZlcnJpZGVz
+          LmNvbnRhaW5zKCIrQ2FudmFzRXh0cmFjdGlvbkZyb21UaGlyZFBhcnRpZXNJc0Jsb2NrZWQiKSk7CisgICAgICAgIGphdmEudXRp
+          bC5MaXN0PFN0cmluZz4gc3RyaWN0UnVsZXM9amF2YS51dGlsLkFycmF5cy5hc0xpc3Qoc3RyaWN0Lm92ZXJyaWRlcy5zcGxpdCgi
+          LCIpKTsKKyAgICAgICAgZm9yKFN0cmluZyBhZGRpdGlvbjpuZXcgU3RyaW5nW117IldlYkdMUmFuZG9taXphdGlvbiIsIkVmZmlj
+          aWVudENhbnZhc1JhbmRvbWl6YXRpb24iLCJOYXZpZ2F0b3JIV0NvbmN1cnJlbmN5In0pIHsKKyAgICAgICAgICAgIG9rKGphdmEu
+          dXRpbC5Db2xsZWN0aW9ucy5mcmVxdWVuY3koc3RyaWN0UnVsZXMsIisiK2FkZGl0aW9uKT09MSk7CisgICAgICAgICAgICBTdHJp
+          bmcgcHJldmlvdXM9Ii0iK2FkZGl0aW9uKyIsK090aGVyVGFyZ2V0LCsiK2FkZGl0aW9uOworICAgICAgICAgICAgamF2YS51dGls
+          Lkxpc3Q8U3RyaW5nPiByZXBsYWNlZD1qYXZhLnV0aWwuQXJyYXlzLmFzTGlzdChQcml2YWN5RW5naW5lT3B0aW9ucy5zdHJpY3RP
+          dmVycmlkZXMocHJldmlvdXMpLnNwbGl0KCIsIikpOworICAgICAgICAgICAgb2soamF2YS51dGlsLkNvbGxlY3Rpb25zLmZyZXF1
+          ZW5jeShyZXBsYWNlZCwiKyIrYWRkaXRpb24pPT0xKTsKKyAgICAgICAgICAgIG9rKCFyZXBsYWNlZC5jb250YWlucygiLSIrYWRk
+          aXRpb24pKTsKKyAgICAgICAgICAgIG9rKHJlcGxhY2VkLmNvbnRhaW5zKCIrT3RoZXJUYXJnZXQiKSk7CisgICAgICAgIH0KKyAg
+          ICAgICAgZm9yKFN0cmluZyBhbHRlcm5hdGU6bmV3IFN0cmluZ1tdeyJXZWJHTFZlbmRvclJhbmRvbWl6ZSIsIldlYkdMVmVuZG9y
+          U2FuaXRpemUiLCJXZWJHTFZlbmRvckNvbnN0YW50IiwKKyAgICAgICAgICAgICAgICAiV2ViR0xSZW5kZXJlckNvbnN0YW50Iiwi
+          TmF2aWdhdG9ySFdDb25jdXJyZW5jeVRpZXJlZCIsIkpTTG9jYWxlIiwiSlNEYXRlVGltZVVUQyIsIlNjcmVlblJlY3QifSkgewor
+          ICAgICAgICAgICAgb2soIXN0cmljdFJ1bGVzLmNvbnRhaW5zKCIrIithbHRlcm5hdGUpKTsKKyAgICAgICAgfQogICAgICAgICBv
+          ayhoYXJkLnN0cmljdFN0YXR1cygpLmNvbnRhaW5zKCJyZWFkYmFjayBtYXRjaGVzIikpOwogICAgICAgICBpbnQgYmVmb3JlV3Jp
+          dGVzPXN0cmljdC53cml0ZXM7aGFyZC5hcHBseSgiZGVmYXVsdCIsZmFsc2UsdHJ1ZSk7b2soc3RyaWN0LndyaXRlcz09YmVmb3Jl
+          V3JpdGVzKTsKICAgICAgICAgaGFyZC5hcHBseSgiZGVmYXVsdCIsZmFsc2UsZmFsc2UpO29rKEJvb2xlYW4uRkFMU0UuZXF1YWxz
+          KHN0cmljdC5mcCkpO29rKEJvb2xlYW4uVFJVRS5lcXVhbHMoc3RyaWN0LnByaXZhdGVGcCkpO29rKHN0cmljdC5vdmVycmlkZXMu
+          aXNFbXB0eSgpKTsK
+          PATCH_B64
+          echo '380c5cbcceac6ace9636165a58c1890bdd3aabe787975b7e5cf97ae50224fe6a  '"$RUNNER_TEMP/rc4.patch" | sha256sum -c -
+          git fetch --no-tags --depth=1 origin a28686c40ed7e74b6a8c2db8713dd30641ccc003
+          test "$(git rev-parse FETCH_HEAD)" = a28686c40ed7e74b6a8c2db8713dd30641ccc003
+          git checkout --detach FETCH_HEAD
+          git apply --check "$RUNNER_TEMP/rc4.patch"
+          git apply --index "$RUNNER_TEMP/rc4.patch"
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          echo '4f6424aaa6e360338ed86c19d49492e8355023c18f403a3abe9363d05d4b71b8  browser-app/gecko-preview/app/src/main/assets/ui/panel.html' | sha256sum -c -
+          git add browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            echo "::warning::SDK 37 unavailable from stable channel; trying preview channel."
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Check the panel matches the release design
+        run: |
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+      - name: Check the shared code matches the release
+        run: |
+          python3 browser-app/gecko-preview/tools/sync-shared.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main
+      - name: Check menu ad controls
+        run: node browser-app/tests/test-ad-controls.cjs
+      - name: Test stability, menu and diagnostic regressions
+        run: node browser-app/tests/test-gecko-stability.cjs
+      - name: Reproduce early selection and engine-owned window lifecycle
+        run: |
+          set -euo pipefail
+          node browser-app/tests/test-window-handoff.cjs
+          mkdir -p "$RUNNER_TEMP/window-handoff-tests"
+          javac -d "$RUNNER_TEMP/window-handoff-tests" \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WindowHandoff.java \
+            browser-app/tests/WindowHandoffChecks.java
+          java -cp "$RUNNER_TEMP/window-handoff-tests" np.com.santoshkumaradhikari.browser.gecko.WindowHandoffChecks
+      - name: Check media and sponsor controls
+        run: node browser-app/tests/test-media.cjs
+      - name: Check the page tools extension scripts parse
+        run: |
+          for f in browser-app/gecko-preview/app/src/main/assets/nbext/*.js; do node --check "$f"; done
+          python3 -m json.tool browser-app/gecko-preview/app/src/main/assets/nbext/manifest.json > /dev/null
+      - name: Check calendar and download action policies
+        run: |
+          python3 browser-app/tests/check-patro-release.py
+          mkdir -p "$RUNNER_TEMP/download-tests"
+          javac -cp "$ANDROID_HOME/platforms/android-37.0/android.jar" -d "$RUNNER_TEMP/download-tests" \
+            browser-app/src/np/com/santoshkumaradhikari/browser/Downloads.java browser-app/tests/DownloadActionChecks.java
+          java -cp "$RUNNER_TEMP/download-tests" np.com.santoshkumaradhikari.browser.DownloadActionChecks
+      - name: Check bookmark transfer and direct Cast limits
+        run: |
+          set -euo pipefail
+          node browser-app/tests/test-bookmark-panel.cjs
+          json="$RUNNER_TEMP/nepal-test-json.jar"
+          curl --retry 4 --retry-delay 3 --connect-timeout 15 -fsSL https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$json" || curl --retry 4 --retry-delay 3 --connect-timeout 15 -fsSL https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar -o "$json"
+          echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  '"$json" | sha256sum -c -
+          classpath="$json:$ANDROID_HOME/platforms/android-37.0/android.jar"
+          tests="$RUNNER_TEMP/nepal-feature-tests"
+          mkdir -p "$tests"
+          javac -cp "$classpath" -d "$tests" \
+            browser-app/src/np/com/santoshkumaradhikari/browser/BookmarkTransfer.java \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DirectCastUrl.java \
+            browser-app/tests/BookmarkTransferChecks.java browser-app/tests/DirectCastUrlChecks.java
+          java -cp "$tests:$classpath" np.com.santoshkumaradhikari.browser.BookmarkTransferChecks
+          java -cp "$tests" np.com.santoshkumaradhikari.browser.gecko.DirectCastUrlChecks
+      - name: Test quality labels, estimates and protection refusals
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/quality-tests"
+          mkdir -p "$root/classes"
+          cat > "$root/MediaPolicy.java" <<'EOF'
+          package np.com.santoshkumaradhikari.browser.gecko;
+          final class MediaPolicy {
+              static String referrer(String page, String stream) {
+                  throw new AssertionError("Offline tests must not make network requests");
+              }
+          }
+          EOF
+          javac -d "$root/classes" "$root/MediaPolicy.java" \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HlsStream.java \
+            browser-app/tests/GeckoDownloadQualityChecks.java
+          java -cp "$root/classes" np.com.santoshkumaradhikari.browser.gecko.GeckoDownloadQualityChecks
+      - name: Test the YouTube fullscreen fallback
+        run: node browser-app/tests/test-youtube-fullscreen.cjs
+      - name: Test privacy catalogue, groups and engine options
+        run: |
+          set -euo pipefail
+          node browser-app/tests/test-privacy-centre.cjs
+          node browser-app/tests/test-privacy-groups.cjs
+          mkdir -p "$RUNNER_TEMP/privacy-tests"
+          javac -d "$RUNNER_TEMP/privacy-tests" \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/PrivacyEngineOptions.java \
+            browser-app/tests/PrivacyEngineChecks.java
+          java -cp "$RUNNER_TEMP/privacy-tests" np.com.santoshkumaradhikari.browser.gecko.PrivacyEngineChecks
+      - name: Build non-debuggable preview
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+            exit
+          fi
+          if [ -z "$PREVIEW_KEYSTORE_B64" ] || [ -z "$PREVIEW_KEYSTORE_PASSWORD" ] || [ -z "$PREVIEW_KEY_ALIAS" ]; then
+            echo "Existing Gecko release signing configuration is required."
+            exit 1
+          fi
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Android lint audit
+        id: lint
+        run: |
+          set +e
+          gradle -p browser-app/gecko-preview --no-daemon :app:lintRelease
+          result=$?
+          set -e
+          report=$(find browser-app/gecko-preview/app/build -name 'lint-results-release.txt' -print -quit)
+          if [ -n "$report" ]; then cat "$report"; fi
+          exit "$result"
+      - name: Verify public preview artifact
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/gecko-signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/gecko-signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/gecko-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='37' versionName='0.3.26-gecko-privacy-rc4'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -Fx "minSdkVersion:'26'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/gecko-badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/gecko-badging.txt"
+          python3 browser-app/tests/check-patro-release.py "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile, os
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+              libs = [i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+              if not libs: sys.exit("Native libraries missing")
+              stored = [i.filename for i in libs if i.compress_type != zipfile.ZIP_DEFLATED]
+              if stored: sys.exit("Native libraries are not deflated: " + ", ".join(stored))
+          size = os.path.getsize(apk)
+          print(f"APK file size {size} bytes ({size/1e6:.1f} MB); compressed native libraries: {len(libs)}")
+          if size > 140_000_000: sys.exit("APK exceeds 140 MB")
+          PY
+          mkdir -p "$RUNNER_TEMP/gecko-release"
+          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-0.3.26-privacy-rc4.apk"
+          (cd "$RUNNER_TEMP/gecko-release" && sha256sum *.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: nepal-browser-geckoview-0.3.26-privacy-rc4
+          path: ${{ runner.temp }}/gecko-release/*
+          if-no-files-found: error
+      - name: Commit reviewed source on separate candidate branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --check
+          git commit -m "Nepal Browser 0.3.26 RC4: native canvas, WebGL and CPU fingerprint protection"
+          git push origin HEAD:refs/heads/codex/nepal-browser-privacy-rc4-build37
+      - name: Publish signed candidate (not automatic update channel)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+        run: |
+          gh release create nepal-browser-gecko-privacy-v0.3.26-rc4 "$RUNNER_TEMP/gecko-release/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --prerelease --latest=false \
+            --title "Nepal Browser GeckoView 0.3.26 Privacy RC4 — build 37" \
+            --notes "Manual Android 8+ ARM64 prerelease based on signed build 36. Strict requests efficient canvas readback noise, WebGL readback noise and a fixed reported CPU count of four on Android. Existing WebGL renderer limits, profile choices and optional hardware lockdown are preserved. Lockdown is off by default; leave it off for everyday browsing. These requests do not guarantee a different fingerprint on every visit. Compilation, regression tests, mandatory lint and signer verification are required for publication. Real-device fingerprint, upgrade and media tests remain pending. The regular APK and automatic Gecko feed are unchanged."
+
