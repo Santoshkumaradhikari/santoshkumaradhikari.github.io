@@ -13,8 +13,9 @@ on:
       - ".github/workflows/browser-gecko-preview.yml"
   workflow_dispatch:
 
+# Read-only by default. Only the publish job, which never runs for pull requests, can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   assemble-preview:
@@ -72,17 +73,18 @@ jobs:
             browser-app/tests/BookmarkTransferChecks.java browser-app/tests/DirectCastUrlChecks.java
           java -cp "$tests:$classpath" np.com.santoshkumaradhikari.browser.BookmarkTransferChecks
           java -cp "$tests" np.com.santoshkumaradhikari.browser.gecko.DirectCastUrlChecks
-      - name: Build non-debuggable preview
+      # Pull requests build unsigned, with no signing secrets in the environment of the PR's build code.
+      - name: Build unsigned preview (pull request)
+        if: github.event_name == 'pull_request'
+        run: gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Build signed, non-debuggable preview
+        if: github.event_name != 'pull_request'
         env:
           PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
           PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
           PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
-            gradle -p browser-app/gecko-preview --no-daemon assembleRelease
-            exit
-          fi
           if [ -z "$PREVIEW_KEYSTORE_B64" ] || [ -z "$PREVIEW_KEYSTORE_PASSWORD" ] || [ -z "$PREVIEW_KEY_ALIAS" ]; then
             echo "Existing Gecko release signing configuration is required."
             exit 1
@@ -117,8 +119,19 @@ jobs:
           name: nepal-browser-geckoview-preview
           path: ${{ runner.temp }}/gecko-release/*
           if-no-files-found: error
+
+  publish-preview:
+    needs: assemble-preview
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nepal-browser-geckoview-preview
+          path: ${{ runner.temp }}/gecko-release
       - name: Publish the signed, non-debuggable preview
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

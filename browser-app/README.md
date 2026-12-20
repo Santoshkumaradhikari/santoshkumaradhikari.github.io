@@ -40,6 +40,11 @@ These checks cover media state, URL policy and style imports. `verify-release.sh
 
 ## Verify build 46
 
+Build 46 is built from the tag `nepal-browser-beta28-build46` (commit 7407930). Later commits on main
+are newer candidates and do not reproduce it. Check the tag out in its own worktree first:
+`git worktree add /absolute/path/b46 nepal-browser-beta28-build46`, then run the steps below there.
+Tag each future regular release the same way (`nepal-browser-betaNN-buildNN`).
+
 Run from the repository root with JDK 17, Android SDK platform 35, build tools 36.0.0,
 Python 3, Node 18+, zip and org.json 20240303 installed. Set JAVA_HOME, ANDROID_HOME
 and JSON_JAR (absolute path) then run bash browser-app/verify-release.sh.

@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Verifies the published build 46 only. Run it in a checkout of tag nepal-browser-beta28-build46:
+# main now holds later candidates whose source no longer reproduces build 46.
+if ! grep -q -- '--version-code 46 ' browser-app/verify-release.sh || grep -q REQUEST_INSTALL_PACKAGES browser-app/app/AndroidManifest.xml; then
+  echo "This checkout is not the build 46 source. Run: git worktree add /absolute/path/b46 nepal-browser-beta28-build46" >&2
+  exit 1
+fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 bt="$ANDROID_HOME/build-tools/36.0.0"
