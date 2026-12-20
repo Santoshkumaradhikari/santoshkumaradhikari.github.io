@@ -14,6 +14,10 @@ Rules for streams:
 - Each link must return MP3, AAC or Ogg audio (HLS followed to a segment) when opened. `streams.json` records the check date, every kept link and every dropped link with its reason.
 - Relays on another radio or aggregator app's servers (Hamro Patro, Nepali Patro, Radio Garden) are not used.
 
+Links per station: besides the addresses found in directories, each stream's other genuine addresses are included when they play: Zeno.FM edge mirrors (stream.zeno.fm, stream.zenolive.com, surfernetwork edges) and other mount paths on the same server (iTech `/stream`, `/live`, `/;`; SoftNep `/stream`, `/;`, `/stream.mp3`). Same-server addresses help when a mount fails but not when that server is down. Stations with a single server and mount keep one link; nothing is padded. `o`, `b` (bitrate from `icy-br`) and `r` (browser can record: CORS allowed or unknown) are per link.
+
+Recording: the ● button fetches the stream and saves the original bytes (no re-encoding) as MP3/AAC/Ogg, from the highest-bitrate recordable link, falling back to the next link if one gives no audio in 10 s.
+
 Player: search (English or Devanagari digits), group and province filters, favourites and recently played in `localStorage` (`nfm-favs`, `nfm-recent`), next and previous, a mini player, Media Session (lock screen and headphone buttons), a sleep timer that fades out, keyboard shortcuts (`?` shows them), and automatic fall-through to a station's next link, then an offer to play the next station.
 
 `sw.js` caches the page shell only (page, manifest, icons). It never caches audio or other parts of the site.
