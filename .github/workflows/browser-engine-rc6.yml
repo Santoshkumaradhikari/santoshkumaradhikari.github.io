@@ -1,0 +1,258 @@
+name: Nepal Browser 0.3.26 Engine RC6 candidate (build 39)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/browser-engine-rc6.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  assemble-preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the GeckoView engine update to signed Shields RC5 source
+        run: |
+          set -euo pipefail
+          # Store the reviewed patch exactly inside the workflow.
+          base64 -d > "$RUNNER_TEMP/engine-rc6.patch" <<'PATCH_B64'
+          ZGlmZiAtLWdpdCBhL2Jyb3dzZXItYXBwL2dlY2tvLXByZXZpZXcvUkVBRE1FLm1kIGIvYnJvd3Nl
+          ci1hcHAvZ2Vja28tcHJldmlldy9SRUFETUUubWQKaW5kZXggMWQ5YmVjZC4uNTRkZjdkYiAxMDA2
+          NDQKLS0tIGEvYnJvd3Nlci1hcHAvZ2Vja28tcHJldmlldy9SRUFETUUubWQKKysrIGIvYnJvd3Nl
+          ci1hcHAvZ2Vja28tcHJldmlldy9SRUFETUUubWQKQEAgLTE2Nyw2ICsxNjcsNiBAQCBHb29nbGUn
+          cyBPQXV0aCBwb2xpY3kgZm9yYmlkcyBkaXJlY3RpbmcgYXV0aG9yaXphdGlvbiBpbnRvIGFuIGVt
+          YmVkZGVkIHVzZXIgYWdlbgogCiAjIyBCdWlsZAogCi1HaXRIdWIgQWN0aW9ucyAoYC5naXRodWIv
+          d29ya2Zsb3dzL2Jyb3dzZXItZ2Vja28tcHJldmlldy55bWxgKSBidWlsZHMgdGhlIEFSTTY0IG5v
+          bi1kZWJ1Z2dhYmxlIHJlbGVhc2UgQVBLIHdpdGggSkRLIDE3LCBHcmFkbGUgOS4zLjEgYW5kIEFu
+          ZHJvaWQgU0RLIDM3IGFuZCBwdWJsaXNoZXMgaXQgYXMgdGhlIEdpdEh1YiByZWxlYXNlIGBuZXBh
+          bC1icm93c2VyLWdlY2tvLXByZXZpZXctdjx2ZXJzaW9uPmAuIExvY2FsbHksIG9wZW4gdGhpcyBk
+          aXJlY3RvcnkgaW4gQW5kcm9pZCBTdHVkaW8gb3IgcnVuIGBncmFkbGUgLXAgYnJvd3Nlci1hcHAv
+          Z2Vja28tcHJldmlldyBhc3NlbWJsZVJlbGVhc2VgLiBHZWNrb1ZpZXcgYDE2Mi4wLjIwMjYxMjA0
+          MTcwNDUzYCBjb21lcyBmcm9tIE1vemlsbGEgTWF2ZW4uCitHaXRIdWIgQWN0aW9ucyAoYC5naXRo
+          dWIvd29ya2Zsb3dzL2Jyb3dzZXItZ2Vja28tcHJldmlldy55bWxgKSBidWlsZHMgdGhlIEFSTTY0
+          IG5vbi1kZWJ1Z2dhYmxlIHJlbGVhc2UgQVBLIHdpdGggSkRLIDE3LCBHcmFkbGUgOS4zLjEgYW5k
+          IEFuZHJvaWQgU0RLIDM3IGFuZCBwdWJsaXNoZXMgaXQgYXMgdGhlIEdpdEh1YiByZWxlYXNlIGBu
+          ZXBhbC1icm93c2VyLWdlY2tvLXByZXZpZXctdjx2ZXJzaW9uPmAuIExvY2FsbHksIG9wZW4gdGhp
+          cyBkaXJlY3RvcnkgaW4gQW5kcm9pZCBTdHVkaW8gb3IgcnVuIGBncmFkbGUgLXAgYnJvd3Nlci1h
+          cHAvZ2Vja28tcHJldmlldyBhc3NlbWJsZVJlbGVhc2VgLiBHZWNrb1ZpZXcgYDE2Mi4wLjIwMjYx
+          MjE0MTU0OTIxYCBjb21lcyBmcm9tIE1vemlsbGEgTWF2ZW4uCiAKIFNldCB0aGUgYEdFQ0tPX1BS
+          RVZJRVdfS0VZU1RPUkVgIChiYXNlNjQgSktTKSwgYEdFQ0tPX1BSRVZJRVdfS0VZU1RPUkVfUEFT
+          U1dPUkRgIGFuZCBgR0VDS09fUFJFVklFV19LRVlfQUxJQVNgIHNlY3JldHMgdG8gc2lnbiBldmVy
+          eSBwcmV2aWV3IHdpdGggb25lIGtleTsgb3RoZXJ3aXNlIGVhY2ggcHJldmlldyBtYXkgbmVlZCB0
+          aGUgcHJldmlvdXMgb25lIHVuaW5zdGFsbGVkIGZpcnN0LiBUaGUgcGFja2FnZSBJRCBkaWZmZXJz
+          IGZyb20gdGhlIHByb2R1Y3Rpb24gYXBwLCBzbyBpdCBjYW5ub3Qgb3ZlcndyaXRlIHRoZSBwcm9k
+          dWN0aW9uIGluc3RhbGxhdGlvbi4KZGlmZiAtLWdpdCBhL2Jyb3dzZXItYXBwL2dlY2tvLXByZXZp
+          ZXcvYXBwL2J1aWxkLmdyYWRsZSBiL2Jyb3dzZXItYXBwL2dlY2tvLXByZXZpZXcvYXBwL2J1aWxk
+          LmdyYWRsZQppbmRleCBlZTUzYTZlLi42YmIzNGUyIDEwMDY0NAotLS0gYS9icm93c2VyLWFwcC9n
+          ZWNrby1wcmV2aWV3L2FwcC9idWlsZC5ncmFkbGUKKysrIGIvYnJvd3Nlci1hcHAvZ2Vja28tcHJl
+          dmlldy9hcHAvYnVpbGQuZ3JhZGxlCkBAIC0xMSw4ICsxMSw4IEBAIGFuZHJvaWQgewogICAgICAg
+          ICBuZGsgewogICAgICAgICAgICAgYWJpRmlsdGVycyAnYXJtNjQtdjhhJwogICAgICAgICB9Ci0g
+          ICAgICAgIHZlcnNpb25Db2RlIDM4Ci0gICAgICAgIHZlcnNpb25OYW1lICcwLjMuMjYtZ2Vja28t
+          c2hpZWxkcy1yYzUnCisgICAgICAgIHZlcnNpb25Db2RlIDM5CisgICAgICAgIHZlcnNpb25OYW1l
+          ICcwLjMuMjYtZ2Vja28tZW5naW5lLXJjNicKICAgICB9CiAgICAgc2lnbmluZ0NvbmZpZ3Mgewog
+          ICAgICAgICAvLyBDSTogYSBzdGFibGUgcHJldmlldyBrZXkgZnJvbSB0aGUgR0VDS09fUFJFVklF
+          V18qIHNlY3JldHMsIHdoZW4gdGhleSBleGlzdCAoc2VlIHRoZSB3b3JrZmxvdykuCkBAIC00NSw3
+          ICs0NSw3IEBAIGFuZHJvaWQgewogfQogCiBkZXBlbmRlbmNpZXMgewotICAgIGltcGxlbWVudGF0
+          aW9uICdvcmcubW96aWxsYS5nZWNrb3ZpZXc6Z2Vja292aWV3OjE2Mi4wLjIwMjYxMjA0MTcwNDUz
+          JworICAgIGltcGxlbWVudGF0aW9uICdvcmcubW96aWxsYS5nZWNrb3ZpZXc6Z2Vja292aWV3OjE2
+          Mi4wLjIwMjYxMjE0MTU0OTIxJwogICAgIGltcGxlbWVudGF0aW9uICdhbmRyb2lkeC5icm93c2Vy
+          OmJyb3dzZXI6MS44LjAnCiAgICAgaW1wbGVtZW50YXRpb24gJ2FuZHJvaWR4LmFwcGNvbXBhdDph
+          cHBjb21wYXQ6MS43LjAnCiAgICAgaW1wbGVtZW50YXRpb24gJ2NvbS5nb29nbGUuYW5kcm9pZC5n
+          bXM6cGxheS1zZXJ2aWNlcy1jYXN0LWZyYW1ld29yazoyMi4yLjAnCg==
+          PATCH_B64
+          echo '688bc7533bd93791e34bc94286d9166d0f87b8ee309e5dd64b64d3ae4b379c41  '"$RUNNER_TEMP/engine-rc6.patch" | sha256sum -c -
+          git fetch --no-tags --depth=1 origin d9a20cb99f1686fdb489dcef89f0728f1be02eac
+          test "$(git rev-parse FETCH_HEAD)" = d9a20cb99f1686fdb489dcef89f0728f1be02eac
+          git checkout --detach FETCH_HEAD
+          git apply --check "$RUNNER_TEMP/engine-rc6.patch"
+          git apply --index "$RUNNER_TEMP/engine-rc6.patch"
+          python3 browser-app/gecko-preview/tools/sync-shared.py
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main
+          git diff --cached --stat
+          git diff --cached --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            echo "::warning::SDK 37 unavailable from stable channel; trying preview channel."
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Check the panel matches the release design
+        run: |
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+      - name: Check the shared code matches the release
+        run: |
+          python3 browser-app/gecko-preview/tools/sync-shared.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main
+      - name: Check menu ad controls
+        run: node browser-app/tests/test-ad-controls.cjs
+      - name: Test stability, menu and diagnostic regressions
+        run: node browser-app/tests/test-gecko-stability.cjs
+      - name: Reproduce early selection and engine-owned window lifecycle
+        run: |
+          set -euo pipefail
+          node browser-app/tests/test-window-handoff.cjs
+          mkdir -p "$RUNNER_TEMP/window-handoff-tests"
+          javac -d "$RUNNER_TEMP/window-handoff-tests" \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/WindowHandoff.java \
+            browser-app/tests/WindowHandoffChecks.java
+          java -cp "$RUNNER_TEMP/window-handoff-tests" np.com.santoshkumaradhikari.browser.gecko.WindowHandoffChecks
+      - name: Check media and sponsor controls
+        run: node browser-app/tests/test-media.cjs
+      - name: Check the page tools extension scripts parse
+        run: |
+          for f in browser-app/gecko-preview/app/src/main/assets/nbext/*.js; do node --check "$f"; done
+          python3 -m json.tool browser-app/gecko-preview/app/src/main/assets/nbext/manifest.json > /dev/null
+      - name: Check calendar and download action policies
+        run: |
+          python3 browser-app/tests/check-patro-release.py
+          mkdir -p "$RUNNER_TEMP/download-tests"
+          javac -cp "$ANDROID_HOME/platforms/android-37.0/android.jar" -d "$RUNNER_TEMP/download-tests" \
+            browser-app/src/np/com/santoshkumaradhikari/browser/Downloads.java browser-app/tests/DownloadActionChecks.java
+          java -cp "$RUNNER_TEMP/download-tests" np.com.santoshkumaradhikari.browser.DownloadActionChecks
+      - name: Check bookmark transfer and direct Cast limits
+        run: |
+          set -euo pipefail
+          node browser-app/tests/test-bookmark-panel.cjs
+          json="$RUNNER_TEMP/nepal-test-json.jar"
+          curl --retry 4 --retry-delay 3 --connect-timeout 15 -fsSL https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$json" || curl --retry 4 --retry-delay 3 --connect-timeout 15 -fsSL https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar -o "$json"
+          echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  '"$json" | sha256sum -c -
+          classpath="$json:$ANDROID_HOME/platforms/android-37.0/android.jar"
+          tests="$RUNNER_TEMP/nepal-feature-tests"
+          mkdir -p "$tests"
+          javac -cp "$classpath" -d "$tests" \
+            browser-app/src/np/com/santoshkumaradhikari/browser/BookmarkTransfer.java \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DirectCastUrl.java \
+            browser-app/tests/BookmarkTransferChecks.java browser-app/tests/DirectCastUrlChecks.java
+          java -cp "$tests:$classpath" np.com.santoshkumaradhikari.browser.BookmarkTransferChecks
+          java -cp "$tests" np.com.santoshkumaradhikari.browser.gecko.DirectCastUrlChecks
+      - name: Test quality labels, estimates and protection refusals
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/quality-tests"
+          mkdir -p "$root/classes"
+          cat > "$root/MediaPolicy.java" <<'EOF'
+          package np.com.santoshkumaradhikari.browser.gecko;
+          final class MediaPolicy {
+              static String referrer(String page, String stream) {
+                  throw new AssertionError("Offline tests must not make network requests");
+              }
+          }
+          EOF
+          javac -d "$root/classes" "$root/MediaPolicy.java" \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/HlsStream.java \
+            browser-app/tests/GeckoDownloadQualityChecks.java
+          java -cp "$root/classes" np.com.santoshkumaradhikari.browser.gecko.GeckoDownloadQualityChecks
+      - name: Test the YouTube fullscreen fallback
+        run: node browser-app/tests/test-youtube-fullscreen.cjs
+      - name: Test privacy catalogue, groups and engine options
+        run: |
+          set -euo pipefail
+          node browser-app/tests/test-privacy-centre.cjs
+          node browser-app/tests/test-privacy-groups.cjs
+          node browser-app/tests/test-shields.cjs
+          mkdir -p "$RUNNER_TEMP/privacy-tests"
+          javac -d "$RUNNER_TEMP/privacy-tests" \
+            browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/PrivacyEngineOptions.java \
+            browser-app/tests/PrivacyEngineChecks.java
+          java -cp "$RUNNER_TEMP/privacy-tests" np.com.santoshkumaradhikari.browser.gecko.PrivacyEngineChecks
+      - name: Build non-debuggable preview
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+            exit
+          fi
+          if [ -z "$PREVIEW_KEYSTORE_B64" ] || [ -z "$PREVIEW_KEYSTORE_PASSWORD" ] || [ -z "$PREVIEW_KEY_ALIAS" ]; then
+            echo "Existing Gecko release signing configuration is required."
+            exit 1
+          fi
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Android lint audit
+        id: lint
+        run: |
+          set +e
+          gradle -p browser-app/gecko-preview --no-daemon :app:lintRelease
+          result=$?
+          set -e
+          report=$(find browser-app/gecko-preview/app/build -name 'lint-results-release.txt' -print -quit)
+          if [ -n "$report" ]; then cat "$report"; fi
+          exit "$result"
+      - name: Verify public preview artifact
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/gecko-signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/gecko-signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/gecko-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='39' versionName='0.3.26-gecko-engine-rc6'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -Fx "minSdkVersion:'26'" "$RUNNER_TEMP/gecko-badging.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/gecko-badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/gecko-badging.txt"
+          python3 browser-app/tests/check-patro-release.py "$apk"
+          gradle -p browser-app/gecko-preview --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/gecko-deps.txt"
+          grep -F 'org.mozilla.geckoview:geckoview:162.0.20261214154921' "$RUNNER_TEMP/gecko-deps.txt"
+          ! grep -F '162.0.20261204170453' "$RUNNER_TEMP/gecko-deps.txt"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile, os
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+              libs = [i for i in z.infolist() if i.filename.startswith("lib/") and i.filename.endswith(".so")]
+              if not libs: sys.exit("Native libraries missing")
+              stored = [i.filename for i in libs if i.compress_type != zipfile.ZIP_DEFLATED]
+              if stored: sys.exit("Native libraries are not deflated: " + ", ".join(stored))
+          size = os.path.getsize(apk)
+          print(f"APK file size {size} bytes ({size/1e6:.1f} MB); compressed native libraries: {len(libs)}")
+          if size > 140_000_000: sys.exit("APK exceeds 140 MB")
+          PY
+          mkdir -p "$RUNNER_TEMP/gecko-release"
+          cp "$apk" "$RUNNER_TEMP/gecko-release/nepal-browser-geckoview-0.3.26-engine-rc6.apk"
+          (cd "$RUNNER_TEMP/gecko-release" && sha256sum *.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: nepal-browser-geckoview-0.3.26-engine-rc6
+          path: ${{ runner.temp }}/gecko-release/*
+          if-no-files-found: error
+      - name: Commit reviewed source on separate candidate branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git diff --cached --check
+          git commit -m "Nepal Browser 0.3.26 Engine RC6: GeckoView 162.0.20261214154921"
+          git push origin HEAD:refs/heads/codex/nepal-browser-engine-rc6-build39
+      - name: Publish signed candidate (not automatic update channel)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+        run: |
+          gh release create nepal-browser-gecko-engine-v0.3.26-rc6 "$RUNNER_TEMP/gecko-release/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --prerelease --latest=false \
+            --title "Nepal Browser GeckoView 0.3.26 Engine RC6 — build 39" \
+          --notes "Manual Android 8+ ARM64 prerelease based on signed Shields RC5 (build 38). The only change is the browser engine: GeckoView 162.0.20261214154921, Mozilla's latest 162.0 build, replacing 162.0.20261204170453. Features and settings are unchanged and it installs over RC5. Automated regressions, compilation, mandatory lint and APK signer checks are required before publication. Physical phone testing remains pending."
+
