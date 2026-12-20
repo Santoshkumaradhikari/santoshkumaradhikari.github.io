@@ -1,0 +1,277 @@
+name: Prepare public navigation redesign
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/site-navigation-candidate.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Generate shared navigation and verify the candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="$(mktemp -d)"
+          cat > "$source_dir/build-site-navigation.py" <<'SITE_NAV_END'
+          from html import escape
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          from collections import Counter
+
+          ROOT=Path.cwd()
+          ASSET=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).parent
+          HUBS={"app","ask","battery","browser","budbridge","credits","ember","ganana","glass-home","investors-canon","patro","print","radio","research","scanner","stream","video-player"}
+          RESEARCH=(
+           ("Investing", (
+            ("The Investor’s Canon","/investors-canon/"),
+            ("First Purchase","/investors-canon/first-purchase.html"),
+            ("Research & case studies","/research/"),
+            ("Projects & writing","/#work"),
+           )),
+          )
+          TOOLS=(
+           ("Listen & watch", (
+            ("Nepal FM Radio","/radio/"),
+            ("Nepal Stream","/stream/"),
+            ("Nepal Video Player","/video-player/"),
+           )),
+           ("Everyday tools", (
+            ("Nepali Patro","/patro/"),
+            ("Ganana Calculator","/ganana/"),
+            ("Nepal Ask","/ask/"),
+            ("Nepal Scan","/scanner/"),
+            ("Nepal Print","/print/"),
+           )),
+           ("Browser & Android", (
+            ("Nepal Browser","/browser/"),
+            ("Battery Monitor","/battery/"),
+            ("BudBridge","/budbridge/"),
+            ("Glass Home Launcher","/glass-home/"),
+            ("Ember Icons","/ember/"),
+            ("All apps","/#apps"),
+           )),
+          )
+          PROFILE=(
+           ("About Santosh", (
+            ("Strengths","/#strengths"),
+            ("Background","/#background"),
+            ("Contact","/#contact"),
+           )),
+          )
+          REFS='<link rel="stylesheet" href="/site-navigation.css">\n<script src="/site-navigation.js" defer></script>\n'
+          PRE='<!-- public-site-navigation:start -->'
+          POST='<!-- public-site-navigation:end -->'
+          SKIP=re.compile(r'\s*(?:<!--[^>]*-->\s*)*<a\b(?=[^>]*\bhref\s*=\s*["\']#)[^>]*>\s*Skip\b[^<]*</a>',re.I)
+          BODY=re.compile(r'<body(?:\s[^>]*)?>',re.I)
+
+          def attrs(href, here, home):
+              if home and href.startswith('/#'):
+                  return ' href="'+escape(href[1:],quote=True)+'" data-nav-link'
+              match = here == href
+              return ' href="'+escape(href,quote=True)+'"'+(' aria-current="page"' if match else '')
+
+          def sections(groups, here, home=False, wide=False):
+              parts=['<div class="sna-panel'+(' sna-wide' if wide else '')+'">']
+              for title,links in groups:
+                  parts.append('<section><h2>'+escape(title)+'</h2><ul>')
+                  for label,href in links:
+                      parts.append('<li><a'+attrs(href,here,home)+'>'+escape(label)+'</a></li>')
+                  parts.append('</ul></section>')
+              return '\n'.join(parts+['</div>'])
+
+          def disclosure(name,groups,here,home=False,wide=False):
+              return '<details data-sna-group><summary class="sna-trigger">'+escape(name)+'</summary>\n'+sections(groups,here,home,wide)+'\n</details>'
+
+          def topbar(here):
+              return PRE+'''
+          <nav class="sna sna-bar" aria-label="Site-wide navigation">
+          <div class="sna-bar-inner">
+          <a class="sna-overview" href="/"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></svg>Santosh Adhikari</a>
+          '''+disclosure("Explore site",RESEARCH+TOOLS+PROFILE,here)+'''
+          </div>
+          </nav>
+          '''+POST
+
+          def addrefs(t):
+              if REFS in t:return t
+              x=re.search(r'</head\s*>',t,re.I)
+              assert x
+              return t[:x.start()]+REFS+t[x.start():]
+
+          def homepatch(t):
+              m=re.search(r'<nav class="site-nav" id="siteNav"[^>]*>.*?</nav>',t,re.S)
+              assert m
+              nav='''<nav class="site-nav sna" id="siteNav" aria-label="Main navigation">
+                <a href="#home" data-nav-link>Home</a>
+                <a href="#explore" data-nav-link class="nav-explore">Explore</a>
+                '''+disclosure("Research",RESEARCH,"/",True)+'''
+                '''+disclosure("Apps & tools",TOOLS,"/",True,True)+'''
+                '''+disclosure("About",PROFILE[:1],"__home__",True)+'''
+              </nav>'''
+              # Preserve every existing homepage navigation destination.
+              old_links=set(re.findall(r'href="([^"]+)"',m[0]))
+              new_links=set(re.findall(r'href="([^"]+)"',nav))
+              assert old_links <= new_links, old_links-new_links
+              return addrefs(t[:m.start()]+nav+t[m.end():])
+
+          def secondary(t,here):
+              if PRE in t:return t
+              b=BODY.search(t)
+              if not b or not re.search(r'</head\s*>',t,re.I): return t
+              # Keep the skip link first where the page supplies one. Nepal Print puts its
+              # skip link inside #workspace: insert after that link, inside the wrapper.
+              shift=b.end()
+              cut=SKIP.match(t,shift)
+              if cut: shift=cut.end()
+              elif here=="/print/":
+                  m=re.search(r'<a class="skip" [^>]*>Skip to print settings</a>',t)
+                  assert m
+                  shift=m.end()
+              return addrefs(t[:shift]+'\n'+topbar(here)+'\n'+t[shift:])
+
+          def assert_routes():
+              for _,links in RESEARCH+TOOLS+PROFILE:
+                  for _, href in links:
+                      route,_,anchor=href.partition("#")
+                      p=Path(route.removeprefix("/")+"index.html" if route.endswith("/") else route.removeprefix("/"))
+                      assert p.is_file(), p
+                      if anchor: assert f'id="{anchor}"' in p.read_text(),href
+
+          def canonical_path(p):
+              s=p.as_posix()
+              return '/'+(s.removesuffix('index.html') if p.name=='index.html' else s)
+
+          def run():
+              assert_routes()
+              # Keep local tools, source samples, timed diagnostic pages, and offline
+              # app-shell entry points separate from the public navigation.
+              exclude={"app/inapp.html","stream/welcome/index.html","browser/playback-test.html","browser/window-test.html"}
+              paths=[Path(x) for x in subprocess.check_output(["git","ls-files","-z"],text=False).decode().split("\0") if x.endswith(".html") and (x.split("/")[0] in HUBS or x in {"index.html","404.html"})]
+              changed=Counter()
+              for p in paths:
+                  k=p.parts[0]
+                  if p.as_posix() in exclude or "preview" in p.name.lower() or "studio-design" in p.name.lower(): continue
+                  t=p.read_text()
+                  u=homepatch(t) if p==Path("index.html") else secondary(t,canonical_path(p))
+                  if t==u:continue
+                  assert len(re.findall(r'<script\b',u,re.I))==len(re.findall(r'<script\b',t,re.I))+1,p
+                  assert u.count(REFS)==1,p
+                  if p!=Path("index.html"):
+                      assert u.replace('\n'+topbar(canonical_path(p))+'\n','',1).replace(REFS,'',1)==t,p
+                  p.write_text(u,encoding='utf-8'); changed[k]+=1
+              home_js=Path("script.js")
+              js=home_js.read_text()
+              original='''siteNav.querySelectorAll('a[href], button, [tabindex]:not([tabindex="-1"])');'''
+              changed_js='''[...siteNav.querySelectorAll('a[href], button, summary, [tabindex]:not([tabindex="-1"])')].filter(el => el.getClientRects().length);'''
+              assert js.count(original)==1
+              home_js.write_text(js.replace(original,changed_js),encoding="utf-8")
+              # Make the generated Whole Book page keep the same nav after future builds.
+              book=Path("tools/build-book.py")
+              gen=book.read_text()
+              if PRE not in gen:
+                  hook='<a href="#main" class="skip-link">Skip to main content</a>'
+                  assert gen.count(hook)==1 and gen.count('</head>')==1
+                  gen=gen.replace('</head>',REFS+'</head>').replace(hook,hook+'\n'+topbar('/investors-canon/book.html'))
+                  compile(gen,str(book),'exec');book.write_text(gen,encoding='utf-8')
+              for name in ["site-navigation.css","site-navigation.js"]:
+                  payload=(ASSET/name).read_text()
+                  p=Path(name)
+                  assert not p.exists() or p.read_text()==payload,name
+                  p.write_text(payload,encoding='utf-8')
+              assert changed["index.html"]==1 and all(changed[x]>=1 for x in ["radio","browser","patro","investors-canon","video-player","print","ganana"]),changed
+              print(f"Updated {sum(changed.values())} pages",dict(changed))
+          if __name__=="__main__": run()
+          SITE_NAV_END
+          cat > "$source_dir/site-navigation.css" <<'SITE_NAV_END'
+          /* Shared site navigation. Scoped so app-specific headers and tools stay intact. */
+          .sna { --sna-bg:#111c2e; --sna-panel:#172642; --sna-text:#f5f7fb; --sna-mid:#c3cfe2; --sna-border:#46546b; --sna-gold:#f3cb79; font:500 14px/1.4 system-ui,sans-serif; }
+          .sna *, .sna *::before,.sna *::after{box-sizing:border-box}
+          .sna summary { list-style:none;cursor:pointer;user-select:none; }
+          .sna summary::-webkit-details-marker{display:none}
+          .sna summary::after{content:"";width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg);margin:-3px 1px 0 7px;opacity:.9}
+          .sna details[open]>summary::after{transform:rotate(225deg);margin-top:4px}
+          .sna summary:focus-visible,.sna a:focus-visible { outline:2px solid var(--sna-gold);outline-offset:2px }
+          .sna .sna-panel{padding:15px;display:grid;gap:13px;background:var(--sna-bg);color:var(--sna-text);border:1px solid var(--sna-border);border-top:3px solid var(--sna-gold);border-radius:14px;box-shadow:0 16px 34px #060d1e44;white-space:normal;overflow:auto;overscroll-behavior:contain;max-height:min(72vh,36rem)}
+          .sna .sna-panel h2{font:750 .72rem/1.3 system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--sna-gold);margin:0 0 5px;padding:0}
+          .sna .sna-panel ul{margin:0;padding:0;list-style:none}
+          .sna .sna-panel li{margin:0;padding:0}
+          .sna .sna-panel a{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;border-radius:7px;color:var(--sna-text);text-decoration:none;font:600 .86rem/1.25 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere}
+          .sna .sna-panel a::after{content:none}
+          .sna .sna-panel a:hover,.sna .sna-panel a[aria-current=page],.sna .sna-panel a.is-active{background:var(--sna-panel);color:var(--sna-gold)}
+          .sna .sna-panel a.is-active::after{content:none}
+          .sna .sna-panel a[aria-current=page]::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:currentColor}
+          .sna-bar{position:relative;z-index:23;background:var(--sna-bg);color:var(--sna-text);border-bottom:1px solid var(--sna-border);width:100%}
+          .sna-bar-inner{max-width:1260px;padding:0 16px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+          .sna .sna-overview,.sna .sna-trigger{display:inline-flex;align-items:center;gap:6px;min-height:44px;text-decoration:none}
+          .sna .sna-overview{gap:8px;color:var(--sna-text);font-weight:700}
+          .sna .sna-overview svg{width:17px;height:17px;color:var(--sna-gold);display:inline-block;flex:none}
+          .sna-bar .sna-trigger{color:var(--sna-gold);font-weight:750;white-space:nowrap}
+          .sna-bar .sna-panel{position:absolute;z-index:2;inset-inline-end:max(12px,calc((100% - 1228px)/2));top:calc(100% + 6px);width:min(49rem,calc(100% - 24px));grid-template-columns:repeat(3,minmax(0,1fr))}
+          #siteNav.sna .sna-trigger{color:var(--ink-soft,#273550);padding:0 6px;font-weight:650;white-space:nowrap}
+          #siteNav.sna .sna-trigger:hover{color:var(--primary,#a12643)}
+          #siteNav.sna .sna-trigger:focus-visible{outline-color:var(--primary,#a12643)}
+          @media(min-width:1100px){#siteNav.sna{overflow:visible}#siteNav.sna>details{position:relative}#siteNav.sna .sna-panel{position:absolute;z-index:2;top:100%;right:0;min-width:13rem;width:max-content;max-width:min(42rem,78vw)}#siteNav.sna .sna-wide{grid-template-columns:repeat(3,minmax(8.8rem,1fr))}}
+          @media(max-width:1099px){#siteNav.sna>details{width:100%}#siteNav.sna .sna-trigger{width:100%;justify-content:space-between;border-top:1px solid var(--line,#ddd)}#siteNav.sna .sna-panel{width:100%;box-shadow:none;max-height:none}#siteNav.sna .sna-wide{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          @media(max-width:560px){.sna-bar .sna-panel{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:9px}.sna .sna-panel a{font-size:.82rem}}
+          @media(max-width:340px){.sna-bar-inner{padding:0 10px}.sna-bar .sna-panel{grid-template-columns:1fr}#siteNav.sna .sna-wide{grid-template-columns:1fr}}
+          @media print, (display-mode:standalone){.sna-bar{display:none!important}}
+          SITE_NAV_END
+          cat > "$source_dir/site-navigation.js" <<'SITE_NAV_END'
+          (() => {
+            "use strict";
+            const bar = document.querySelector(".sna-bar");
+            if (bar && new URLSearchParams(location.search).get("source") === "app") bar.hidden = true;
+            const groups = [...document.querySelectorAll(".sna details[data-sna-group]")];
+            const closeOthers = (keep = null) => groups.forEach(d => { if (d !== keep) d.open = false; });
+            for (const d of groups) {
+              d.addEventListener("toggle", () => { if (d.open) closeOthers(d); });
+              d.addEventListener("keydown", event => {
+                if (event.key !== "Escape" || !d.open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                d.open = false;
+                d.querySelector("summary").focus();
+              });
+              for (const a of d.querySelectorAll("a")) {
+                a.addEventListener("click", () => { d.open = false; });
+              }
+            }
+            document.addEventListener("click", event => {
+              if (!groups.some(d => d.contains(event.target))) closeOthers();
+            });
+            const home = document.getElementById("siteNav");
+            if (home && home.classList.contains("sna")) {
+              const q = matchMedia("(min-width:1100px)");
+              q.addEventListener("change", () => closeOthers());
+              const toggle = document.getElementById("navToggle");
+              if (toggle) new MutationObserver(() => {
+                if (toggle.getAttribute("aria-expanded") === "false") closeOthers();
+              }).observe(toggle, {attributes:true,attributeFilter:["aria-expanded"]});
+            }
+          })();
+          SITE_NAV_END
+          python3 "$source_dir/build-site-navigation.py" "$source_dir"
+          node --check site-navigation.js
+          node --check script.js
+          git diff --check
+          python3 tools/test-publication.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c codex/public-navigation-2026-12-20
+          git add -A
+          git diff --cached --stat
+          git commit -m "Group public website navigation by purpose"
+          git push origin HEAD:refs/heads/codex/public-navigation-2026-12-20
