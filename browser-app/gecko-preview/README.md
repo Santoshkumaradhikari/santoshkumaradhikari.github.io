@@ -167,6 +167,6 @@ Google's OAuth policy forbids directing authorization into an embedded user agen
 
 ## Build
 
-GitHub Actions (`.github/workflows/browser-gecko-preview.yml`) builds the ARM64 non-debuggable release APK with JDK 17, Gradle 9.3.1 and Android SDK 37 and publishes it as the GitHub release `nepal-browser-gecko-preview-v<version>`. Locally, open this directory in Android Studio or run `gradle -p browser-app/gecko-preview assembleRelease`. GeckoView `162.0.20261204170453` comes from Mozilla Maven.
+GitHub Actions (`.github/workflows/browser-gecko-preview.yml`) builds the ARM64 non-debuggable release APK with JDK 17, Gradle 9.3.1 and Android SDK 37 and publishes it as the GitHub release `nepal-browser-gecko-preview-v<version>`. Locally, open this directory in Android Studio or run `gradle -p browser-app/gecko-preview assembleRelease`. GeckoView `162.0.20261214154921` comes from Mozilla Maven.
 
 Set the `GECKO_PREVIEW_KEYSTORE` (base64 JKS), `GECKO_PREVIEW_KEYSTORE_PASSWORD` and `GECKO_PREVIEW_KEY_ALIAS` secrets to sign every preview with one key; otherwise each preview may need the previous one uninstalled first. The package ID differs from the production app, so it cannot overwrite the production installation.
