@@ -2,7 +2,9 @@
 
 `index.html` plays Nepali FM and online stations inside the page. The station list is inline in the page (`const ST = …`), so the page renders offline from the service-worker cache without fetching a catalogue.
 
-Station fields: `id`, `n` name, `f` MHz (missing = online only), `p` place, `v` province (1 Koshi … 7 Sudurpashchim, 0 unknown), `g` group (`news`, `ktm`, `music`, `online`, `local`), `s` HTTPS streams in the order the player tries them, `w` official website if known.
+Station fields: `id`, `n` name, `f` MHz (missing = online only), `p` place, `v` province (1 Koshi … 7 Sudurpashchim, 0 unknown), `g` group (`news`, `ktm`, `music`, `online`, `local`), `s` HTTPS streams in the order the player tries them, `o` the type of each link (1 official, 2 Zeno.FM, 3 directory), `w` the station's website if known.
+
+A link is **official** when the stream is embedded on the station's own website (checked 20 Dec 2026 on the station sites listed by the old directory and OnlineRadioBox) or served from the broadcaster's own host (BBC, ekantipur). Official links are tried first. `streams.json` gives the type and evidence for every link.
 
 Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages) and NepalRadio.com station pages. Streema and myTuner were checked but do not publish stream addresses in their pages.
 
