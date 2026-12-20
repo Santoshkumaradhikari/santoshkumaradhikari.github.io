@@ -414,7 +414,7 @@ public final class GeckoBrowserActivity extends Activity {
         super.onWindowFocusChanged(focused);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && pipWanted()) preparePip();
-        if (focused && !inPip) { updateImmersiveUi(); updatePip(); }
+        if (focused && !inPip) { updateImmersiveUi(); updatePip(); offerStrictNotice(); }
     }
 
     @Override protected void onDestroy() {
@@ -3295,6 +3295,48 @@ public final class GeckoBrowserActivity extends Activity {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
         } catch (Throwable e) { return false; }
+    }
+
+    /** Explain the default to upgraded users who have not made an explicit privacy choice. */
+    private void offerStrictNotice() {
+        if (prefs.contains("strict_privacy") || prefs.getBoolean("strict_notice_shown", false)) return;
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (pi.firstInstallTime == pi.lastUpdateTime) {
+                prefs.edit().putBoolean("strict_notice_shown", true).apply();
+                return;
+            }
+            ui.removeCallbacks(strictNotice);
+            ui.postDelayed(strictNotice, 1500);
+        } catch (Exception e) { problem("privacy notice", e); }
+    }
+
+    private final Runnable strictNotice = () -> {
+        if (isFinishing() || isDestroyed() || !hasWindowFocus() || inPip
+                || prefs.contains("strict_privacy") || prefs.getBoolean("strict_notice_shown", false)) return;
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("Strict privacy is on")
+                    .setMessage("Strict privacy asks the engine to restrict cross-site cookies and storage and reduce fingerprinting. "
+                            + "Some embedded sign-in buttons, payments, comments or videos may not work. Protection depends on the engine and site.\n\n"
+                            + "Keep Strict, or choose Compatibility. Other Shields settings remain unchanged. "
+                            + "You can change this later in Settings → Privacy & local data → Strict privacy profile.\n\n"
+                            + "नयाँ अपडेटमा कडा गोपनीयता सुरु छ। केही साइटको साइन-इन वा भुक्तानी नचल्न सक्छ।")
+                    .setPositiveButton("Keep strict", (d, w) -> chooseStrictProfile(true))
+                    .setNegativeButton("Compatibility", (d, w) -> chooseStrictProfile(false))
+                    .setCancelable(false)
+                    .show();
+        } catch (Throwable e) { problem("privacy notice", e); }
+    };
+
+    private void chooseStrictProfile(boolean strict) {
+        prefs.edit().putBoolean("strict_privacy", strict).putBoolean("strict_notice_shown", true).apply();
+        try {
+            applyRuntime();
+            for (Tab t : tabs) syncTracking(t, t.host);
+            notifyPanel();
+            toast("Privacy profile changed · reload open pages");
+        } catch (Throwable e) { problem("privacy profile", e); }
     }
 
     private void offerBattery() {
