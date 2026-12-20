@@ -1,0 +1,79 @@
+name: Nepal Video Player 0.8.0 Nepal Edition Preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nepal-video-player-nepal-edition-preview.yml'
+      - 'video-player/Nepal-Video-Player-0.8.0-Nepal-Edition-Source.zip'
+permissions:
+  contents: write
+concurrency:
+  group: nepal-video-player-nepal-edition-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract reviewed candidate
+        run: |
+          set -euo pipefail
+          echo '1f5da709f862a557701d56e45d5301dfa6b3987ec68cdf03b851f1e712f8957e  video-player/Nepal-Video-Player-0.8.0-Nepal-Edition-Source.zip' | sha256sum -c -
+          unzip -q video-player/Nepal-Video-Player-0.8.0-Nepal-Edition-Source.zip -d candidate-src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Install current Android SDK packages
+        run: |
+          set -euo pipefail
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+      - name: Run playback and library model tests
+        run: bash candidate-src/nepal-video-player-app/tests/run.sh
+      - name: Compile non-debuggable isolated preview
+        run: |
+          gradle -p candidate-src/nepal-video-player-app --no-daemon :app:assemblePublicPreview :app:lintPublicPreview || {
+            find candidate-src -name 'lint-results-publicPreview.txt' -exec cat {} \;
+            exit 1
+          }
+      - name: Sign and verify the Nepal Edition APKs
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          keytool -genkeypair -keystore "$RUNNER_TEMP/nepal.jks" -storepass preview-only -keypass preview-only -alias preview -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Nepal Video Player Nepal Edition Preview"
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          for abi in arm64-v8a armeabi-v7a; do
+            input=$(find candidate-src -name "app-$abi-publicPreview-unsigned.apk" | head -n 1)
+            test -n "$input"
+            out="output/nepal-video-player-0.8.0-nepal-edition-$abi.apk"
+            "$bt/zipalign" -f -p 4 "$input" "$RUNNER_TEMP/aligned-$abi.apk"
+            "$bt/apksigner" sign --ks "$RUNNER_TEMP/nepal.jks" --ks-pass pass:preview-only --key-pass pass:preview-only --out "$out" "$RUNNER_TEMP/aligned-$abi.apk"
+            "$bt/apksigner" verify --verbose --print-certs "$out"
+            "$bt/aapt2" dump badging "$out" > "output/package-$abi.txt"
+            grep -F "package: name='np.com.santoshkumaradhikari.videoplayer.nepalpreview' versionCode='8' versionName='0.8.0-public-preview'" "output/package-$abi.txt"
+            grep -F "native-code: '$abi'" "output/package-$abi.txt"
+            if grep -q application-debuggable "output/package-$abi.txt"; then exit 1; fi
+            grep -F 'android.permission.READ_MEDIA_VIDEO' "output/package-$abi.txt"
+            if grep -Eq 'MANAGE_EXTERNAL_STORAGE|READ_MEDIA_AUDIO|READ_MEDIA_IMAGES|WRITE_EXTERNAL_STORAGE' "output/package-$abi.txt"; then echo 'Unexpected storage permission'; exit 1; fi
+            unzip -l "$out" | grep -F "lib/$abi/libvlc.so"
+          done
+          (cd output && sha256sum *.apk > SHA256SUMS-0.8.0.txt && cat SHA256SUMS-0.8.0.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-video-player-0.8.0-nepal-edition-preview
+          path: output/
+          if-no-files-found: error
+      - name: Publish verified signed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-video-player-v0.8.0-nepal-edition-preview output/nepal-video-player-0.8.0-nepal-edition-arm64-v8a.apk output/nepal-video-player-0.8.0-nepal-edition-armeabi-v7a.apk output/SHA256SUMS-0.8.0.txt video-player/Nepal-Video-Player-0.8.0-Nepal-Edition-Source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal Video Player 0.8.0 Nepal Edition Preview" --notes "Nepal crimson redesign and a bundled VLC engine (libVLC 3.7.8, LGPL-2.1-or-later) that takes over automatically for files or tracks the phone cannot decode. arm64-v8a for most phones, armeabi-v7a for older 32-bit phones. Isolated test package; checked on an Android 15 emulator, physical phone and TV testing pending."
