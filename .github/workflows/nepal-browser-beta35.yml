@@ -1,0 +1,65 @@
+name: Nepal Browser WebView Beta 35 candidate
+on:
+  workflow_dispatch:
+    inputs:
+      publish_candidate:
+        description: Sign and publish an opt-in APK without changing the default
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install SDK and test dependencies
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          curl -fsSL https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+      - name: Check version
+        run: grep -Fq 'VERSION = "1.9.0-beta.35"' browser-app/src/np/com/santoshkumaradhikari/browser/BrowserActivity.java
+      - name: Build and test
+        run: JSON_JAR="$RUNNER_TEMP/json.jar" bash browser-app/build-beta35.sh "$RUNNER_TEMP/unsigned.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-beta35-unsigned
+          path: ${{ runner.temp }}/unsigned.apk
+          if-no-files-found: error
+      - name: Sign and verify candidate
+        if: inputs.publish_candidate
+        env:
+          NFM_KEYSTORE_B64: ${{ secrets.NFM_KEYSTORE_B64 }}
+          NFM_KEYSTORE_PASSWORD: ${{ secrets.NFM_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/beta35"
+          apk="$RUNNER_TEMP/beta35/nepal-browser-1.9.0-beta.35.apk"
+          bash browser-app/sign-regular.sh "$RUNNER_TEMP/unsigned.apk" "$apk" 53 1.9.0-beta.35
+          python3 browser-app/tests/check-patro-release.py "$apk"
+          (cd "$RUNNER_TEMP/beta35" && sha256sum nepal-browser-1.9.0-beta.35.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        if: inputs.publish_candidate
+        with:
+          name: nepal-browser-beta35
+          path: ${{ runner.temp }}/beta35/*
+          if-no-files-found: error
+      - name: Publish opt-in candidate
+        if: inputs.publish_candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create nepal-browser-v1.9.0-beta.35 "$RUNNER_TEMP/beta35/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Nepal Browser 1.9.0 Beta 35 (build 53)" \
+            --notes "Opt-in WebView beta. Existing regular-browser certificate verified. Website default unchanged; test on-device before promoting."
