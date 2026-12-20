@@ -1,0 +1,86 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -11,8 +11,8 @@
+         ndk {
+             abiFilters 'arm64-v8a'
+         }
+-        versionCode 35
+-        versionName '0.3.26-gecko-privacy-rc2'
++        versionCode 36
++        versionName '0.3.26-gecko-privacy-rc3'
+     }
+     signingConfigs {
+         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
+@@ -33,6 +33,10 @@
+             if (System.getenv("PREVIEW_KEYSTORE")) signingConfig signingConfigs.preview
+         }
+     }
++    packaging {
++        // Compress the bundled Gecko libraries for a smaller download; Android extracts them on install.
++        jniLibs { useLegacyPackaging true }
++    }
+     buildFeatures { buildConfig true }   // VERSION comes from versionName, so it cannot go stale
+     compileOptions {
+         sourceCompatibility JavaVersion.VERSION_17
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -414,7 +414,7 @@
+         super.onWindowFocusChanged(focused);
+         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
+         if (!focused && pipWanted()) preparePip();
+-        if (focused && !inPip) { updateImmersiveUi(); updatePip(); }
++        if (focused && !inPip) { updateImmersiveUi(); updatePip(); offerStrictNotice(); }
+     }
+ 
+     @Override protected void onDestroy() {
+@@ -3297,6 +3297,48 @@
+         } catch (Throwable e) { return false; }
+     }
+ 
++    /** Explain the default to upgraded users who have not made an explicit privacy choice. */
++    private void offerStrictNotice() {
++        if (prefs.contains("strict_privacy") || prefs.getBoolean("strict_notice_shown", false)) return;
++        try {
++            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
++            if (pi.firstInstallTime == pi.lastUpdateTime) {
++                prefs.edit().putBoolean("strict_notice_shown", true).apply();
++                return;
++            }
++            ui.removeCallbacks(strictNotice);
++            ui.postDelayed(strictNotice, 1500);
++        } catch (Exception e) { problem("privacy notice", e); }
++    }
++
++    private final Runnable strictNotice = () -> {
++        if (isFinishing() || isDestroyed() || !hasWindowFocus() || inPip
++                || prefs.contains("strict_privacy") || prefs.getBoolean("strict_notice_shown", false)) return;
++        try {
++            new AlertDialog.Builder(this)
++                    .setTitle("Strict privacy is on")
++                    .setMessage("Strict privacy asks the engine to restrict cross-site cookies and storage and reduce fingerprinting. "
++                            + "Some embedded sign-in buttons, payments, comments or videos may not work. Protection depends on the engine and site.\n\n"
++                            + "Keep Strict, or choose Compatibility. Other Shields settings remain unchanged. "
++                            + "You can change this later in Settings → Privacy & local data → Strict privacy profile.\n\n"
++                            + "नयाँ अपडेटमा कडा गोपनीयता सुरु छ। केही साइटको साइन-इन वा भुक्तानी नचल्न सक्छ।")
++                    .setPositiveButton("Keep strict", (d, w) -> chooseStrictProfile(true))
++                    .setNegativeButton("Compatibility", (d, w) -> chooseStrictProfile(false))
++                    .setCancelable(false)
++                    .show();
++        } catch (Throwable e) { problem("privacy notice", e); }
++    };
++
++    private void chooseStrictProfile(boolean strict) {
++        prefs.edit().putBoolean("strict_privacy", strict).putBoolean("strict_notice_shown", true).apply();
++        try {
++            applyRuntime();
++            for (Tab t : tabs) syncTracking(t, t.host);
++            notifyPanel();
++            toast("Privacy profile changed · reload open pages");
++        } catch (Throwable e) { problem("privacy profile", e); }
++    }
++
+     private void offerBattery() {
+         if (askedBattery || prefs.getBoolean("asked_battery", false)) return;
+         askedBattery = true;
