@@ -51,7 +51,7 @@ if (navToggle && siteNav) {
   const desktopQuery = window.matchMedia('(min-width: 1100px)');
 
   const getFocusableEls = () =>
-    siteNav.querySelectorAll('a[href], button, [tabindex]:not([tabindex="-1"])');
+    [...siteNav.querySelectorAll('a[href], button, summary, [tabindex]:not([tabindex="-1"])')].filter(el => el.getClientRects().length);
 
   const setNavOpen = (isOpen, moveFocus) => {
     siteNav.classList.toggle('open', isOpen);
