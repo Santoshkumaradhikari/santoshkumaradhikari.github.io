@@ -185,6 +185,9 @@ footer{text-align:center;color:var(--dim);font-size:.82rem;margin-top:22px}
 .bad .dot{background:var(--err)}
 @keyframes pulse{50%{opacity:.3}}
 .ctl{display:flex;align-items:center;gap:4px}
+.player-web{flex:none;min-height:44px;padding:0 10px;border:1px solid var(--line2);border-radius:11px;color:var(--link);background:var(--surface2);font-size:.8rem;font-weight:700;white-space:nowrap}
+.player-web:hover{border-color:var(--link)}
+@media(min-width:481px) and (max-width:585px){.prow{flex-wrap:wrap;gap:5px 10px}.pinfo{flex:1 1 0}.ctl{flex:1 1 100%;justify-content:space-between}}
 .cb{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}
 .cb:hover{background:var(--surface2)}
 .cb.main{width:52px;height:52px;background:var(--accent);color:var(--accent-ink)}
@@ -257,7 +260,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 
   <section class="sites" id="radio-directories" aria-labelledby="sitesH">
     <h2 id="sitesH">More Nepali radio websites</h2>
-    <p>Other good places to listen to Nepali FM and online radio. These are separate websites; links open in a new tab. On any station card, tap Websites for a direct listing or a station-specific search across these ten providers.</p>
+    <p>Other good places to listen to Nepali FM and online radio. These are separate websites; links open in a new tab. Tap Websites on a station card or 10 websites in the player to open a direct listing or a station-specific search across these ten providers.</p>
     <ul class="sgrid">
       <li><a class="site" href="https://www.hamropatro.com/radio" target="_blank" rel="noopener noreferrer"><b><span class="rk">1</span>Hamro Patro Radio <span aria-hidden="true">↗</span></b><span>Large Nepali radio directory inside the Hamro Patro calendar app and website, with FM and community stations from all seven provinces.</span><small>www.hamropatro.com/radio</small></a></li>
       <li><a class="site" href="https://liveonlineradio.net/category/nepali" target="_blank" rel="noopener noreferrer"><b><span class="rk">2</span>Live Online Radio <span aria-hidden="true">↗</span></b><span>Hundreds of Nepali stations, sortable by popularity, A–Z or recently added, with a simple browser player.</span><small>liveonlineradio.net/category/nepali</small></a></li>
@@ -300,6 +303,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
     <div class="prow">
       <span class="av" id="pAv" aria-hidden="true"></span>
       <div class="pinfo"><b id="pName"></b><span class="pstat" id="pStat" aria-live="polite"><i class="dot"></i><span id="pMsg"></span></span></div>
+      <button class="player-web" id="playerWebBtn" type="button" aria-haspopup="dialog" aria-controls="stationWeb">10 websites</button>
       <div class="ctl">
         <button class="cb" id="favBtn" type="button" aria-pressed="false" aria-label="Favourite"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 21s-7.5-4.6-10-9.4C.4 8.4 2.3 4.5 6 4.5c2.1 0 3.4 1.1 4.1 2.2h1.8c.7-1.1 2-2.2 4.1-2.2 3.7 0 5.6 3.9 4 7.1C19.5 16.4 12 21 12 21z"/></svg></button>
         <button class="cb hide-s" id="prevBtn" type="button" aria-label="Previous station"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
@@ -604,6 +608,7 @@ function paintPlayer(){
   if (!cur) return;
   $("pAv").outerHTML = avatar(cur, "").replace('class="av"', 'class="av" id="pAv"');
   $("pName").textContent = cur.n;
+  $("playerWebBtn").setAttribute("aria-label", "10 websites for " + cur.n);
   $("favBtn").setAttribute("aria-pressed", favs.includes(cur.id));
   $("favBtn").setAttribute("aria-label", (favs.includes(cur.id) ? "Remove " : "Add ") + cur.n + (favs.includes(cur.id) ? " from" : " to") + " favourites");
 }
@@ -617,6 +622,12 @@ if ("mediaSession" in navigator) {
   h("play", () => { if (state !== "live") toggle(); }); h("pause", () => { if (state === "live" || state === "load") stop(); }); h("stop", stop);
   h("previoustrack", () => step(-1)); h("nexttrack", () => step(1));
 }
+$("playerWebBtn").onclick = () => {
+  if (!cur) return;
+  if (!$("linkMenu").hidden) linkMenu(false);
+  if (!$("sleepMenu").hidden) menu(false);
+  showStationWeb(cur);
+};
 $("ppBtn").onclick = toggle;
 $("nextBtn").onclick = () => step(1);
 $("prevBtn").onclick = () => step(-1);
