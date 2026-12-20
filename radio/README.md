@@ -1,14 +1,17 @@
-# Nepal FM Radio directory
+# Nepal FM Radio (web player)
 
-The directory and source records live in `index.html` so the latest cached web page can render without fetching a separate catalogue. `radios.json` is the older metadata-only export, not the source of ranked links.
+`index.html` plays Nepali FM and online stations inside the page. The station list is inline in the page (`const ST = …`), so the page renders offline from the service-worker cache without fetching a catalogue.
 
-Source tiers, in order:
-1. A broadcaster-operated website or public live page. Label which it is; do not assume a homepage has a live player.
-2. Reuse permission for the broadcast itself. Require positive documentation of rights, scope and any conditions. No live feed was verified on 2026-12-17.
-3. Other public listening pages. Link to the service's page (not its raw stream) and identify the service. An official partner does not move into tier 2 unless permission is documented.
+Station fields: `id`, `n` name, `f` MHz (missing = online only), `p` place, `v` province (1 Koshi … 7 Sudurpashchim, 0 unknown), `g` group (`news`, `ktm`, `music`, `online`, `local`), `s` HTTPS streams in the order the player tries them, `w` official website if known.
 
-Each source record has tier, HTTPS page URL, label and evidence. The station row has a stable ID, name, band frequency if known, place, province, category and its sources. Check exact name/frequency/location when there are similarly named stations; omit ambiguous matches. Do not infer current availability from a catalogue or use third-party logos.
+Rules for streams:
 
-No external audio is loaded, embedded, proxied, or automatically tested by the directory. The historical relay is not used by this page. Android install files are unchanged, and older bundled/cached copies may differ. Do not report new native playback or widget behaviour without building and testing a signed APK.
+- HTTPS only, so there are no mixed-content errors. HTTP-only links were retried as HTTPS and dropped if that failed.
+- Each link must return MP3, AAC or Ogg audio (HLS followed to a segment) when opened. `streams.json` records the check date, every kept link and every dropped link with its reason.
+- Relays on another radio or aggregator app's servers (Hamro Patro, Nepali Patro, Radio Garden) are not used.
 
-References: [Radio Browser data policy](https://www.radio-browser.info/add), [Online Radio Box terms](https://onlineradiobox.com/terms), [ACORAB membership](https://acorab.org.np/member/radio-members), [Nepal Copyright Act](https://www.wipo.int/wipolex/en/legislation/details/7230).
+Player: search (English or Devanagari digits), group and province filters, favourites and recently played in `localStorage` (`nfm-favs`, `nfm-recent`), next and previous, a mini player, Media Session (lock screen and headphone buttons), a sleep timer that fades out, keyboard shortcuts (`?` shows them), and automatic fall-through to a station's next link, then an offer to play the next station.
+
+`sw.js` caches the page shell only (page, manifest, icons). It never caches audio or other parts of the site.
+
+`config.js`, `auth.js` and `relay/` belong to the older page and are not loaded by the current one. `radios.json` is an older metadata-only export. The Android app is separate and unchanged.
