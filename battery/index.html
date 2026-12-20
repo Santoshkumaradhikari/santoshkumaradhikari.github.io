@@ -92,6 +92,7 @@ footer{border-top:1px solid var(--line);padding:1.2rem 0 2rem;color:var(--muted)
       <p lang="ne">चार्ज, तापक्रम र ब्याट्री खपत हेर्नुहोस्। क्षमता र बाँकी समय अनुमान हुन्।</p>
       <a class="cta" href="/battery/battery-monitor.apk" download="battery-monitor.apk">Download APK · 0.2.4 Beta <span aria-hidden="true">↓</span></a>
       <p class="apk-meta">Android 8+ · 765 KiB · Free, no ads</p>
+      <p class="apk-meta"><a href="#release-status" style="color:inherit">Read the 0.2.4 measurement limits before installing</a></p>
     </div>
     <figure class="device">
       <figcaption><strong>Example dashboard</strong><span>Illustration, not live data</span></figcaption>
@@ -100,20 +101,26 @@ footer{border-top:1px solid var(--line);padding:1.2rem 0 2rem;color:var(--muted)
     </figure>
   </section>
 
+  <section class="panel" aria-labelledby="release-status">
+    <h2 id="release-status">Current download and accuracy fixes</h2>
+    <p><strong>0.2.4 is the current signed download.</strong> Use it for trends, not an exact capacity or health reading. On some devices, the app can misread a small charge-counter value or label an estimate “Verified” without a matching counter reading.</p>
+    <p><strong>0.2.5 is not yet available to install.</strong> The corrected source uses Android’s documented units, rejects unreliable samples, and calls consistent results “Repeated estimate.” The APK still needs the original release signature. Neither version has a published lab-validated accuracy figure.</p>
+  </section>
+
   <section aria-labelledby="understand">
     <h2 id="understand">What the numbers mean</h2>
     <p class="section-intro">Battery Monitor reads Android and the phone’s battery gauge. The gauge can round, delay or omit readings. An unavailable reading isn’t zero.</p>
     <div class="grid">
       <article class="card"><span class="tag">Device-reported</span><h3>Level, voltage and temperature</h3><p>Level is rounded by the phone. Voltage is the battery’s reported voltage, not the USB input voltage. Temperature comes from the battery sensor, not the room or CPU.</p></article>
       <article class="card"><span class="tag">Calculated</span><h3>Net battery power</h3><p><code>W = V × A</code>. For example, 4.00 V × 1.35 A = 5.4 W into the battery. It is not the charger’s wall power, rated wattage or efficiency. Positive current means charging under Android’s convention.</p></article>
-      <article class="card"><span class="tag">Estimated</span><h3>Usable capacity in mAh</h3><p>The app estimates capacity from current integrated over a charge interval and the change in reported battery level. For example, 900 mAh gained over 20 percentage points implies about 4,500 mAh.</p></article>
+      <article class="card"><span class="tag">Estimated</span><h3>Usable capacity in mAh</h3><p>The app estimates capacity from current integrated over a charge interval and the change in reported battery level. For example, 900 mAh gained over 20 percentage points implies about 4,500 mAh. With the same charge gain, 19 or 21 percentage points would imply roughly 4,737 or 4,286 mAh. That illustrates sensitivity to the reported percentage, not a tested error range.</p></article>
       <article class="card"><span class="tag">Estimated</span><h3>Battery health</h3><p>The capacity estimate divided by the configured design capacity gives capacity retention. A wrong design value skews this result. It is not a diagnosis, safety check or substitute for a service test.</p></article>
       <article class="card"><span class="tag">Estimated</span><h3>Time remaining</h3><p>Charging tapers, and screen brightness, apps and temperature change drain. The time display is an estimate, not a countdown or a guarantee.</p></article>
       <article class="card"><span class="tag">Android limits</span><h3>App usage and sleep</h3><p>Screen time and drain during an interval are context, not proof that one app caused the drain. Deep sleep is based on elapsed time minus uptime; doze state is a different measure.</p></article>
     </div>
     <details class="panel">
       <summary>How to interpret “Verified” in Beta 0.2.4</summary>
-      <p>“Verified” is the beta’s label for consistent sessions and a check against Android’s charge counter where available. It is an internal confidence label, not verification by a lab. Older builds can show it without a current-to-counter comparison. The two inputs can come from the same fuel gauge; percentage steps are rounded and agreement doesn’t remove systematic error.</p>
+      <p>“Verified” is the beta’s label for consistent sessions and a check against Android’s charge counter where available. It is an internal confidence label, not verification by a lab. The current 0.2.4 download can show it without a current-to-counter comparison. The two inputs can come from the same fuel gauge; percentage steps are rounded and agreement doesn’t remove systematic error.</p>
       <p>Use ordinary charge sessions rather than deliberately running the phone flat or repeatedly charging to 100%. Learning may take several suitable sessions. Keep your phone’s usual charge limit if you use one.</p>
     </details>
     <p class="section-intro">Sources: <a href="https://developer.android.com/reference/android/os/BatteryManager">Android BatteryManager</a> and <a href="https://developer.android.com/reference/android/os/SystemClock">Android SystemClock</a>.</p>
@@ -123,7 +130,7 @@ footer{border-top:1px solid var(--line);padding:1.2rem 0 2rem;color:var(--muted)
     <h2 id="tools">Useful day to day</h2>
     <p class="section-intro">Features depend on what your phone reports and the access you choose to give.</p>
     <div class="grid">
-      <article class="card"><h3>Compare chargers</h3><p>Try the same phone, battery level, temperature and screen use. A short test compares net battery charging under those conditions, not the adapter’s maximum output. Older phones can report fewer metrics.</p></article>
+      <article class="card"><h3>Compare chargers</h3><p>Try the same phone, battery level, temperature and screen use. Use the same cable, repeat each test, and compare averages within the same charge range. A USB meter measures phone input, not net battery power. Neither an on-phone reading nor a short test establishes the adapter’s maximum output. Older phones can report fewer metrics.</p></article>
       <article class="card"><h3>Spot trends</h3><p>The dashboard and history show level, charging and drain trends. Optional widgets and the live notification bring key readings out of the app. Wear and equivalent cycles, when estimated, are not hardware cycle counts.</p></article>
       <article class="card"><h3>Set reminders</h3><p>Choose battery-level and temperature alerts. Alerts depend on monitoring, notification access and Android’s background limits; they don’t control charging or replace the phone’s own protections.</p></article>
     </div>
