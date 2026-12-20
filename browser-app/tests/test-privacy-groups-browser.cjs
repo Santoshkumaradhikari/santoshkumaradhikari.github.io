@@ -14,7 +14,7 @@ let count=0; function eq(a,b){assert.deepEqual(a,b);count++}
 function ok(a){assert.ok(a);count++}
 const settings=s=>s.split('<section class="view solid" id="settings">')[1].split("</section>")[0];
 const keys=s=>[...settings(s).matchAll(/data-set="([^"]+)"/g)].map(m=>m[1]).sort();
-eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort()); eq(ids.length,31);
+eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort()); eq(ids.length,34);
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:["--no-sandbox"]});
  try {
@@ -45,7 +45,7 @@ eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","se
    eq(await page.evaluate(()=>calls.filter(c=>c[0]==="set")),[]);
    eq(await page.locator("#lv1 [aria-pressed=true]").getAttribute("data-level"),"6");
    eq(await page.locator("#lists .filter-group").count(),4);
-   eq(await page.locator("#lists [data-dl]").count(),31);
+   eq(await page.locator("#lists [data-dl]").count(),34);
    eq((await page.locator("#lists [data-dl]").evaluateAll(els=>els.map(e=>e.dataset.dl))).sort(),[...ids].sort());
    for(let i=0;i<4;i++){
      const group=page.locator('[data-filter-tier="'+i+'"]');

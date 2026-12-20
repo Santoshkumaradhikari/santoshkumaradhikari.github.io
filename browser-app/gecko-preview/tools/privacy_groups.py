@@ -8,10 +8,10 @@ LEVELS = [
     ("Off", "Troubleshooting", "No Shields filtering. Independent HTTPS, safe browsing and cookie settings still apply.", "Best compatibility; no Shields ad/tracker protection."),
     ("Standard", "Recommended for everyday use", "Known third-party ad and tracker domains and selected ad paths; Gecko's standard tracking protection.", "Low breakage risk. Some ads and trackers remain."),
     ("Aggressive", "Stronger everyday privacy", "Standard plus known first-party tracker subdomains, ad-box hiding, cookie notice hiding and Gecko strict tracking protection.", "Some embedded widgets, consent flows or sign-in pages may fail."),
-    ("Maximum", "10 optional list sources", "Aggressive plus supported URL, resource and cosmetic filter rules from 10 general and regional sources.", "More downloads, processing and possible site breakage."),
-    ("Extreme", "18 optional list sources", "Maximum plus 8 AdGuard sources for social, tracking and annoyances, and third-party ad-like hostnames.", "Higher risk of broken widgets, login or playback."),
-    ("Extreme+", "28 optional list sources", "Extreme plus 10 uBlock, Brave, Peter Lowe and URLhaus sources, and first-party ad-like hostnames.", "Higher false positives. URLhaus is not a guarantee against malware."),
-    ("Pro Max", "31 optional list sources", "Extreme+ plus Brave regional and known tracker-alias lists, and selected Ghostery advertising/analytics third-party domain rules.", "Highest breakage and resource risk; no live CNAME lookup, no anonymity."),
+    ("Maximum", "10 optional list sources", "Adds ten filter sources and collapses some empty YouTube ad cards.", "More downloads, processing and possible site breakage."),
+    ("Extreme", "18 optional list sources", "Adds eight AdGuard sources, third-party ad host checks and extra ad-only Search containers.", "Higher risk of broken widgets, login or playback."),
+    ("Extreme+", "28 optional list sources", "Adds ten filter sources, more hostname checks and extra feed and companion ad-only containers.", "Higher false positives. URLhaus is not a guarantee against malware."),
+    ("Pro Max", "34 optional list sources", "Adds Brave regional and alias rules, selected Ghostery tracker rules and three manually selected AdGuard language lists.", "Highest breakage and resource risk; no live CNAME lookup, no anonymity."),
 ]
 
 def level_chooser(id):
@@ -129,9 +129,10 @@ function paintLevels(){
       ["Ads, tracking and annoyances", ["ubo","uboprivacy","uboannoy","plowe","bravefp"]],
       ["Threat lists", ["ubobadware","urlhaus"]],
       ["Compatibility and corrections", ["uboquick","ubounbreak","braveunbreak"]]]],
-    ["Pro Max · advanced filters", "3 additional sources", [
+    ["Pro Max · advanced filters", "6 additional sources, 3 manual", [
       ["Regional ads and known tracker aliases", ["braveregional","bravecname"]],
-      ["Selected third-party trackers", ["trackerdb"]]]]
+      ["Selected third-party trackers", ["trackerdb"]],
+      ["French, German and Spanish ads (download only if needed)", ["ag_fr","ag_de","ag_es"]]]]
   ];
   const library = $("lists");
   const open = new Set(Array.from(library.querySelectorAll("details[open]"), el => el.dataset.filterTier));

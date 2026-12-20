@@ -3141,7 +3141,7 @@ public final class GeckoBrowserActivity extends Activity {
         boolean cards = youtubeAds && on("yt_cards", true);
         boolean skip = youtubeAds && t == cur && (hasWindowFocus() || inPip) && on("yt_skip", true);
         boolean mute = host.equals("netflix.com") ? shields && on("netflix_mute", true) : youtubeAds && on("yt_mute", true);
-        page(t, "cards", null, cards, skip, mute);
+        page(t, "cards", null, cards, skip, mute, shields ? level : 0);
         String id = eligibleVideo(t);
         if (id != null && id.equals(t.sponsorId)) return;
         t.sponsorId = null;

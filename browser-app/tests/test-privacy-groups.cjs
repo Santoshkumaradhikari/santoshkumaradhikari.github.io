@@ -8,7 +8,7 @@ const sources=[...java.split('public static final String[][] LISTS = {')[1].spli
 let count=0;const eq=(a,b)=>{assert.deepEqual(a,b);count++};const ok=a=>{assert.ok(a);count++};
 const settings=s=>s.split('<section class="view solid" id="settings">')[1].split('</section>')[0];
 const keys=s=>[...settings(s).matchAll(/data-set="([^"]+)"/g)].map(m=>m[1]).sort();
-eq(keys(panel),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort());eq(sources.length,31);
+eq(keys(panel),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort());eq(sources.length,34);
 const levels=[...panel.matchAll(/<button[^>]*data-level="([0-6])"[^>]*>/g)].map(m=>({dataset:{level:m[1]},attrs:{},setAttribute(k,v){this.attrs[k]=v}}));
 eq(levels.map(b=>+b.dataset.level).sort((a,b)=>a-b),[0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,6]);
 const inputs=keys(panel).map(k=>({dataset:{set:k}}));
@@ -28,7 +28,7 @@ for(let i=0;i<7;i++){
  eq(levels.filter(b=>b.attrs['aria-pressed']==='true').map(b=>+b.dataset.level),levels.filter(b=>+b.dataset.level===i).map(b=>+b.dataset.level));
 }
 eq(calls,[0,1,2,3,4,5,6].map(i=>['level',i]));
-eq(groups().map(m=>[m[1],[...m[3].matchAll(/data-dl="/g)].length]),[['0',10],['1',8],['2',10],['3',3]]);
+eq(groups().map(m=>[m[1],[...m[3].matchAll(/data-dl="/g)].length]),[['0',10],['1',8],['2',10],['3',6]]);
 eq(groups().filter(m=>m[2].includes('open')).map(m=>m[1]),['0','2']);
 eq([...library.innerHTML.matchAll(/data-dl="([^"]+)"/g)].map(m=>m[1]).sort(),[...sources].sort());
 for(const [selector,key,id,expected] of [['[data-dl]','dl','trackerdb','download'],['[data-rm]','rm','easylist','remove'],['[data-rollback]','rollback','easylist','rollback']]){

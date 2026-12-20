@@ -262,7 +262,20 @@ v.paused=false;v.seeking=false;api.pip(false);
 ctx.window.location.protocol='https:';ctx.window.location.search='?v=abcdefghijk';
 api.cards(true);check(styles.__nbAdCards.textContent.includes('ytm-ad-slot-renderer'));
 check(styles.__nbAdCards.textContent.includes('ytp-ad-image-overlay') && !styles.__nbAdCards.textContent.includes('skip-button'));
-check(styles.__nbAdCards.textContent.includes('#player-ads'));check(styles.__nbAdCards.textContent.includes('ytm-search-ad-renderer'));api.cards(false);check(!styles.__nbAdCards.textContent);
+check(styles.__nbAdCards.textContent.includes('#player-ads'));
+check(!styles.__nbShieldAdGroups?.textContent);
+for(const lv of [0,1,2,3,4,5,6,7]){
+  api.cards(true,false,false,lv);
+  const css=styles.__nbShieldAdGroups?.textContent || '';
+  const active=lv>=3&&lv<=6;
+  check(css.includes('ad-slot-renderer-view-model:only-child')===active);
+  check(css.includes('ytd-search-ad-renderer:only-child')===(active&&lv>=4));
+  check(css.includes('ytm-companion-slot-renderer:only-child')===(active&&lv>=5));
+  check(!css.includes('shorts')&&!css.includes('skip-button'));
+}
+api.cards(false,false,false,6);check(!styles.__nbShieldAdGroups?.textContent);
+api.cards(true,false,false,3);
+check(styles.__nbAdCards.textContent.includes('ytm-search-ad-renderer'));api.cards(false);check(!styles.__nbAdCards.textContent);
 v.duration=60;v.currentTime=5;v.seekable={length:1,start:()=>0,end:()=>60};
 const tick=()=>events.timeupdate({target:v});
 let clicks=0;

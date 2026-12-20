@@ -359,13 +359,26 @@
     if (muteAds && (adMedia || (e.target.closest && e.target.closest(adSelector)))) syncAd(best());
     if (skipAvailable && (type==='playing' || type==='canplay')) skipAvailableAd(e);
   }
-  function cards(enabled, useSkip, useMute) {
+  function cards(enabled, useSkip, useMute, shieldLevel) {
     muteAds=!!useMute && (youtube() || netflix());
     adStyle(muteAds);
     syncAd(muteAds ? best() : null);
     skipAvailable = !!useSkip && youtube();
     if(skipAvailable) {var current=best();if(current) skipAvailableAd({target:current});}
     if (!youtube()) return;
+    // At higher Gecko Shields levels collapse only dedicated ad wrappers.
+    // Never hide a generic video, Shorts reel, content shelf or playback control.
+    var extraAdGroups = '';
+    if (enabled && typeof shieldLevel === 'number' && shieldLevel >= 3 && shieldLevel <= 6) {
+      extraAdGroups = 'ytd-rich-item-renderer:has(> #content > ad-slot-renderer-view-model:only-child),'+
+        'ytm-rich-item-renderer:has(> ytm-ad-slot-renderer-view-model:only-child)';
+      if (shieldLevel >= 4) extraAdGroups += ',ytm-item-section-renderer:has(> ytm-in-feed-ad-layout-renderer:only-child),'+
+        'ytd-item-section-renderer:has(> #contents > ytd-search-ad-renderer:only-child)';
+      if (shieldLevel >= 5) extraAdGroups += ',ytd-rich-item-renderer:has(> #content > ytd-in-feed-ad-layout-renderer:only-child),'+
+        'ytm-item-section-renderer:has(> ytm-companion-slot-renderer:only-child)';
+    }
+    style('__nbShieldAdGroups',extraAdGroups ?
+      '@supports selector(:has(*)){' + extraAdGroups + '{display:none!important}}' : '');
     style('__nbAdGroups',enabled ?
       '@supports selector(:has(*)){ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),ytm-rich-item-renderer:has(> ytm-ad-slot-renderer),ytm-item-section-renderer:has(> ytm-ad-slot-renderer:only-child){display:none!important}}':'');
     style('__nbAdCards',enabled ?

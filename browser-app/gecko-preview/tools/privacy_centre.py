@@ -17,7 +17,7 @@ CATALOGUE = [
  ("Automatic popup blocking","setting","block_popups","Separate from the seven profiles; site exceptions apply."),
  ("Strict window blocking","setting","strict_windows","Can disrupt logins and payments."),
  ("Automatic audible playback blocking","setting","no_autoplay","Some muted content may play."),
- ("YouTube ad tools","setting","yt_ads_enabled","Some ads cannot be blocked or skipped."),
+ ("YouTube ad tools","setting","yt_ads_enabled","Maximum and higher can hide additional ad-only page containers. This does not prevent in-stream ads or change SponsorBlock."),
  ("Server-inserted video ads","planned",None,"Not supported; can be indistinguishable from video content."),
  ("Automatic cookie consent rejection","planned",None,"Cookie hiding is not consent.")]),
  ("Tracking, cookies and identity", [

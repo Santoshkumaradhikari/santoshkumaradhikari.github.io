@@ -65,6 +65,9 @@ public final class Shields {
             {"braveregional", "Brave – regional ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt", "MPL-2.0", "abp", "pro"},
             {"bravecname", "Brave – first-party tracker aliases", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt", "MPL-2.0", "abp", "pro"},
             {"trackerdb", "Ghostery TrackerDB", "https://github.com/ghostery/trackerdb/releases/latest/download/trackerdb.txt", "CC BY-NC-SA 4.0", "trackerdb", "pro"},
+            {"ag_de", "AdGuard German filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_6_German/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
+            {"ag_es", "AdGuard Spanish filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_9_Spanish/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
+            {"ag_fr", "AdGuard French filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_16_French/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
     };
     public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5, PRO = 6;
     static volatile long[] unsafePaths=new long[0];
@@ -663,6 +666,7 @@ public final class Shields {
             for (String[] l : LISTS) {
                 if (tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
+                if (!have && l.length > 6 && "manual".equals(l[6])) continue;
                 if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
             }
             if (want.isEmpty()) return -3;
