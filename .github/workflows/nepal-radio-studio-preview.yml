@@ -1,0 +1,112 @@
+name: Nepal FM Radio Studio 1.0.0 preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nepal-radio-studio-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: nepal-radio-studio-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract reviewed Expo project
+        run: |
+          set -euo pipefail
+          echo 'be6be8477c00e8275aa6aabed0a171c4c6fc69e1fc346b3bb411611fbdcc58a0  radio/Nepal-Radio-Studio-1.0.0-Source.zip' | sha256sum -c -
+          unzip -q radio/Nepal-Radio-Studio-1.0.0-Source.zip -d candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: candidate/app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK 36 and NDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Install, validate and generate Android project
+        working-directory: candidate/app
+        env:
+          CI: '1'
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run lint
+          npx --no-install tsc --noEmit
+          node tests/catalogue.test.cjs
+          npx --no-install expo prebuild --platform android --no-install
+      - name: Build ARM64 non-debuggable APK and lint
+        working-directory: candidate/app/android
+        env:
+          CI: '1'
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleRelease :app:lintRelease
+      - name: Sign with existing radio key if valid, otherwise isolated preview key
+        id: sign
+        env:
+          NFM_KEYSTORE_B64: ${{ secrets.NFM_KEYSTORE_B64 }}
+          NFM_KEYSTORE_PASSWORD: ${{ secrets.NFM_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/radio-studio-key.XXXXXX")
+          trap 'rm -f "$key" "$key.2"' EXIT
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          apk=candidate/app/android/app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          mkdir -p output
+          out=output/nepal-radio-studio-1.0.0-preview.apk
+          alias=nepalfm
+          valid=false
+          if [ -n "${NFM_KEYSTORE_B64:-}" ] && [ -n "${NFM_KEYSTORE_PASSWORD:-}" ] && printf '%s' "$NFM_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$key" 2>/dev/null; then
+            case "$(head -c 3 "$key")" in
+              MII|MIA|/u3|zs7) if tr -d ' \t\r\n' < "$key" | base64 -d > "$key.2" 2>/dev/null; then mv "$key.2" "$key"; fi ;;
+            esac
+            magic=$(head -c 4 "$key" | od -An -tx1 | tr -d ' \n')
+            case "$magic" in feedfeed) type=JKS ;; cececece) type=JCEKS ;; 30*) type=PKCS12 ;; *) type=unknown ;; esac
+            if [ "$type" != unknown ] && "$bt/apksigner" sign --ks "$key" --ks-type "$type" --ks-key-alias "$alias" --ks-pass env:NFM_KEYSTORE_PASSWORD --key-pass env:NFM_KEYSTORE_PASSWORD --out "$out" "$apk" 2>/dev/null; then valid=true; fi
+          fi
+          if [ "$valid" = true ]; then
+            echo "mode=Existing radio signing key" >> "$GITHUB_OUTPUT"
+          else
+            rm -f "$key" "$out"
+            export STUDIO_KEY_PASSWORD=$(openssl rand -hex 24)
+            keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env STUDIO_KEY_PASSWORD -keypass:env STUDIO_KEY_PASSWORD -alias studio -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Nepal FM Radio Studio isolated preview"
+            "$bt/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias studio --ks-pass env:STUDIO_KEY_PASSWORD --key-pass env:STUDIO_KEY_PASSWORD --out "$out" "$apk"
+            echo "mode=One-time preview key; future builds may require uninstalling this isolated preview" >> "$GITHUB_OUTPUT"
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$out" | tee output/signer.txt
+          "$bt/aapt2" dump badging "$out" > output/package.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.radio.studiopreview' versionCode='1' versionName='1.0.0'" output/package.txt
+          grep -Fx "native-code: 'arm64-v8a'" output/package.txt
+          ! grep -q 'application-debuggable' output/package.txt
+          ! grep -Eq "android.permission.(RECORD_AUDIO|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|READ_MEDIA_(AUDIO|VIDEO|IMAGES))" output/package.txt
+          (cd output && sha256sum *.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-radio-studio-1.0.0-preview
+          path: output/
+          if-no-files-found: error
+      - name: Publish manual signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_MODE: ${{ steps.sign.outputs.mode }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-radio-studio-v1.0.0-preview output/nepal-radio-studio-1.0.0-preview.apk output/SHA256.txt output/signer.txt output/package.txt radio/Nepal-Radio-Studio-1.0.0-Source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal FM Radio Studio 1.0.0 — Android preview" --notes "Separate ARM64 Android app, 331 catalogue entries including 204 with documented streams, 723 unique HTTPS links. Three stations have over 15 sources. No fabricated URLs. Source dates and runtime connection status are distinct. Build, catalogue checks, TypeScript, lint and APK signing verification completed. Actual playback and physical-device testing pending. Signing: $SIGNING_MODE. Existing Nepal Radio app and default download unchanged."
