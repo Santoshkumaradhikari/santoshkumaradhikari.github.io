@@ -13,7 +13,10 @@ final class PrivacyEngineOptions {
     static final String[] STRICT_TARGETS = {"NavigatorUserAgent","HttpUserAgent","NavigatorAppVersion",
             "NavigatorPlatform","NavigatorOscpu","DeviceSensors","AudioContext","AudioSampleRate",
             "CanvasExtractionFromThirdPartiesIsBlocked","CanvasExtractionBeforeUserInputIsBlocked",
-            "WebGLRenderInfo","WebGLRenderCapability"};
+            // Retain Gecko's generic renderer and capability limits. Do not also enable the
+            // alternative vendor modes: WebGLRenderInfo takes precedence.
+            "WebGLRenderInfo","WebGLRenderCapability","WebGLRandomization",
+            "EfficientCanvasRandomization","NavigatorHWConcurrency"};
     private String appliedDns = "", dnsStatus = "Engine default; not measured";
     private Boolean appliedFingerprint;
     private String fingerprintStatus = "Engine default; not measured";

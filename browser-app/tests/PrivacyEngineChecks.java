@@ -45,6 +45,19 @@ public final class PrivacyEngineChecks {
         ok(strict.overrides.contains("+HttpUserAgent"));ok(strict.overrides.contains("+DeviceSensors"));
         ok(strict.overrides.contains("+AudioContext"));ok(strict.overrides.contains("+WebGLRenderInfo"));
         ok(strict.overrides.contains("+CanvasExtractionFromThirdPartiesIsBlocked"));
+        java.util.List<String> strictRules=java.util.Arrays.asList(strict.overrides.split(","));
+        for(String addition:new String[]{"WebGLRandomization","EfficientCanvasRandomization","NavigatorHWConcurrency"}) {
+            ok(java.util.Collections.frequency(strictRules,"+"+addition)==1);
+            String previous="-"+addition+",+OtherTarget,+"+addition;
+            java.util.List<String> replaced=java.util.Arrays.asList(PrivacyEngineOptions.strictOverrides(previous).split(","));
+            ok(java.util.Collections.frequency(replaced,"+"+addition)==1);
+            ok(!replaced.contains("-"+addition));
+            ok(replaced.contains("+OtherTarget"));
+        }
+        for(String alternate:new String[]{"WebGLVendorRandomize","WebGLVendorSanitize","WebGLVendorConstant",
+                "WebGLRendererConstant","NavigatorHWConcurrencyTiered","JSLocale","JSDateTimeUTC","ScreenRect"}) {
+            ok(!strictRules.contains("+"+alternate));
+        }
         ok(hard.strictStatus().contains("readback matches"));
         int beforeWrites=strict.writes;hard.apply("default",false,true);ok(strict.writes==beforeWrites);
         hard.apply("default",false,false);ok(Boolean.FALSE.equals(strict.fp));ok(Boolean.TRUE.equals(strict.privateFp));ok(strict.overrides.isEmpty());
