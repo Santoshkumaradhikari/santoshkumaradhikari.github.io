@@ -1,0 +1,88 @@
+name: Offer signed RC8 through GeckoView update check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-offer-gecko-rc8.yml']
+permissions:
+  contents: write
+concurrency: browser-offer-gecko-rc8
+jobs:
+  offer:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify and publish existing signed preview bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GH_REPO/releases/download"
+          old=nepal-browser-gecko-preview-v0.3.24
+          orig=nepal-browser-gecko-extreme-v0.3.26-rc8
+          tag=nepal-browser-gecko-preview-v0.3.26
+          src=1693a2e8ef2aaf339949a9daf9f64b92c167c9d1
+          oldapk=nepal-browser-geckoview-preview-0.3.24.apk
+          original=nepal-browser-geckoview-0.3.26-extreme-rc8.apk
+          apk=nepal-browser-geckoview-preview-0.3.26.apk
+          expected=bdd3d2bc1786d44f08bedc95ccb0d243d224b4ed07d9637033a3db6877876228
+          signer=b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162
+          pkg=np.com.santoshkumaradhikari.browser.gecko
+          work=$(mktemp -d)
+          cd "$work"
+          curl -fLsS --retry 2 -o "$oldapk" "$base/$old/$oldapk"
+          curl -fLsS --retry 2 -o "$apk" "$base/$orig/$original"
+          printf '%s  %s\n' "$expected" "$apk" > SHA256.txt
+          sha256sum -c SHA256.txt
+          [ "$(wc -c < "$apk")" -eq 102212798 ]
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          for f in "$oldapk" "$apk"; do
+            "$bt/apksigner" verify --min-sdk-version 26 --print-certs "$f" > "$f.signer"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $signer" "$f.signer"
+            [ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$f.signer")" = 1 ]
+            "$bt/aapt2" dump badging "$f" > "$f.badging"
+            grep -F "package: name='$pkg'" "$f.badging"
+            grep -Fx "minSdkVersion:'26'" "$f.badging"
+            ! grep -q application-debuggable "$f.badging"
+          done
+          grep -F "versionCode='27'" "$oldapk.badging"
+          grep -F "versionCode='41' versionName='0.3.26-gecko-extreme-rc8'" "$apk.badging"
+          grep -Fx "native-code: 'arm64-v8a'" "$apk.badging"
+          gh api "repos/$GH_REPO/commits/$src" --jq .sha | grep -Fx "$src"
+          cat > release.md <<'EOF'
+          This prerelease lets existing GeckoView users find the exact signed **Extreme Fingerprinting RC8 (build 41)** APK through **Check for signed update**. No new build or signing key. The download was checked against the existing 0.3.24 preview’s signing certificate.
+
+          Download, save and Android installation still require your confirmation. Android 8+ ARM64 only. Export bookmarks first. Extreme fingerprint protection remains optional and off by default. Android device and website fingerprint tests are still pending. This is not a stable release and does not change regular WebView Beta 28.
+          EOF
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "$apk" SHA256.txt --target "$src" --prerelease --latest=false --title "Nepal Browser GeckoView 0.3.26 RC8 — in-app update preview" --notes-file release.md
+          fi
+          gh api "repos/$GH_REPO/releases?per_page=40" > list.json
+          python3 - "$tag" "$apk" "$expected" <<'PY'
+          import json,re,sys
+          tag,apk,expected=sys.argv[1:]
+          releases=json.load(open('list.json'))
+          row=next(r for r in releases if r['tag_name']==tag)
+          assert row['prerelease'] and not row['draft']
+          files={a['name']:a for a in row['assets']}
+          assert files[apk]['digest']=='sha256:'+expected and files[apk]['size']==102212798
+          assert 'SHA256.txt' in files
+          def pick(installed):
+              best=installed
+              for r in releases:
+                  m=re.fullmatch(r'nepal-browser-gecko-preview-v(\d+)\.(\d+)\.(\d+)',r['tag_name'])
+                  if not m or r['draft']: continue
+                  v=tuple(map(int,m.groups()))
+                  a={x['name']:x for x in r['assets']}
+                  f=a.get('nepal-browser-geckoview-preview-' + '.'.join(m.groups()) + '.apk')
+                  if v>best and f and 0<f['size']<=450*1024*1024 and 'SHA256.txt' in a: best=v
+              return best
+          assert pick((0,3,24))==(0,3,26)
+          assert pick((0,3,26))==(0,3,26)
+          print('Update discovery: 0.3.24 offers 0.3.26; RC8 does not re-offer itself.')
+          PY
+          mkdir check
+          gh release download "$tag" --dir check -p "$apk" -p SHA256.txt
+          cmp SHA256.txt check/SHA256.txt
+          cmp "$apk" "check/$apk"
