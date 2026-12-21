@@ -133,10 +133,26 @@ public final class GeckoBrowserActivity extends Activity {
     private static final int STUDIO_PREVIEW_LIMIT = 16;
     private boolean studioCaptureBusy;
     private long studioPreviewEpoch;
+    private String[] studioUndoEntry;
+    private long studioUndoUntil;
+    private static final long STUDIO_INACTIVE_MS = 30 * 60_000L;
+    private static final long STUDIO_UNDO_MS = 8_000L;
+
+    private boolean studioUndoAvailable() {
+        return studioUndoEntry != null && android.os.SystemClock.elapsedRealtime() < studioUndoUntil
+                && closed.contains(studioUndoEntry);
+    }
+
+    private void refreshChromeVisibility() {
+        bar.setVisibility(fullscreen || immersivePage != null || inPip || "tabs".equals(panelMode)
+                ? View.GONE : View.VISIBLE);
+    }
 
     final class Tab {
         final long studioKey = studioKeys.incrementAndGet();
         long studioDocument;
+        long studioUsed;
+        String studioGroup = ""; // Regular tabs only; no new disk retention.
         boolean studioPageLoaded;
         GeckoSession session;
         GeckoView view;
@@ -644,6 +660,7 @@ public final class GeckoBrowserActivity extends Activity {
         else if ("tabs".equals(panelMode)) clearPaintedStudioPreviews();
         if (!"suggest".equals(mode)) hideKeyboard();
         panelMode = mode;
+        refreshChromeVisibility();
         layoutPanel();
         panel.bringToFront();
         panel.setVisibility(View.VISIBLE);
@@ -663,6 +680,7 @@ public final class GeckoBrowserActivity extends Activity {
         if ("find".equals(panelMode) && cur != null) cur.session.getFinder().clear();
         if (cur != null && cur.home) { if (!"home".equals(panelMode)) showPanel("home"); return; }
         panelMode = "";
+        refreshChromeVisibility();
         secureWindow();
         panel.setVisibility(View.GONE);
     }
@@ -738,6 +756,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (cur != null && cur != t) cur.session.setFocused(false);
         boolean cookieRule = (cur != null && cur.extraCookieBlock) || t.extraCookieBlock;
         cur = t;
+        t.studioUsed = android.os.SystemClock.elapsedRealtime();
         downloadBanner.refresh();
         if (cookieRule) applyRuntime();
         for (int i = stage.getChildCount() - 1; i >= 0; i--) {
@@ -757,7 +776,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.session.setFocused(true);
         updateBar();
         if (t.home) showPanel("home");
-        else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { clearPaintedStudioPreviews(); panelMode = ""; panel.setVisibility(View.GONE); }
+        else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { clearPaintedStudioPreviews(); panelMode = ""; panel.setVisibility(View.GONE); refreshChromeVisibility(); }
         secureWindow();
         updateScreenOn();
         updatePip();
@@ -857,7 +876,7 @@ public final class GeckoBrowserActivity extends Activity {
         syncTracking(t, t.host);
         if (!t.priv && was != null && !was.equals(t.host)) maybeForget(was);
         t.session.loadUri(u);
-        if (t == cur) { hideKeyboard(); if (panel.getVisibility() == View.VISIBLE && !"find".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } updateBar(); }
+        if (t == cur) { hideKeyboard(); if (panel.getVisibility() == View.VISIBLE && !"find".equals(panelMode)) { if ("tabs".equals(panelMode)) clearPaintedStudioPreviews(); panelMode = ""; panel.setVisibility(View.GONE); refreshChromeVisibility(); } updateBar(); }
     }
 
     private void goHome(Tab t) {
@@ -2464,7 +2483,7 @@ public final class GeckoBrowserActivity extends Activity {
         immersiveApplied = hide;
         updateDlFab();
         downloadBanner.refresh();
-        bar.setVisibility(hide || inPip ? View.GONE : View.VISIBLE);
+        bar.setVisibility(hide || inPip || "tabs".equals(panelMode) ? View.GONE : View.VISIBLE);
         if (hide || inPip) progress.setVisibility(View.GONE);
         if (exitPageFullscreen != null) exitPageFullscreen.setVisibility(fullscreen || inPip ? View.GONE : View.VISIBLE);
         root.requestApplyInsets();
@@ -2980,6 +2999,12 @@ public final class GeckoBrowserActivity extends Activity {
             if (i > 0) b.append(',');
             b.append("{\"i\":").append(i).append(",\"key\":").append(t.studioKey).append(",\"title\":").append(q(t.home ? "New tab" : (t.title == null || t.title.isEmpty() ? t.url : t.title)))
                     .append(",\"url\":").append(q(t.home ? "" : t.url)).append(",\"priv\":").append(t.priv).append(",\"cur\":").append(t == cur);
+            if (!t.priv && "tabs".equals(panelMode)) {
+                b.append(",\"group\":").append(q(t.studioGroup))
+                        .append(",\"used\":").append(t.studioUsed)
+                        .append(",\"inactive\":").append(t != cur && !t.home && !(t == mediaTab && mediaPlaying)
+                                && (t.studioUsed == 0 || android.os.SystemClock.elapsedRealtime() - t.studioUsed >= STUDIO_INACTIVE_MS));
+            }
             if (pictures && eligibleStudioPreview(t)) {
                 String picture = studioPreviews.get(t.studioKey);
                 if (picture != null) b.append(",\"picture\":").append(q(picture));
@@ -3077,15 +3102,52 @@ public final class GeckoBrowserActivity extends Activity {
                 }
             });
         }
+        @JavascriptInterface public boolean studioCanUndo() {
+            return Boolean.parseBoolean(onUi(() -> Boolean.toString("tabs".equals(panelMode) && studioUndoAvailable()), "false"));
+        }
+
+        @JavascriptInterface public void studioUndo() {
+            run(() -> {
+                if (!"tabs".equals(panelMode) || !studioUndoAvailable()) return;
+                String[] entry = studioUndoEntry;
+                studioUndoEntry = null;
+                closed.remove(entry);
+                GeckoBrowserActivity.this.newTab(entry[0], false);
+            });
+        }
+
+        @JavascriptInterface public void studioSetGroup(String keys, String name) {
+            if (keys == null || keys.isEmpty() || keys.length() > 32000 || name == null || name.length() > 40) return;
+            String label = name.trim().replaceAll("[\\p{Cc}\\p{Cf}]", "");
+            java.util.Set<String> picked = new java.util.HashSet<>(java.util.Arrays.asList(keys.split(",")));
+            run(() -> {
+                if (!"tabs".equals(panelMode)) return;
+                for (Tab t : GeckoBrowserActivity.this.tabs) {
+                    if (!t.priv && picked.contains(Long.toString(t.studioKey))) t.studioGroup = label;
+                }
+                notifyPanel();
+            });
+        }
+
         @JavascriptInterface public void studioClose(String keys, boolean privatePane) {
             if (keys == null || keys.isEmpty() || keys.length() > 32000) return;
             // Match immutable process-local IDs, not indices that shift when another tab closes.
             java.util.Set<String> chosen = new java.util.HashSet<>(java.util.Arrays.asList(keys.split(",")));
             run(() -> {
                 if (!"tabs".equals(panelMode)) return;
+                studioUndoEntry = null;
                 for (Tab tab : new ArrayList<>(GeckoBrowserActivity.this.tabs)) {
-                    if (tab.priv == privatePane && chosen.contains(Long.toString(tab.studioKey)))
-                        GeckoBrowserActivity.this.closeTab(tab);
+                    if (tab.priv != privatePane || !chosen.contains(Long.toString(tab.studioKey))) continue;
+                    String[] earlier = closed.isEmpty() ? null : closed.get(0);
+                    GeckoBrowserActivity.this.closeTab(tab);
+                    if (!privatePane && chosen.size() == 1 && !closed.isEmpty() && closed.get(0) != earlier) {
+                        String[] entry = closed.get(0);
+                        studioUndoEntry = entry;
+                        studioUndoUntil = android.os.SystemClock.elapsedRealtime() + STUDIO_UNDO_MS;
+                        ui.postDelayed(() -> {
+                            if (studioUndoEntry == entry) { studioUndoEntry = null; if ("tabs".equals(panelMode)) notifyPanel(); }
+                        }, STUDIO_UNDO_MS);
+                    }
                 }
                 if (!"tabs".equals(panelMode)) showPanel("tabs");
                 else { secureWindow(); notifyPanel(); }
