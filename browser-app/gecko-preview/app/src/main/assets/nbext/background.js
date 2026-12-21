@@ -110,16 +110,18 @@ async function registerPageScripts() {
     if (port) port.postMessage({ type: "log", text: "page scripts: " + e });
   }
 }
-registerPageScripts();
+const pageScriptsReady = registerPageScripts();
 
 // YouTube ad cleaner: must run before YouTube's own scripts, so it is registered for document_start.
 // On by default (as "Block YouTube ads" is); the app's config turns it off with that setting or Shields.
 const YT_PAGES = ["https://*.youtube.com/*", "https://youtube.com/*", "https://*.youtube-nocookie.com/*"];
-let ytCleanerOn = null, ytCleanerBusy = Promise.resolve();
+let ytCleanerOn = null, ytWanted = true, ytCleanerBusy = Promise.resolve(), ytCleanerTries = 0;
 function syncYouTubeCleaner(on) {
+  ytWanted = on;
   if (on === ytCleanerOn) return;
   ytCleanerOn = on;
   ytCleanerBusy = ytCleanerBusy.then(async () => {
+    if (ytCleanerOn !== on) return;                 // a newer call replaced this one
     try { await browser.scripting.unregisterContentScripts({ ids: ["nb-ytclean"] }); } catch (e) { }
     if (!on) return;
     try {
@@ -127,12 +129,19 @@ function syncYouTubeCleaner(on) {
         id: "nb-ytclean", matches: YT_PAGES, js: ["ytclean.js"],
         runAt: "document_start", allFrames: true, world: "MAIN", persistAcrossSessions: false
       }]);
+      ytCleanerTries = 0;
+      if (port) port.postMessage({ type: "log", text: "YouTube cleaner registered" });
     } catch (e) {
-      if (port) port.postMessage({ type: "log", text: "YouTube cleaner: " + e });
+      // Right after start-up the extension may not be able to reach the engine yet: try again shortly.
+      if (ytCleanerOn === on && ++ytCleanerTries <= 5) {
+        ytCleanerOn = null;
+        setTimeout(() => syncYouTubeCleaner(ytWanted), 1000 * ytCleanerTries);
+      }
     }
   });
 }
-syncYouTubeCleaner(true);
+// Started after the page scripts, once the extension has finished starting.
+pageScriptsReady.then(() => syncYouTubeCleaner(ytWanted));
 
 // Requests from a page's content script (they arrive with the tab they come from).
 browser.runtime.onMessage.addListener((m, sender) => {
