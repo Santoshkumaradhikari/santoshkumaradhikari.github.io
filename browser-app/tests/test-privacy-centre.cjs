@@ -8,18 +8,21 @@ const entries=[...panel.matchAll(/data-protection="([^"]+)" data-value="([^"]*)"
 eq(entries.length,81);eq((panel.match(/data-privacy-group>/g)||[]).length,7);
 let rows=[{textContent:'Camera permissions'},{textContent:'DNS'}];
 let group={querySelectorAll:()=>rows,open:false};
-const inputs=['block_camera','block_mic','block_location','secure_regular','https_only','fingerprint_guard','strict_privacy','hardware_lockdown'].map(k=>({dataset:{set:k}}));
+const inputs=['block_camera','block_mic','block_location','secure_regular','https_only','fingerprint_guard','strict_privacy','hardware_lockdown','extreme_fingerprint'].map(k=>({dataset:{set:k}}));
 const nodes=new Map(),listeners={},calls=[];
 const el=id=>{if(!nodes.has(id)) nodes.set(id,{id,dataset:{},value:'',innerHTML:'',textContent:'',addEventListener(){},classList:{add(){},remove(){},toggle(){}},querySelectorAll(){return []}});return nodes.get(id)};
 const status={level:3,set:{block_3p:true,https_first:true,js:true,save_history:true},lists:{items:[]},privacyDns:'default',dnsStatus:'Engine default; not measured',fingerprintStatus:'Engine default; not measured'};
-const document={body:el('body'),getElementById:el,querySelector(){return null},querySelectorAll(s){return s==='[data-protection]'?entries:s==='[data-privacy-group]'?[group]:s==='[data-set]'?inputs:[]},addEventListener(k,f){(listeners[k]??=[]).push(f)}};
+const extreme=inputs.find(i=>i.dataset.set==='extreme_fingerprint');
+const document={body:el('body'),getElementById:el,querySelector(selector){return selector==='[data-set="extreme_fingerprint"]'?extreme:null},querySelectorAll(s){return s==='[data-protection]'?entries:s==='[data-privacy-group]'?[group]:s==='[data-set]'?inputs:[]},addEventListener(k,f){(listeners[k]??=[]).push(f)}};
 const window={addEventListener(){},NB:{state:()=>JSON.stringify(status),set(k,v){calls.push([k,v]);status.set[k]=v},setPrivacyDns(k){calls.push(['dns',k]);status.privacyDns=k;status.dnsStatus='Engine reports encrypted DNS only; leak test required'}}};
 const context=vm.createContext({window,document,setTimeout(){},setInterval(){}});
 vm.runInContext(panel.match(/<script>([\s\S]*?)<\/script>/)[1],context);
 window.UI.show('settings');eq(el('privacyLevelStatus').textContent,'Maximum');eq(el('privacyCookieStatus').textContent,'On (configured)');eq(el('privacyHttpsStatus').textContent,'HTTPS-first');
+eq(extreme.disabled,true);ok(el('extremeHint').textContent.includes('Enable Strict'));
 ok(entries.filter(e=>e.dataset.protection==='planned').every(e=>e.textContent.includes('Not implemented')));
 ok(entries.filter(e=>e.dataset.protection==='verify').every(e=>e.textContent==='Needs verification'));
 for(const i of inputs){i.checked=true;listeners.change.forEach(f=>f({target:i}));eq(calls.at(-1),[i.dataset.set,true]);}
+eq(extreme.disabled,false);ok(el('extremeHint').textContent.includes('not a fingerprint test'));
 eq(el('privacyHttpsStatus').textContent,'HTTPS-only requested');
 eq(el('privacyCookieStatus').textContent,'First-party only (configured)');
 status.strictStatus='Native target readback matches'; status.hardwareStatus='Hardware API disable readback 3/3';

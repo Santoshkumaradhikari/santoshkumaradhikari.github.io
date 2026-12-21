@@ -1600,7 +1600,7 @@ public final class GeckoBrowserActivity extends Activity {
         // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
         // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
         s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
-        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false), strict);
+        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false), strict, on("extreme_fingerprint", false));
         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
         s.setAutomaticFontSizeAdjustment(false);
@@ -2685,6 +2685,7 @@ public final class GeckoBrowserActivity extends Activity {
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
                 true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
+        b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
         b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
@@ -2781,7 +2782,14 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void action(String a) { run(() -> doAction(a == null ? "" : a)); }
         @JavascriptInterface public void set(String key, boolean v) {
             run(() -> {
-                prefs.edit().putBoolean(key, v).apply();
+                if ("extreme_fingerprint".equals(key) && v && !on("strict_privacy", true)) {
+                    toast("Enable Strict privacy before using Extreme fingerprint protection");
+                    notifyPanel();
+                    return;
+                }
+                SharedPreferences.Editor edit = prefs.edit().putBoolean(key, v);
+                if ("strict_privacy".equals(key) && !v) edit.putBoolean("extreme_fingerprint", false);
+                edit.apply();
                 if ("secure_regular".equals(key)) secureWindow();
                 if ("https_only".equals(key) && v) for (Tab t : tabs) t.httpAllowed = null;
                 // The menu's one pop-up switch: off lets every pop-up and new window open, strict blocking included.
@@ -2804,6 +2812,10 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("strict_privacy".equals(key)) {
                     for (Tab t : GeckoBrowserActivity.this.tabs) syncTracking(t, t.host);
                     toast("Privacy profile changed · reload open pages");
+                }
+                if ("extreme_fingerprint".equals(key)) {
+                    toast("Fingerprint profile changed · reopen pages and check engine status");
+                    notifyPanel();
                 }
                 if ("hardware_lockdown".equals(key)) toast("Hardware policy changed · reload after engine readback");
                 if ("fingerprint_guard".equals(key) || "https_only".equals(key) || "strict_privacy".equals(key) || "hardware_lockdown".equals(key)) notifyPanel();

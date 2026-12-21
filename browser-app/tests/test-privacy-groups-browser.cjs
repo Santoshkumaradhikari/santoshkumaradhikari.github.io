@@ -14,7 +14,7 @@ let count=0; function eq(a,b){assert.deepEqual(a,b);count++}
 function ok(a){assert.ok(a);count++}
 const settings=s=>s.split('<section class="view solid" id="settings">')[1].split("</section>")[0];
 const keys=s=>[...settings(s).matchAll(/data-set="([^"]+)"/g)].map(m=>m[1]).sort();
-eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown"]).sort()); eq(ids.length,34);
+eq(keys(html),keys(base).concat(["block_camera","block_mic","block_location","secure_regular","https_only","fingerprint_guard","strict_privacy","hardware_lockdown","extreme_fingerprint"]).sort()); eq(ids.length,34);
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:["--no-sandbox"]});
  try {

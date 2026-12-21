@@ -8,7 +8,7 @@ final class PrivacyEngineOptions {
     private Boolean initialFingerprint;
     private Boolean initialPrivate;
     private String initialOverrides;
-    private Boolean appliedStrict;
+    private Integer appliedProfile;
     private String strictStatus = "Compatibility profile; native defaults";
     static final String[] STRICT_TARGETS = {"NavigatorUserAgent","HttpUserAgent","NavigatorAppVersion",
             "NavigatorPlatform","NavigatorOscpu","DeviceSensors","AudioContext","AudioSampleRate",
@@ -17,6 +17,12 @@ final class PrivacyEngineOptions {
             // alternative vendor modes: WebGLRenderInfo takes precedence.
             "WebGLRenderInfo","WebGLRenderCapability","WebGLRandomization",
             "EfficientCanvasRandomization","NavigatorHWConcurrency"};
+    // Native target names from the pinned Gecko 162 release, not JavaScript shims.
+    // Leave locale, time zone, layout, reduced motion and theme preferences alone.
+    static final String[] EXTREME_EXTRA = {"PointerEvents","KeyboardEvents",
+            "MaxTouchPoints","Gamepad","WindowScreenXY","WindowInnerScreenXY",
+            "ScreenPixelDepth","NavigatorBuildID","ReduceTimerPrecision","NetworkConnection"};
+    private static final String TOUCH_COLLAPSE = "MaxTouchPointsCollapse";
     private String appliedDns = "", dnsStatus = "Engine default; not measured";
     private Boolean appliedFingerprint;
     private String fingerprintStatus = "Engine default; not measured";
@@ -54,6 +60,11 @@ final class PrivacyEngineOptions {
     }
     String strictStatus() { return strictStatus; }
     void apply(String dns, boolean fingerprint, boolean strict) {
+        apply(dns, fingerprint, strict, false);
+    }
+    void apply(String dns, boolean fingerprint, boolean strict, boolean extreme) {
+        extreme = strict && extreme;
+        int profile = extreme ? 2 : strict ? 1 : 0;
         // PrefWithoutDefault getters can be null before the embedding app sets a value.
         // Use explicit compatibility policy values, but only for APIs that actually exist.
         if (strict) {
@@ -64,37 +75,65 @@ final class PrivacyEngineOptions {
             } catch (Exception ignored) {}
         }
         apply(dns, fingerprint || strict);
-        if (appliedStrict != null && appliedStrict == strict) return;
-        if (!strict && appliedStrict == null) { appliedStrict = false; return; }
-        appliedStrict = strict;
+        if (appliedProfile != null && appliedProfile == profile) return;
+        if (!strict && appliedProfile == null) { appliedProfile = profile; return; }
+        appliedProfile = profile;
         if (initialOverrides == null || initialPrivate == null) {
             strictStatus = "Native target or private-mode API unavailable; unverified";
             return;
         }
+        String previousOverrides = null;
+        Boolean previousPrivate = null;
         try {
-            String desired = strict ? strictOverrides(initialOverrides) : initialOverrides;
+            previousOverrides = (String)get("getFingerprintingProtectionOverrides");
+            previousPrivate = (Boolean)get("getFingerprintingProtectionPrivateBrowsing");
+            String desired = extreme ? extremeOverrides(initialOverrides) :
+                    strict ? strictOverrides(initialOverrides) : initialOverrides;
             boolean privateDesired = strict || initialPrivate;
             set("setFingerprintingProtectionOverrides", String.class, desired);
             set("setFingerprintingProtectionPrivateBrowsing", boolean.class, privateDesired);
             if (!desired.equals(get("getFingerprintingProtectionOverrides")) ||
                     !Boolean.valueOf(privateDesired).equals(get("getFingerprintingProtectionPrivateBrowsing")) ||
                     (strict && !Boolean.TRUE.equals(get("getFingerprintingProtection")))) throw new IllegalStateException();
-            strictStatus = strict ? "Native privacy targets requested; readback matches. Reload and test." : "Compatibility target settings restored";
+            strictStatus = extreme ? "Extreme targets requested; readback matches. Reopen tabs and test." :
+                    strict ? "Native privacy targets requested; readback matches. Reload and test." : "Compatibility target settings restored";
         } catch (Exception ex) {
-            strictStatus = "Native privacy target configuration incomplete; unverified";
+            boolean restored = false;
+            if (previousOverrides != null && previousPrivate != null) try {
+                set("setFingerprintingProtectionOverrides", String.class, previousOverrides);
+                set("setFingerprintingProtectionPrivateBrowsing", boolean.class, previousPrivate);
+                restored = previousOverrides.equals(get("getFingerprintingProtectionOverrides"))
+                    && previousPrivate.equals(get("getFingerprintingProtectionPrivateBrowsing"));
+            } catch (Exception ignored) {}
+            strictStatus = restored ? "Native target update failed; previous rules restored. Protection unverified." :
+                    "Native privacy target configuration incomplete; unverified";
         }
     }
     static String strictOverrides(String original) {
+        return configuredOverrides(original, false);
+    }
+    static String extremeOverrides(String original) {
+        return configuredOverrides(original, true);
+    }
+    private static String configuredOverrides(String original, boolean extreme) {
+        java.util.Set<String> replaced = new java.util.HashSet<>(java.util.Arrays.asList(STRICT_TARGETS));
+        if (extreme) {
+            replaced.addAll(java.util.Arrays.asList(EXTREME_EXTRA));
+            replaced.add(TOUCH_COLLAPSE);
+        }
         java.util.List<String> rules = new java.util.ArrayList<>();
         for (String rule : original.split(",")) {
-            String trimmed = rule.trim();
-            if (trimmed.isEmpty()) continue;
-            boolean replaced = false;
-            for (String target : STRICT_TARGETS)
-                if (trimmed.equals("+" + target) || trimmed.equals("-" + target)) { replaced = true; break; }
-            if (!replaced) rules.add(trimmed);
+            String t = rule.trim();
+            if (!t.isEmpty() && !(t.length() > 1 && (t.charAt(0) == '+' || t.charAt(0) == '-')
+                    && replaced.contains(t.substring(1)))) rules.add(t);
         }
         for (String target : STRICT_TARGETS) rules.add("+" + target);
+        if (extreme) {
+            // Android already enables the tiered collapse rule. Request a single common
+            // multitouch value here, rather than ask Gecko for two competing policies.
+            rules.add("-" + TOUCH_COLLAPSE);
+            for (String target : EXTREME_EXTRA) rules.add("+" + target);
+        }
         return String.join(",", rules);
     }
     private void applyDns(String id) {

@@ -7,14 +7,14 @@ public final class PrivacyEngineChecks {
         String uri="https://engine-default.invalid/dns-query";
         Boolean fp=false, privateFp=true;
         String overrides="-DeviceSensors,+OtherTarget";
-        boolean refuseMode, refuseFingerprint, badReadback;
+        boolean refuseMode, refuseFingerprint, badReadback, refuseExtremePrivate;
         public Integer getTrustedRecusiveResolverMode(){return mode;}
         public String getTrustedRecursiveResolverUri(){return uri;}
         public void setTrustedRecursiveResolverMode(int mode){if(refuseMode && mode==3)throw new IllegalStateException();this.mode=mode;writes++;}
         public void setTrustedRecursiveResolverUri(String uri){this.uri=uri;writes++;}
         public Boolean getFingerprintingProtection(){return fp;}
         public Boolean getFingerprintingProtectionPrivateBrowsing(){return privateFp;}
-        public void setFingerprintingProtectionPrivateBrowsing(boolean enabled){privateFp=enabled;writes++;}
+        public void setFingerprintingProtectionPrivateBrowsing(boolean enabled){if(refuseExtremePrivate&&overrides.contains("+Gamepad")) throw new IllegalArgumentException();privateFp=enabled;writes++;}
         public String getFingerprintingProtectionOverrides(){return overrides;}
         public void setFingerprintingProtectionOverrides(String value){overrides=value;writes++;}
         public void setFingerprintingProtection(boolean enabled){if(refuseFingerprint)throw new IllegalStateException();if(!badReadback)fp=enabled;writes++;}
@@ -64,6 +64,31 @@ public final class PrivacyEngineChecks {
         Fake preserved=new Fake();PrivacyEngineOptions restore=new PrivacyEngineOptions(preserved);
         restore.apply("default",false,true);ok(!preserved.overrides.contains("-DeviceSensors"));ok(preserved.overrides.contains("+OtherTarget"));
         restore.apply("default",false,false);ok(preserved.overrides.equals("-DeviceSensors,+OtherTarget"));
+        Fake extra=new Fake();extra.overrides="-Gamepad,+MaxTouchPointsCollapse,+OtherTarget";
+        PrivacyEngineOptions extreme=new PrivacyEngineOptions(extra);
+        extreme.apply("default",false,false,true);
+        ok(extra.writes==0);ok(!extra.fp);
+        extreme.apply("default",false,true);
+        String baseline=extra.overrides;
+        ok(!baseline.contains("+Gamepad"));ok(baseline.contains("+MaxTouchPointsCollapse"));
+        extreme.apply("default",false,true,true);
+        ok(extra.fp);ok(extra.privateFp);ok(extreme.strictStatus().contains("Extreme targets requested"));
+        java.util.List<String> extraRules=java.util.Arrays.asList(extra.overrides.split(","));
+        for(String target:PrivacyEngineOptions.EXTREME_EXTRA) {
+            ok(java.util.Collections.frequency(extraRules,"+"+target)==1);
+            ok(!extraRules.contains("-"+target));
+        }
+        ok(extraRules.contains("-MaxTouchPointsCollapse"));ok(!extraRules.contains("+MaxTouchPointsCollapse"));
+        ok(extraRules.contains("+OtherTarget"));ok(extraRules.contains("+WebGLRandomization"));
+        for(String noNew:new String[]{"AllTargets","JSDateTimeUTC","JSLocale","ScreenRect","RoundWindowSize",
+                "CSSPrefersReducedMotion","CSSPrefersColorScheme"}) ok(!extraRules.contains("+"+noNew));
+        int extraWrites = extra.writes;
+        extreme.apply("default",false,true,true);ok(extra.writes==extraWrites);
+        extreme.apply("default",false,true);ok(extra.overrides.equals(baseline));
+        extra.refuseExtremePrivate=true;
+        extreme.apply("default",false,true,true);ok(extra.overrides.equals(baseline));
+        ok(extreme.strictStatus().contains("previous rules restored"));
+        extreme.apply("default",false,false);ok(extra.overrides.equals("-Gamepad,+MaxTouchPointsCollapse,+OtherTarget"));ok(!extra.fp);
         for(int mask=0;mask<16;mask++){
             boolean v=(mask&1)!=0,a=(mask&2)!=0,c=(mask&4)!=0,m=(mask&8)!=0;
             ok(PrivacyEngineOptions.blocksMedia(v,a,c,m)==((v&&c)||(a&&m)));
