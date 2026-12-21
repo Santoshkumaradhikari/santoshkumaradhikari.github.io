@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Nepal Browser fingerprint test</title>
+<style>
+:root{color-scheme:light dark}body{font:1rem/1.55 system-ui,sans-serif;max-width:48rem;margin:auto;padding:1.4rem}header,section{margin-block:1.5rem}h1{line-height:1.15}button{font:inherit;color:inherit;padding:.6rem 1rem;border:1px solid currentColor;border-radius:.5rem;background:transparent;cursor:pointer}th,td{padding:.5rem;text-align:left;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid #8887}table{width:100%;border-collapse:collapse}caption{text-align:left;font-weight:bold;margin-block:1rem}
+</style>
+<header><a href="/browser/#extreme-rc8">Nepal Browser downloads</a><h1>Check fingerprint protection on your phone</h1><p>This test shows what this page can read. The test does not upload or store your readings, show an IP address, or calculate an anonymity score. The site still receives the normal request to load this page.</p></header>
+<section><h2>Compare three modes</h2><ol>
+<li>Keep Hardware API lockdown off. Use the same phone, normal tabs, orientation and zoom for each run.</li>
+<li>Start with Compatibility (Strict off). Tap <strong>Run test</strong> and note the results. Repeat in a new tab with Strict on and Extreme off.</li>
+<li>With Strict still on, enable Extreme and repeat in another new tab. Turn Extreme off and check that your usual Strict behavior returns.</li>
+</ol>
+<p>If a reading is the same, it might already be limited by another setting or not apply to this page. A changed reading does not prove that tracking is blocked. Canvas and WebGL rows only compare two reads in one document; consistent readings here do not rule out variation across sites. Timing readings vary with device load.</p>
+<button type="button" id="run">Run test</button> <span id="status" role="status"></span>
+<table><caption>What this page can read</caption><thead><tr><th scope="col">Signal</th><th scope="col">Result</th></tr></thead><tbody id="results"></tbody></table>
+<noscript><p>JavaScript must be on for this test.</p></noscript></section>
+<section><h2>Before calling it stable</h2><p>Test on the Galaxy S24 Ultra and Pixel 6 Pro. Check an in-place update keeps a test bookmark, settings and tabs. Then check typing, scrolling, a video in fullscreen, and a non-sensitive sign-in. Record the app build and pass/fail, not passwords, private tabs or individual fingerprint IDs.</p></section>
+<script>
+'use strict';
+const unavailable='Not exposed';
+function observed(f){try{return f() ?? unavailable;}catch(_){return 'Unavailable or blocked';}}
+function compareRead(read){
+ const a=read(), b=read();
+ if(a==null||b==null)return unavailable;
+ return a===b?'Available; two reads match':'Available; two reads differ';
+}
+function cpuCanvas(){
+ const c=document.createElement('canvas');c.width=160;c.height=44;
+ const p=c.getContext('2d');if(!p)return null;
+ p.fillStyle='#16336f';p.fillRect(0,0,160,44);p.fillStyle='#fff';p.font='17px sans-serif';p.fillText('Nepal Browser',4,26);
+ return ()=>c.toDataURL();
+}
+function webglRead(){
+ const c=document.createElement('canvas');c.width=4;c.height=4;
+ const gl=c.getContext('webgl',{preserveDrawingBuffer:true});if(!gl)return null;
+ gl.clearColor(.16,.40,.72,1);gl.clear(gl.COLOR_BUFFER_BIT);
+ return ()=>{const p=new Uint8Array(64);gl.readPixels(0,0,4,4,gl.RGBA,gl.UNSIGNED_BYTE,p);
+ if(gl.getError()!==gl.NO_ERROR)throw Error('read');return p.join(',');};
+}
+function timer(){
+ let best=Infinity, prev=performance.now();
+ for(let i=0;i<18000;i++){const now=performance.now();if(now>prev)best=Math.min(best,now-prev);prev=now;}
+ return Number.isFinite(best)?best.toFixed(3)+' ms (sample only)':'No change observed in this sample';
+}
+document.querySelector('#run').addEventListener('click',()=>{
+ const result=document.querySelector('#results');
+ result.textContent='';
+ const tests=[
+  ['Reported CPU cores',()=>navigator.hardwareConcurrency],
+  ['Reported touch points',()=>navigator.maxTouchPoints],
+  ['Screen position',()=>[screenX,screenY].join(', ')],
+  ['Screen color and pixel depth',()=>[screen.colorDepth,screen.pixelDepth].join(' / ')+' bits'],
+  ['Viewport width and height',()=>innerWidth+' × '+innerHeight+' CSS pixels'],
+  ['Browser build identifier',()=>navigator.buildID],
+  ['Connection type hint',()=>navigator.connection?.effectiveType],
+  ['Gamepad API',()=>typeof navigator.getGamepads==='function'?'Present (does not test controller data)':unavailable],
+  ['Canvas readback',()=>{const f=cpuCanvas();return f?compareRead(f):unavailable;}],
+  ['WebGL readback',()=>{const f=webglRead();return f?compareRead(f):unavailable;}],
+  ['Smallest observed timing step',timer]
+ ];
+ for(const [name,probe] of tests){
+  const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');
+  th.scope='row';th.textContent=name;td.textContent=observed(probe);
+  tr.append(th,td);result.append(tr);
+ }
+ document.querySelector('#status').textContent='Complete. '+tests.length+' readings displayed.';
+});
+</script>
+</html>
