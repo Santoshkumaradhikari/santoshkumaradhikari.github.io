@@ -2817,6 +2817,7 @@ public final class GeckoBrowserActivity extends Activity {
                 }
                 if ("yt_ads_enabled".equals(key) || "netflix_mute".equals(key) || "yt_mute".equals(key) || "yt_skip".equals(key) || "yt_cards".equals(key) || "yt_sponsors".equals(key) || "js".equals(key))
                     for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
+                if ("yt_ads_enabled".equals(key) || "js".equals(key)) pushConfig();
                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
                 if ("strict_privacy".equals(key)) {
                     for (Tab t : GeckoBrowserActivity.this.tabs) syncTracking(t, t.host);
@@ -3178,7 +3179,8 @@ public final class GeckoBrowserActivity extends Activity {
     /** What the background page needs to decide alone (no request goes to the app when Shields are off). */
     private void pushConfig() {
         if (bgPort == null) return;
-        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))); }
+        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
+                .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))); }
         catch (Exception ignored) { }
     }
 

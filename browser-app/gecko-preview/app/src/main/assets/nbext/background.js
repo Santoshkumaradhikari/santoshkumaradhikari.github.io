@@ -16,7 +16,7 @@ function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; invalidateDecisions(); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); }
     });
     port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
@@ -111,6 +111,28 @@ async function registerPageScripts() {
   }
 }
 registerPageScripts();
+
+// YouTube ad cleaner: must run before YouTube's own scripts, so it is registered for document_start.
+// On by default (as "Block YouTube ads" is); the app's config turns it off with that setting or Shields.
+const YT_PAGES = ["https://*.youtube.com/*", "https://youtube.com/*", "https://*.youtube-nocookie.com/*"];
+let ytCleanerOn = null, ytCleanerBusy = Promise.resolve();
+function syncYouTubeCleaner(on) {
+  if (on === ytCleanerOn) return;
+  ytCleanerOn = on;
+  ytCleanerBusy = ytCleanerBusy.then(async () => {
+    try { await browser.scripting.unregisterContentScripts({ ids: ["nb-ytclean"] }); } catch (e) { }
+    if (!on) return;
+    try {
+      await browser.scripting.registerContentScripts([{
+        id: "nb-ytclean", matches: YT_PAGES, js: ["ytclean.js"],
+        runAt: "document_start", allFrames: true, world: "MAIN", persistAcrossSessions: false
+      }]);
+    } catch (e) {
+      if (port) port.postMessage({ type: "log", text: "YouTube cleaner: " + e });
+    }
+  });
+}
+syncYouTubeCleaner(true);
 
 // Requests from a page's content script (they arrive with the tab they come from).
 browser.runtime.onMessage.addListener((m, sender) => {

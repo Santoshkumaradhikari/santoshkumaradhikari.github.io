@@ -22,6 +22,9 @@ SRC = ROOT / "browser-app/app/assets/ui/panel.html"
 DST = ROOT / "browser-app/gecko-preview/app/src/main/assets/ui/panel.html"
 
 REPLACE = [
+    # GeckoView removes YouTube's ad data before the player loads it (nbext/ytclean.js); WebView cannot.
+    ('<small>Hide recognised cards, use visible Skip buttons and hide or mute detected video ads, according to your YouTube settings.',
+     '<small>Removes video ads from YouTube’s data before the player loads them, then hides recognised cards, uses visible Skip buttons and hides or mutes any ad left, according to your YouTube settings.'),
     # GeckoView print workspace (keeps regular WebView menu unchanged).
     ('<button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>',
      '<button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>\n    <button data-act="nepalprint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Nepal Print</button>'),
