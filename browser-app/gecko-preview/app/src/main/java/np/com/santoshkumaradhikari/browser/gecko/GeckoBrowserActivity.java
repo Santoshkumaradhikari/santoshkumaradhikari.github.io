@@ -129,9 +129,15 @@ public final class GeckoBrowserActivity extends Activity {
 
     /** One browser tab: a Gecko session plus the state the shared panel reads (same fields as the release's Tab). */
     private final AtomicLong studioKeys = new AtomicLong();
+    private final java.util.LinkedHashMap<Long, String> studioPreviews = new java.util.LinkedHashMap<>();
+    private static final int STUDIO_PREVIEW_LIMIT = 16;
+    private boolean studioCaptureBusy;
+    private long studioPreviewEpoch;
 
     final class Tab {
         final long studioKey = studioKeys.incrementAndGet();
+        long studioDocument;
+        boolean studioPageLoaded;
         GeckoSession session;
         GeckoView view;
         String title = "New tab", url = "", host, pending;
@@ -387,6 +393,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onStop() {
         visibleNow = false;
+        clearStudioPreviews();
         // Android can report the Activity stop before the PiP mode callback.
         if (mediaTab != null && mediaPlaying && !on("bg_play", true) && !inPip
                 && !isInPictureInPictureMode()) {
@@ -633,6 +640,8 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void showPanel(String mode) {
+        if ("tabs".equals(mode)) captureStudioPreview(cur);
+        else if ("tabs".equals(panelMode)) clearPaintedStudioPreviews();
         if (!"suggest".equals(mode)) hideKeyboard();
         panelMode = mode;
         layoutPanel();
@@ -650,6 +659,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void hidePanel() {
+        if ("tabs".equals(panelMode)) clearPaintedStudioPreviews();
         if ("find".equals(panelMode) && cur != null) cur.session.getFinder().clear();
         if (cur != null && cur.home) { if (!"home".equals(panelMode)) showPanel("home"); return; }
         panelMode = "";
@@ -666,7 +676,11 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void secureWindow() {
         boolean secure = on("secure_regular", false) || cur != null && cur.priv;
-        if ("tabs".equals(panelMode)) for (Tab t : tabs) if (t.priv) secure = true;
+        if ("tabs".equals(panelMode)) {
+            // Do not expose opt-in regular previews in Android's task snapshot.
+            secure |= studioPreviewsEnabled();
+            for (Tab t : tabs) if (t.priv) secure = true;
+        }
         if (secure) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
@@ -715,6 +729,7 @@ public final class GeckoBrowserActivity extends Activity {
     private void select(Tab t) {
         if (t == null || !tabs.contains(t) || t.closing || t.engineOpening) return;
         if (cur != t) {
+            if (!"tabs".equals(panelMode)) captureStudioPreview(cur);
             if (fullscreen && cur != null) endVideoFullscreen(cur);
             clearPageFullscreen();
         }
@@ -742,7 +757,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.session.setFocused(true);
         updateBar();
         if (t.home) showPanel("home");
-        else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); }
+        else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { clearPaintedStudioPreviews(); panelMode = ""; panel.setVisibility(View.GONE); }
         secureWindow();
         updateScreenOn();
         updatePip();
@@ -771,6 +786,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void closeSession(Tab t) {
+        invalidateStudioDocument(t);
         t.closing = true;
         try { if (t.attached && t.view != null) t.view.releaseSession(); } catch (Throwable ignored) { }
         t.attached = false;
@@ -829,6 +845,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
+        invalidateStudioDocument(t);
         t.recoveryPending = false;
         t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
@@ -844,6 +861,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void goHome(Tab t) {
+        invalidateStudioDocument(t);
         if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
         if (t == mediaTab) mediaGone(t);
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
@@ -949,6 +967,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override public void onPageStart(GeckoSession s, String u) {
                 if (retired(t)) return;
+                invalidateStudioDocument(t);
                 if (savedCopy(u) && t.offlineFile != null) return;
                 if (t == cur && fullscreen) endVideoFullscreen(t);
                 t.resetReport();
@@ -980,6 +999,9 @@ public final class GeckoBrowserActivity extends Activity {
                 // set the new address, so it was saved as "New tab" with that address) and not a failed one.
                 boolean webPage = t.loading != null && !t.loading.startsWith("about:");
                 if (success && webPage && !t.priv && !t.home && !t.errorPage && on("save_history", true)) record("history", t.title, t.url, 2000);
+                t.studioPageLoaded = success && !t.home && !t.errorPage && t.loading != null
+                        && stripHash(t.loading).equals(stripHash(t.url)) && host(t.url) != null;
+                if ("tabs".equals(panelMode) && t == cur) captureStudioPreview(t);
                 if (success && !t.home && t.url.startsWith("http")) afterPage(t);
             }
         });
@@ -1000,7 +1022,11 @@ public final class GeckoBrowserActivity extends Activity {
                 }
                 t.home = false;
                 // Another page (not just a #section of this one): forget the old title until the new page sends its own.
-                if (!stripHash(u).equals(stripHash(t.url))) t.title = u;
+                if (!stripHash(u).equals(stripHash(t.url))) {
+                    t.title = u;
+                    ++t.studioDocument;
+                    if (studioPreviews.remove(t.studioKey) != null && "tabs".equals(panelMode)) notifyPanel();
+                }
                 t.url = u;
                 String h = host(u);
                 if (h != null && !h.equals(t.host)) {
@@ -1852,6 +1878,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void clearData(boolean cookies, boolean cache, boolean history) {
+        clearStudioPreviews();
         long flags = 0;
         if (cookies) flags |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS | StorageController.ClearFlags.DOM_STORAGES;
         if (cache) flags |= StorageController.ClearFlags.ALL_CACHES;
@@ -1866,6 +1893,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void burn() {
+        clearStudioPreviews();
         if (fullscreen) setFullscreen(false);
         clearPageFullscreen();
         if (mediaTab != null) mediaGone(mediaTab);
@@ -2855,13 +2883,108 @@ public final class GeckoBrowserActivity extends Activity {
         return b.append('}').toString();
     }
 
-    private String tabsJson() {
+    private void applyStudioPictures(boolean enabled) {
+        if (!"tabs".equals(panelMode) || on("secure_regular", false)) return;
+        prefs.edit().putBoolean("studio_page_thumbnails", enabled).apply();
+        secureWindow();
+        if (enabled) captureStudioPreview(cur);
+        else clearStudioPreviews();
+        notifyPanel();
+    }
+
+    private boolean studioPreviewsEnabled() {
+        return on("studio_page_thumbnails", false) && !on("secure_regular", false);
+    }
+
+    private void clearPaintedStudioPreviews() {
+        if (panelReady && panel != null) panel.evaluateJavascript("window.studioClearPictures&&studioClearPictures()", null);
+    }
+
+    private void clearStudioPreviews() {
+        ++studioPreviewEpoch;
+        studioPreviews.clear();
+        clearPaintedStudioPreviews();
+    }
+
+    private void invalidateStudioDocument(Tab tab) {
+        ++tab.studioDocument;
+        tab.studioPageLoaded = false;
+        if (studioPreviews.remove(tab.studioKey) != null && "tabs".equals(panelMode)) notifyPanel();
+    }
+
+    private boolean eligibleStudioPreview(Tab tab) {
+        return tab != null && !tab.priv && !tab.home && !tab.errorPage && !tab.closing
+                && tab.studioPageLoaded && tab.offlineFile == null && tab.host != null
+                && (tab.url.startsWith("https://") || tab.url.startsWith("http://"));
+    }
+
+    private void captureStudioPreview(Tab tab) {
+        if (!visibleNow || !studioPreviewsEnabled() || !eligibleStudioPreview(tab) || studioCaptureBusy
+                || tab != cur || fullscreen || inPip || isInPictureInPictureMode()
+                || tab.view == null || !tab.view.isAttachedToWindow()) return;
+        final long document = tab.studioDocument, epoch = studioPreviewEpoch;
+        studioCaptureBusy = true;
+        try {
+            tab.view.capturePixels().then(bitmap -> {
+                if (bitmap == null) { studioCaptureBusy = false; return null; }
+                new Thread(() -> {
+                    String image = null;
+                    try { image = encodeStudioPreview(bitmap); }
+                    catch (RuntimeException ignored) { /* A failed capture leaves the initials visible. */ }
+                    finally {
+                        bitmap.recycle();
+                        final String picture = image;
+                        ui.post(() -> {
+                            studioCaptureBusy = false;
+                            if (picture == null || !visibleNow || isDestroyed() || !studioPreviewsEnabled()
+                                    || epoch != studioPreviewEpoch || document != tab.studioDocument
+                                    || !eligibleStudioPreview(tab) || !tabs.contains(tab)) return;
+                            studioPreviews.remove(tab.studioKey);
+                            studioPreviews.put(tab.studioKey, picture);
+                            while (studioPreviews.size() > STUDIO_PREVIEW_LIMIT)
+                                studioPreviews.remove(studioPreviews.keySet().iterator().next());
+                            if ("tabs".equals(panelMode)) notifyPanel();
+                        });
+                    }
+                }, "tab-preview-image").start();
+                return null;
+            }, error -> { studioCaptureBusy = false; return null; });
+        } catch (RuntimeException ignored) { studioCaptureBusy = false; }
+    }
+
+    @androidx.annotation.WorkerThread
+    private static String encodeStudioPreview(android.graphics.Bitmap bitmap) {
+        final int width = bitmap.getWidth(), height = bitmap.getHeight();
+        // Center-crop horizontally; use the top of the current visible viewport.
+        final float scale = Math.max(256f / width, 160f / height);
+        android.graphics.Bitmap thumb = android.graphics.Bitmap.createBitmap(256, 160,
+                android.graphics.Bitmap.Config.RGB_565);
+        try {
+            android.graphics.Canvas canvas = new android.graphics.Canvas(thumb);
+            canvas.drawColor(android.graphics.Color.WHITE);
+            canvas.translate((256f - width * scale) / 2, 0);
+            canvas.scale(scale, scale);
+            canvas.drawBitmap(bitmap, 0, 0, new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+            if (!thumb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, buffer)
+                    || buffer.size() > 36000) return null;
+            return android.util.Base64.encodeToString(buffer.toByteArray(), android.util.Base64.NO_WRAP);
+        } finally { thumb.recycle(); }
+    }
+
+    private String tabsJson(boolean pictures) {
+        pictures = pictures && studioPreviewsEnabled() && "tabs".equals(panelMode);
         StringBuilder b = new StringBuilder("[");
         for (int i = 0; i < tabs.size(); i++) {
             Tab t = tabs.get(i);
             if (i > 0) b.append(',');
             b.append("{\"i\":").append(i).append(",\"key\":").append(t.studioKey).append(",\"title\":").append(q(t.home ? "New tab" : (t.title == null || t.title.isEmpty() ? t.url : t.title)))
-                    .append(",\"url\":").append(q(t.home ? "" : t.url)).append(",\"priv\":").append(t.priv).append(",\"cur\":").append(t == cur).append('}');
+                    .append(",\"url\":").append(q(t.home ? "" : t.url)).append(",\"priv\":").append(t.priv).append(",\"cur\":").append(t == cur);
+            if (pictures && eligibleStudioPreview(t)) {
+                String picture = studioPreviews.get(t.studioKey);
+                if (picture != null) b.append(",\"picture\":").append(q(picture));
+            }
+            b.append('}');
         }
         return b.append(']').toString();
     }
@@ -2918,7 +3041,23 @@ public final class GeckoBrowserActivity extends Activity {
             });
         }
         @JavascriptInterface public String state() { return onUi(GeckoBrowserActivity.this::stateJson, "{}"); }
-        @JavascriptInterface public String tabs() { return onUi(GeckoBrowserActivity.this::tabsJson, "[]"); }
+        @JavascriptInterface public String tabs() { return onUi(() -> tabsJson(false), "[]"); }
+        @JavascriptInterface public String studioTabs(boolean pictures) { return onUi(() -> tabsJson(pictures), "[]"); }
+        @JavascriptInterface public boolean studioPicturesEnabled() { return studioPreviewsEnabled(); }
+        @JavascriptInterface public boolean studioPicturesProtected() { return on("secure_regular", false); }
+        @JavascriptInterface public void studioSetPictures(boolean enabled) {
+            run(() -> {
+                if (!"tabs".equals(panelMode) || on("secure_regular", false)) return;
+                if (enabled) {
+                    new android.app.AlertDialog.Builder(GeckoBrowserActivity.this)
+                            .setTitle("Show page thumbnails?")
+                            .setMessage("Grid view can show pictures of regular pages, including sensitive information. Pictures stay in memory on this device. Private tabs never show pictures.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Turn on", (dialog, which) -> applyStudioPictures(true))
+                            .show();
+                } else applyStudioPictures(false);
+            });
+        }
         @JavascriptInterface public String bookmarks() { return onUi(() -> rows("bookmarks").toString(), "[]"); }
         @JavascriptInterface public String history() { return onUi(() -> rows("history").toString(), "[]"); }
         @JavascriptInterface public String quick() { return onUi(() -> rows("quick").toString(), "[]"); }
@@ -2968,7 +3107,10 @@ public final class GeckoBrowserActivity extends Activity {
                 SharedPreferences.Editor edit = prefs.edit().putBoolean(key, v);
                 if ("strict_privacy".equals(key) && !v) edit.putBoolean("extreme_fingerprint", false);
                 edit.apply();
-                if ("secure_regular".equals(key)) secureWindow();
+                if ("secure_regular".equals(key)) {
+                    if (v) clearStudioPreviews();
+                    secureWindow();
+                }
                 if ("https_only".equals(key) && v) for (Tab t : tabs) t.httpAllowed = null;
                 // The menu's one pop-up switch: off lets every pop-up and new window open, strict blocking included.
                 if ("block_popups".equals(key)) {

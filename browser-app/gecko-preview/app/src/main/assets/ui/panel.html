@@ -240,7 +240,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 #tabsV .studio-tab.cur{border:2px solid var(--tab-accent,var(--blue))}
 #tabsV .studio-tab .studio-open{display:block;width:100%;background:none;border:0;color:inherit;text-align:left;font:inherit;padding:0 0 10px}
 .studio-art{display:grid;place-items:center;height:70px;color:#fff;background:linear-gradient(135deg,var(--tile-a),var(--tile-b));font-size:1.55rem;font-weight:820}
-.studio-art span{display:grid;place-items:center;width:43px;height:43px;border-radius:14px;border:1px solid #fff8;background:#0003}
+.studio-art.has-picture{height:auto;aspect-ratio:8/5;overflow:hidden}.studio-art.has-picture>span{display:none}.studio-art>img{display:block;width:100%;height:100%;object-fit:cover}.studio-art span{display:grid;place-items:center;width:43px;height:43px;border-radius:14px;border:1px solid #fff8;background:#0003}
 #tabsV .studio-tab b,#tabsV .studio-tab small{margin:8px 9px 0}
 #tabsV .studio-tab small{margin-top:3px}
 #tabsV .studio-tab .x{width:44px;height:44px;top:4px;right:4px;color:#fff;background:#121521c9}
@@ -437,7 +437,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="wrap">
     <div class="studio-menu" id="studioMenu" hidden>
       <button data-go="newtab">New tab</button><button data-go="newpriv">New private tab</button>
-      <button id="studioSelect">Select tabs</button><button id="studioRecent">Recently closed</button>
+      <button id="studioPictures" aria-pressed="false">Page thumbnails</button><button id="studioSelect">Select tabs</button><button id="studioRecent">Recently closed</button>
       <button data-go="settings">Settings</button><button id="studioClosePane" class="studio-danger">Close this tab type</button>
     </div>
     <div class="studio-confirm" id="studioSelected" hidden>
@@ -836,10 +836,21 @@ function studioVisible(rows){
   if(studio.sort) shown.sort((a,b)=>a.title.localeCompare(b.title)||a.key-b.key);
   return shown;
 }
+function studioClearPictures(){
+  studio.rows.forEach(row=>{row.picture="";});
+  document.querySelectorAll("#tabList .studio-art img").forEach(img=>{img.closest(".studio-art").classList.remove("has-picture");img.remove();});
+}
 function paintTabs(){
-  let t=[];try{const a=JSON.parse(NB.tabs());if(Array.isArray(a))t=a;}catch(e){}
+  const pictures=NB.studioPicturesEnabled()===true;
+  const protectedMode=NB.studioPicturesProtected()===true;
+  $("studioPictures").hidden=studio.priv;
+  $("studioPictures").disabled=protectedMode;
+  $("studioPictures").textContent=protectedMode?"Thumbnails unavailable · screenshot protection on":pictures?"Page thumbnails: On":"Page thumbnails: Off";
+  studioButton("studioPictures",pictures);
+  const visiblePictures=pictures&&!studio.priv&&!studio.list;
+  let t=[];try{const a=JSON.parse(NB.studioTabs(visiblePictures));if(Array.isArray(a))t=a;}catch(e){}
   studio.rows=t.filter(x=>x && Number.isSafeInteger(x.key) && x.key>0 && typeof x.priv==="boolean")
-    .map(x=>({key:x.key,priv:x.priv,cur:x.cur===true,title:String(x.title||"New tab"),host:studioHost(x.url)}));
+    .map(x=>({key:x.key,priv:x.priv,cur:x.cur===true,picture:visiblePictures&&!x.priv&&typeof x.picture==="string"&&x.picture.length<=48000&&/^[A-Za-z0-9+/]+={0,2}$/.test(x.picture)?x.picture:"",title:String(x.title||"New tab"),host:studioHost(x.url)}));
   const rows=studio.rows, scoped=rows.filter(x=>x.priv===studio.priv), shown=studioVisible(rows);
   const scopeKeys=new Set(scoped.map(x=>x.key));
   studio.selected.forEach(key=>{if(!scopeKeys.has(key))studio.selected.delete(key);});
@@ -868,7 +879,7 @@ function paintTabs(){
     const letter=(x.host || x.title).trim().match(/[\p{L}\p{N}]/u);
     const [a,b]=x.priv?["#62488c","#392b61"]:studioPalettes[[...x.host].reduce((n,c)=>(n+c.codePointAt(0))%studioPalettes.length,0)];
     const choice=studio.selected.has(x.key),title=esc(x.title),host=esc(x.host||"Browser tab");
-    return `<article class="tab studio-tab${x.cur?" cur":""}${x.priv?" priv":""}${choice?" is-selected":""}" style="--tile-a:${a};--tile-b:${b}"><button class="studio-open" data-studio-open="${x.key}" ${studio.pick?'aria-pressed="'+choice+'"':x.cur?'aria-current="true"':''}><span class="studio-art" aria-hidden="true"><span>${x.priv?"◆":esc(letter?letter[0].toUpperCase():"•")}</span></span><b>${title}${x.cur?' <span class="studio-active">Active</span>':''}</b><small>${host}</small></button>${studio.pick?"":`<button class="x" data-studio-close="${x.key}" aria-label="Close tab: ${title}">×</button>`}</article>`;
+    return `<article class="tab studio-tab${x.cur?" cur":""}${x.priv?" priv":""}${choice?" is-selected":""}" style="--tile-a:${a};--tile-b:${b}"><button class="studio-open" data-studio-open="${x.key}" ${studio.pick?'aria-pressed="'+choice+'"':x.cur?'aria-current="true"':''}><span class="studio-art${x.picture?" has-picture":""}" aria-hidden="true">${x.picture?`<img alt="" decoding="async" loading="lazy" src="data:image/jpeg;base64,${x.picture}">`:""}<span>${x.priv?"◆":esc(letter?letter[0].toUpperCase():"•")}</span></span><b>${title}${x.cur?' <span class="studio-active">Active</span>':''}</b><small>${host}</small></button>${studio.pick?"":`<button class="x" data-studio-close="${x.key}" aria-label="Close tab: ${title}">×</button>`}</article>`;
   }).join("") || '<p class="empty">'+(scoped.length?"No tabs match your search.":studio.priv?"No private tabs open.":"No regular tabs open.")+"</p>";
   if (focusKey && /^[0-9]+$/.test(focusKey)){
     const next=cur.querySelector((focusClose?"[data-studio-close=":"[data-studio-open=")+'"'+focusKey+'"]');
@@ -898,6 +909,12 @@ function bindStudio(){
   $("studioClear").onclick=()=>{$("studioSearch").value="";studioCancel();paintTabs();$("studioSearch").focus();};
   $("studioMore").onclick=()=>{const e=$("studioMenu");e.hidden=!e.hidden;$("studioMore").setAttribute("aria-expanded",String(!e.hidden));};
   $("studioRecent").onclick=()=>{if(studio.priv)return;studioCloseMenu();$("closedBox").hidden=false;paintClosed();if(!$("closedBox").textContent)$("closedBox").textContent="No recently closed tabs."; $("closedBox").scrollIntoView({block:"nearest"});};
+  $("studioPictures").onclick=()=>{
+    if(studio.priv||NB.studioPicturesProtected()===true)return;
+    const enable=NB.studioPicturesEnabled()!==true;
+    if(!enable)studioClearPictures();
+    NB.studioSetPictures(enable);
+  };
   $("studioSelect").onclick=()=>{studioCloseMenu();studio.pick=true;studio.selected.clear();paintTabs();$("studioDone").focus();};
   $("studioSelectShown").onclick=()=>{studioVisible(studio.rows).forEach(x=>studio.selected.add(x.key));paintTabs();};
   $("studioDone").onclick=()=>{studioCancel();studio.pick=false;studio.selected.clear();paintTabs();$("studioMore").focus();};
