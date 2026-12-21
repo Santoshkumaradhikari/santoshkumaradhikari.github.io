@@ -8,9 +8,9 @@ LEVELS = [
     ("Off", "Troubleshooting", "No Shields filtering. Independent HTTPS, safe browsing and cookie settings still apply.", "Best compatibility; no Shields ad/tracker protection."),
     ("Standard", "Recommended for everyday use", "Known third-party ad and tracker domains and selected ad paths; Gecko's standard tracking protection.", "Low breakage risk. Some ads and trackers remain."),
     ("Aggressive", "Stronger everyday privacy", "Standard plus known first-party tracker subdomains, ad-box hiding, cookie notice hiding and Gecko strict tracking protection.", "Some embedded widgets, consent flows or sign-in pages may fail."),
-    ("Maximum", "10 optional list sources", "Adds ten filter sources and collapses some empty YouTube ad cards.", "More downloads, processing and possible site breakage."),
-    ("Extreme", "18 optional list sources", "Adds eight AdGuard sources, third-party ad host checks and extra ad-only Search containers.", "Higher risk of broken widgets, login or playback."),
-    ("Extreme+", "28 optional list sources", "Adds ten filter sources, more hostname checks and extra feed and companion ad-only containers.", "Higher false positives. URLhaus is not a guarantee against malware."),
+    ("Maximum", "16 optional list sources", "Adds sixteen filter sources, including Brave’s default set (uBlock Origin and Brave lists), runs their page-fixing scriptlets and collapses some empty YouTube ad cards.", "More downloads, processing and possible site breakage."),
+    ("Extreme", "24 optional list sources", "Adds eight AdGuard sources, third-party ad host checks and extra ad-only Search containers.", "Higher risk of broken widgets, login or playback."),
+    ("Extreme+", "28 optional list sources", "Adds four filter sources, more hostname checks and extra feed and companion ad-only containers.", "Higher false positives. URLhaus is not a guarantee against malware."),
     ("Pro Max", "34 optional list sources", "Adds Brave regional and alias rules, selected Ghostery tracker rules and three manually selected AdGuard language lists.", "Highest breakage and resource risk; no live CNAME lookup, no anonymity."),
 ]
 
