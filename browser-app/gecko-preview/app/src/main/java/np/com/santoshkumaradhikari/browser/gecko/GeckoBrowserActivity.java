@@ -832,8 +832,10 @@ public final class GeckoBrowserActivity extends Activity {
         t.home = false;
         if (!stripHash(u).equals(stripHash(t.url))) t.title = u;     // until the page sends its own title
         t.url = u;
+        String was = t.host;
         t.host = host(u);
         syncTracking(t, t.host);
+        if (!t.priv && was != null && !was.equals(t.host)) maybeForget(was);
         t.session.loadUri(u);
         if (t == cur) { hideKeyboard(); if (panel.getVisibility() == View.VISIBLE && !"find".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } updateBar(); }
     }
@@ -842,7 +844,9 @@ public final class GeckoBrowserActivity extends Activity {
         if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
         if (t == mediaTab) mediaGone(t);
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
+        String was = t.host;
         t.home = true; t.title = "New tab"; t.url = ""; t.host = null;
+        if (!t.priv && was != null) maybeForget(was);
         t.session.loadUri("about:blank");
         if (t == cur) { updateBar(); showPanel("home"); }
     }
@@ -2832,9 +2836,9 @@ public final class GeckoBrowserActivity extends Activity {
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
-        b.append(",\"historyDays\":").append(historyDays()).append(",\"webrtc\":").append(q(webrtcPolicy()));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
+        b.append(",\"historyDays\":").append(historyDays()).append(",\"webrtc\":").append(q(webrtcPolicy()));
         b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
                 .append(",\"dnsStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.dnsStatus()))
                 .append(",\"fingerprintStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.fingerprintStatus()))
@@ -3194,6 +3198,7 @@ public final class GeckoBrowserActivity extends Activity {
             String kind = m.optString("kind");
             int social = BravePrivacy.social(SiteDomains.base(page), h, url, on("allow_fb", true), on("allow_x", true), on("allow_linkedin", false));
             if (social > 0) return social;
+            if (social == BravePrivacy.SOCIAL_ALLOWED) return 0;      // allowed social embed: not blocked by the lists
             int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
             return Shields.decide(level, page, h, url, k);
         } catch (Throwable e) { return 0; }

@@ -12,6 +12,7 @@ import java.util.Locale;
  */
 final class BravePrivacy {
     static final int SOCIAL_REASON = 8;   // Shields.reasons[8] = "Social embed"
+    static final int SOCIAL_ALLOWED = -1; // a social embed the person allows: not blocked by filter lists either
 
     private BravePrivacy() { }
 
@@ -107,26 +108,27 @@ final class BravePrivacy {
 
     // ---------------- Social embeds ----------------
 
-    /** SOCIAL_REASON when a request for host/url inside a page of pageSite (a base domain) is a blocked social embed. */
+    /**
+     * For a request for host/url inside a page of pageSite (a base domain): SOCIAL_REASON when it is a social embed
+     * that is switched off, SOCIAL_ALLOWED when it is one that is switched on (Brave lets these through even when a
+     * filter list names them), or 0 when it is not a social embed.
+     */
     static int social(String pageSite, String host, String url, boolean allowFb, boolean allowX, boolean allowLinkedIn) {
         if (host == null || url == null || pageSite == null) return 0;
         host = host.toLowerCase(Locale.ROOT);
         Parts p = Parts.of(url);
         String path = p == null ? "/" : p.path.toLowerCase(Locale.ROOT);
-        if (!allowFb && !site(pageSite, "facebook.com", "messenger.com", "instagram.com", "fb.com", "facebook.net", "whatsapp.com")) {
-            if (host.equals("connect.facebook.net") || host.equals("staticxx.facebook.com")) return SOCIAL_REASON;
-            if ((host.equals("www.facebook.com") || host.equals("facebook.com") || host.equals("m.facebook.com") || host.equals("web.facebook.com"))
-                    && (path.startsWith("/plugins/") || path.matches("/v\\d+(\\.\\d+)?/plugins/.*"))) return SOCIAL_REASON;
-        }
-        if (!allowX && !site(pageSite, "twitter.com", "x.com", "twimg.com", "t.co")) {
-            if (host.equals("platform.twitter.com") || host.equals("syndication.twitter.com") || host.equals("cdn.syndication.twimg.com")
-                    || host.equals("platform.x.com") || host.equals("syndication.x.com") || host.equals("publish.twitter.com")
-                    || host.equals("publish.x.com")) return SOCIAL_REASON;
-        }
-        if (!allowLinkedIn && !site(pageSite, "linkedin.com", "licdn.com", "lnkd.in")) {
-            if (host.equals("platform.linkedin.com")) return SOCIAL_REASON;
-            if ((host.equals("www.linkedin.com") || host.equals("linkedin.com")) && path.startsWith("/embed/")) return SOCIAL_REASON;
-        }
+        boolean fb = host.equals("connect.facebook.net") || host.equals("staticxx.facebook.com")
+                || ((host.equals("www.facebook.com") || host.equals("facebook.com") || host.equals("m.facebook.com") || host.equals("web.facebook.com"))
+                    && (path.startsWith("/plugins/") || path.matches("/v\\d+(\\.\\d+)?/plugins/.*")));
+        if (fb) return site(pageSite, "facebook.com", "messenger.com", "instagram.com", "fb.com", "facebook.net", "whatsapp.com") ? 0
+                : allowFb ? SOCIAL_ALLOWED : SOCIAL_REASON;
+        boolean x = host.equals("platform.twitter.com") || host.equals("syndication.twitter.com") || host.equals("cdn.syndication.twimg.com")
+                || host.equals("platform.x.com") || host.equals("syndication.x.com") || host.equals("publish.twitter.com") || host.equals("publish.x.com");
+        if (x) return site(pageSite, "twitter.com", "x.com", "twimg.com", "t.co") ? 0 : allowX ? SOCIAL_ALLOWED : SOCIAL_REASON;
+        boolean li = host.equals("platform.linkedin.com")
+                || ((host.equals("www.linkedin.com") || host.equals("linkedin.com")) && path.startsWith("/embed/"));
+        if (li) return site(pageSite, "linkedin.com", "licdn.com", "lnkd.in") ? 0 : allowLinkedIn ? SOCIAL_ALLOWED : SOCIAL_REASON;
         return 0;
     }
 

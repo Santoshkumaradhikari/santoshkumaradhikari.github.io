@@ -37,7 +37,7 @@ public final class BravePrivacyChecks {
         // Social embeds
         int S = BravePrivacy.SOCIAL_REASON;
         eq(BravePrivacy.social("news.com", "connect.facebook.net", "https://connect.facebook.net/en_US/sdk.js", false, true, true), S, "fb sdk blocked");
-        eq(BravePrivacy.social("news.com", "connect.facebook.net", "https://connect.facebook.net/en_US/sdk.js", true, true, true), 0, "fb allowed");
+        eq(BravePrivacy.social("news.com", "connect.facebook.net", "https://connect.facebook.net/en_US/sdk.js", true, true, true), BravePrivacy.SOCIAL_ALLOWED, "fb allowed");
         eq(BravePrivacy.social("facebook.com", "connect.facebook.net", "https://connect.facebook.net/x.js", false, true, true), 0, "fb on its own site");
         eq(BravePrivacy.social("news.com", "www.facebook.com", "https://www.facebook.com/plugins/post.php?href=x", false, true, true), S, "fb plugin");
         eq(BravePrivacy.social("news.com", "www.facebook.com", "https://www.facebook.com/v18.0/plugins/like.php", false, true, true), S, "fb versioned plugin");
@@ -47,7 +47,8 @@ public final class BravePrivacyChecks {
         eq(BravePrivacy.social("news.com", "platform.linkedin.com", "https://platform.linkedin.com/in.js", true, true, false), S, "linkedin sdk");
         eq(BravePrivacy.social("news.com", "www.linkedin.com", "https://www.linkedin.com/embed/feed/update/urn:li:share:1", true, true, false), S, "linkedin embed");
         eq(BravePrivacy.social("news.com", "www.linkedin.com", "https://www.linkedin.com/in/someone", true, true, false), 0, "linkedin profile link");
-        eq(BravePrivacy.social("news.com", "platform.linkedin.com", "https://platform.linkedin.com/in.js", true, true, true), 0, "linkedin allowed");
+        eq(BravePrivacy.social("news.com", "platform.linkedin.com", "https://platform.linkedin.com/in.js", true, true, true), BravePrivacy.SOCIAL_ALLOWED, "linkedin allowed");
+        eq(BravePrivacy.social("news.com", "ads.example.com", "https://ads.example.com/x.js", false, false, false), 0, "not social");
         System.out.println(n + " Brave privacy checks passed (De-AMP, debounce, social embeds).");
     }
 }

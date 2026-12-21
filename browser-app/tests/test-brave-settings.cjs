@@ -16,6 +16,8 @@ const KEYS = ['amp_redirect', 'debounce', 'forget_all', 'allow_fb', 'allow_x', '
 for (const k of KEYS) ok(java.includes('"' + k + '"'));
 for (const m of ['public void siteForget(boolean', 'public void setHistoryDays(int', 'public void setWebrtc(String']) ok(java.includes(m));
 ok(bg.includes('webRTCIPHandlingPolicy') && bg.includes('"deamp.js"'));
+// historyDays and webrtc are top-level state (after the "set" object closes), where paintBrave reads them.
+ok(java.indexOf('",\\"historyDays\\":"') > java.indexOf("speedName())).append('}');"));
 (async () => {
   const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), headless: true, args: ['--no-sandbox'] });
   try {

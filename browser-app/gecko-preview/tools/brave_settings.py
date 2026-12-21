@@ -34,9 +34,9 @@ def add_brave(html):
         + switch("forget_all", "Forget me when I close every site", "Clears a site’s cookies, site storage, sign-ins and cache when you close its last tab, for every site. You’ll be signed out of sites. Each site can also be set in its Shields panel.")
         + select("historyDays", "Keep history", "How long Nepal Browser keeps your browsing history on this phone.", HISTORY)
         + '<div class="privacy-category">Social media blocking</div>'
-        + switch("allow_fb", "Allow Facebook logins and embedded posts", "Off blocks Facebook’s login button, like buttons and embedded posts on other sites (Facebook itself still works).")
-        + switch("allow_x", "Allow X (Twitter) embedded posts", "Off blocks embedded tweets and X widgets on other sites.")
-        + switch("allow_linkedin", "Allow LinkedIn embedded posts", "Off by default. Blocks LinkedIn’s embedded posts and buttons on other sites.")
+        + switch("allow_fb", "Allow Facebook logins and embedded posts", "On lets Facebook’s login button and embedded posts work on other sites, even where filter lists would block them. Off blocks them (Facebook itself still works). With the Strict privacy profile on, the engine’s own social-tracker blocking can still stop some.")
+        + switch("allow_x", "Allow X (Twitter) embedded posts", "On lets embedded posts and X widgets load on other sites. Off blocks them.")
+        + switch("allow_linkedin", "Allow LinkedIn embedded posts", "Off by default: LinkedIn’s embedded posts and buttons on other sites are blocked. On lets them load.")
         + '<div class="privacy-category">Shields mode</div>'
         + switch("adblock_only", "Adblock-only mode", "Keeps ad blocking but removes privacy protections: tracker lists, cookie blocking, the Strict privacy profile and fingerprint protection are off while it’s on. For sites that break; turning Shields off for one site is usually better.")
         + '<div class="privacy-category">Connection</div>'
