@@ -1,0 +1,7 @@
+# Nepal Browser 0.3.28 Privacy Dashboard preview (build 43)
+
+- **Settings → Feature Centre → Favourites:** Press a star to pin an existing shortcut. Favourites use the local app panel storage, contain only identifiers for existing settings, and do not store sites or browsing history. A pinned shortcut still only focuses its real setting. Go to Favourites and tap its star again to remove it.
+- **Shields → Privacy on this site:** Shows the site's Shields state, connection scheme, configured cookie and scripting policies, configured global privacy profile, and regular/private tab status. A pause does not disable Strict, HTTPS policy or dangerous-site warnings. Neither an HTTPS address nor a configured protection is proof a site is safe or unable to track you.
+- **Settings → About → Browser & security updates:** Shows installed version, build and bundled Gecko version. The last manual check displays the highest matching release it could see, even if older than the installed build. A listing is not an APK verification; the existing size bounds, SHA-256, package, build and signer checks remain. Saves and Android install still require user actions. No new background queries.
+
+The web engine is unchanged. No privacy defaults were modified. This is not a live privacy audit of websites or a stable engine security release. Automated panel tests use Chromium and a mock Android bridge; physical handset validation is still needed.

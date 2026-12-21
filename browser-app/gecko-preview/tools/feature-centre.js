@@ -11,6 +11,35 @@ document.addEventListener("DOMContentLoaded", function () {
   const status = document.getElementById("fc-status");
   let active = groups[0][0];
   let last = null;
+  const storageKey = "nb.feature-favourites.v1";
+  const allowed = new Set(groups.flatMap(g=>g[3].map(r=>r[1])));
+  let favourites = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    if (Array.isArray(saved)) favourites = new Set(saved.filter(k=>allowed.has(k)));
+  } catch (_) { /* Private, disabled or unavailable storage: keep pins in memory. */ }
+  function pin(selector, button, label) {
+    const wasPinned = favourites.delete(selector);
+    if (!wasPinned) favourites.add(selector);
+    let inMemory = false;
+    try { localStorage.setItem(storageKey, JSON.stringify([...favourites])); }
+    catch (_) { inMemory = true; }
+    if (active === "favourites" && !norm(search.value) && wasPinned) {
+      render();
+      buttons.find(x=>x[0] === "favourites")[1].focus();
+    } else {
+      updatePin(button, selector, label);
+    }
+    const badge = buttons.find(x=>x[0] === "favourites")[1].querySelector(".fcNumber");
+    badge.textContent = String(favourites.size);
+    status.textContent = (wasPinned ? "Removed from favourites: " : "Added to favourites: ") + label + (inMemory ? " · This session only." : ".");
+  }
+  function updatePin(button, selector, label) {
+    const pinned = favourites.has(selector);
+    button.textContent = pinned ? "★" : "☆";
+    button.setAttribute("aria-pressed", String(pinned));
+    button.setAttribute("aria-label", (pinned ? "Remove favourite: " : "Add favourite: ") + label);
+  }
   const total = groups.reduce((n, group) => n + group[3].length, 0);
   const buttons = [];
   const make = (tag, name, content) => {
@@ -42,14 +71,17 @@ document.addEventListener("DOMContentLoaded", function () {
     row.classList.add("fcTarget");
     last = row;
     row.scrollIntoView({block:"center"});
-    target.focus({preventScroll:true});
+    const focus = target.disabled ? row : target;
+    if (focus === row && !focus.matches("[tabindex],button,a[href],input,select,textarea"))
+      focus.setAttribute("tabindex","-1");
+    focus.focus({preventScroll:true});
   }
   function choose(key) {
     active = key;
     search.value = "";
     render();
   }
-  for (const [key,title,desc,rows] of [["all","All features","Browse the complete list",new Array(total)], ...groups]) {
+  for (const [key,title,desc,rows] of [["all","All features","Browse the complete list",new Array(total)], ["favourites","Favourites","Pin shortcuts on this device",new Array(favourites.size)], ...groups]) {
     const btn = make("button","fcCategory");
     btn.type = "button";
     const span = make("span","fcCategoryText");
@@ -69,8 +101,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const out = document.createDocumentFragment();
     let count = 0;
     for (const [key,title,desc,rows] of groups) {
-      if (selected !== "all" && selected !== key) continue;
+      if (selected !== "all" && selected !== "favourites" && selected !== key) continue;
       for (const [label,selector,info,tags] of rows) {
+        if (selected === "favourites" && !favourites.has(selector)) continue;
         const text = norm([label,title,info,tags].join(" "));
         if (words.some(word=>!text.includes(word))) continue;
         const li = make("li","");
@@ -82,13 +115,18 @@ document.addEventListener("DOMContentLoaded", function () {
         arrow.setAttribute("aria-hidden","true");
         btn.append(copy,arrow);
         btn.addEventListener("click",()=>reveal(selector));
-        li.append(btn);
+        li.className = "fcEntry";
+        const star = make("button", "fcPin");
+        star.type = "button";
+        updatePin(star, selector, label);
+        star.addEventListener("click",()=>pin(selector,star,label));
+        li.append(btn,star);
         out.append(li);
         ++count;
       }
     }
     results.append(out);
-    status.textContent = count ? count + " of " + total + " features" : "No matching features. Try HTTPS, tracker or video.";
+    status.textContent = count ? count + " of " + total + " features"  : selected === "favourites" ? "No favourites yet. Tap the star next to a setting to pin it." : "No matching features. Try HTTPS, tracker or video.";
   }
   search.addEventListener("input",render);
   search.addEventListener("keydown",e=>{

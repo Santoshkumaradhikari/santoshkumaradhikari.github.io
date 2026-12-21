@@ -34,6 +34,18 @@ final class GeckoUpdate {
     private File ready;
     private String readyName;
     private boolean checking;
+    private String channelStatus = "Not checked in this session";
+    private String channelVersion = "";
+    private long checkedAt;
+
+    String channelStatus() { return channelStatus; }
+    String channelVersion() { return channelVersion; }
+    long checkedAt() { return checkedAt; }
+
+    private void updatePanel(Activity a) {
+        if (a instanceof GeckoBrowserActivity && !a.isFinishing() && !a.isDestroyed())
+            ((GeckoBrowserActivity) a).refreshUpdatePanel();
+    }
 
     private static void message(Activity a, String s) {
         if (!a.isFinishing() && !a.isDestroyed()) Toast.makeText(a, s, Toast.LENGTH_LONG).show();
@@ -119,22 +131,27 @@ final class GeckoUpdate {
     void check(Activity a) {
         if (checking || ready != null) { message(a, "Update check already open"); return; }
         checking = true;
+        channelStatus = "Checking GitHub Releases…";
+        channelVersion = "";
+        checkedAt = 0;
+        updatePanel(a);
         message(a, "Checking for a newer GeckoView preview…");
         new Thread(() -> {
             String status = "Could not check for updates";
             String[] found = null;
+            String newestEligible = "";
             try {
                 PackageInfo here = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
                 int[] mine = parse(here.versionName);
                 JSONArray rel = new JSONArray(text(RELEASES));
                 int[] best = mine;
+                int[] latest = {0, 0, 0};
                 for (int i = 0; i < rel.length(); i++) {
                     JSONObject r = rel.getJSONObject(i);
                     if (r.optBoolean("draft")) continue;
                     Matcher m = TAG.matcher(r.optString("tag_name"));
                     if (!m.matches()) continue;
                     int[] v = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
-                    if (compare(v, best) <= 0) continue;
                     String ver = v[0] + "." + v[1] + "." + v[2];
                     String apk = null, sums = null;
                     long size = 0;
@@ -146,15 +163,28 @@ final class GeckoUpdate {
                         if (name.equals("SHA256.txt")) sums = x.optString("browser_download_url");
                     }
                     if (apk == null || sums == null || size <= 0 || size > MAX) continue;
+                    if (compare(v, latest) > 0) { latest = v; newestEligible = ver; }
+                    if (compare(v, best) <= 0) continue;
                     best = v;
                     found = new String[]{ver, apk, sums, String.valueOf(size)};
                 }
-                status = found == null ? "You have the newest GeckoView preview (" + here.versionName + ")" : null;
-            } catch (Exception e) { status = "Could not check for updates. Try again later."; }
+                status = found == null ? (newestEligible.isEmpty() ? "No matching GeckoView release found"
+                        : "No newer build offered by this update check") : null;
+            } catch (Exception e) {
+                status = "Could not check for updates. Try again later.";
+                newestEligible = "";
+                found = null;
+            }
+            final String channel = newestEligible;
             final String[] offer = found;
             final String result = status;
             a.runOnUiThread(() -> {
+                channelVersion = channel;
+                checkedAt = System.currentTimeMillis();
+                channelStatus = offer != null ? "Newer preview listed; APK not yet verified" : result;
+                updatePanel(a);
                 if (offer == null) { checking = false; message(a, result); return; }
+                if (a.isFinishing() || a.isDestroyed()) { checking = false; return; }
                 long mb = Math.max(1, Long.parseLong(offer[3]) / (1024 * 1024));
                 new AlertDialog.Builder(a).setTitle("GeckoView preview " + offer[0])
                         .setMessage("A newer preview is on GitHub Releases (" + mb + " MB). Download it and check its SHA-256, package name, build number and signer?")
@@ -166,6 +196,8 @@ final class GeckoUpdate {
     }
 
     private void verify(Activity a, String[] offer) {
+        channelStatus = "Downloading and verifying the APK…";
+        updatePanel(a);
         message(a, "Downloading and verifying " + offer[0] + "…");
         new Thread(() -> {
             File temp = null;
@@ -206,6 +238,8 @@ final class GeckoUpdate {
             final String result = status;
             a.runOnUiThread(() -> {
                 checking = false;
+                channelStatus = verified ? "APK verified; installation is still manual" : result;
+                updatePanel(a);
                 if (!verified || a.isFinishing() || a.isDestroyed()) { if (apk != null) apk.delete(); message(a, result); return; }
                 ready = apk;
                 readyName = "nepal-browser-geckoview-preview-" + offer[0] + ".apk";

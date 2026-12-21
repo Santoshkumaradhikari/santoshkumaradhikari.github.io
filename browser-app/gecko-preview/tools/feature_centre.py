@@ -33,6 +33,7 @@ def add_feature_centre(panel):
         raise ValueError("Expected exactly 50 entries in six categories")
     css = (TOOLS / "feature-centre.css").read_text(encoding="utf-8")
     js = (TOOLS / "feature-centre.js").read_text(encoding="utf-8")
+    summaries = (TOOLS / "feature-summary.js").read_text(encoding="utf-8")
     payload = json.dumps(groups, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     section = '''<div role="region" class="fc" id="feature-centre" aria-labelledby="fc-title">
 <div class="fcHero">
@@ -59,7 +60,33 @@ def add_feature_centre(panel):
     if panel.count(head) != 1:
         raise ValueError("Settings header changed")
     panel = panel.replace(head, '<h1>Settings · सेटिङ</h1><button type="button" id="fc-top" class="fcTop">Find feature</button></div>', 1)
+    shield_marker = '    <label class="row"><span class="tx"><b>Shields for this site</b>'
+    update_marker = '<h2 tabindex="-1" id="settings-about">About</h2>'
+    if panel.count(shield_marker) != 1 or panel.count(update_marker) != 1:
+        raise ValueError("Shields or About anchors changed")
+    panel = panel.replace(shield_marker, """<div class="nbSummary" role="region" aria-labelledby="nb-site-privacy">
+<h3 id="nb-site-privacy">Privacy on this site</h3>
+<dl><div><dt>Shields</dt><dd id="nbSiteFilter">Unknown</dd></div><div><dt>Connection</dt><dd id="nbSiteConnection">Unknown</dd></div>
+<div><dt>Cookie policy</dt><dd id="nbSiteCookie">Unknown</dd></div><div><dt>Website scripts</dt><dd id="nbSiteScripts">Unknown</dd></div>
+<div><dt>Privacy profile</dt><dd id="nbSiteProfile">Unknown</dd></div><div><dt>Tab</dt><dd id="nbSiteTab">Unknown</dd></div></dl>
+<p>Shows browser configuration, not a safety verdict. Pausing Shields does not turn off Strict mode, HTTPS rules or dangerous-site warnings.</p>
+</div>
+""" + shield_marker, 1)
+    panel = panel.replace(update_marker, update_marker + """
+<div class="nbSummary" role="region" aria-labelledby="nb-updates">
+<h3 id="nb-updates">Browser &amp; security updates</h3>
+<dl><div><dt>Installed app</dt><dd id="nbUpdateInstalled">Unknown</dd></div>
+<div><dt>Bundled Gecko engine</dt><dd id="nbUpdateEngine">Unknown</dd></div>
+<div><dt>Preview channel</dt><dd id="nbUpdateAvailable">No version confirmed</dd></div>
+<div><dt>Last result</dt><dd id="nbUpdateStatus" aria-live="polite">Not checked in this session</dd></div></dl>
+<p id="nbUpdateTime">No completed check this session</p>
+<p>Checks only when you tap below. GitHub receives the request. Download and Android installation still need confirmation.</p>
+</div>""", 1)
+    for prefix, hook in [("function paintShields(){", "paintSitePrivacy(S);"), ("function paintSettings(){", "paintUpdateSummary(S);")]:
+        if panel.count(prefix)!=1:
+            raise ValueError("Unexpected summary hook")
+        panel = panel.replace(prefix, prefix + "\n  " + hook, 1)
     marker = '</script>'
     if panel.count(marker) != 1:
         raise ValueError("Expected one trusted local script")
-    return panel.replace(marker, '\n/* Feature Centre */\n' + js.replace("/*FC_CATALOG*/[]", payload) + '\n' + marker, 1)
+    return panel.replace(marker, '\n/* Feature Centre */\n' + summaries + "\n" + js.replace("/*FC_CATALOG*/[]", payload) + '\n' + marker, 1)

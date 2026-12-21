@@ -203,6 +203,18 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 @media(max-width:340px){.fcCategories{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:660px){.fcCategories{grid-template-columns:repeat(3,minmax(0,1fr))}.fcResults{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+.fcEntry{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:5px;min-width:0}
+.fcPin{min-height:44px;min-width:44px;font:inherit;font-size:1.2rem;color:var(--blue);background:var(--card);border:1px solid var(--line);border-radius:12px}
+.fcPin[aria-pressed=true]{border-color:var(--blue);background:var(--bg)}
+.nbSummary{margin:10px 0;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.nbSummary h2,.nbSummary h3{margin:0 0 7px;font-size:1rem;color:var(--ink)}
+.nbSummary dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;font-size:.84rem}
+.nbSummary dl>div{padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:10px;min-width:0;overflow-wrap:anywhere}
+.nbSummary dt{color:var(--muted);font-size:.75rem}
+.nbSummary dd{margin:.18rem 0 0;font-weight:650}
+.nbSummary p{font-size:.77rem;line-height:1.4;margin:9px 0 0;color:var(--muted)}
+@media(max-width:335px){.nbSummary dl{grid-template-columns:minmax(0,1fr)}}
+
 </style>
 </head>
 <body>
@@ -319,6 +331,13 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="shield"><div class="big" id="shBig"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></div>
     <div style="flex:1;min-width:0"><b style="display:block;font-size:1.05rem" id="shHost">This page</b><span style="color:var(--muted);font-size:.85rem" id="shSecure"></span></div></div>
   <div class="card">
+<div class="nbSummary" role="region" aria-labelledby="nb-site-privacy">
+<h3 id="nb-site-privacy">Privacy on this site</h3>
+<dl><div><dt>Shields</dt><dd id="nbSiteFilter">Unknown</dd></div><div><dt>Connection</dt><dd id="nbSiteConnection">Unknown</dd></div>
+<div><dt>Cookie policy</dt><dd id="nbSiteCookie">Unknown</dd></div><div><dt>Website scripts</dt><dd id="nbSiteScripts">Unknown</dd></div>
+<div><dt>Privacy profile</dt><dd id="nbSiteProfile">Unknown</dd></div><div><dt>Tab</dt><dd id="nbSiteTab">Unknown</dd></div></dl>
+<p>Shows browser configuration, not a safety verdict. Pausing Shields does not turn off Strict mode, HTTPS rules or dangerous-site warnings.</p>
+</div>
     <label class="row"><span class="tx"><b>Shields for this site</b><small>Controls ad and tracker filtering here. Automatic pop-up protection also has a global setting. Turn off if the site does not work.</small></span><span class="sw"><input type="checkbox" id="shSite"><i></i></span></label>
     <div class="row"><span class="tx"><span class="num" id="shNum">0</span><small>requests blocked on this page</small></span></div>
   </div>
@@ -503,6 +522,15 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <button class="pill" id="burnBtn" style="margin-top:8px;background:#7f1d1d">🔥 Delete all browsing data</button></div>
     </div>
     <h2 tabindex="-1" id="settings-about">About</h2>
+<div class="nbSummary" role="region" aria-labelledby="nb-updates">
+<h3 id="nb-updates">Browser &amp; security updates</h3>
+<dl><div><dt>Installed app</dt><dd id="nbUpdateInstalled">Unknown</dd></div>
+<div><dt>Bundled Gecko engine</dt><dd id="nbUpdateEngine">Unknown</dd></div>
+<div><dt>Preview channel</dt><dd id="nbUpdateAvailable">No version confirmed</dd></div>
+<div><dt>Last result</dt><dd id="nbUpdateStatus" aria-live="polite">Not checked in this session</dd></div></dl>
+<p id="nbUpdateTime">No completed check this session</p>
+<p>Checks only when you tap below. GitHub receives the request. Download and Android installation still need confirmation.</p>
+</div>
     <button class="row" data-act="checkupdate" style="width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px"><span class="tx"><b>Check for signed update</b><small>Looks for a newer GeckoView preview on GitHub Releases, then downloads it to verify its SHA-256, package, build number and signer. Installation is manual.</small></span></button>
     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. This experimental edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages.<br><br><b>Privacy:</b> No account or app analytics. Manual update checks reveal your IP address to GitHub, which hosts the preview. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
       <div class="cred"><b>Credits and licences · धन्यवाद</b><br>
@@ -674,6 +702,7 @@ function paintLevels(){
 }
 
 function paintShields(){
+  paintSitePrivacy(S);
   const allOn = S.level > 0;
   $("shLvName").textContent = LVNAME[S.level] || ""; paintLevels();
   $("shHost").textContent = S.host || "New tab";
@@ -770,6 +799,7 @@ function paintPrivacyCentre(){
 }
 
 function paintSettings(){
+  paintUpdateSummary(S);
   paintPrivacyCentre();
   const s = S.set || {};
   document.querySelectorAll("[data-set]").forEach(i => i.checked = !!s[i.dataset.set]);
@@ -950,6 +980,44 @@ $("findX").onclick = () => { NB.findClear(); $("findIn").value = ""; NB.hide(); 
 })();
 
 /* Feature Centre */
+function paintSitePrivacy(st){
+  const set=st.set||{};
+  const put=(id,value)=>{const el=document.getElementById(id); if(el) el.textContent=value;};
+  const known=!!st.host&&!st.home;
+  const level = Number.isInteger(st.level) && st.level >= 0 && st.level < LVNAME.length ? LVNAME[st.level] : null;
+  const strict=typeof set.strict_privacy==="boolean"?set.strict_privacy:null;
+  const filtering = !known ? "No website selected"
+    : st.pausedHere === true ? "Temporarily paused"
+    : level === "Off" ? "Off globally"
+    : st.siteOn === false ? "Off for this site"
+    : st.siteOn === true && level ? level + " (on here)" : "Unknown";
+  const protocol = typeof st.url === "string" ? st.url.toLowerCase() : "";
+  put("nbSiteFilter",filtering);
+  put("nbSiteConnection",!known ? "No website selected" :
+    protocol.startsWith("https:") ? "HTTPS address" : protocol.startsWith("http:") ? "HTTP · not encrypted" : "Unknown");
+  put("nbSiteCookie",!known ? "No website selected" : strict===true ? "First-party only requested (Strict)" :
+    st.extraCookieBlock===true ? "Extra tab restriction requested" :
+    set.block_3p===true ? "Cross-site isolation configured" :
+    strict===false && set.block_3p===false ? "Default cookie policy" : "Unknown");
+  put("nbSiteScripts",!known ? "No website selected" :
+    set.js===false ? "Off globally" : st.scriptsOff===true ? "Off for this tab" :
+    set.js===true && st.scriptsOff===false ? "Allowed by browser setting" : "Unknown");
+  put("nbSiteProfile",strict===true ? (set.extreme_fingerprint===true ? "Strict + Extreme requested" : "Strict configured") :
+    strict===false ? "Compatibility configured" : "Unknown");
+  put("nbSiteTab",!known ? "No website selected" : st.priv===true ? "Private tab" : st.priv===false ? "Regular tab" : "Unknown");
+}
+
+function paintUpdateSummary(st){
+  const put=(id,value)=>{const el=document.getElementById(id); if(el) el.textContent=value;};
+  const version=typeof st.version==="string"&&st.version ? st.version : "Unknown";
+  put("nbUpdateInstalled", version+(Number.isInteger(st.buildCode) && st.buildCode>0 ? " · build "+st.buildCode : ""));
+  put("nbUpdateEngine", typeof st.engineVersion==="string"&&st.engineVersion ? st.engineVersion : "Unknown");
+  put("nbUpdateAvailable", typeof st.updateVersion==="string"&&st.updateVersion ? st.updateVersion+" · listed on preview channel" : "No version confirmed");
+  put("nbUpdateStatus", typeof st.updateStatus==="string"&&st.updateStatus ? st.updateStatus : "Not checked in this session");
+  const time=Number.isFinite(st.updateCheckedAt)&&st.updateCheckedAt>0?new Date(st.updateCheckedAt):null;
+  put("nbUpdateTime",time&&!isNaN(+time)?"Last checked: "+time.toLocaleString():"No completed check this session");
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const groups = [["privacy","Privacy & identity","Fingerprinting, tracking and session choices",[["Strict privacy","[data-set=strict_privacy]","Review the Gecko privacy profile.","first party cookies"],["Extreme fingerprint protection","[data-set=extreme_fingerprint]","Optional extra signal limits. Requires Strict.","fingerprint anti fingerprint canvas webgl"],["Compatibility fingerprint protection","[data-set=fingerprint_guard]","Limit some signals without Strict mode.","canvas webgl"],["Hardware API lockdown","[data-set=hardware_lockdown]","Restrict hardware APIs; games and sites may break.","webgl audio"],["Remove link trackers","[data-set=strip_tracking]","Remove supported tracking parameters from links.","utm share"],["Isolate cross-site cookies","#settings [data-set=block_3p]","Review cookie isolation in Compatibility mode.","third party storage cookie"],["Global Privacy Control","[data-set=gpc]","Send a privacy preference; sites decide how to respond.","gpc sale share do not sell"],["Save history","[data-set=save_history]","Choose whether regular browsing history is recorded.","history visited"],["Restore regular tabs","[data-set=restore_tabs]","Choose whether regular tabs reopen after launch.","session reopen"],["Clear data on exit","[data-set=clear_on_exit]","Review optional cleanup when you exit from the app menu.","clean exit cookies"]]],["security","Security & permissions","Connections, device access and updates",[["HTTPS only","[data-set=https_only]","Require secure web connections.","ssl insecure http tls"],["HTTPS first","[data-set=https_first]","Try HTTPS before allowing an HTTP fallback.","ssl insecure http tls"],["Dangerous-site warnings","[data-set=safe_browsing]","Review known-threat warnings. Detection is incomplete.","safe browsing phishing malware"],["JavaScript control","#settings [data-set=js]","Manage website scripting. Turning it off can break pages.","scripts"],["Camera requests","[data-set=block_camera]","Review blocking of new camera requests.","permission"],["Microphone requests","[data-set=block_mic]","Review blocking of new microphone requests.","permission audio"],["Location requests","[data-set=block_location]","Review blocking of new location requests.","permission gps geolocation"],["Site permission records","#settings [data-act=siteperms]","Open the existing permission controls to review site access.","permission camera microphone location"],["Block regular-tab screenshots","[data-set=secure_regular]","Review Android screen capture protection for regular tabs.","screenshot capture"],["Check for signed update","#settings [data-act=checkupdate]","Find the existing update action. Nothing downloads here.","apk upgrade version signer"]]],["shields","Shields & filters","Ads, trackers and site breakage",[["Global Shields level","#settings-shields","Compare the seven filtering levels.","ads tracker standard maximum pro max"],["Filter list library","#lists","Review optional filter sources and their status.","blocklists tracker downloads adguard easylist"],["Hide empty ad boxes","[data-set=cosmetic]","Review cosmetic filtering of left-over ad space.","ads cosmetic layout"],["Block pop-ups","#settings [data-set=block_popups]","Review automatic window blocking.","popup redirect"],["Strict window blocking","[data-set=strict_windows]","Review stronger window blocking; sign-in may be affected.","popup login"],["Protection library","#privacyFilter","See explanations, availability and limitations.","catalogue catalog"],["Reset blocked counts","#resetStats","Find the existing reset button. Nothing is reset here.","statistics counter"]]],["data","Local data","Make informed choices about what stays",[["Recently closed tabs","[data-set=recent_tabs]","Choose whether regular closed tabs can be reopened.","history session"],["One-time clear and exit","[data-act=cleanup_exit]","Find the existing cleanup action. Nothing is cleared here.","sign out clean exit"],["Clear cookies and sign-ins","#cCookies","Review the selector before clearing local data.","cookie login authentication"],["Clear cached files","#cCache","Review the selector for cached pages and images.","storage cache"],["Clear browsing history","#cHist","Review the history selector before clearing data.","history visits"],["Delete all browsing data","#burnBtn","Review exactly what will be removed. Nothing is deleted here.","wipe erase reset destructive"]]],["media","Video & audio","Fullscreen, gestures and playback settings",[["Block video autoplay","[data-set=no_autoplay]","Review automatic video playback settings.","autoplay data"],["Chromecast controls","[data-set=cast_controls]","Review casting shortcuts and supported sources.","tv cast mirroring"],["Picture-in-picture","[data-set=pip]","Review floating video for supported playback.","pip mini player"],["Floating video in private tabs","[data-set=private_pip]","Review the separate private-tab allowance.","pip incognito"],["Video download shortcut","[data-set=dl_button]","Find the shortcut setting for supported downloads.","save media encrypted"],["Landscape fullscreen","[data-set=auto_rotate]","Review automatic landscape for wide videos.","rotate full screen"],["Pinch to zoom video","[data-set=pinch_video]","Review the video zoom gesture.","pinch resize"],["Video brightness and volume","[data-set=gestures]","Review touch gestures for playback.","swipe gesture sound"],["Background audio","[data-set=bg_play]","Review continued playback when supported.","screen off music background"],["SponsorBlock for creator segments","[data-set=yt_sponsors]","Review opt-in community segment skips, not video ads.","youtube sponsor skip"]]],["daily","Everyday browsing","Search, appearance, DNS and data saver",[["Encrypted browser DNS","#privacyDns","Review the browser resolver and its limits.","doh quad9 cloudflare network"],["Default search engine","#settings-search","Compare the existing search providers.","duckduckgo google brave"],["Bottom address bar","[data-set=bar_bottom]","Move the address bar within easier reach.","toolbar one hand"],["Text size","#zoom","Find the page text-size slider.","font accessibility"],["Allow page zoom","[data-set=zoom_all]","Review the override for pages that limit zoom.","pinch zoom accessibility"],["Let background tabs sleep","[data-set=sleep_tabs]","Review tab sleeping to reduce background work.","battery performance memory"],["Image data saver","[data-set=no_images]","Review whether pages load images.","images bandwidth battery"]]]];
@@ -963,6 +1031,35 @@ document.addEventListener("DOMContentLoaded", function () {
   const status = document.getElementById("fc-status");
   let active = groups[0][0];
   let last = null;
+  const storageKey = "nb.feature-favourites.v1";
+  const allowed = new Set(groups.flatMap(g=>g[3].map(r=>r[1])));
+  let favourites = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    if (Array.isArray(saved)) favourites = new Set(saved.filter(k=>allowed.has(k)));
+  } catch (_) { /* Private, disabled or unavailable storage: keep pins in memory. */ }
+  function pin(selector, button, label) {
+    const wasPinned = favourites.delete(selector);
+    if (!wasPinned) favourites.add(selector);
+    let inMemory = false;
+    try { localStorage.setItem(storageKey, JSON.stringify([...favourites])); }
+    catch (_) { inMemory = true; }
+    if (active === "favourites" && !norm(search.value) && wasPinned) {
+      render();
+      buttons.find(x=>x[0] === "favourites")[1].focus();
+    } else {
+      updatePin(button, selector, label);
+    }
+    const badge = buttons.find(x=>x[0] === "favourites")[1].querySelector(".fcNumber");
+    badge.textContent = String(favourites.size);
+    status.textContent = (wasPinned ? "Removed from favourites: " : "Added to favourites: ") + label + (inMemory ? " · This session only." : ".");
+  }
+  function updatePin(button, selector, label) {
+    const pinned = favourites.has(selector);
+    button.textContent = pinned ? "★" : "☆";
+    button.setAttribute("aria-pressed", String(pinned));
+    button.setAttribute("aria-label", (pinned ? "Remove favourite: " : "Add favourite: ") + label);
+  }
   const total = groups.reduce((n, group) => n + group[3].length, 0);
   const buttons = [];
   const make = (tag, name, content) => {
@@ -994,14 +1091,17 @@ document.addEventListener("DOMContentLoaded", function () {
     row.classList.add("fcTarget");
     last = row;
     row.scrollIntoView({block:"center"});
-    target.focus({preventScroll:true});
+    const focus = target.disabled ? row : target;
+    if (focus === row && !focus.matches("[tabindex],button,a[href],input,select,textarea"))
+      focus.setAttribute("tabindex","-1");
+    focus.focus({preventScroll:true});
   }
   function choose(key) {
     active = key;
     search.value = "";
     render();
   }
-  for (const [key,title,desc,rows] of [["all","All features","Browse the complete list",new Array(total)], ...groups]) {
+  for (const [key,title,desc,rows] of [["all","All features","Browse the complete list",new Array(total)], ["favourites","Favourites","Pin shortcuts on this device",new Array(favourites.size)], ...groups]) {
     const btn = make("button","fcCategory");
     btn.type = "button";
     const span = make("span","fcCategoryText");
@@ -1021,8 +1121,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const out = document.createDocumentFragment();
     let count = 0;
     for (const [key,title,desc,rows] of groups) {
-      if (selected !== "all" && selected !== key) continue;
+      if (selected !== "all" && selected !== "favourites" && selected !== key) continue;
       for (const [label,selector,info,tags] of rows) {
+        if (selected === "favourites" && !favourites.has(selector)) continue;
         const text = norm([label,title,info,tags].join(" "));
         if (words.some(word=>!text.includes(word))) continue;
         const li = make("li","");
@@ -1034,13 +1135,18 @@ document.addEventListener("DOMContentLoaded", function () {
         arrow.setAttribute("aria-hidden","true");
         btn.append(copy,arrow);
         btn.addEventListener("click",()=>reveal(selector));
-        li.append(btn);
+        li.className = "fcEntry";
+        const star = make("button", "fcPin");
+        star.type = "button";
+        updatePin(star, selector, label);
+        star.addEventListener("click",()=>pin(selector,star,label));
+        li.append(btn,star);
         out.append(li);
         ++count;
       }
     }
     results.append(out);
-    status.textContent = count ? count + " of " + total + " features" : "No matching features. Try HTTPS, tracker or video.";
+    status.textContent = count ? count + " of " + total + " features"  : selected === "favourites" ? "No favourites yet. Tap the star next to a setting to pin it." : "No matching features. Try HTTPS, tracker or video.";
   }
   search.addEventListener("input",render);
   search.addEventListener("keydown",e=>{

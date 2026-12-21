@@ -652,6 +652,8 @@ public final class GeckoBrowserActivity extends Activity {
         panel.setVisibility(View.GONE);
     }
 
+    void refreshUpdatePanel() { notifyPanel(); }
+
     private void notifyPanel() {
         if (panel != null && panel.getVisibility() == View.VISIBLE && panelReady)
             panel.evaluateJavascript("window.UI&&UI.refresh()", null);
@@ -2644,6 +2646,13 @@ public final class GeckoBrowserActivity extends Activity {
         Tab t = cur;
         StringBuilder b = new StringBuilder("{");
         b.append("\"version\":").append(q(VERSION)).append(",\"gecko\":true");
+        b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
+        b.append(",\"engineVersion\":").append(q(BuildConfig.GECKO_VERSION));
+        if (updates != null) {
+            b.append(",\"updateStatus\":").append(q(updates.channelStatus()));
+            b.append(",\"updateVersion\":").append(q(updates.channelVersion()));
+            b.append(",\"updateCheckedAt\":").append(updates.checkedAt());
+        }
         b.append(",\"tabs\":").append(tabs.size());
         if (t != null) {
             b.append(",\"priv\":").append(t.priv).append(",\"home\":").append(t.home);
