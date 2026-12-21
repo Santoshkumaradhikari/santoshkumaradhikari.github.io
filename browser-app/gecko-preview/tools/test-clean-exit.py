@@ -10,7 +10,9 @@ methods=source[source.index("    private void exitBrowser("):source.index("    p
 panel=(ROOT/"app/src/main/assets/ui/panel.html").read_text()
 assert len(re.findall('data-act="cleanup_exit"',panel))==1
 assert "if (prefs == null || exiting) return;" in source
-assert source.index('if (exiting) return;',source.index('super.onNewIntent(intent)')) < source.index('if (data != null) newTab',source.index('super.onNewIntent(intent)'))
+incoming=source[source.index("    @Override protected void onNewIntent("):source.index("    private void dismissSharedText(")]
+assert incoming.index("if (exiting) return;") < incoming.index("confirmSharedText(intent)")
+assert incoming.index("if (exiting) return;") < incoming.index("newTab(data, false);")
 head=r"""
 import java.util.*;
 import java.util.function.Function;

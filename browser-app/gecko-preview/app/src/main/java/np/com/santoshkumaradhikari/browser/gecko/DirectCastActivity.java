@@ -1,6 +1,5 @@
 package np.com.santoshkumaradhikari.browser.gecko;
 
-import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.widget.Button;
@@ -38,27 +37,11 @@ public final class DirectCastActivity extends AppCompatActivity {
         }
     }
 
+    static final String DIRECT_FILE = "nepal_browser_direct_cast_file";
     private CastContext cast;
     private EditText address;
     private TextView status;
     private Button play;
-
-    static void offer(GeckoBrowserActivity activity) {
-        new android.app.AlertDialog.Builder(activity).setTitle("Cast")
-            .setItems(new String[]{"Cast a direct media link", "Mirror your screen"}, (dialog, which) -> {
-                if (which == 1) { ScreenCast.show(activity); return; }
-                try {
-                    activity.openingCast = true;
-                    activity.updatePip();
-                    activity.startActivity(new Intent(activity, DirectCastActivity.class));
-                } catch (RuntimeException unavailable) {
-                    activity.openingCast = false;
-                    activity.updatePip();
-                    android.widget.Toast.makeText(activity, "Direct Cast is unavailable on this device.", android.widget.Toast.LENGTH_LONG).show();
-                }
-            })
-            .setNegativeButton("Cancel", null).show();
-    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -83,7 +66,7 @@ public final class DirectCastActivity extends AppCompatActivity {
         layout.addView(heading);
 
         TextView guide = new TextView(this);
-        guide.setText("Use the same Wi-Fi as your Chromecast. Connect using the Cast button, then paste a public HTTPS MP4, WebM or MP3 link and tap Play on TV. The TV receives the link, not your screen, cookies or browser sign-in. YouTube, Netflix, account-only, protected and local media are not supported. Google Cast uses anonymous discovery and connection diagnostics.");
+        guide.setText("Use the same Wi-Fi as your Google Cast receiver. Connect using the Cast button, then check or paste a public HTTPS MP4, WebM or MP3 link and tap Play on TV. The TV receives the link, not your screen, cookies or browser sign-in. YouTube, Netflix, account-only, protected and local media are not supported. Google Cast handles discovery and connection diagnostics. Use the Cast button again to disconnect.");
         layout.addView(guide);
         address = new EditText(this);
         address.setSingleLine(true);
@@ -91,6 +74,9 @@ public final class DirectCastActivity extends AppCompatActivity {
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setHint("https://media.site/video.mp4");
         address.setSaveEnabled(false);
+        String initial = getIntent().getStringExtra(DIRECT_FILE);
+        getIntent().removeExtra(DIRECT_FILE);
+        if (DirectCastUrl.mime(initial) != null) address.setText(initial);
         layout.addView(address);
         MediaRouteButton route = new MediaRouteButton(this);
         route.setAlwaysVisible(true);

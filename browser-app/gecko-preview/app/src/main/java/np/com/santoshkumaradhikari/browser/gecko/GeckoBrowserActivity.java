@@ -278,6 +278,7 @@ public final class GeckoBrowserActivity extends Activity {
     private String videoFit = "fit";
     boolean openingCast, nativeOpen;
     private boolean visibleNow, askedNotif, askedBattery, safeStart, exiting;
+    private AlertDialog sharedTextDialog;
     private AlertDialog exitCleanupDialog;
     private TextToSpeech tts;
     private boolean ttsReady;
@@ -331,9 +332,13 @@ public final class GeckoBrowserActivity extends Activity {
         installExtension();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
         // A recreated screen (state != null) has already opened its launch link.
-        String launch = state != null || getIntent() == null ? null : webLink(getIntent().getDataString());
+        Intent incoming = getIntent();
+        boolean isShare = incoming != null && Intent.ACTION_SEND.equals(incoming.getAction());
+        if (isShare) setIntent(new Intent(Intent.ACTION_MAIN)); // Never leave shared input on the Activity intent.
+        String launch = state != null || incoming == null || !Intent.ACTION_VIEW.equals(incoming.getAction()) ? null : webLink(incoming.getDataString());
         if (!restoreSession() || launch != null) newTab(launch, false);
         offerCrashReport();
+        if (state == null && isShare) confirmSharedText(incoming);
         pruneHistory();
         ui.postDelayed(() -> { if (!isDestroyed()) forgetClosedSites(); }, 4000);
         new Thread(() -> {
@@ -367,8 +372,50 @@ public final class GeckoBrowserActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (exiting) return;
-        String data = intent == null ? null : webLink(intent.getDataString());
-        if (data != null) newTab(data, false);
+        if (Intent.ACTION_SEND.equals(intent == null ? null : intent.getAction())) {
+            confirmSharedText(intent);
+            return;
+        }
+        String data = intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) ? null : webLink(intent.getDataString());
+        if (data != null) {
+            dismissSharedText();
+            newTab(data, false);
+        }
+    }
+
+    private void dismissSharedText() {
+        if (sharedTextDialog != null) sharedTextDialog.dismiss();
+        sharedTextDialog = null;
+    }
+
+    private void confirmSharedText(Intent incoming) {
+        dismissSharedText();
+        if (exiting || isFinishing() || isDestroyed()) return;
+        SharedText incomingText = null;
+        try {
+            if ("text/plain".equalsIgnoreCase(incoming.getType()) && incoming.getData() == null
+                    && !incoming.hasExtra(Intent.EXTRA_STREAM)) {
+                incomingText = SharedText.parse(incoming.getCharSequenceExtra(Intent.EXTRA_TEXT));
+            }
+        } catch (RuntimeException ignored) { /* Bad content from another app must not crash startup. */ }
+        if (incomingText == null) { toast("Share one web link or plain text. Files are not supported."); return; }
+        final SharedText choice = incomingText;
+        sharedTextDialog = new AlertDialog.Builder(this)
+                .setTitle(choice.link ? "Open shared link?" : "Search shared text?")
+                .setMessage(choice.value + (choice.link ? "\n\nOpens in a regular tab." :
+                        "\n\nSends this text to your selected search engine and opens a regular tab."))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(choice.link ? "Open link" : "Search", (dialog, which) -> {
+                    if (!exiting && !isFinishing() && !isDestroyed()) {
+                        newTab(choice.link ? choice.value : searchUrl(choice.value), false);
+                    }
+                }).create();
+        sharedTextDialog.setOnDismissListener(dialog -> { if (sharedTextDialog == dialog) sharedTextDialog = null; });
+        sharedTextDialog.show();
+        if (choice.link) {
+            android.widget.TextView message = sharedTextDialog.findViewById(android.R.id.message);
+            if (message != null) message.setTextDirection(View.TEXT_DIRECTION_LTR);
+        }
     }
 
     /**
@@ -408,6 +455,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        dismissSharedText();
         visibleNow = false;
         clearStudioPreviews();
         // Android can report the Activity stop before the PiP mode callback.
@@ -448,6 +496,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        dismissSharedText();
         if (userAddons != null) userAddons.close();
         if (inst == this) inst = null;
         exiting = true;
@@ -2535,6 +2584,38 @@ public final class GeckoBrowserActivity extends Activity {
 
     // ================= menu actions =================
 
+    /** Start only a platform chooser or a Cast control; never send page data on this path. */
+    private void openCastControl(String action) {
+        try {
+            Intent intent;
+            if ("cast_direct".equals(action)) {
+                intent = new Intent(this, DirectCastActivity.class);
+                // Prefill only an already-open, policy-approved direct file. No page extraction or sending.
+                if (cur != null && !cur.priv && DirectCastUrl.mime(cur.url) != null)
+                    intent.putExtra(DirectCastActivity.DIRECT_FILE, cur.url);
+            } else if ("mirror_home".equals(action)) {
+                intent = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.chromecast.app");
+            } else if ("mirror_android".equals(action)) {
+                intent = new Intent(android.provider.Settings.ACTION_CAST_SETTINGS);
+            } else return;
+            if (intent == null) throw new android.content.ActivityNotFoundException();
+            openingCast = true;
+            updatePip();
+            startActivity(intent);
+        } catch (RuntimeException unavailable) {
+            openingCast = false;
+            updatePip();
+            String message;
+            if ("mirror_home".equals(action)) {
+                message = "Google Home could not open. If installed, open it yourself and hold the device tile. Choose Cast my screen or Stop mirroring.";
+            } else if ("mirror_android".equals(action)) {
+                message = "This phone did not open Android Cast settings. Swipe down twice and look for Smart View, Cast, or Screen Cast. Use the same control to disconnect.";
+            } else message = "The media Cast screen could not open. Check Google Play services, or use a supported screen-mirroring method.";
+            new android.app.AlertDialog.Builder(this).setTitle("Cast control unavailable")
+                    .setMessage(message).setPositiveButton("OK", null).show();
+        }
+    }
+
     private void doAction(String a) {
         if (exiting) return;
         if ("sponsorcategories".equals(a)) {
@@ -2674,9 +2755,18 @@ public final class GeckoBrowserActivity extends Activity {
                 else extensions.manage();
                 break;
             case "cast":
-                if (t == null || t.priv || inPip || !on("cast_controls", false)) return;
-                hidePanel();
-                DirectCastActivity.offer(this);
+                if (t == null || t.priv || inPip) return;
+                showPanel("castHub");
+                break;
+            case "cast_enable":
+                if (t == null || t.priv || inPip || !"castHub".equals(panelMode)) return;
+                prefs.edit().putBoolean("cast_controls", true).apply();
+                notifyPanel();
+                break;
+            case "cast_direct": case "mirror_android": case "mirror_home":
+                if (t == null || t.priv || inPip || !"castHub".equals(panelMode)
+                        || !on("cast_controls", false) || openingCast) return;
+                openCastControl(a);
                 break;
             case "videofit": hidePanel(); cycleFit(); break;
             case "speed": hidePanel(); cycleSpeed(); break;
@@ -4388,7 +4478,7 @@ public final class GeckoBrowserActivity extends Activity {
         fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
         if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
-        if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("Cast", "Direct Cast and screen mirroring", v -> doAction("cast")));
+        if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast and mirror", v -> doAction("cast")));
         if (cur != null && !cur.priv && cur.host != null && !noDownloadSite(cur.host))
             fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
         dlFullBtn = pill("⬇ Save", "Download video", v -> saveVideo(fullTab));

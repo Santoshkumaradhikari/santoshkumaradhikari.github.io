@@ -18,6 +18,7 @@ from privacy_centre import add_centre
 from brave_settings import add_brave, add_brave_summary
 from feature_centre import add_feature_centre
 from tab_studio import add_tab_studio
+from cast_hub import add_cast_hub
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -30,10 +31,10 @@ REPLACE = [
     # GeckoView print workspace (keeps regular WebView menu unchanged).
     ('<button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>',
      '<button data-act="print" id="mPrint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Print / PDF</button>\n    <button data-act="nepalprint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Nepal Print</button>'),
-    ("Chromecast · Start or stop mirroring", "Chromecast · Direct media or screen mirroring"),
+    ("Chromecast · Start or stop mirroring", "Cast &amp; mirror"),
     ("Site styles · MV3 CSS (up to 16 sites)", "Site styles and Firefox add-ons"),
     ("Show Cast in the menu and video tools for regular tabs. Android or Google Home mirrors your screen, including notifications. Turning this off hides the shortcut. Stop mirroring separately in the casting app.",
-     "Show Cast in regular tabs. Cast a public MP4, WebM or MP3 link directly to a compatible TV, or choose screen mirroring separately. The TV receives the direct link; Google Cast handles diagnostics. Not for YouTube, Netflix or private tabs."),
+     "Enable playback and screen-mirroring controls on regular tabs. The menu keeps a setup shortcut when off. Google Cast diagnostics and device compatibility depend on the platform."),
     # Shields level explanation: the release's text, plus what Gecko adds
     ("Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks.</small>",
      "Standard suits most people. Aggressive and Maximum block more ads; turn Shields off for one site if it breaks. "
@@ -180,6 +181,7 @@ def main():
     end = html.index("<b>Names</b>")
     html = html[:start] + "<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>\n" + html[end:]
     html = add_tab_studio(add_brave_summary(add_feature_centre(add_brave(add_centre(organise_privacy(organise(html)))))))
+    html = add_cast_hub(html)
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")
     print("wrote", DST.relative_to(ROOT))
