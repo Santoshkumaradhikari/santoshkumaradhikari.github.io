@@ -52,7 +52,11 @@ public final class DownloadService extends Service {
         Intent open = new Intent(this, DownloadLibrary.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        Notification n = b.setSmallIcon(android.R.drawable.stat_sys_download)
+        int icon = Res.id(this, "drawable", "ic_stat_download");
+        Notification n = b.setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_sys_download)
+                .setColor(0xFFB0164F)
+                .setSubText("Downloads")
+                .setProgress(0, 0, true)
                 .setContentTitle("Saving downloads")
                 .setContentText("Tap to see progress. Keep the app open in the background until it finishes.")
                 .setOngoing(true).setContentIntent(tap).build();

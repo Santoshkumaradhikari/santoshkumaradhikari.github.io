@@ -162,7 +162,7 @@ public class MediaService extends Service {
                 .setShowWhen(false)
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
-                .setColor(0xFFC8102E)
+                .setColor(0xFFB0164F)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setContentIntent(PendingIntent.getActivity(this, 40, open, fl));
