@@ -176,7 +176,10 @@ async function placeScriptlets(host, json) {
   if (old) { scriptletRegs.delete(host); try { await old.reg.unregister(); } catch (e) { } }
   if (!json) return;
   const code = "(function(){var j=" + JSON.stringify(json) + ";try{(window.wrappedJSObject||window).__nbPendingScriptlets=j;}catch(e){}" +
-    "try{window.dispatchEvent(new CustomEvent('nb-scriptlets',{detail:j}));}catch(e){}})();";
+    "try{window.dispatchEvent(new CustomEvent('nb-scriptlets',{detail:j}));}catch(e){}" +
+    // Diagnostics for the app's log only: how many scriptlet actions ran in this page.
+    "if(window.top===window)setTimeout(function(){try{var w=window.wrappedJSObject||window;" +
+    "browser.runtime.sendMessage({op:'scriptlets-applied',host:location.hostname,n:w.__nbScriptletsApplied|0,rules:JSON.parse(j).length});}catch(e){}},5000);})();";
   try {
     const reg = await browser.contentScripts.register({
       js: [{ code: code }], matches: ["http://" + host + "/*", "https://" + host + "/*"],
@@ -241,6 +244,10 @@ browser.runtime.onMessage.addListener((m, sender) => {
   const tabId = sender && sender.tab ? sender.tab.id : -1;
   if (!m || tabId < 0) return;
   if (m.type === "hello") return Promise.resolve({ tabId: tabId });
+  if (m.op === "scriptlets-applied") {
+    if (port) port.postMessage({ type: "log", text: "scriptlets " + String(m.host).slice(0, 80) + ": " + (m.rules | 0) + " rules, " + (m.n | 0) + " actions" });
+    return;
+  }
   if (m.op === "exec") {
     return browser.tabs.executeScript(tabId, { code: String(m.code), frameId: 0, runAt: "document_idle" })
       .then(r => (r && r.length ? r[0] : null), () => null);
