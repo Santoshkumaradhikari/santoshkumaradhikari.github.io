@@ -1,0 +1,7 @@
+# Nepal Browser 0.3.27 GeckoView Feature Centre (build 42)
+
+Settings now opens with a searchable Feature Centre: fifty entries across six groups, with the existing full Settings controls and the 81-entry Privacy Centre preserved below it. The six groups cover privacy and identity, security and permissions, Shields, local data, video and audio, and everyday browsing. Search is local and works across all six groups. Every result opens the setting that already controls the feature, not a duplicate switch.
+
+The settings index is new. Its 50 entries are existing capabilities, not 50 new protections. It makes no network requests and makes no settings changes. Focusing a data removal, download, or update result does not press that button. Compatibility, Strict and opt-in Extreme retain RC8 behavior. The Android package and Gecko dependency are unchanged. The version and build were advanced for clean in-place installs; this is a test candidate, not an engine security patch.
+
+Generate the Gecko-only panel with `python3 browser-app/gecko-preview/tools/make-panel.py`. Run `browser-app/tests/test-feature-centre.cjs` with Playwright and Chromium. It tests the actual generated panel at 320–768 CSS pixels in light and dark mode, validates every target and checks zero settings mutations when following results. On-device Android WebView rendering, TalkBack, keyboard and in-place upgrade remain separate verification steps.
