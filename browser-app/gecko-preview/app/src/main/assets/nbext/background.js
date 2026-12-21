@@ -16,7 +16,7 @@ function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); }
     });
     port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
@@ -142,6 +142,99 @@ function syncYouTubeCleaner(on) {
 }
 // Started after the page scripts, once the extension has finished starting.
 pageScriptsReady.then(() => syncYouTubeCleaner(ytWanted));
+
+// Scriptlets (Brave / uBlock Origin "+js" rules): scriptlets.js runs in every frame at document_start and waits for
+// its rules. Before a page or frame loads, the app's Shields engine gives the rules for that host, and a tiny isolated
+// script registered for exactly that host hands them over (the same way uBlock Origin does it in Firefox).
+const SCRIPTLET_HOSTS_MAX = 60;
+const scriptletRegs = new Map();   // host -> { json, reg }
+const scriptletAsked = new Map();  // page + " " + host -> { json, at }
+async function registerScriptletLibrary() {
+  try { await browser.scripting.unregisterContentScripts({ ids: ["nb-scriptlets"] }); } catch (e) { }
+  try {
+    await browser.scripting.registerContentScripts([{
+      id: "nb-scriptlets", matches: ["http://*/*", "https://*/*"], js: ["scriptlets.js"],
+      runAt: "document_start", allFrames: true, world: "MAIN", persistAcrossSessions: false
+    }]);
+    return true;
+  } catch (e) {
+    if (port) port.postMessage({ type: "log", text: "scriptlets: " + e });
+    return false;
+  }
+}
+let scriptletLibrary = pageScriptsReady.then(registerScriptletLibrary);
+setTimeout(() => { scriptletLibrary.then(ok => { if (!ok) scriptletLibrary = registerScriptletLibrary(); }); }, 3000);
+
+function resetScriptlets() {
+  scriptletAsked.clear();
+  for (const [, r] of scriptletRegs) { try { r.reg.unregister(); } catch (e) { } }
+  scriptletRegs.clear();
+}
+async function placeScriptlets(host, json) {
+  const old = scriptletRegs.get(host);
+  if (old && old.json === json) { scriptletRegs.delete(host); scriptletRegs.set(host, old); return; }
+  if (old) { scriptletRegs.delete(host); try { await old.reg.unregister(); } catch (e) { } }
+  if (!json) return;
+  const code = "(function(){var j=" + JSON.stringify(json) + ";try{(window.wrappedJSObject||window).__nbPendingScriptlets=j;}catch(e){}" +
+    "try{window.dispatchEvent(new CustomEvent('nb-scriptlets',{detail:j}));}catch(e){}})();";
+  try {
+    const reg = await browser.contentScripts.register({
+      js: [{ code: code }], matches: ["http://" + host + "/*", "https://" + host + "/*"],
+      runAt: "document_start", allFrames: true
+    });
+    scriptletRegs.set(host, { json: json, reg: reg });
+    while (scriptletRegs.size > SCRIPTLET_HOSTS_MAX) {
+      const first = scriptletRegs.keys().next().value;
+      const r = scriptletRegs.get(first);
+      scriptletRegs.delete(first);
+      try { r.reg.unregister(); } catch (e) { }
+    }
+  } catch (e) { }
+}
+browser.webRequest.onBeforeRequest.addListener(d => {
+  if (d.tabId < 0 || (config.level | 0) < 3) return {};
+  let host;
+  try { const u = new URL(d.url); if (!/^https?:$/.test(u.protocol)) return {}; host = u.hostname; } catch (e) { return {}; }
+  const page = d.type === "main_frame" ? d.url : pageOf(d);
+  const key = hostOf(page) + " " + host;
+  const known = scriptletAsked.get(key);
+  if (known && Date.now() - known.at < 120000) return placeScriptlets(host, known.json).then(() => ({}), () => ({}));
+  return browser.runtime.sendNativeMessage(APP, { type: "scriptlets", tabId: d.tabId, page: page, url: d.url })
+    .then(r => {
+      const json = typeof r === "string" && r.charAt(0) === "[" ? r : "";
+      if (scriptletAsked.size > 500) scriptletAsked.clear();
+      scriptletAsked.set(key, { json: json, at: Date.now() });
+      return placeScriptlets(host, json);
+    }, () => null)
+    .then(() => ({}), () => ({}));
+}, { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame"] }, ["blocking"]);
+
+// Tor mode: while it is on, every private tab's requests (pages, frames, workers, DNS) go through Orbot's SOCKS proxy
+// on this phone (127.0.0.1:9050). Until the app has said whether Tor mode is on, private requests are sent to Tor
+// too, so a private page can never load directly by mistake. If Orbot is not running, the request fails.
+let torOn = null, torPort = 9050;
+function syncTor(m) {
+  const was = torOn;
+  torOn = m.tor === true;
+  if (m.torPort > 0 && m.torPort < 65536) torPort = m.torPort | 0;
+  if (was !== torOn) privacyForTor(torOn);
+  if (port) port.postMessage({ type: "tor-ready", on: torOn });
+}
+async function privacyForTor(on) {
+  // WebRTC can reveal the real address outside the proxy, and link prediction can resolve names directly.
+  const net = browser.privacy && browser.privacy.network;
+  if (!net) { if (on && port) port.postMessage({ type: "log", text: "Tor: privacy API unavailable" }); return; }
+  for (const [name, off] of [["peerConnectionEnabled", false], ["networkPredictionEnabled", false]]) {
+    try { if (on) await net[name].set({ value: off }); else await net[name].clear({}); }
+    catch (e) { if (port) port.postMessage({ type: "log", text: "Tor: " + name + " " + e }); }
+  }
+}
+if (browser.proxy && browser.proxy.onRequest) {
+  browser.proxy.onRequest.addListener(d => {
+    if (!d.incognito || torOn === false) return { type: "direct" };
+    return { type: "socks", host: "127.0.0.1", port: torPort, proxyDNS: true, failoverTimeout: 1 };
+  }, { urls: ["<all_urls>"] });
+}
 
 // Requests from a page's content script (they arrive with the tab they come from).
 browser.runtime.onMessage.addListener((m, sender) => {

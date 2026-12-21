@@ -684,6 +684,10 @@ public final class GeckoBrowserActivity extends Activity {
         Tab t = makeTab(priv, true);
         tabs.add(t);
         select(t);
+        if (priv && on("tor_private", false)) {
+            if (!torConfirmed) pushConfig();
+            toast(orbotInstalled() ? "Private tab · through Tor (Orbot)" : "Tor mode is on · install and connect Orbot to load pages");
+        }
         String u = target == null ? null : address(target);
         if (u != null) load(t, u); else showPanel("home");
         return t;
@@ -2695,6 +2699,7 @@ public final class GeckoBrowserActivity extends Activity {
                 true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
+        b.append(",\"tor_private\":").append(on("tor_private", false));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
         b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
@@ -2830,6 +2835,13 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("hardware_lockdown".equals(key)) toast("Hardware policy changed · reload after engine readback");
                 if ("fingerprint_guard".equals(key) || "https_only".equals(key) || "strict_privacy".equals(key) || "hardware_lockdown".equals(key)) notifyPanel();
                 if ("no_images".equals(key)) pushConfig();
+                if ("tor_private".equals(key)) {
+                    torConfirmed = false;
+                    pushConfig();
+                    // Private pages opened before the switch keep the old route until they reload.
+                    for (Tab t : GeckoBrowserActivity.this.tabs) if (t.priv && !t.home) t.session.reload();
+                    if (v) checkTor(); else toast("Tor mode off · private tabs connect directly again");
+                }
                 if ("bar_bottom".equals(key)) placeBar();
                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
@@ -2964,6 +2976,14 @@ public final class GeckoBrowserActivity extends Activity {
                 catch (RuntimeException closed) { r.complete(0); }
                 return r;
             }
+            if ("scriptlets".equals(m.optString("type"))) {
+                Tab t = extTabs.get(m.optInt("tabId", -1));
+                boolean paused = t != null && t.paused();
+                GeckoResult<Object> r = new GeckoResult<>();
+                try { shieldsWorker.execute(() -> r.complete(paused ? "" : scriptletsFor(m))); }
+                catch (RuntimeException closed) { r.complete(""); }
+                return r;
+            }
             return null;
         }
         @Override public void onConnect(WebExtension.Port port) {
@@ -3013,10 +3033,74 @@ public final class GeckoBrowserActivity extends Activity {
         } catch (Throwable e) { return 0; }
     }
 
+    /** Brave / uBlock Origin scriptlet rules for one page or frame (Maximum and up), as JSON, or "". */
+    private String scriptletsFor(JSONObject m) {
+        try {
+            if (!Shields.loaded || level < Shields.MAXIMUM) return "";
+            String page = host(m.optString("page")), h = host(m.optString("url"));
+            if (page == null || h == null || !Shields.onFor(this, page)) return "";
+            String rules = Shields.scriptlets(level, SiteDomains.canonical(page), SiteDomains.canonical(h));
+            return rules == null ? "" : rules;
+        } catch (Throwable e) { return ""; }
+    }
+
+    // ================= Tor for private tabs (through Orbot) =================
+    static final String ORBOT = "org.torproject.android";
+    static final int TOR_SOCKS_PORT = 9050;
+    private volatile boolean torConfirmed;
+
+    private boolean orbotInstalled() {
+        try { getPackageManager().getPackageInfo(ORBOT, 0); return true; } catch (Exception e) { return false; }
+    }
+
+    /** Is Orbot's SOCKS port answering on this phone? Runs off the UI thread. */
+    private static boolean torPortOpen() {
+        try (java.net.Socket so = new java.net.Socket()) {
+            so.connect(new java.net.InetSocketAddress("127.0.0.1", TOR_SOCKS_PORT), 700);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** After Tor mode is turned on: make sure Orbot is there and running, and say what happens. */
+    private void checkTor() {
+        if (!on("tor_private", false)) return;
+        if (!orbotInstalled()) {
+            new AlertDialog.Builder(this).setTitle("Orbot is needed for Tor")
+                    .setMessage("Tor mode sends private tabs through the Tor network using the free Orbot app from the Tor Project. "
+                            + "Private tabs will not load until Orbot is installed and connected.")
+                    .setNegativeButton("Later", null)
+                    .setPositiveButton("Get Orbot", (d, w) -> {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + ORBOT))); }
+                        catch (Exception e) {
+                            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + ORBOT))); }
+                            catch (Exception ignored) { toast("Install Orbot from the Play Store or F-Droid"); }
+                        }
+                    }).show();
+            return;
+        }
+        new Thread(() -> {
+            boolean up = torPortOpen();
+            ui.post(() -> {
+                if (isFinishing() || isDestroyed() || !on("tor_private", false)) return;
+                if (up) { toast("Tor is connected · private tabs now go through Tor"); return; }
+                try {
+                    Intent start = new Intent("org.torproject.android.intent.action.START");
+                    start.setPackage(ORBOT);
+                    start.putExtra("org.torproject.android.intent.extra.PACKAGE_NAME", getPackageName());
+                    sendBroadcast(start);
+                } catch (Exception ignored) { }
+                Intent open = getPackageManager().getLaunchIntentForPackage(ORBOT);
+                toast("Start Orbot and connect · private tabs load only through Tor");
+                if (open != null) try { startActivity(open); } catch (Exception ignored) { }
+            });
+        }, "Tor check").start();
+    }
+
     private void onBackgroundMessage(Object message) {
         if (!(message instanceof JSONObject)) return;
         JSONObject m = (JSONObject) message;
         String type = m.optString("type");
+        if ("tor-ready".equals(type)) { torConfirmed = m.optBoolean("on") == on("tor_private", false); return; }
         if ("blocked".equals(type)) {
             int tabId = m.optInt("tabId", -1);
             int reason = m.optInt("reason", 0);
@@ -3180,7 +3264,8 @@ public final class GeckoBrowserActivity extends Activity {
     private void pushConfig() {
         if (bgPort == null) return;
         try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
-                .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))); }
+                .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))
+                .put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)); }
         catch (Exception ignored) { }
     }
 

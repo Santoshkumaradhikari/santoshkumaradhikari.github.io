@@ -10,7 +10,9 @@ import java.util.LinkedHashSet;
  * EasyPrivacy, AdGuard and IndianList. Two kinds of rules are used:
  *  - network rules: block a request whose web address matches a pattern (with exceptions, third-party and domain= options);
  *  - element hiding rules: CSS selectors that hide ad boxes on the page (generic, or only on some sites).
- * Rules that need scripts injected into pages (scriptlets, "+js", "#%#", "#$#", HTML filters, redirects) are not used.
+ * Scriptlet rules (uBlock Origin "##+js(...)", AdGuard "#%#//scriptlet(...)") are kept per site for the GeckoView
+ * edition, which runs a safe subset of them in pages (nbext/scriptlets.js), as Brave and uBlock Origin do.
+ * Other script rules ("#$#", raw "#%#" code, HTML filters, redirects) are not used.
  * A rule set is built in the background and then swapped in, so browsing never waits for it.
  */
 final class Filters {
@@ -131,6 +133,7 @@ final class Filters {
     }
 
     private void addCosmetic(String line) {
+        if (line.indexOf("#+js(") >= 0 || line.indexOf("#%#//scriptlet(") >= 0) { addScriptlet(line); return; }
         for (String s : SKIP_COSMETIC) if (line.indexOf(s) >= 0) return;
         int i = line.indexOf("##"), j = line.indexOf("#@#");
         boolean ex = j >= 0 && (i < 0 || j < i);
@@ -415,6 +418,170 @@ final class Filters {
 
     /** Script that hides ad boxes on this page. Each group of rules is added on its own, so one rule the
      *  phone's web view does not understand cannot cancel the others. Returns null when there is nothing to hide. */
+    // =====================================================================================
+    // Scriptlets (uBlock Origin "+js", AdGuard "//scriptlet"): kept as [name, args...] per site
+    // =====================================================================================
+
+    /** The scriptlets nbext/scriptlets.js knows, by every name the lists use, mapped to one name. */
+    static final HashMap<String, String> SCRIPTLET_NAMES = new HashMap<String, String>();
+    static {
+        String[][] names = {
+            {"set-constant", "set", "set-constant"},
+            {"abort-on-property-read", "aopr"},
+            {"abort-on-property-write", "aopw"},
+            {"abort-current-script", "acs", "abort-current-inline-script", "acis"},
+            {"json-prune"},
+            {"json-prune-fetch-response", "jpfr"},
+            {"prevent-setTimeout", "nostif", "no-setTimeout-if", "setTimeout-defuser"},
+            {"prevent-setInterval", "nosiif", "no-setInterval-if", "setInterval-defuser"},
+            {"prevent-addEventListener", "aeld", "addEventListener-defuser"},
+            {"prevent-fetch", "no-fetch-if"},
+            {"prevent-xhr", "no-xhr-if"},
+            {"remove-attr", "ra"},
+            {"remove-class", "rc"},
+            {"no-window-open-if", "nowoif", "window.open-defuser", "prevent-window-open"},
+            {"noeval-if", "prevent-eval-if"},
+            {"set-local-storage-item"},
+            {"set-session-storage-item"},
+            {"nano-setTimeout-booster", "nano-stb", "adjust-setTimeout"},
+            {"nano-setInterval-booster", "nano-sib", "adjust-setInterval"},
+        };
+        for (String[] group : names) for (String n : group) SCRIPTLET_NAMES.put(n.toLowerCase(java.util.Locale.ROOT), group[0]);
+    }
+    final HashMap<String, ArrayList<String>> scriptletSpec = new HashMap<String, ArrayList<String>>();
+    final HashMap<String, HashSet<String>> scriptletEx = new HashMap<String, HashSet<String>>();
+    final ArrayList<String> scriptletGeneric = new ArrayList<String>();
+    final HashSet<String> scriptletGenericEx = new HashSet<String>();
+    int scriptlets = 0;
+
+    private void addScriptlet(String line) {
+        boolean ag = line.indexOf("#%#//scriptlet(") >= 0;
+        String mark = ag ? (line.indexOf("#@%#//scriptlet(") >= 0 ? "#@%#//scriptlet(" : "#%#//scriptlet(")
+                         : (line.indexOf("#@#+js(") >= 0 ? "#@#+js(" : "##+js(");
+        int at = line.indexOf(mark);
+        if (at < 0 || !line.endsWith(")")) return;
+        boolean ex = mark.indexOf('@') >= 0;
+        String doms = line.substring(0, at).trim().toLowerCase(java.util.Locale.ROOT);
+        String body = line.substring(at + mark.length(), line.length() - 1).trim();
+        if (!doms.matches("[a-z0-9.,~_*-]*")) return;
+        String call;
+        if (body.length() == 0) {
+            if (!ex) return;
+            call = "";                                   // "#@#+js()": no scriptlets at all on these sites
+        } else {
+            ArrayList<String> args = ag ? quotedArgs(body) : plainArgs(body);
+            if (args == null || args.isEmpty()) return;
+            String n = args.get(0).toLowerCase(java.util.Locale.ROOT);
+            if (n.startsWith("ubo-")) n = n.substring(4);
+            if (n.endsWith(".js")) n = n.substring(0, n.length() - 3);
+            String name = SCRIPTLET_NAMES.get(n);
+            if (name == null) return;                    // unknown or "trusted-" scriptlets are never run
+            args.set(0, name);
+            if (ag && args.size() > 1 && name.equals("no-window-open-if") && (args.get(1).equals("0") || args.get(1).equals("1"))) args.set(1, "");
+            call = new org.json.JSONArray(args).toString();
+        }
+        ArrayList<String> incs = new ArrayList<String>(), excs = new ArrayList<String>();
+        for (String d : doms.split(",")) {
+            d = d.trim();
+            if (d.length() == 0) continue;
+            if (d.startsWith("~")) { if (d.length() > 1) excs.add(d.substring(1)); } else incs.add(d);
+        }
+        if (ex) {
+            if (incs.isEmpty()) scriptletGenericEx.add(call);
+            for (String d : incs) { HashSet<String> e = scriptletEx.get(d); if (e == null) scriptletEx.put(d, e = new HashSet<String>(2)); e.add(call); }
+            return;
+        }
+        if (call.length() == 0) return;
+        if (incs.isEmpty()) {
+            if (!excs.isEmpty() || doms.length() == 0) scriptletGeneric.add(call);
+        }
+        for (String d : incs) { ArrayList<String> l = scriptletSpec.get(d); if (l == null) scriptletSpec.put(d, l = new ArrayList<String>(2)); l.add(call); }
+        for (String d : excs) { HashSet<String> e = scriptletEx.get(d); if (e == null) scriptletEx.put(d, e = new HashSet<String>(2)); e.add(call); }
+        scriptlets++;
+    }
+
+    /** uBlock Origin syntax: name, arg, arg (commas inside an argument are written "\,"; quotes are optional). */
+    static ArrayList<String> plainArgs(String body) {
+        ArrayList<String> out = new ArrayList<String>();
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c == '\\' && i + 1 < body.length() && body.charAt(i + 1) == ',') { b.append(','); i++; continue; }
+            if (c == ',') { out.add(unquote(b.toString().trim())); b.setLength(0); continue; }
+            b.append(c);
+        }
+        out.add(unquote(b.toString().trim()));
+        return out.size() > 12 ? null : out;
+    }
+
+    /** AdGuard syntax: 'name', 'arg', "arg" (every argument quoted). */
+    static ArrayList<String> quotedArgs(String body) {
+        ArrayList<String> out = new ArrayList<String>();
+        int i = 0, n = body.length();
+        while (i < n) {
+            while (i < n && (body.charAt(i) == ' ' || body.charAt(i) == ',')) i++;
+            if (i >= n) break;
+            char q = body.charAt(i);
+            if (q != '\'' && q != '"') return null;
+            StringBuilder b = new StringBuilder();
+            i++;
+            while (i < n && body.charAt(i) != q) {
+                if (body.charAt(i) == '\\' && i + 1 < n) i++;
+                b.append(body.charAt(i++));
+            }
+            if (i >= n) return null;
+            i++;
+            out.add(b.toString());
+        }
+        return out.size() > 12 ? null : out;
+    }
+
+    static String unquote(String a) {
+        if (a.length() >= 2 && ((a.startsWith("'") && a.endsWith("'")) || (a.startsWith("\"") && a.endsWith("\"")) || (a.startsWith("`") && a.endsWith("`"))))
+            return a.substring(1, a.length() - 1);
+        return a;
+    }
+
+    /**
+     * The scriptlets for one frame host, as a JSON array of [name, args...], or null when there are none.
+     * site is the host's registrable domain, for entity rules such as "google.*".
+     */
+    String scriptletsFor(String host, String site) {
+        if (host == null || pageAllowed(host)) return null;
+        ArrayList<String> own = new ArrayList<String>();
+        HashSet<String> exHere = new HashSet<String>(scriptletGenericEx);
+        ArrayList<String> keys = new ArrayList<String>();
+        String h = host;
+        while (true) {
+            keys.add(h);
+            int d = h.indexOf('.');
+            if (d < 0) break;
+            h = h.substring(d + 1);
+            if (h.indexOf('.') < 0) break;
+        }
+        if (site != null && site.indexOf('.') > 0) {
+            String label = site.substring(0, site.indexOf('.'));       // google.co.uk -> google.*
+            String prefix = host.length() > site.length() ? host.substring(0, host.length() - site.length()) : "";
+            keys.add(prefix + label + ".*");
+            if (!prefix.isEmpty()) keys.add(label + ".*");
+        }
+        for (String k : keys) {
+            ArrayList<String> l = scriptletSpec.get(k);
+            if (l != null) own.addAll(l);
+            HashSet<String> e = scriptletEx.get(k);
+            if (e != null) exHere.addAll(e);
+        }
+        if (exHere.contains("")) return null;
+        if (!suffixIn(noGeneric, host)) own.addAll(scriptletGeneric);
+        LinkedHashSet<String> calls = new LinkedHashSet<String>(own);
+        calls.removeAll(exHere);
+        if (calls.isEmpty()) return null;
+        StringBuilder b = new StringBuilder("[");
+        int count = 0;
+        for (String c : calls) { if (count++ > 0) b.append(','); b.append(c); if (count >= 400) break; }
+        return b.append(']').toString();
+    }
+
     String hideScript(String page) { return hideScript(page, true); }
 
     /** withGeneric = false: only the rules written for this site (lighter, for phones with little memory). */

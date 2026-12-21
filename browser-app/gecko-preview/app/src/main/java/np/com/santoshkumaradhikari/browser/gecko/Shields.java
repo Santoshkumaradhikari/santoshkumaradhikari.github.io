@@ -51,17 +51,18 @@ public final class Shields {
             {"agappbanners", "AdGuard Mobile App Banners", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_20_Annoyances_MobileApp/filter.txt", "GPL-3.0", "abp", "x"},
             {"agother", "AdGuard Other Annoyances", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_21_Annoyances_Other/filter.txt", "GPL-3.0", "abp", "x"},
             {"agwidgets", "AdGuard Widgets", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_22_Annoyances_Widgets/filter.txt", "GPL-3.0", "abp", "x"},
-            // Extreme+ level only: the lists uBlock Origin (Firefox, Chrome) turns on by itself, and Brave's own lists
-            {"ubo", "uBlock filters – Ads", "https://ublockorigin.github.io/uAssets/filters/filters.txt", "GPL-3.0", "abp", "xp"},
-            {"uboprivacy", "uBlock filters – Privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.txt", "GPL-3.0", "abp", "xp"},
+            // Maximum and up: the lists Brave turns on by default (uBlock Origin's main lists and Brave's own), as Brave Shields uses them.
+            // The rest are Extreme+ only.
+            {"ubo", "uBlock filters – Ads", "https://ublockorigin.github.io/uAssets/filters/filters.txt", "GPL-3.0", "abp"},
+            {"uboprivacy", "uBlock filters – Privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.txt", "GPL-3.0", "abp"},
             {"ubobadware", "uBlock filters – Badware risks", "https://ublockorigin.github.io/uAssets/filters/badware.txt", "GPL-3.0", "abp", "xp"},
-            {"uboquick", "uBlock filters – Quick fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", "GPL-3.0", "abp", "xp"},
-            {"ubounbreak", "uBlock filters – Unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "GPL-3.0", "abp", "xp"},
+            {"uboquick", "uBlock filters – Quick fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt", "GPL-3.0", "abp"},
+            {"ubounbreak", "uBlock filters – Unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", "GPL-3.0", "abp"},
             {"uboannoy", "uBlock filters – Annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances.txt", "GPL-3.0", "abp", "xp"},
             {"plowe", "Peter Lowe's ad and tracking server list", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", "Free list by Peter Lowe (pgl.yoyo.org)", "hosts", "xp"},
             {"urlhaus", "Online Malicious URL Blocklist (URLhaus)", "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-ag-online.txt", "malware-filter project, data from abuse.ch URLhaus", "abp", "xp"},
-            {"bravefp", "Brave – first-party ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt", "MPL-2.0", "abp", "xp"},
-            {"braveunbreak", "Brave – Unbreak", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", "MPL-2.0", "abp", "xp"},
+            {"bravefp", "Brave – first-party ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt", "MPL-2.0", "abp"},
+            {"braveunbreak", "Brave – Unbreak", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", "MPL-2.0", "abp"},
             {"braveregional", "Brave – regional ads and trackers", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt", "MPL-2.0", "abp", "pro"},
             {"bravecname", "Brave – first-party tracker aliases", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt", "MPL-2.0", "abp", "pro"},
             {"trackerdb", "Ghostery TrackerDB", "https://github.com/ghostery/trackerdb/releases/latest/download/trackerdb.txt", "CC BY-NC-SA 4.0", "trackerdb", "pro"},
@@ -160,6 +161,13 @@ public final class Shields {
         if(level>=PRO && trackerMatch(trackers,h,requestSite,third)) reason=2;
         if(reason!=0) return f.allowed(url,h,page,third,kind)?0:reason;
         return f.check(url,h,page,third,kind)>0 ? 5 : 0;
+    }
+    /** Scriptlets for a frame on host h inside page (both canonical hosts), as JSON, or null. Maximum and up. */
+    static String scriptlets(int level, String page, String h) {
+        if (level < MAXIMUM || page == null || h == null || page.isEmpty() || h.isEmpty()) return null;
+        Filters f = Filters.cur;
+        if (f.pageAllowed(page)) return null;
+        return f.scriptletsFor(h, SiteDomains.base(h));
     }
     static boolean adPath(String url) {
         int start=url.indexOf("://");
