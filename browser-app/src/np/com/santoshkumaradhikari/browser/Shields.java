@@ -130,7 +130,9 @@ public final class Shields {
         return decide(level,page,h,address,0)==0 ? 0 : 1;
     }
 
-    static final String[] reasons={"Allowed","Domain list","TrackerDB","Ad URL","URL list","Filter rule","Ad hostname","Custom host"};
+    static final String[] reasons={"Allowed","Domain list","TrackerDB","Ad URL","URL list","Filter rule","Ad hostname","Custom host","Social embed"};
+    /** Lists that only protect privacy (trackers, analytics, social trackers). Adblock-only mode (GeckoView edition) leaves them out. */
+    static final Set<String> PRIVACY_ONLY = new HashSet<String>(java.util.Arrays.asList("easyprivacy", "uboprivacy", "agtrack", "agsocial", "trackerdb", "bravecname"));
     static volatile Set<String> manual=java.util.Collections.emptySet();
     static Set<String> parseManual(String text) {
         Set<String> result=new java.util.TreeSet<>();
@@ -305,9 +307,11 @@ public final class Shields {
         int lv = level(c);
         long[] extra = new long[0];
         Fp paths=new Fp();
+        boolean adblockOnly = prefs(c).getBoolean("adblock_only", false);
         for (String[] l : LISTS) {
             File fi = file(c, l[0]);
             if (!fi.exists()) continue;
+            if (adblockOnly && PRIVACY_ONLY.contains(l[0])) continue;     // Adblock-only mode: ad rules only
             if (tier(l) >= EXTREME && tier(l) > lv) continue;            // Extreme and Extreme+ lists only at their own level
             if ("trackerdb".equals(l[0])) {
                 try {

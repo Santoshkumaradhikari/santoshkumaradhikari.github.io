@@ -309,6 +309,8 @@ public final class GeckoBrowserActivity extends Activity {
         String launch = state != null || getIntent() == null ? null : webLink(getIntent().getDataString());
         if (!restoreSession() || launch != null) newTab(launch, false);
         offerCrashReport();
+        pruneHistory();
+        ui.postDelayed(() -> { if (!isDestroyed()) forgetClosedSites(); }, 4000);
         new Thread(() -> {
             try {
                 Shields.load(this);
@@ -754,6 +756,7 @@ public final class GeckoBrowserActivity extends Activity {
             while (closed.size() > 10) closed.remove(closed.size() - 1);
         }
         tabs.remove(i);
+        if (!t.priv && t.host != null) maybeForget(t.host);
         if (t == mediaTab) mediaGone(t);
         if (t.extTab >= 0) extTabs.remove(t.extTab);
         if (t.view != null) stage.removeView(t.view);
@@ -861,7 +864,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (s.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !s.matches("(?i)^[a-z0-9.-]+:\\d+.*")) return s;
         if (!s.contains(" ") && (s.matches("^[^\\s.]+(\\.[^\\s.]+)+(/.*)?$") || s.startsWith("localhost"))) {
             String h = host("http://" + s);
-            return (on("https_first", true) && h != null && !isLocal(h) ? "https://" : "http://") + s;   // routers and dev servers
+            return (on("https_first", true) && h != null && !isLocal(h) && !onion(h) ? "https://" : "http://") + s;   // routers, dev servers, onion sites
         }
         return searchUrl(s);
     }
@@ -994,8 +997,10 @@ public final class GeckoBrowserActivity extends Activity {
                 t.url = u;
                 String h = host(u);
                 if (h != null && !h.equals(t.host)) {
+                    String was = t.host;
                     t.host = h;
                     syncTracking(t, h);
+                    if (!t.priv && was != null) maybeForget(was);
                 }
                 if (t == cur) { updateBar(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
                 saveSession();
@@ -1015,6 +1020,12 @@ public final class GeckoBrowserActivity extends Activity {
                     if (NavigationPolicy.userNavigation(true, r.hasUserGesture || r.isDirectNavigation, t == cur && !t.home)) openOutside(r.uri);
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
+                if (onion(h) && !(t.priv && on("tor_private", false))) {
+                    // Brave's rule: onion addresses are only looked up in Tor windows, never through normal DNS.
+                    String wanted = r.uri;
+                    ui.post(() -> onionOutsideTor(wanted));
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
                 if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW
                         && protectedPage(t) && on("block_popups", true)
                         && !r.isRedirect && !r.hasUserGesture && !r.isDirectNavigation) {
@@ -1022,13 +1033,22 @@ public final class GeckoBrowserActivity extends Activity {
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
                 boolean siteSaysHttp = r.isRedirect && t.upgradedFrom != null && h != null && h.equalsIgnoreCase(host(t.upgradedFrom));
-                if (scheme.equals("http") && on("https_first", true) && h != null && !isLocal(h) && !h.equalsIgnoreCase(t.httpAllowed)
+                if (scheme.equals("http") && on("https_first", true) && h != null && !isLocal(h) && !onion(h) && !h.equalsIgnoreCase(t.httpAllowed)
                         && !siteSaysHttp && !r.uri.equals(t.upgradedFrom) && r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT) {
                     String secure = "https://" + r.uri.substring(r.uri.indexOf("://") + 3);
                     t.upgradedFrom = r.uri;
                     if (!t.priv) statHttps++;
                     ui.post(() -> s.loadUri(secure));
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
+                if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT && (scheme.equals("http") || scheme.equals("https"))) {
+                    // Brave: open the publisher's page instead of an AMP copy, and skip known redirect links.
+                    String direct = BravePrivacy.skip(r.uri, on("amp_redirect", true), on("debounce", true));
+                    if (direct != null) {
+                        if (!t.priv) statParams++;
+                        ui.post(() -> s.loadUri(direct));
+                        return GeckoResult.fromValue(AllowOrDeny.DENY);
+                    }
                 }
                 if (r.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT && !r.isRedirect) {
                     if (on("strip_tracking", true) && (scheme.equals("http") || scheme.equals("https"))) {
@@ -1258,7 +1278,7 @@ public final class GeckoBrowserActivity extends Activity {
 
             @androidx.annotation.OptIn(markerClass = org.mozilla.geckoview.ExperimentalGeckoViewApi.class)
             @Override public GeckoResult<Integer> onContentPermissionRequest(GeckoSession session, ContentPermission p) {
-                if (p.permission == PERMISSION_STORAGE_ACCESS && on("strict_privacy", true)) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
+                if (p.permission == PERMISSION_STORAGE_ACCESS && strictOn()) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
                 if (p.permission == PERMISSION_GEOLOCATION && on("block_location", false)) return GeckoResult.fromValue(ContentPermission.VALUE_DENY);
                 if (p.permission == PERMISSION_AUTOPLAY_AUDIBLE)
                     return GeckoResult.fromValue(on("no_autoplay", true) ? ContentPermission.VALUE_DENY : ContentPermission.VALUE_ALLOW);
@@ -1573,13 +1593,120 @@ public final class GeckoBrowserActivity extends Activity {
 
     boolean on(String key, boolean def) { return prefs.getBoolean(key, def); }
 
+    // ================= Brave-style options =================
+
+    /** Adblock-only mode: keeps ad blocking, drops privacy protections (only while Shields are on). */
+    boolean adblockOnly() { return on("adblock_only", false) && level > 0; }
+
+    /** The Strict privacy profile as it applies now (Adblock-only mode switches it off). */
+    boolean strictOn() { return on("strict_privacy", true) && !adblockOnly(); }
+
+    static boolean onion(String h) { return h != null && h.toLowerCase(Locale.ROOT).endsWith(".onion"); }
+
+    private void onionOutsideTor(String address) {
+        if (isFinishing() || isDestroyed()) return;
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Onion site")
+                .setNegativeButton("Cancel", null);
+        if (on("tor_private", false)) {
+            b.setMessage("Onion sites open only in private tabs, which go through Tor.")
+                    .setPositiveButton("Open in private tab", (d, w) -> newTab(address, true));
+        } else {
+            b.setMessage("Onion sites need Tor. Turn on \"Tor for private tabs\" in Settings (it needs the free Orbot app), then open the address in a private tab.");
+        }
+        b.show();
+    }
+
+    private String siteBase(String host) {
+        String c = SiteDomains.canonical(host == null ? "" : host);
+        return c.isEmpty() ? "" : SiteDomains.base(c);
+    }
+
+    private JSONObject forgetSites() {
+        try { return new JSONObject(prefs.getString("forget_sites", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    /** "Forget me when I close this site": this site's own choice, or the default for every site. */
+    boolean forgetSite(String host) {
+        String b = siteBase(host);
+        if (b.isEmpty()) return false;
+        JSONObject m = forgetSites();
+        return m.has(b) ? m.optBoolean(b) : on("forget_all", false);
+    }
+
+    private void setForgetSite(String host, boolean v) {
+        String b = siteBase(host);
+        if (b.isEmpty()) return;
+        JSONObject m = forgetSites();
+        try {
+            if (v == on("forget_all", false)) m.remove(b); else m.put(b, v);
+            while (m.length() > 500) m.remove(m.keys().next());
+        } catch (Exception ignored) { }
+        prefs.edit().putString("forget_sites", m.toString()).apply();
+    }
+
+    /** When no regular tab shows the site any more, clear its cookies, site storage, sign-ins and cache. */
+    private void maybeForget(String host) {
+        if (!forgetSite(host)) return;
+        String b = siteBase(host);
+        ui.postDelayed(() -> {
+            if (isDestroyed() || runtime == null || !forgetSite(host)) return;
+            for (Tab o : tabs) if (!o.priv && o.host != null && b.equals(siteBase(o.host))) return;
+            forgetNow(b);
+        }, 1500);
+    }
+
+    private void forgetNow(String base) {
+        long flags = StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.DOM_STORAGES
+                | StorageController.ClearFlags.AUTH_SESSIONS | StorageController.ClearFlags.ALL_CACHES;
+        try {
+            runtime.getStorageController().clearDataFromBaseDomain(base, flags).then(v -> {
+                android.util.Log.i("NepalBrowserGecko", "forgot site data");
+                return null;
+            }, e -> { android.util.Log.w("NepalBrowserGecko", "forget site: " + e); return null; });
+        } catch (Throwable e) { android.util.Log.w("NepalBrowserGecko", "forget site: " + e); }
+    }
+
+    /** At start-up: sites set to be forgotten that no restored tab shows (the app may have been closed first). */
+    private void forgetClosedSites() {
+        JSONObject m = forgetSites();
+        java.util.Set<String> open = new java.util.HashSet<>();
+        for (Tab o : tabs) if (!o.priv && o.host != null) open.add(siteBase(o.host));
+        java.util.Iterator<String> it = m.keys();
+        while (it.hasNext()) { String b = it.next(); if (m.optBoolean(b) && !open.contains(b)) forgetNow(b); }
+    }
+
+    /** How many days of history to keep (0 = until you delete it). */
+    int historyDays() { return Math.max(0, prefs.getInt("history_days", 0)); }
+
+    private void pruneHistory() {
+        int days = historyDays();
+        if (days <= 0) return;
+        long oldest = System.currentTimeMillis() - days * 86400000L;
+        JSONArray old = rows("history"), next = new JSONArray();
+        for (int i = 0; i < old.length(); i++) { JSONObject o = old.optJSONObject(i); if (o != null && o.optLong("t", 0) >= oldest) next.put(o); }
+        if (next.length() != old.length()) prefs.edit().putString("history", next.toString()).apply();
+    }
+
+    static final String[] WEBRTC_POLICIES = {"default", "default_public_and_private_interfaces", "default_public_interface_only", "disable_non_proxied_udp"};
+
+    String webrtcPolicy() {
+        String p = prefs.getString("webrtc_policy", "default");
+        for (String w : WEBRTC_POLICIES) if (w.equals(p)) return p;
+        return "default";
+    }
+
     private void applyRuntime() {
         GeckoRuntimeSettings s = runtime.getSettings();
         ContentBlocking.Settings cb = s.getContentBlocking();
         // Gecko's own tracking protection runs under the release's Shields levels: default lists from Standard,
         // strict lists from Aggressive up. The release's lists and rules are applied by the page tools extension.
-        boolean strict = on("strict_privacy", true);
-        if (!strict && level <= 0) {
+        boolean strict = strictOn();
+        if (adblockOnly()) {
+            // Adblock-only mode (as Brave's): Gecko blocks only its ad category; no tracker, social or fingerprint lists.
+            cb.setEnhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.DEFAULT);
+            cb.setAntiTracking(ContentBlocking.AntiTracking.AD);
+            cb.setStrictSocialTrackingProtection(false);
+        } else if (!strict && level <= 0) {
             cb.setEnhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.NONE);
             cb.setAntiTracking(ContentBlocking.AntiTracking.NONE);
             cb.setStrictSocialTrackingProtection(false);
@@ -1594,7 +1721,8 @@ public final class GeckoBrowserActivity extends Activity {
             cb.setStrictSocialTrackingProtection(true);
         }
         boolean tabBlock = cur != null && cur.extraCookieBlock;
-        int cookies = strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+        int cookies = adblockOnly() ? ContentBlocking.CookieBehavior.ACCEPT_ALL
+                : strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
                 : level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS : ContentBlocking.CookieBehavior.ACCEPT_ALL;
         cb.setCookieBehavior(cookies);
         cb.setCookieBehaviorPrivateMode(strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
@@ -1606,7 +1734,7 @@ public final class GeckoBrowserActivity extends Activity {
         // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
         // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
         s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
-        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false), strict, on("extreme_fingerprint", false));
+        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict);
         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
         s.setAutomaticFontSizeAdjustment(false);
@@ -1625,7 +1753,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (t == null) return;
         boolean paused = host != null && host.equals(t.pausedHost)
                 && android.os.SystemClock.elapsedRealtime() < t.pauseUntil;
-        t.session.getSettings().setUseTrackingProtection(on("strict_privacy", true) || (level > 0 && siteOn(host) && !paused));
+        t.session.getSettings().setUseTrackingProtection(strictOn() || (level > 0 && siteOn(host) && !paused));
     }
 
     private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); }
@@ -1661,9 +1789,10 @@ public final class GeckoBrowserActivity extends Activity {
             JSONObject item = new JSONObject();
             item.put("title", title == null || title.isEmpty() ? u : title); item.put("url", u); item.put("t", System.currentTimeMillis());
             next.put(item);
+            long oldest = "history".equals(key) && historyDays() > 0 ? System.currentTimeMillis() - historyDays() * 86400000L : 0;
             for (int i = 0; i < old.length() && next.length() < max; i++) {
                 JSONObject o = old.optJSONObject(i);
-                if (o != null && !u.equals(o.optString("url"))) next.put(o);
+                if (o != null && !u.equals(o.optString("url")) && o.optLong("t", Long.MAX_VALUE) >= oldest) next.put(o);
             }
             prefs.edit().putString(key, next.toString()).apply();
         } catch (Exception ignored) { }
@@ -2667,6 +2796,7 @@ public final class GeckoBrowserActivity extends Activity {
             b.append(",\"pausedHere\":").append(t.paused()).append(",\"why\":").append(q(t.report()));
             b.append(",\"blocked\":").append(t.blocked.get());
             b.append(",\"siteOn\":").append(siteOn(t.host));
+            b.append(",\"siteForget\":").append(!t.priv && forgetSite(t.host));
             b.append(",\"desktop\":").append(t.desktop).append(",\"canBack\":").append(t.canBack).append(",\"canFwd\":").append(t.canFwd);
             b.append(",\"bookmarked\":").append(!t.home && has("bookmarks", t.url));
             b.append(",\"secure\":").append(t.url.startsWith("https://"));
@@ -2692,14 +2822,17 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown",
+                "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false};
+                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false,
+                true, true, false, true, true, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
+        b.append(",\"historyDays\":").append(historyDays()).append(",\"webrtc\":").append(q(webrtcPolicy()));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
         b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
@@ -2834,7 +2967,17 @@ public final class GeckoBrowserActivity extends Activity {
                 }
                 if ("hardware_lockdown".equals(key)) toast("Hardware policy changed · reload after engine readback");
                 if ("fingerprint_guard".equals(key) || "https_only".equals(key) || "strict_privacy".equals(key) || "hardware_lockdown".equals(key)) notifyPanel();
-                if ("no_images".equals(key)) pushConfig();
+                if ("no_images".equals(key) || "amp_redirect".equals(key)) pushConfig();
+                if ("forget_all".equals(key)) prefs.edit().remove("forget_sites").apply();
+                if ("adblock_only".equals(key)) {
+                    for (Tab t : GeckoBrowserActivity.this.tabs) syncTracking(t, t.host);
+                    new Thread(() -> {
+                        try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
+                        ui(() -> { pushConfig(); notifyPanel(); });
+                    }, "shields").start();
+                    toast(v ? "Adblock-only mode · privacy protections are off · reload pages" : "Privacy protections back on · reload pages");
+                    notifyPanel();
+                }
                 if ("tor_private".equals(key)) {
                     torConfirmed = false;
                     pushConfig();
@@ -2856,6 +2999,27 @@ public final class GeckoBrowserActivity extends Activity {
                         MediaService.stop(GeckoBrowserActivity.this);
                     }
                 }
+            });
+        }
+        @JavascriptInterface public void siteForget(boolean v) {
+            run(() -> {
+                if (cur == null || cur.priv || cur.host == null) return;
+                setForgetSite(cur.host, v);
+                toast(v ? "This site will be forgotten when you close it" : "This site's data will be kept");
+                notifyPanel();
+            });
+        }
+        @JavascriptInterface public void setHistoryDays(int days) {
+            run(() -> {
+                int d = days == 1 || days == 7 || days == 30 || days == 90 || days == 180 || days == 365 || days == 1825 ? days : 0;
+                prefs.edit().putInt("history_days", d).apply();
+                pruneHistory();
+                notifyPanel();
+            });
+        }
+        @JavascriptInterface public void setWebrtc(String policy) {
+            run(() -> {
+                for (String w : WEBRTC_POLICIES) if (w.equals(policy)) { prefs.edit().putString("webrtc_policy", w).apply(); pushConfig(); notifyPanel(); return; }
             });
         }
         @JavascriptInterface public void setPrivacyDns(String id) {
@@ -3028,6 +3192,8 @@ public final class GeckoBrowserActivity extends Activity {
             page = SiteDomains.canonical(page);
             if (h.isEmpty() || page.isEmpty()) return 0;
             String kind = m.optString("kind");
+            int social = BravePrivacy.social(SiteDomains.base(page), h, url, on("allow_fb", true), on("allow_x", true), on("allow_linkedin", false));
+            if (social > 0) return social;
             int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
             return Shields.decide(level, page, h, url, k);
         } catch (Throwable e) { return 0; }
@@ -3265,7 +3431,8 @@ public final class GeckoBrowserActivity extends Activity {
         if (bgPort == null) return;
         try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
                 .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))
-                .put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)); }
+                .put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)
+                .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))); }
         catch (Exception ignored) { }
     }
 

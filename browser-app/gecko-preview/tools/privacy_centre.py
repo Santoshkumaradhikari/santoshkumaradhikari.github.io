@@ -66,7 +66,7 @@ CATALOGUE = [
  ("Encrypted Client Hello","verify",None,"Server, network and engine support varies."),
  ("External VPN / Orbot","partial",None,"Requires external app routing verification."),
  ("Built-in VPN and kill switch","planned",None,"Not implemented; requires reviewed tunnel infrastructure."),
- ("Built-in Tor integration","planned",None,"Not implemented; requires separate architecture."),
+ ("Tor for private tabs (Orbot)","setting","tor_private","Private tabs only, through the Orbot app. Not Tor Browser-level anonymity."),
  ("Public IP masking","planned",None,"Shields cannot change the source IP."),
  ("ISP destination metadata privacy","planned",None,"DNS encryption alone cannot hide all traffic metadata.")]),
  ("Local data, permissions and storage", [

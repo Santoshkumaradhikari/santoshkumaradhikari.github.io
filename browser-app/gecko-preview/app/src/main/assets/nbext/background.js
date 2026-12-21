@@ -16,7 +16,7 @@ function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); }
     });
     port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
@@ -232,6 +232,41 @@ async function privacyForTor(on) {
     catch (e) { if (port) port.postMessage({ type: "log", text: "Tor: " + name + " " + e }); }
   }
 }
+// WebRTC IP handling (Brave's setting): which network addresses video calls and peer connections may use.
+const WEBRTC = ["default", "default_public_and_private_interfaces", "default_public_interface_only", "disable_non_proxied_udp"];
+let webrtcNow = null;
+async function syncWebRTC(policy) {
+  const p = WEBRTC.includes(policy) ? policy : "default";
+  if (p === webrtcNow) return;
+  webrtcNow = p;
+  const net = browser.privacy && browser.privacy.network;
+  if (!net || !net.webRTCIPHandlingPolicy) { if (port) port.postMessage({ type: "log", text: "WebRTC policy: privacy API unavailable" }); return; }
+  try {
+    if (p === "default") await net.webRTCIPHandlingPolicy.clear({});
+    else await net.webRTCIPHandlingPolicy.set({ value: p });
+    const now = await net.webRTCIPHandlingPolicy.get({});
+    if (port) port.postMessage({ type: "log", text: "WebRTC policy " + (now && now.value) });
+  } catch (e) { webrtcNow = null; if (port) port.postMessage({ type: "log", text: "WebRTC policy: " + e }); }
+}
+
+// De-AMP for AMP pages served from the publisher's own site (the app handles Google and AMP-cache addresses).
+let deAmpOn = null, deAmpBusy = Promise.resolve();
+function syncDeAmp(on) {
+  if (on === deAmpOn) return;
+  deAmpOn = on;
+  deAmpBusy = deAmpBusy.then(() => pageScriptsReady).then(async () => {
+    if (deAmpOn !== on) return;
+    try { await browser.scripting.unregisterContentScripts({ ids: ["nb-deamp"] }); } catch (e) { }
+    if (!on) return;
+    try {
+      await browser.scripting.registerContentScripts([{
+        id: "nb-deamp", matches: ["http://*/*", "https://*/*"], js: ["deamp.js"],
+        runAt: "document_end", allFrames: false, persistAcrossSessions: false
+      }]);
+    } catch (e) { deAmpOn = null; if (port) port.postMessage({ type: "log", text: "De-AMP: " + e }); }
+  });
+}
+
 if (browser.proxy && browser.proxy.onRequest) {
   browser.proxy.onRequest.addListener(d => {
     if (!d.incognito || torOn === false) return { type: "direct" };
