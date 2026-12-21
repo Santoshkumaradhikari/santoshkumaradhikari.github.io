@@ -1,6 +1,15 @@
 plugins { id 'com.android.application' }
 
 def bundledGecko = '162.0.20261214154921'
+// Private verification builds only. Both values are public app identifiers, not secrets.
+def accountPilot = System.getenv('NEPAL_ACCOUNT_PILOT') == '1'
+def accountKey = accountPilot ? (System.getenv('NEPAL_SUPABASE_PUBLISHABLE_KEY') ?: '') : ''
+def accountWebClient = accountPilot ? (System.getenv('NEPAL_GOOGLE_WEB_CLIENT_ID') ?: '') : ''
+if (accountPilot && (!(accountKey ==~ /sb_publishable_[A-Za-z0-9_-]{16,150}/)
+        || !(accountWebClient ==~ /[0-9]+-[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com/))) {
+    throw new GradleException('Account pilot requires a publishable Supabase key and Google Web OAuth client ID')
+}
+
 
 android {
     namespace 'np.com.santoshkumaradhikari.browser.gecko'
@@ -16,6 +25,10 @@ android {
         versionCode 50
         versionName '0.3.35-gecko-cast-share'
         buildConfigField 'String', 'GECKO_VERSION', '"' + bundledGecko + '"'
+        buildConfigField 'boolean', 'ACCOUNT_PILOT', accountPilot.toString()
+        buildConfigField 'String', 'ACCOUNT_PUBLISHABLE_KEY', '"' + accountKey + '"'
+        buildConfigField 'String', 'ACCOUNT_WEB_CLIENT_ID', '"' + accountWebClient + '"'
+
     }
     signingConfigs {
         // CI: a stable preview key from the GECKO_PREVIEW_* secrets, when they exist (see the workflow).
@@ -51,6 +64,10 @@ dependencies {
     implementation "org.mozilla.geckoview:geckoview:$bundledGecko"
     implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+
     implementation 'com.google.android.gms:play-services-cast-framework:22.2.0'
     // Native player: the release uses SmartTube's ExoPlayer 2.10 fork; 2.13 (first on Google Maven) keeps the API it uses.
     implementation 'com.google.android.exoplayer:exoplayer-core:2.13.3'

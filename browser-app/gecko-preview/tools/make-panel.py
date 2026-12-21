@@ -182,6 +182,14 @@ def main():
     html = html[:start] + "<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>\n" + html[end:]
     html = add_tab_studio(add_brave_summary(add_feature_centre(add_brave(add_centre(organise_privacy(organise(html)))))))
     html = add_cast_hub(html)
+    marker = '    <h2 tabindex="-1" id="settings-search">Search engine</h2>'
+    if html.count(marker) != 1:
+        raise ValueError("account pilot settings anchor changed")
+    html = html.replace(marker, '<div id="accountPilotEntry" hidden><h2>Nepal Browser account</h2>'
+                        '<button class="row" data-act="accountpilot"><span class="tx"><b>Account test</b>'
+                        '<small>Optional Google sign-in. No browser data sync.</small></span></button></div>\n' + marker)
+    html = html.replace('function paintSettings(){', 'function paintSettings(){\n  $("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;', 1)
+
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")
     print("wrote", DST.relative_to(ROOT))

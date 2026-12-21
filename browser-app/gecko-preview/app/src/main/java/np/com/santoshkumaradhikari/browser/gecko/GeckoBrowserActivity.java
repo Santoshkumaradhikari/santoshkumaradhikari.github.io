@@ -2701,6 +2701,11 @@ public final class GeckoBrowserActivity extends Activity {
             case "otherbrowser": playbackOptions(false, null); break;
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
+            case "accountpilot":
+                if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv && !inPip && "settings".equals(panelMode)) {
+                    startActivity(new Intent(this, AccountPilotActivity.class));
+                }
+                break;
             case "siteperms": hidePanel(); sitePermissions(); break;
             case "ytlibrary":
                 // Sign in to YouTube here, then land on your Library. Already signed in: straight to the Library.
@@ -2924,6 +2929,8 @@ public final class GeckoBrowserActivity extends Activity {
         StringBuilder b = new StringBuilder("{");
         b.append("\"version\":").append(q(VERSION)).append(",\"gecko\":true");
         b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
+        b.append(",\"accountPilot\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);
+
         b.append(",\"engineVersion\":").append(q(BuildConfig.GECKO_VERSION));
         if (updates != null) {
             b.append(",\"updateStatus\":").append(q(updates.channelStatus()));
