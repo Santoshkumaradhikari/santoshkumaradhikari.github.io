@@ -11,6 +11,7 @@ name: Android app (APK)
 
 on:
   push:
+    branches: [main]   # only main publishes a release; branches must not
     paths:
       - "android-app/**"
       - ".github/workflows/android-apk.yml"
@@ -51,6 +52,8 @@ jobs:
 
       - uses: android-actions/setup-android@v3
         if: steps.keys.outputs.ok == 'true'
+        with:
+          packages: platform-tools
 
       - name: Build the signed APK
         if: steps.keys.outputs.ok == 'true'

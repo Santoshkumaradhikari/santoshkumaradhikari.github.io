@@ -145,7 +145,7 @@ public final class Notif {
             big.setTextViewText(vid[k], t[k][0]); big.setTextColor(vid[k], cols[k]); big.setTextViewText(lid[k], t[k][1]);
             // Each tile takes a soft tint of its own colour (rounded corners kept).
             if (Build.VERSION.SDK_INT >= 31)
-                big.setColorStateList(tid[k], "setBackgroundTintList", android.content.res.ColorStateList.valueOf(Views.alpha(cols[k], 0x2E)));
+                big.setColorStateList(tid[k], "setBackgroundTintList", android.content.res.ColorStateList.valueOf(Views.alpha(cols[k], 0x42)));
         }
         StringBuilder foot = new StringBuilder();
         if (plugged) foot.append("Health ").append(healthTxt);

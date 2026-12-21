@@ -13,6 +13,7 @@ name: Nepal Ask app (APK)
 #     -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Santosh Kumar Adhikari, C=NP"
 on:
   push:
+    branches: [main]   # only main publishes a release; branches must not
     paths:
       - "ask-app/**"
       - ".github/workflows/nepal-ask-apk.yml"
@@ -35,6 +36,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools   # the default 'tools' package no longer exists
       - name: Rebuild offline data from the website
         run: python3 ask-app/tools/build-assets.py
       - name: Unit tests
