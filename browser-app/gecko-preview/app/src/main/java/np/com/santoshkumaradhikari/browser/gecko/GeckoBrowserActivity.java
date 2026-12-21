@@ -128,7 +128,10 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     /** One browser tab: a Gecko session plus the state the shared panel reads (same fields as the release's Tab). */
+    private final AtomicLong studioKeys = new AtomicLong();
+
     final class Tab {
+        final long studioKey = studioKeys.incrementAndGet();
         GeckoSession session;
         GeckoView view;
         String title = "New tab", url = "", host, pending;
@@ -2857,7 +2860,7 @@ public final class GeckoBrowserActivity extends Activity {
         for (int i = 0; i < tabs.size(); i++) {
             Tab t = tabs.get(i);
             if (i > 0) b.append(',');
-            b.append("{\"i\":").append(i).append(",\"title\":").append(q(t.home ? "New tab" : (t.title == null || t.title.isEmpty() ? t.url : t.title)))
+            b.append("{\"i\":").append(i).append(",\"key\":").append(t.studioKey).append(",\"title\":").append(q(t.home ? "New tab" : (t.title == null || t.title.isEmpty() ? t.url : t.title)))
                     .append(",\"url\":").append(q(t.home ? "" : t.url)).append(",\"priv\":").append(t.priv).append(",\"cur\":").append(t == cur).append('}');
         }
         return b.append(']').toString();
@@ -2925,6 +2928,30 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void newTab(boolean priv) { run(() -> GeckoBrowserActivity.this.newTab(null, priv)); }
         @JavascriptInterface public void switchTab(int i) { run(() -> { if (i >= 0 && i < GeckoBrowserActivity.this.tabs.size()) { select(GeckoBrowserActivity.this.tabs.get(i)); if (!cur.home) hidePanel(); } }); }
         @JavascriptInterface public void closeTab(int i) { run(() -> { if (i >= 0 && i < GeckoBrowserActivity.this.tabs.size()) GeckoBrowserActivity.this.closeTab(GeckoBrowserActivity.this.tabs.get(i)); notifyPanel(); }); }
+        @JavascriptInterface public void studioOpen(long key, boolean privatePane) {
+            run(() -> {
+                if (!"tabs".equals(panelMode)) return;
+                for (Tab tab : GeckoBrowserActivity.this.tabs) if (tab.studioKey == key && tab.priv == privatePane) {
+                    select(tab);
+                    if (!tab.home) hidePanel();
+                    return;
+                }
+            });
+        }
+        @JavascriptInterface public void studioClose(String keys, boolean privatePane) {
+            if (keys == null || keys.isEmpty() || keys.length() > 32000) return;
+            // Match immutable process-local IDs, not indices that shift when another tab closes.
+            java.util.Set<String> chosen = new java.util.HashSet<>(java.util.Arrays.asList(keys.split(",")));
+            run(() -> {
+                if (!"tabs".equals(panelMode)) return;
+                for (Tab tab : new ArrayList<>(GeckoBrowserActivity.this.tabs)) {
+                    if (tab.priv == privatePane && chosen.contains(Long.toString(tab.studioKey)))
+                        GeckoBrowserActivity.this.closeTab(tab);
+                }
+                if (!"tabs".equals(panelMode)) showPanel("tabs");
+                else { secureWindow(); notifyPanel(); }
+            });
+        }
         @JavascriptInterface public void closeAll(boolean privOnly) {
             run(() -> { for (Tab t : new ArrayList<>(GeckoBrowserActivity.this.tabs)) if (!privOnly || t.priv) GeckoBrowserActivity.this.closeTab(t); notifyPanel(); });
         }

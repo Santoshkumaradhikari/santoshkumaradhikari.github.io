@@ -17,6 +17,7 @@ from privacy_groups import organise_privacy
 from privacy_centre import add_centre
 from brave_settings import add_brave, add_brave_summary
 from feature_centre import add_feature_centre
+from tab_studio import add_tab_studio
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -178,7 +179,7 @@ def main():
     start = html.index("<b>Built with:</b>")
     end = html.index("<b>Names</b>")
     html = html[:start] + "<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>\n" + html[end:]
-    html = add_brave_summary(add_feature_centre(add_brave(add_centre(organise_privacy(organise(html))))))
+    html = add_tab_studio(add_brave_summary(add_feature_centre(add_brave(add_centre(organise_privacy(organise(html)))))))
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")
     print("wrote", DST.relative_to(ROOT))
