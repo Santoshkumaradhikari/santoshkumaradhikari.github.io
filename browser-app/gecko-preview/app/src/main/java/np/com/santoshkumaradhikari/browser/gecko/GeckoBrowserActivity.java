@@ -253,6 +253,7 @@ public final class GeckoBrowserActivity extends Activity {
     private String videoFit = "fit";
     boolean openingCast, nativeOpen;
     private boolean visibleNow, askedNotif, askedBattery, safeStart, exiting;
+    private AlertDialog exitCleanupDialog;
     private TextToSpeech tts;
     private boolean ttsReady;
     private String pendingSpeech;
@@ -338,6 +339,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (exiting) return;
         String data = intent == null ? null : webLink(intent.getDataString());
         if (data != null) newTab(data, false);
     }
@@ -430,6 +432,7 @@ public final class GeckoBrowserActivity extends Activity {
         ui.removeCallbacksAndMessages(null);       // timers (calendar refresh, battery tip, recovery) must not outlive the screen
         if (updates != null) updates.discard();
         if (downloadPrompt != null) downloadPrompt.dismiss();
+        if (exitCleanupDialog != null) exitCleanupDialog.dismiss();
         dismissVideoSaveDialog();
         if (videoCheckWorker != null) videoCheckWorker.interrupt();
         closeQuietly(confirmingDownloadBody);
@@ -1672,7 +1675,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void saveSession() {
-        if (prefs == null) return;
+        if (prefs == null || exiting) return;
         if (!on("restore_tabs", on("save_history", true))) { prefs.edit().remove("session").apply(); return; }
         StringBuilder b = new StringBuilder();
         int selected = 0, index = 0;
@@ -2344,6 +2347,7 @@ public final class GeckoBrowserActivity extends Activity {
     // ================= menu actions =================
 
     private void doAction(String a) {
+        if (exiting) return;
         if ("sponsorcategories".equals(a)) {
             if (cur == null || cur.priv || inPip) { toast("Open a regular tab to configure SponsorBlock"); return; }
             SponsorSegments.settings(this, prefs, () -> {
@@ -2499,14 +2503,107 @@ public final class GeckoBrowserActivity extends Activity {
                 break;
             case "listen": hidePanel(); readAloud(); break;
             case "offline": hidePanel(); saveOffline(); break;
+            case "cleanup_exit":
+                new AlertDialog.Builder(this)
+                        .setTitle("Clear browsing traces and exit?")
+                        .setMessage("Clears browser cookies, site storage, sign-in sessions, cache, history and saved open-tab addresses. You may be signed out. Bookmarks, downloads and saved offline pages stay.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Clear and exit", (dialog, which) -> exitBrowser(true, true))
+                        .show();
+                break;
             case "exit":
-                saveSession(); saveStats();
-                exiting = true;
-                MediaService.stop(this);
-                if (on("clear_on_exit", false)) clearData(true, true, true);
-                finishAndRemoveTask();
+                exitBrowser(on("clear_on_exit", false), false);
                 break;
             default: break;
+        }
+    }
+
+    private void exitBrowser(boolean cleanup, boolean forgetTabAddresses) {
+        if (exiting) return;
+        if (cleanup && !pendingWindows.isEmpty()) {
+            toast("A new tab is finishing. Try Exit again in a moment.");
+            return;
+        }
+        if (!forgetTabAddresses) saveSession();
+        saveStats();
+        if (!cleanup) {
+            exiting = true;
+            MediaService.stop(this);
+            finishAndRemoveTask();
+            return;
+        }
+        if (fullscreen) setFullscreen(false);
+        clearPageFullscreen();
+        if (mediaTab != null) mediaGone(mediaTab);
+        exiting = true;
+        MediaService.stop(this);
+        for (Tab tab : tabs) closeSession(tab);
+        tabs.clear();
+        closed.clear();
+        cur = null;
+        stage.removeAllViews();
+        SharedPreferences.Editor changes = prefs.edit().remove("history");
+        if (forgetTabAddresses) changes.remove("session").remove("session_index");
+        showExitCleanupProgress();
+        // Persist local deletion before acknowledging success. Android can kill the
+        // process after it leaves the foreground, so do not finish before both results.
+        io.execute(() -> {
+            boolean persisted;
+            try { persisted = changes.commit(); }
+            catch (RuntimeException e) { persisted = false; }
+            final boolean localCleared = persisted;
+            ui.post(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                long flags = StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS
+                        | StorageController.ClearFlags.DOM_STORAGES | StorageController.ClearFlags.ALL_CACHES;
+                try {
+                    runtime.getStorageController().clearData(flags).then(value -> {
+                        ui.post(() -> exitCleanupResult(localCleared));
+                        return null;
+                    }, error -> {
+                        ui.post(() -> exitCleanupResult(false));
+                        return null;
+                    });
+                } catch (RuntimeException e) {
+                    exitCleanupResult(false);
+                }
+            });
+        });
+    }
+
+    private void showExitCleanupProgress() {
+        AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("Clearing browsing data")
+                .setMessage("Keep the browser open until cleanup finishes.")
+                .setCancelable(false)
+                .setNegativeButton("Exit without waiting", null)
+                .create();
+        exitCleanupDialog = progress;
+        progress.show();
+        View exit = progress.getButton(AlertDialog.BUTTON_NEGATIVE);
+        exit.setVisibility(View.GONE);
+        exit.setOnClickListener(v -> finishAndRemoveTask());
+        ui.postDelayed(() -> {
+            if (exitCleanupDialog != progress || isFinishing() || isDestroyed()) return;
+            progress.setMessage("Cleanup has not been confirmed. You can keep waiting or exit without confirmation.");
+            exit.setVisibility(View.VISIBLE);
+        }, 15000L);
+    }
+
+    private void exitCleanupResult(boolean cleared) {
+        if (isFinishing() || isDestroyed()) return;
+        if (exitCleanupDialog != null) exitCleanupDialog.dismiss();
+        exitCleanupDialog = null;
+        if (cleared) {
+            toast("Browsing data cleared");
+            finishAndRemoveTask();
+        } else {
+            exitCleanupDialog = new AlertDialog.Builder(this)
+                    .setTitle("Cleanup could not be confirmed")
+                    .setMessage("Some browsing data may remain. Reopen Nepal Browser and try clearing it again in Privacy & local data.")
+                    .setCancelable(false)
+                    .setPositiveButton("Exit", (dialog, which) -> finishAndRemoveTask())
+                    .show();
         }
     }
 

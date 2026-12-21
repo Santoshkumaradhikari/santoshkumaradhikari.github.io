@@ -1,4 +1,5 @@
 """Source-backed privacy inventory and opt-in settings for Gecko Preview."""
+import re
 from html import escape
 import json
 
@@ -73,7 +74,7 @@ CATALOGUE = [
  ("Save browsing history","setting","save_history","When on, normal history remains on device."),
  ("Restore normal tabs","setting","restore_tabs","Stores open addresses for next launch."),
  ("Recently closed tabs","setting","recent_tabs","Stores regular tabs in memory."),
- ("Clear data on Exit","setting","clear_on_exit","Only when the app Exit workflow runs."),
+ ("Clear data on Exit","setting","clear_on_exit","Only from the app Exit workflow. Waits for local and engine cleanup confirmation; Android force-stop or swipe-away is not a cleanup command."),
  ("Manual clear cookies and cache","existing",None,"Downloads and other public files may remain."),
  ("Site permission management","existing",None,"Review and reset saved choices."),
  ("Private-tab screenshot restriction","existing",None,"Main browser activity uses FLAG_SECURE."),
@@ -122,6 +123,11 @@ def add_centre(html):
 <div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
 <p>Settings shown here are not proof that a particular website or the network cannot track you.</p></div>'''
     replace(marker,overview+'\n'+marker)
+    clear_exit = 'Deletes cookies, cache and history when you tap Exit.'
+    replace(clear_exit, 'Waits for cookie, site storage, sign-in, cache and history cleanup when you tap Exit. Open-tab addresses still follow your restore-tabs setting.')
+    exit_row = re.search(r'      <label[^\n]*data-set="clear_on_exit"[^\n]*</label>', html)
+    assert exit_row
+    replace(exit_row.group(), exit_row.group()+'\n      <div class="row"><span class="tx"><b>One-time cleanup</b><small>Also forgets open-tab addresses. Keeps bookmarks, downloads and offline pages.</small></span><button type="button" class="pill ghost" data-act="cleanup_exit">Clear and exit…</button></div>')
     # Compatibility cookie switch no longer implies full third-party storage blocking.
     replace("Block cross-site cookies</b><small>Partitions cross-site cookies using Gecko Total Cookie Protection. Does not stop first-party accounts recognising you.", "Isolate cross-site cookies (compatibility)</b><small>Only applies when Strict privacy profile is off. Partitions cross-site cookies; accounts still recognise you.")
     # Native boolean settings; existing defaults and Shield IDs remain intact.
