@@ -1,0 +1,62 @@
+name: Publish Nepal Browser Extreme RC8 manual preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-publish-extreme-rc8.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: nepal-browser-publish-extreme-rc8
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify and publish the exact signed RC8 artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=nepal-browser-gecko-extreme-v0.3.26-rc8
+          source=1693a2e8ef2aaf339949a9daf9f64b92c167c9d1
+          apk=nepal-browser-geckoview-0.3.26-extreme-rc8.apk
+          run=50748359767
+          artifact=17414404087
+          work=$(mktemp -d)
+          cd "$work"
+          gh api "repos/$GH_REPO/actions/runs/$run" > run.json
+          jq -e '.conclusion == "success" and .head_sha == "8338351ba53cdc6d468a3da3fbee2246091e5328"' run.json
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact" > artifact.json
+          jq -e '.expired == false and .workflow_run.id == 50748359767 and .digest == "sha256:38ef95fe61fc65a252c75a783e36308b7291c91746e59cd6d01ae34a98d466fb"' artifact.json
+          gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > rc8.zip
+          echo '38ef95fe61fc65a252c75a783e36308b7291c91746e59cd6d01ae34a98d466fb  rc8.zip' | sha256sum --check
+          [ "$(unzip -Z1 rc8.zip | sort)" = "$(printf '%s\n' SHA256.txt "$apk" | sort)" ]
+          unzip -q rc8.zip
+          grep -Ex "[0-9a-f]{64}  $apk" SHA256.txt
+          [ "$(wc -l < SHA256.txt)" = 1 ]
+          sha256sum -c SHA256.txt
+          wc -c "$apk"
+          gh api "repos/$GH_REPO/commits/$source" --jq .sha | grep -Fx "$source"
+          base="https://github.com/$GH_REPO"
+          cat > release.md <<EOF
+          Signed Android test build **0.3.26-gecko-extreme-rc8 (build 41)**. Android 8+ on ARM64. This is a manual preview; the separate regular WebView APK and automatic update channels are unchanged.
+
+          Turn on Strict, then **Settings → Privacy & local data → Fingerprint protection → Extreme fingerprint protection (test)**. Extreme is off by default and adds Gecko protections for signals such as pointer and keyboard events, touch capabilities, screen metrics, and timing. It does not hide your IP or provide Tor anonymity. It does not change Shields levels. Retains RC7’s opt-in Clean Exit controls.
+
+          Export bookmarks from your existing GeckoView preview before installing. Build, lint, automated regression and APK checks passed. Physical-phone compatibility and website fingerprint testing are still pending.
+
+          [Integrated source]($base/commit/$source) · [Feature notes]($base/blob/$source/browser-app/gecko-preview/EXTREME-FINGERPRINT.md) · [Build and signer verification]($base/actions/runs/$run)
+          EOF
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "$apk" SHA256.txt --target "$source" --prerelease --latest=false --title "Nepal Browser GeckoView — Extreme Fingerprinting RC8 (build 41)" --notes-file release.md
+          fi
+          gh release view "$tag" --json isDraft,isPrerelease,assets,url > release.json
+          jq -e --arg apk "$apk" '.isPrerelease and (.isDraft | not) and ([.assets[].name] | sort) == (["SHA256.txt",$apk] | sort)' release.json
+          mkdir verified
+          gh release download "$tag" --dir verified --pattern "$apk" --pattern SHA256.txt
+          cmp "$apk" "verified/$apk"
+          cmp SHA256.txt verified/SHA256.txt
+          jq -r .url release.json
