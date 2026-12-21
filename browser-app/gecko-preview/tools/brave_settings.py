@@ -35,7 +35,7 @@ def add_brave(html):
         + select("historyDays", "Keep history", "How long Nepal Browser keeps your browsing history on this phone.", HISTORY)
         + '<div class="privacy-category">Social media blocking</div>'
         + switch("allow_fb", "Allow Facebook logins and embedded posts", "On lets Facebook’s login button and embedded posts work on other sites, even where filter lists would block them. Off blocks them (Facebook itself still works). With the Strict privacy profile on, the engine’s own social-tracker blocking can still stop some.")
-        + switch("allow_x", "Allow X (Twitter) embedded posts", "On lets embedded posts and X widgets load on other sites. Off blocks them.")
+        + switch("allow_x", "Allow X (Twitter) embedded posts", "On lets embedded posts and X widgets load on other sites. Off blocks them. With the Strict privacy profile on, the engine’s own social-tracker blocking can still stop some.")
         + switch("allow_linkedin", "Allow LinkedIn embedded posts", "Off by default: LinkedIn’s embedded posts and buttons on other sites are blocked. On lets them load.")
         + '<div class="privacy-category">Shields mode</div>'
         + switch("adblock_only", "Adblock-only mode", "Keeps ad blocking but removes privacy protections: tracker lists, cookie blocking, the Strict privacy profile and fingerprint protection are off while it’s on. For sites that break; turning Shields off for one site is usually better.")
@@ -64,4 +64,21 @@ function paintSettings(){
             '  if (i.id === "shForget") { NB.siteForget(i.checked); setTimeout(UI.refresh, 300); }\n'
             '  if (i.id === "historyDays") NB.setHistoryDays(Number(i.value)||0);\n'
             '  if (i.id === "webrtcPolicy") NB.setWebrtc(i.value);')
+    return html
+
+
+def add_brave_summary(html):
+    """After the feature centre: the site summary says when Adblock-only mode has turned privacy protections off."""
+    def replace(old, new):
+        nonlocal html
+        assert html.count(old) == 1, old[:80]
+        html = html.replace(old, new, 1)
+    # Site summary: Adblock-only mode turns the Strict profile and cookie blocking off while Shields are on.
+    replace('  const strict=typeof set.strict_privacy==="boolean"?set.strict_privacy:null;',
+            '  const adOnly=set.adblock_only===true && (st.level|0)>0;\n'
+            '  const strict=adOnly?false:typeof set.strict_privacy==="boolean"?set.strict_privacy:null;')
+    replace('  put("nbSiteCookie",!known ? "No website selected" : strict===true ?',
+            '  put("nbSiteCookie",!known ? "No website selected" : adOnly ? "All cookies allowed (Adblock-only mode)" : strict===true ?')
+    replace('    strict===false ? "Compatibility configured" : "Unknown");',
+            '    adOnly ? "Adblock-only mode (privacy protections off)" : strict===false ? "Compatibility configured" : "Unknown");')
     return html

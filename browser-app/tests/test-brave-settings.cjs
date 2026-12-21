@@ -57,6 +57,10 @@ ok(java.indexOf('",\\"historyDays\\":"') > java.indexOf("speedName())).append('}
       eq(await page.locator('#shForget').isDisabled(), false);
       await page.locator('label.row', { has: page.locator('#shForget') }).click();
       ok((await page.evaluate(() => window.calls)).some(c => c[0] === 'siteForget' && c[1] === false));
+      eq(await page.evaluate(() => document.getElementById('nbSiteProfile').textContent), 'Strict configured');
+      await page.evaluate(() => { testState.set.adblock_only = true; UI.refresh(); });
+      eq(await page.evaluate(() => document.getElementById('nbSiteProfile').textContent), 'Adblock-only mode (privacy protections off)');
+      eq(await page.evaluate(() => document.getElementById('nbSiteCookie').textContent), 'All cookies allowed (Adblock-only mode)');
       await page.evaluate(() => { testState.priv = true; UI.refresh(); });
       eq(await page.locator('#shForget').isDisabled(), true);
       eq(errors, []);
