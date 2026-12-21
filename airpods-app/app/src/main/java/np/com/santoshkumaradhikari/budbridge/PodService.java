@@ -463,6 +463,9 @@ public class PodService extends Service implements Hub.Listener {
 
     static String pct(int v, boolean ch) { return (v < 0 ? "—" : v + "%") + (ch ? " ⚡" : ""); }
 
+    /** The app's icon colour: violet, as in the launcher icon. */
+    static final int BRAND = 0xFF5B2BC4;
+
     private Notification build(String text, PodState s) {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -476,7 +479,7 @@ public class PodService extends Service implements Hub.Listener {
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setOnlyAlertOnce(true)
-                .setColor(0xFF0A84FF)
+                .setColor(BRAND)
                 .setCategory(Notification.CATEGORY_STATUS);
         if (s.source != PodState.Source.NONE) {
             try {

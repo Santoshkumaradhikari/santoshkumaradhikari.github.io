@@ -205,6 +205,7 @@ final class Popup {
         PendingIntent open = PendingIntent.getActivity(c, 1, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder nb = new Notification.Builder(c, PodService.CH_POPUP)
                 .setSmallIcon(R.drawable.ic_stat)
+                .setColor(PodService.BRAND)
                 .setContentTitle(s.displayName())
                 .setContentText(PodService.text(s))
                 .setContentIntent(open)

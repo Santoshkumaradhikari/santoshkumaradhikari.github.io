@@ -373,7 +373,7 @@ public final class MonitorService extends Service {
             android.util.Log.i("battery", "charging screen via notification, fullScreenAllowed=" + fsi);
             PendingIntent pi = PendingIntent.getActivity(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification.Builder nb = new Notification.Builder(this, Notif.CH_CHARGE_SCREEN)
-                    .setSmallIcon(R.drawable.ic_stat_battery).setContentTitle("Charging " + (last != null ? last.level + "%" : ""))
+                    .setSmallIcon(R.drawable.ic_stat_battery).setColor(Notif.BRAND).setContentTitle("Charging " + (last != null ? last.level + "%" : ""))
                     .setContentText("Tap to open the charging screen")
                     .setCategory(Notification.CATEGORY_STATUS).setContentIntent(pi)
                     .setAutoCancel(true).setTimeoutAfter(60_000);

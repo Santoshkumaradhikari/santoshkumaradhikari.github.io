@@ -56,6 +56,9 @@ public final class Notif {
         return Icon.createWithBitmap(b);
     }
 
+    /** The app's icon colour: emerald, as in the launcher icon. */
+    static final int BRAND = 0xFF05704F;
+
     static final String A_TOGGLE_CS = "np.com.santoshkumaradhikari.battery.TOGGLE_CHARGING_SCREEN";
 
     /** Small ring gauge with the level in the middle, drawn for the notification. */
@@ -136,9 +139,13 @@ public final class Notif {
                 {plugged ? plugShort(s) : healthTxt, plugged ? "Charger" : "Health"}};
         int[] cols = {plugged ? Views.GREEN : Views.CORAL, Views.AMBER, Views.BLUE, Views.PURPLE, tempCol, plugged ? Views.CYAN : Views.PINK};
         int[] vid = {R.id.n_v1, R.id.n_v2, R.id.n_v3, R.id.n_v4, R.id.n_v5, R.id.n_v6};
+        int[] tid = {R.id.n_t1, R.id.n_t2, R.id.n_t3, R.id.n_t4, R.id.n_t5, R.id.n_t6};
         int[] lid = {R.id.n_l1, R.id.n_l2, R.id.n_l3, R.id.n_l4, R.id.n_l5, R.id.n_l6};
         for (int k = 0; k < 6; k++) {
             big.setTextViewText(vid[k], t[k][0]); big.setTextColor(vid[k], cols[k]); big.setTextViewText(lid[k], t[k][1]);
+            // Each tile takes a soft tint of its own colour (rounded corners kept).
+            if (Build.VERSION.SDK_INT >= 31)
+                big.setColorStateList(tid[k], "setBackgroundTintList", android.content.res.ColorStateList.valueOf(Views.alpha(cols[k], 0x2E)));
         }
         StringBuilder foot = new StringBuilder();
         if (plugged) foot.append("Health ").append(healthTxt);
@@ -202,7 +209,7 @@ public final class Notif {
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
-                .setColor(CH_REPORT.equals(ch) ? Views.BLUE : Views.CORAL)
+                .setColor(CH_REPORT.equals(ch) ? BRAND : Views.CORAL)
                 .setContentIntent(openApp(c, tab))
                 .build();
         nm.notify(id, n);

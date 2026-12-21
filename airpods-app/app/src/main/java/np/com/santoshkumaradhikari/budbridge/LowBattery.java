@@ -53,6 +53,7 @@ final class LowBattery {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification nb = new Notification.Builder(c, CH_LOW)
                 .setSmallIcon(R.drawable.ic_stat)
+                .setColor(0xFFF04A23)
                 .setContentTitle(label + " battery low: " + level + " %")
                 .setContentText(n == 2 ? "Charge the " + name + " case soon." : "Put it back in the case to charge.")
                 .setContentIntent(open)
