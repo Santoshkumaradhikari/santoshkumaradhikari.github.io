@@ -14,6 +14,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Verify and publish existing signed preview bytes
         shell: bash
         run: |
@@ -37,11 +41,28 @@ jobs:
           sha256sum -c SHA256.txt
           [ "$(wc -c < "$apk")" -eq 102212798 ]
           bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          printf '%s  %s\n' 1259008fe8fc3efb8ac53b03aacf75f66e3b3624291aa788ec87496b51b25d0c "$oldapk" | sha256sum -c
+          curl -fsSL --retry 2 https://dl.google.com/android/maven2/com/android/tools/build/apksig/8.12.3/apksig-8.12.3.jar -o apksig.jar
+          echo 'c070ed1394629d74641aa0906f60b2ffa1ee77e6366a1f93437f59717b1aeb89  apksig.jar' | sha256sum -c
+          cat > Verify.java <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+          class Verify {
+            public static void main(String[] a) throws Exception {
+              var v = new ApkVerifier.Builder(new File(a[0])).setMinCheckedPlatformVersion(26).build().verify();
+              if (!v.isVerified() || v.getSignerCertificates().size() != 1) throw new IllegalStateException(v.getAllErrors().toString());
+              String got = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(v.getSignerCertificates().get(0).getEncoded()));
+              if (!got.equals(a[1])) throw new IllegalStateException("APK signer mismatch: " + got);
+              System.out.println("Verified " + a[0] + ", signer " + got);
+            }
+          }
+          JAVA
           for f in "$oldapk" "$apk"; do
-            "$bt/apksigner" verify --min-sdk-version 26 --print-certs "$f" > "$f.signer"
-            grep -Fx "Signer #1 certificate SHA-256 digest: $signer" "$f.signer"
-            [ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$f.signer")" = 1 ]
+            java --class-path apksig.jar Verify.java "$f" "$signer"
             "$bt/aapt2" dump badging "$f" > "$f.badging"
+            sed -n '1,12p' "$f.badging"
             grep -F "package: name='$pkg'" "$f.badging"
             grep -Fx "minSdkVersion:'26'" "$f.badging"
             ! grep -q application-debuggable "$f.badging"
