@@ -2550,11 +2550,11 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"set\":{");
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
-                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard"};
+                "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "yt_prune"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false};
+                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
                 .append(",\"dnsStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.dnsStatus()))
@@ -2671,7 +2671,7 @@ public final class GeckoBrowserActivity extends Activity {
                     for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
                 if ("fingerprint_guard".equals(key) || "https_only".equals(key)) notifyPanel();
-                if ("no_images".equals(key)) pushConfig();
+                if ("no_images".equals(key) || "yt_prune".equals(key) || "yt_ads_enabled".equals(key) || "js".equals(key)) pushConfig();
                 if ("bar_bottom".equals(key)) placeBar();
                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
@@ -2849,6 +2849,7 @@ public final class GeckoBrowserActivity extends Activity {
             h = SiteDomains.canonical(h);
             page = SiteDomains.canonical(page);
             if (h.isEmpty() || page.isEmpty()) return 0;
+            if (on("yt_ads_enabled", true) && YoutubeAds.blocked(page, h, url)) return 3;
             String kind = m.optString("kind");
             int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
             return Shields.decide(level, page, h, url, k);
@@ -3021,7 +3022,11 @@ public final class GeckoBrowserActivity extends Activity {
     /** What the background page needs to decide alone (no request goes to the app when Shields are off). */
     private void pushConfig() {
         if (bgPort == null) return;
-        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))); }
+        // Layer 1 (opt-in): strip ads from YouTube's player data before the player reads it.
+        boolean ytPrune = Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && on("yt_prune", false)
+                && Shields.onFor(this, "youtube.com");
+        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
+                .put("ytPrune", ytPrune)); }
         catch (Exception ignored) { }
     }
 

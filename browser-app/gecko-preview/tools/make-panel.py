@@ -69,7 +69,10 @@ REPLACE = [
     ('  else if (m === "menu") paintMenu();',
      '  else if (m === "menu") { paintMenu(); const pp = document.querySelector("#mPopups input"); if (pp) pp.checked = !!(S.set || {}).block_popups; }'),
     ("<b>Native player</b> · SmartTube ExoPlayer fork (Android Open Source Project and contributors), Apache 2.0. See assets/ExoPlayer-LICENSE.txt.<br>",
-     "<b>Native player</b> · ExoPlayer 2.13 (Android Open Source Project and contributors), Apache 2.0. See assets/ExoPlayer-LICENSE.txt.<br>"),
+     "<b>Native player</b> · ExoPlayer 2.13 (Android Open Source Project and contributors), Apache 2.0. See assets/ExoPlayer-LICENSE.txt.<br>"),    # GeckoView only: layer 1 YouTube ad blocking (opt-in), after the release's YouTube ad switches
+    ('<label class="row"><span class="tx"><b>Hide and mute YouTube ads</b><small>With Shields on, cover recognised video ads and mute their audio. Non-skippable ads still take time. Turn this off if the picture stays hidden.</small></span><span class="sw"><input type="checkbox" data-set="yt_mute"><i></i></span></label>',
+     '<label class="row"><span class="tx"><b>Hide and mute YouTube ads</b><small>With Shields on, cover recognised video ads and mute their audio. Non-skippable ads still take time. Turn this off if the picture stays hidden.</small></span><span class="sw"><input type="checkbox" data-set="yt_mute"><i></i></span></label>'
+     + "\n      " + '<label class="row"><span class="tx"><b>Block YouTube ads before they load</b><small>Experimental, off by default. With Shields on, removes ads from YouTube’s video data so most in-stream ads never start. YouTube may notice and show a warning or stop playback; turn this off if videos fail to play.</small></span><span class="sw"><input type="checkbox" data-set="yt_prune"><i></i></span></label>'),
 ]
 
 

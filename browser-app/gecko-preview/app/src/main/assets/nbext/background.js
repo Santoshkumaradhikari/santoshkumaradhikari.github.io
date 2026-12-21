@@ -16,7 +16,7 @@ function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; invalidateDecisions(); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYoutubePrune(!!m.ytPrune); }
     });
     port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
@@ -111,6 +111,26 @@ async function registerPageScripts() {
   }
 }
 registerPageScripts();
+
+// Layer 1 (opt-in): yt-prune.js runs before YouTube's own scripts and removes ad fields from its player data.
+// Registered only while the app says the setting is on, so with it off YouTube pages get nothing extra.
+const YT_PRUNE = "nb-yt-prune";
+let ytPruneOn = false, ytPruneChain = Promise.resolve();
+function syncYoutubePrune(on) {
+  if (on === ytPruneOn) return;
+  ytPruneOn = on;
+  ytPruneChain = ytPruneChain.then(async () => {
+    try { await browser.scripting.unregisterContentScripts({ ids: [YT_PRUNE] }); } catch (e) { }
+    if (!ytPruneOn) return;
+    try {
+      await browser.scripting.registerContentScripts([{
+        id: YT_PRUNE, js: ["yt-prune.js"], runAt: "document_start", world: "MAIN", allFrames: true, persistAcrossSessions: false,
+        matches: ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://music.youtube.com/*",
+                  "https://www.youtube-nocookie.com/*"]
+      }]);
+    } catch (e) { if (port) port.postMessage({ type: "log", text: "yt prune: " + e }); }
+  });
+}
 
 // Requests from a page's content script (they arrive with the tab they come from).
 browser.runtime.onMessage.addListener((m, sender) => {
