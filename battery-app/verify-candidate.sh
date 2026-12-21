@@ -5,15 +5,15 @@ set -euo pipefail
 apk="${1:?Pass the unsigned release candidate APK}"
 bt="$ANDROID_HOME/build-tools/36.0.0"
 live=battery/battery-monitor.apk
-old=battery/versions/battery-monitor-0.2.4.apk
+old=battery/versions/battery-monitor-0.2.6.apk
 meta=$(mktemp); trap 'rm -f "$meta"' EXIT
 "$bt/aapt2" dump badging "$apk" > "$meta"
-grep -F "package: name='np.com.santoshkumaradhikari.battery' versionCode='7' versionName='0.2.5'" "$meta"
+grep -F "package: name='np.com.santoshkumaradhikari.battery' versionCode='8' versionName='0.2.6'" "$meta"
 grep -Fx "minSdkVersion:'26'" "$meta"
 if grep -Eq 'application-debuggable|android.permission.INTERNET' "$meta"; then exit 1; fi
 if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Expected an unsigned CI candidate.' >&2; exit 1; fi
 cmp "$live" "$old"
-echo "ec86d6e77e316ab72c3ab2ab0b31b73a47dd1427207578c80c4ddccead0b4a6b  $live" | sha256sum -c -
+echo "12a416f3f5a23e9f3657c0af1dd4f160a9b11c0eac155d1130a71756c41d7f8b  $live" | sha256sum -c -
 "$bt/apksigner" verify --print-certs "$live" > "$meta"
 grep -F 'certificate SHA-256 digest: 5c6d45b77efeaf8bb7d6556114d13dd8bea36ccc7e7d01a3dbd1b6ba9d2b7213' "$meta"
 python3 - <<'PY'
