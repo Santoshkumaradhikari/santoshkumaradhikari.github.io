@@ -54,6 +54,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     public static volatile float volume = 1f;
     public static volatile long sleepAt = 0;
     public static volatile boolean noNet = false;    // the last try failed because the phone has no internet
+    public static volatile String lastError = "";    // why the last link failed (for the page's message)
     static RadioService inst;
 
     MediaPlayer mp;
@@ -66,7 +67,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     boolean everPlayed = false, noisyOn = false, ducked = false, foreground = false;
     Bitmap art;
 
-    final Runnable timeout = new Runnable() { public void run() { if (state == BUFFERING) failLink(); } };
+    final Runnable timeout = new Runnable() { public void run() { if (state == BUFFERING) { lastError = "timeout"; failLink(); } } };
     final Runnable sleep = new Runnable() { public void run() { sleepAt = 0; stopAll(true); } };
     final BroadcastReceiver noisy = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { if (state == PLAYING || state == BUFFERING) stopAll(true); }
@@ -99,7 +100,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
             case PLAYING: return "Live · बजिरहेको";
             case BUFFERING: return "Tuning in…";
             case HELD: return "Paused for a call";
-            case FAILED: return noNet ? "No internet · इन्टरनेट छैन" : "Off air · try the next station";
+            case FAILED: return noNet ? "No internet · इन्टरनेट छैन" : "No link answered · try the next station";
             default: return "Stopped · रोकिएको";
         }
     }
@@ -211,6 +212,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
         release();
         cur = s;
         noNet = false;
+        lastError = "";
         if (!OfflineStore.online(this)) { offline(); return; }
         Patro.prefs(this).edit().putString("last", s.line()).apply();
         int good = Patro.prefs(this).getInt("gl_" + s.id, 0);
@@ -257,6 +259,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
             mp.prepareAsync();
             h.postDelayed(timeout, 15000);
         } catch (Exception e) {
+            lastError = "format";
             h.post(new Runnable() { public void run() { failLink(); } });
         }
     }
@@ -295,7 +298,12 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
 
     @Override
     public boolean onError(MediaPlayer p, int what, int extra) {
-        if (p == mp) failLink();
+        if (p == mp) {
+            lastError = extra == MediaPlayer.MEDIA_ERROR_UNSUPPORTED || extra == MediaPlayer.MEDIA_ERROR_MALFORMED ? "format"
+                    : extra == MediaPlayer.MEDIA_ERROR_TIMED_OUT ? "timeout"
+                    : what == MediaPlayer.MEDIA_ERROR_SERVER_DIED ? "server" : "network";
+            failLink();
+        }
         return true;
     }
 
@@ -319,13 +327,14 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
         tried++;
         everPlayed = false;
         if (tried < cur.links.length) {
+            MainActivity.emit("linkfail", link + "|" + lastError);   // the page says which link failed; the next one starts here, inside the app
             link = (link + 1) % cur.links.length;
             startLink();
             return;
         }
         if (!OfflineStore.online(this)) { offline(); return; }
         state = FAILED;
-        MainActivity.emit("failed", null);
+        MainActivity.emit("failed", lastError);
         release();
         refresh();
         finishIfIdle();

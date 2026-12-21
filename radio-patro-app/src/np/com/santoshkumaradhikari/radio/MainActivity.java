@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.5.4";
+    public static final String VERSION = "1.6.0";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -95,7 +95,11 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         // The web view cannot save files: hand downloads (for example app APKs) to the phone's browser
         web.setDownloadListener(new DownloadListener() {
-            @Override public void onDownloadStart(String url, String ua, String cd, String mime, long len) { openOutside(url); }
+            @Override public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                // A radio stream is played by the app's own player, never handed to another app.
+                if (isStream(url, mime)) { note("Stations play inside the app. Tap play on the station."); return; }
+                openOutside(url);
+            }
         });
         setContentView(web);
         // Discard only the retired app-lock credentials on upgrade.
@@ -221,7 +225,10 @@ public class MainActivity extends Activity {
 
     /** Called from the web pages as window.NRPApp.* */
     public class Bridge {
-        @JavascriptInterface public int api() { return 1; }
+        /** 2 (1.6.0): adds lastError() and the "linkfail" event. Pages written for 1 keep working. */
+        @JavascriptInterface public int api() { return 2; }
+        /** Why the last link failed: "timeout", "network", "format", "server" or "" */
+        @JavascriptInterface public String lastError() { return RadioService.lastError; }
         @JavascriptInterface public String version() { return VERSION; }
 
         /** Play a station: one line (see Station.parse) and the link to start with. */
@@ -338,8 +345,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** A live audio stream (by type or address): these play through RadioService only. */
+    static boolean isStream(String url, String mime) {
+        if (mime != null && (mime.startsWith("audio/") || mime.contains("mpegurl") || mime.contains("ogg"))) return true;
+        if (url == null) return false;
+        Uri u = Uri.parse(url.toLowerCase());
+        String p = u.getPath() == null ? "" : u.getPath();
+        if (p.endsWith(".mp3") || p.endsWith(".aac") || p.endsWith(".m3u8") || p.endsWith(".m3u") || p.endsWith(".pls") || p.endsWith(".ogg")) return true;
+        if (p.equals("/;") || p.startsWith("/;stream") || p.endsWith("/stream") || p.startsWith("/stream/")) return true;
+        String h = u.getHost() == null ? "" : u.getHost();
+        return h.endsWith("zeno.fm") || h.endsWith("zenolive.com") || h.endsWith("surfernetwork.com") || h.startsWith("stream.") || h.startsWith("live.itech");
+    }
+
+    void note(final String text) {
+        runOnUiThread(new Runnable() { public void run() {
+            try { android.widget.Toast.makeText(MainActivity.this, text, android.widget.Toast.LENGTH_SHORT).show(); } catch (Exception ignored) { }
+        } });
+    }
+
     /** Opens a link in the phone's own browser (other websites, and downloads such as APK files). */
     void openOutside(String url) {
+        if (StationPanel.maybeShow(this, url)) return;     // a listed station page opens in the in-app station panel
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
         catch (Exception e) {
             try { android.widget.Toast.makeText(this, "No browser found to open this link", android.widget.Toast.LENGTH_LONG).show(); } catch (Exception ignored) { }
@@ -354,12 +380,28 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
+            return route(r.getUrl().toString(), r.hasGesture() || r.isRedirect());
+        }
+
+        @Override
         public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return route(url, true);      // Android 6 and older: no tap information
+        }
+
+        /**
+         * The app's own pages load here. A station page you tap opens in the station panel (1.5.5), and other
+         * websites open in the phone's browser only when you tapped a link. Automatic jumps (a failing stream,
+         * a redirect, a script) are stopped, and radio streams never leave the app.
+         */
+        boolean route(String url, boolean tapped) {
             Uri u = Uri.parse(url);
             String host = u.getHost();
             String path = u.getPath();
             boolean apk = path != null && path.toLowerCase().endsWith(".apk");
             if (!apk && host != null && host.endsWith("santoshkumaradhikari.com.np")) return false;
+            if (isStream(url, null)) { note("Stations play inside the app."); return true; }
+            if (!tapped && !apk) return true;
             openOutside(url);
             return true;
         }

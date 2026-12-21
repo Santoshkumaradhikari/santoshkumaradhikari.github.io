@@ -413,6 +413,13 @@ let recent = store.get("nfm-recent", []).filter(id => BY[id]);
 let view = store.get("nfm-view", "all"), prov = store.get("nfm-prov", ""), q = "";
 let shown = ST, cur = null, src = 0, state = "idle", sleepAt = 0, sleepT = null, retryT = null, stallT = null, wantPlay = false;
 const audio = $("audio");
+/* Inside the Nepal Radio & Patro Android app the app's own player plays the station (NRPApp bridge):
+   it keeps playing with the screen off, shows notification and lock-screen controls, answers headphone
+   buttons and moves to a station's next link by itself. Nothing is handed to another app. */
+const NATIVE = (() => { try { const n = window.NRPApp || (parent !== window && parent.NRPApp); return n && n.api && n.api() >= 1 ? n : null; } catch(e) { return null; } })();
+function nHue(t){ let h = 0; for (const c of t) h = (h * 31 + c.codePointAt(0)) % 360; return h; }
+function nativeLine(s){ const h = nHue(s.n); return [s.id, s.n, sub(s), h, (h + 60) % 360, initials(s.n)].map(x => String(x).replace(/[\t\n\x1f]/g, " ")).concat(s.s.join("\x1f")).join("\t"); }
+function nativeCall(f){ try { f(NATIVE); } catch(e) {} }
 audio.volume = store.get("nfm-vol", 1);
 $("vol").value = audio.volume;
 
@@ -523,6 +530,7 @@ function play(s, list){
 function start(){
   clearTimeout(retryT); clearTimeout(stallT); $("perr").hidden = true;
   setState("load", src ? `Trying link ${src+1} of ${cur.s.length}…` : "Connecting…");
+  if (NATIVE) { nativeCall(n => { n.setStations((queue.length ? queue : ST).map(nativeLine).join("\n")); n.playStation(nativeLine(cur), src); }); return; }
   audio.src = cur.s[src];
   const p = audio.play();
   if (p) p.catch(err => { if (err && err.name === "NotAllowedError") { setState("idle", "Tap play to listen"); wantPlay = false; } });
@@ -530,6 +538,7 @@ function start(){
 }
 function stop(){
   wantPlay = false; clearTimeout(retryT); clearTimeout(stallT);
+  if (NATIVE) nativeCall(n => n.stop());
   audio.pause(); audio.removeAttribute("src"); audio.load();
   setState("idle", "Stopped"); $("perr").hidden = true;
 }
@@ -540,8 +549,10 @@ function step(d){
   if (i < 0) i = d > 0 ? -1 : 0;
   play(list[(i + d + list.length) % list.length], list);
 }
-function fail(why){
+function fail(why, fromApp){
   if (!cur || !wantPlay) return;
+  if (NATIVE && !fromApp) return;   // the app's player tries the next link itself and reports back
+  if (NATIVE && fromApp && src < cur.s.length - 1) src = cur.s.length - 1;
   clearTimeout(stallT);
   if (src < cur.s.length - 1) {
     let n = 3;
@@ -679,11 +690,12 @@ $("ppBtn").onclick = toggle;
 $("nextBtn").onclick = () => step(1);
 $("prevBtn").onclick = () => step(-1);
 $("favBtn").onclick = () => toggleFav(cur);
-$("vol").oninput = e => { audio.volume = +e.target.value; audio.muted = false; store.set("nfm-vol", audio.volume); };
+$("vol").oninput = e => { audio.volume = +e.target.value; audio.muted = false; store.set("nfm-vol", audio.volume); if (NATIVE) nativeCall(n => n.setVolume(audio.volume)); };
 
 /* ---------- Sleep timer ---------- */
 function setSleep(m){
   clearInterval(sleepT); sleepAt = m ? Date.now() + m * 60000 : 0;
+  if (NATIVE) nativeCall(n => n.setSleep(m || 0));   // the app stops the radio on time even with the screen off
   if (m) sleepT = setInterval(sleepTick, 1000);
   sleepTick(); toast(m ? `Radio will stop in ${m} minutes` : "Sleep timer off");
 }
@@ -741,6 +753,35 @@ $("themeBtn").onclick = () => {
 };
 let toastT;
 function toast(m){ const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2200); }
+
+/* Messages from the app's player (notification, lock screen, widget, headphones, calls). */
+if (NATIVE) {
+  const loading = () => src ? `Trying link ${src+1} of ${cur.s.length}…` : "Connecting…";
+  window.NRP_onNative = (t, a) => {
+    if (t === "station" && BY[a]) {
+      if (!cur || cur.id !== a) { cur = BY[a]; src = 0; recent = [a, ...recent.filter(x => x !== a)].slice(0, 20); store.set("nfm-recent", recent); $("player").hidden = false; meta(); render(true); }
+      wantPlay = true; $("perr").hidden = true; setState("load", loading()); return;
+    }
+    if (!cur) return;
+    if (t === "link") { src = +a || 0; wantPlay = true; $("perr").hidden = true; setState("load", loading()); }
+    else if (t === "playing") { wantPlay = true; $("perr").hidden = true; setState("live", "Live" + (cur.s.length > 1 ? ` · link ${src+1} of ${cur.s.length}` : "")); }
+    else if (t === "waiting") setState("load", "Buffering…");
+    else if (t === "linkfail") { const k = +String(a).split("|")[0] || 0; if (k + 1 < cur.s.length) toast(`Link ${k+1} didn't play · trying link ${k+2}`); }
+    else if (t === "failed") { wantPlay = true; fail(a === "timeout" ? "timeout" : "error", true); }
+    else if (t === "nonet") {
+      wantPlay = false; setState("bad", "No internet");
+      $("perr").innerHTML = `<b>No internet connection.</b><span>Turn on Wi-Fi or mobile data, then tap Retry.</span><span class="acts"><button class="btn pri" type="button" data-a="retry">Retry</button></span>`; $("perr").hidden = false;
+    }
+    else if (t === "stopped") { wantPlay = false; if (state !== "bad") setState("idle", "Stopped"); if (sleepAt) { clearInterval(sleepT); sleepAt = 0; sleepTick(); } }
+  };
+  /* The app may already be playing (started from the widget, or before this page reloaded). */
+  nativeCall(n => {
+    const [st, id, ln, sl] = String(n.state()).split("|");
+    if (id && BY[id] && +st >= 1 && +st <= 3) { cur = BY[id]; src = +ln || 0; wantPlay = true; $("player").hidden = false; meta(); render(true); setState(+st === 2 ? "live" : "load", +st === 2 ? "Live" : "Connecting…"); }
+    if (+sl > 0) { sleepAt = Date.now() + (+sl) * 60000; clearInterval(sleepT); sleepT = setInterval(sleepTick, 1000); sleepTick(); }
+    n.setVolume(audio.volume);
+  });
+}
 
 /* Deep link: /radio/#play=station-id selects a station (the browser needs a tap before sound). */
 const hp = location.hash.match(/play=([\w-]+)/);

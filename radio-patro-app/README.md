@@ -45,3 +45,20 @@ copy `res-notify/*` into `res/`, use this folder's AndroidManifest.xml and versi
 JDK 17 (`--release 8`) against android-35 and compile-only stubs for Station, Widgets and Res, then
 `d8 --release --min-api 21` the built classes.dex together with the new classes, put the merged classes.dex back,
 zipalign and sign with the nepalfm key (alias nepalfm).
+
+## Build 17 (1.6.0)
+
+The radio page (`/radio/`) hands playback to `RadioService` through the `NRPApp` bridge again, so stations play in the
+app's own player (screen off, notification, lock screen, headphones, sleep timer). Bridge `api()` is 2: adds `lastError()`
+and the `linkfail` event (`"index|reason"`); `failed` now carries the reason (`timeout`, `network`, `format`, `server`).
+`MainActivity.Client` opens another website only after a tap (`hasGesture()` or a redirect), never hands a stream URL or an
+audio download to another app, and keeps 1.5.5's station panel (`StationPanel.maybeShow` in `openOutside`). The offline
+cache folder moved to `site-v16` so the new bundled pages are used at once.
+
+Built without Apktool from the signed 1.5.5 APK: split its `classes.dex` with `d8 --file-per-class`, keep Res, Station,
+Widgets and W*; recompile `src/` (JDK 17, `--release 8`, compile-only stubs for Station/Widgets/Res, `kit-r4/src` on the
+source path for StationPanel); merge with `d8 --release --min-api 21`; keep 1.5.5's `classes2.dex` (station panel) as is;
+patch versionCode 16 to 17 and versionName 1.5.5 to 1.6.0 in the binary manifest in place; refresh `assets/site/` from the
+website (plus `site-navigation.css` and `.js`) and `assets/patro.txt`; zipalign and sign with the nepalfm key.
+Tested on an Android 15 emulator: installs over 1.5.4, plays Radio Kantipur through RadioService, keeps playing with
+the screen off, media Next key changes station and the page follows, Stop ends the service.

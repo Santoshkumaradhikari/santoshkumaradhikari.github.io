@@ -76,7 +76,7 @@ public final class OfflineStore {
 
     static InputStream open(Context c, String rel) {
         try {
-            File f = new File(c.getFilesDir(), "site-v14/" + rel);
+            File f = new File(c.getFilesDir(), "site-v16/" + rel);
             if (f.exists() && f.length() > 0) return new FileInputStream(f);
         } catch (Exception ignored) { }
         try { return c.getAssets().open("site/" + rel); } catch (Exception e) { return null; }
@@ -149,7 +149,7 @@ public final class OfflineStore {
             con.setConnectTimeout(10000);
             con.setReadTimeout(20000);
             con.setUseCaches(false);
-            File dest = new File(c.getFilesDir(), "site-v14/" + rel);
+            File dest = new File(c.getFilesDir(), "site-v16/" + rel);
             String tag = sp.getString("etag_v14_" + rel, null);
             if (tag != null && dest.exists()) con.setRequestProperty("If-None-Match", tag);
             int code = con.getResponseCode();
