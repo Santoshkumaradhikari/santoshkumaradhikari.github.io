@@ -1,0 +1,102 @@
+name: Website - Nepal Browser GeckoView 0.3.42 and Lab
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/website-audit42.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  pages:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add 0.3.42, the Lab build and the sync privacy notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=nepal-browser-gecko-audit-sync-v0.3.42
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/rel"
+          (cd "$RUNNER_TEMP/rel" && sha256sum -c SHA256.txt)
+          main="$RUNNER_TEMP/rel/nepal-browser-geckoview-0.3.42-audit-sync.apk"
+          lab="$RUNNER_TEMP/rel/nepal-browser-lab-0.3.42.apk"
+          MS=$(sha256sum "$main" | cut -d' ' -f1); LS=$(sha256sum "$lab" | cut -d' ' -f1)
+          MM=$(( ($(stat -c%s "$main") + 500000) / 1000000 )); LM=$(( ($(stat -c%s "$lab") + 500000) / 1000000 ))
+          cat > "$RUNNER_TEMP/edit.py" <<'PYEOF'
+          import pathlib, sys
+          R = "https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases"
+          TAG = "nepal-browser-gecko-audit-sync-v0.3.42"
+          APK = f"{R}/download/{TAG}/nepal-browser-geckoview-0.3.42-audit-sync.apk"
+          LAB = f"{R}/download/{TAG}/nepal-browser-lab-0.3.42.apk"
+          MS, MM, LS, LM = sys.argv[1:5]
+
+          def once(s, old, new):
+              if s.count(old) != 1:
+                  sys.exit(f"expected one match: {old[:70]!r} found {s.count(old)}")
+              return s.replace(old, new)
+
+          p = pathlib.Path("browser/index.html"); s = p.read_text(encoding="utf-8")
+          if TAG not in s:
+              section = f'''<section class="c" id="audit-sync">
+          <h2>Audit finished + encrypted sync · GeckoView 0.3.42 Preview</h2>
+          <p>Everything in 0.3.41, plus the rest of our Brave Shields audit and end-to-end encrypted sync.</p>
+          <ul>
+          <li><strong>Simpler Shields modes:</strong> Disabled, Standard, Aggressive, Maximum and Lockdown. Extreme and Extreme+ are still there under "Expert filter depth".</li>
+          <li><strong>CNAME uncloaking (Android 10+):</strong> trackers that hide behind a site's own subdomain are found by asking the phone's DNS for the real name, then blocked when a list names them. Skipped with Secure DNS or Tor, so no name goes anywhere it would not go anyway.</li>
+          <li><strong>Checked filter-list updates with rollback:</strong> every list gets a SHA-256 fingerprint and a rule count. An update that loses more than 60% of its rules, or that the engine cannot use, is refused and the previous copy comes back by itself.</li>
+          <li><strong>Fingerprint randomisation per site:</strong> canvas, WebGL, audio and processor-core readings differ slightly for every site, so sites cannot match you by them. Strict mode also hides the graphics chip name.</li>
+          <li><strong>More hiding rules:</strong> :matches-attr, :matches-css, :matches-css-before/after and :xpath.</li>
+          <li><strong>Encrypted sync:</strong> bookmarks, quick links, settings and (if you choose) history, sealed on your phone with AES-256-GCM before upload. Only your phones have the key; add a phone with your sync code. Passwords are not saved by the browser, so there are none to sync.</li>
+          </ul>
+          <p><a class="gdl" href="{APK}">Download signed 0.3.42 APK · Build 57</a></p>
+          <p class="muted">Manual preview · Android 8+ / ARM64 · {MM} MB. Installs over 0.3.35–0.3.41 (same preview key). SHA-256 <code>{MS}</code></p>
+          <h3>Nepal Browser Lab (experimental, separate app)</h3>
+          <p>A second app that installs next to the preview with its own data. It starts at Maximum with strict fingerprint randomisation and is where new protections arrive first. No account or sync. Expect more sites to break.</p>
+          <p><a class="gdl" href="{LAB}">Download Nepal Browser Lab 0.3.42</a></p>
+          <p class="muted">Experimental · Android 8+ / ARM64 · {LM} MB · package np.com.santoshkumaradhikari.browser.gecko.lab. SHA-256 <code>{LS}</code></p>
+          <p><a href="{R}/tag/{TAG}">GitHub release and source</a> · <a href="{R}/download/{TAG}/SHA256.txt">SHA-256 checksums</a> · <a href="/browser/privacy.html#sync">How sync handles your data</a></p>
+          <p class="muted">Physical phone tests are still pending.</p>
+          </section>
+          '''
+              s = once(s, '<section class="c" id="nepal-shield">', section + '<section class="c" id="nepal-shield">')
+              row = (f'<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#audit-sync">v0.3.42 (build 57) — manual Audit + Sync Preview</a></td>'
+                     f'<td style="padding:8px 6px">22 Dec 2026</td><td style="padding:8px 6px">Everything in 0.3.41. Simpler Shields modes (Standard to Lockdown), CNAME uncloaking, checked list updates with rollback, per-site fingerprint randomisation, more procedural rules and end-to-end encrypted sync. Also released: Nepal Browser Lab 0.3.42 ({LM} MB, SHA-256 <code>{LS}</code>).</td>'
+                     f'<td style="padding:8px 6px">{MM} MB</td><td style="padding:8px 6px">Preview key</td><td style="padding:8px 6px"><code>{MS}</code></td></tr>\n')
+              first = '<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#nepal-shield">v0.3.41 (build 56)'
+              s = once(s, first, row + first)
+              s = once(s, '<li><strong>GeckoView 0.3.41 (build 56)</strong> · <a href="#nepal-shield">newest manual preview</a> with Brave\'s adblock-rust engine built in (Nepal Shield), element hiding in every frame, plus the 0.3.40 settings pages. Installs over 0.3.35–0.3.40.</li>',
+                       '<li><strong>GeckoView 0.3.42 (build 57)</strong> · <a href="#audit-sync">newest manual preview</a>: the full Brave Shields audit (Lockdown mode, CNAME uncloaking, per-site fingerprint randomisation, checked list updates) and end-to-end encrypted sync, on top of the 0.3.41 Nepal Shield engine. Installs over 0.3.35–0.3.41.</li>'
+                       '<li><strong>Nepal Browser Lab 0.3.42</strong> · <a href="#audit-sync">experimental separate app</a> with the strongest defaults; installs beside the preview.</li>')
+              s = once(s, '<a href="#nepal-shield">0.3.41 download</a>', '<a href="#audit-sync">0.3.42 + Lab download</a><a href="#nepal-shield">0.3.41 download</a>')
+              p.write_text(s, encoding="utf-8")
+              print("index edited")
+
+          q = pathlib.Path("browser/privacy.html"); t = q.read_text(encoding="utf-8")
+          if 'id="sync"' not in t:
+              t = once(t, '<li><b>What is not sent.</b> Bookmarks, history, open tabs, passwords, website cookies, downloads and page content are not sent to the account service. There is no sync.</li>',
+                       '<li><b>What is not sent.</b> Without sync, bookmarks, history, open tabs, passwords, website cookies, downloads and page content are not sent to the account service. Open tabs, passwords, cookies, downloads and page content are never sent.</li>\n'
+                       '  <li id="sync"><b>Encrypted sync (0.3.42 and later, off unless you start it).</b> If you turn on sync in Settings › Account, the app makes a random 256-bit key on your phone. Bookmarks and quick links, the settings listed on the sync page, and history (only if you switch it on; at most the 1,000 newest pages from regular tabs) are compressed and sealed with AES-256-GCM on the phone before upload. Supabase stores only the sealed data, its kind (for example "bookmarks"), its size and when it changed, in a table that row-level security limits to your own account. Neither Supabase nor Nepal Browser can read it. The key is shown to you as a sync code so you can add another phone; it is never sent to any server. Anyone who has both your sync code and your Google account could read the data, so keep the code private. While sync is on, the key and the sign-in refresh token are kept on the phone, sealed with an Android Keystore key, so syncing continues after the app restarts. Turning sync off, signing out or "Delete all browsing data" deletes both from the phone. "Delete synced data from the server" in Settings › Account removes every synced record of your account at once. Private tabs are never synced.</li>')
+              t = once(t, '<li><b>Use.</b> The record is used only to sign you in. It is not sold, shared for advertising, or used to track your browsing.</li>',
+                       '<li><b>Use.</b> The record is used only to sign you in and, if you turn it on, to store your sealed sync data. It is not sold, shared for advertising, or used to track your browsing.</li>\n'
+                       '  <li><b>Nepal Browser Lab.</b> The experimental Lab app (0.3.42 and later) has no account and no sync.</li>')
+              t = once(t, '<li><b>Sign out and delete.</b> Sign out ends the session on the phone and asks the service to end it too. To delete your account record, contact us using the details below and we will remove it.</li>',
+                       '<li><b>Sign out and delete.</b> Sign out ends the session on the phone and asks the service to end it too, and turns sync off on that phone. Synced data can be deleted from Settings › Account at any time. To delete your account record, contact us using the details below and we will remove it; that also deletes all synced data.</li>')
+              t = once(t, '<li><b>Profile in Settings (0.3.39 and later).</b>', '<li><b>CNAME uncloaking and fingerprint randomisation (0.3.42).</b> To find trackers hiding behind a site\'s own subdomain, the app asks the same DNS resolver Gecko uses for that page for the subdomain\'s alias; it is skipped with Secure DNS or Tor. Fingerprint randomisation uses a random key made in memory each time the app starts; nothing about it leaves the phone.</li>\n  <li><b>Profile in Settings (0.3.39 and later).</b>')
+              q.write_text(t, encoding="utf-8")
+              print("privacy edited")
+          PYEOF
+          python3 "$RUNNER_TEMP/edit.py" "$MS" "$MM" "$LS" "$LM"
+          for f in browser/index.html browser/privacy.html; do python3 -c "import html.parser,sys;html.parser.HTMLParser().feed(open(sys.argv[1],encoding='utf-8').read())" "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html browser/privacy.html
+          if git diff --cached --quiet; then echo "Already up to date"; exit 0; fi
+          git commit -m "Browser page and privacy policy: GeckoView 0.3.42, Nepal Browser Lab and encrypted sync"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
