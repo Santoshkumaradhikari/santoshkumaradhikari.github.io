@@ -16,7 +16,7 @@ def build(V):
     def ch50():
         cycles = timeline(
             "NEPSE's booms and busts at a glance",
-            "Index levels checked elsewhere in this book. The booms ran on cheap bank money; the 2008 and 2021 busts came when it tightened, the 2016–19 slide from a flood of new shares (Chapter 0.3).",
+            "Index levels checked elsewhere in this book. The booms ran on cheap bank money; the busts came when it tightened: in 2008, in 2016–17 (together with a flood of new shares) and in 2021–22 (Chapter 0.3).",
             [("Aug 2008", "Peak of about <strong>1,175</strong> after a bank-share and margin boom."),
              ("2008–2011", "A long slide as credit tightened."),
              ("27 Jul 2016", "Peak of <strong>1,881.45</strong> after post-earthquake liquidity and bank capital raising."),
