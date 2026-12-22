@@ -1,0 +1,75 @@
+name: Website - Nepal Browser GeckoView 0.3.41
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/website-nepal-shield.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  pages:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add 0.3.41 to the browser page
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/edit.py" <<'PYEOF'
+          import pathlib, sys
+          R = "https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases"
+          TAG = "nepal-browser-gecko-nepal-shield-v0.3.41"
+          APK = f"{R}/download/{TAG}/nepal-browser-geckoview-0.3.41-nepal-shield.apk"
+          SHA = sys.argv[1]
+          SIZE = sys.argv[2]
+
+          def once(s, old, new):
+              if s.count(old) != 1:
+                  sys.exit(f"expected one match: {old[:70]!r} found {s.count(old)}")
+              return s.replace(old, new)
+
+          p = pathlib.Path("browser/index.html"); s = p.read_text(encoding="utf-8")
+          if TAG not in s:
+              section = f'''<section class="c" id="nepal-shield">
+          <h2>Nepal Shield engine · GeckoView 0.3.41 Preview</h2>
+          <p>Everything in 0.3.40, plus the first part of our Brave Shields audit: <strong>Brave's own ad-blocking engine</strong> (adblock-rust, Mozilla Public License 2.0) now runs inside the app as native code.</p>
+          <ul>
+          <li><strong>Nepal Shield engine:</strong> at Maximum and higher it reads the same filter lists you already download. It is saved after the first build, so later starts are fast. If it cannot run, the Java Shields engine works alone as before.</li>
+          <li><strong>Smarter decisions:</strong> each request is judged with its type, its page and its method, with list exceptions, important rules, redirect rules and tracking-parameter removal working as in Brave.</li>
+          <li><strong>Blank stand-in files:</strong> sites that wait for an ad script get an empty file instead of an error, so they keep working.</li>
+          <li><strong>Ads inside frames:</strong> element hiding now reaches every frame, including generic rules and procedural rules such as :has-text.</li>
+          <li><strong>YouTube guard:</strong> YouTube's own servers are never blocked wholesale by a list.</li>
+          <li><strong>Diagnostics:</strong> Settings › Shields shows whether the engine is on and what it decided.</li>
+          </ul>
+          <p>Everything happens on your phone: no browsing data is sent anywhere for blocking. No ad blocker stops 100% of ads, and this one does not claim to.</p>
+          <p><a class="gdl" href="{APK}">Download signed Nepal Shield APK · Build 56</a></p>
+          <p><a href="{R}/tag/{TAG}">GitHub release and source</a> · <a href="{R}/download/{TAG}/SHA256.txt">SHA-256 checksum</a></p>
+          <p class="muted">Manual preview · Android 8+ / ARM64 · {SIZE} MB. Installs over 0.3.35–0.3.40 (same preview key). Physical phone tests are still pending.</p>
+          </section>
+          '''
+              s = once(s, '<section class="c" id="settings-pages">', section + '<section class="c" id="settings-pages">')
+              row = (f'<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#nepal-shield">v0.3.41 (build 56) — manual Nepal Shield Preview</a></td>'
+                     f'<td style="padding:8px 6px">22 Dec 2026</td><td style="padding:8px 6px">Everything in 0.3.40. Brave\'s adblock-rust engine built in (Nepal Shield), structured decisions with redirects and parameter removal, element hiding in every frame, YouTube guard and engine diagnostics.</td>'
+                     f'<td style="padding:8px 6px">{SIZE} MB</td><td style="padding:8px 6px">Preview key</td><td style="padding:8px 6px"><code>{SHA}</code></td></tr>\n')
+              first = '<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#settings-pages">v0.3.40 (build 55)'
+              s = once(s, first, row + first)
+              s = once(s, '<a href="#settings-pages">0.3.40 (build 55)</a> — newest manual preview (Settings pages);',
+                       '<a href="#nepal-shield">0.3.41 (build 56)</a> — newest manual preview (Nepal Shield engine); <a href="#settings-pages">0.3.40 (build 55)</a> — Settings pages;')
+              s = once(s, '<li><strong>GeckoView 0.3.40 (build 55)</strong> · <a href="#settings-pages">newest manual preview</a> with Brave-style settings pages, an account page, Delete browsing data with a time range and YouTube clean-up. Installs over 0.3.35–0.3.39.</li>',
+                       '<li><strong>GeckoView 0.3.41 (build 56)</strong> · <a href="#nepal-shield">newest manual preview</a> with Brave\'s adblock-rust engine built in (Nepal Shield), element hiding in every frame, plus the 0.3.40 settings pages. Installs over 0.3.35–0.3.40.</li>')
+              s = once(s, '<a href="#settings-pages">0.3.40 download</a>', '<a href="#nepal-shield">0.3.41 download</a>')
+              p.write_text(s, encoding="utf-8")
+              print("index edited")
+          PYEOF
+          python3 "$RUNNER_TEMP/edit.py" 9706a868aa7a7a3f53377ae3263454ae8415f8483c4f2cf4122296af37184b99 99
+          python3 -c "import html.parser;html.parser.HTMLParser().feed(open('browser/index.html',encoding='utf-8').read())"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html
+          if git diff --cached --quiet; then echo "Already up to date"; exit 0; fi
+          git commit -m "Browser page: GeckoView 0.3.41 Nepal Shield preview"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
