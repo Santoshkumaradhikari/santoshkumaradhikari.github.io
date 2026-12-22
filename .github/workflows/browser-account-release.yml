@@ -1,0 +1,110 @@
+name: Nepal Browser 0.3.36 GeckoView with account (build 51)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-account-release.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 839cf3ba08ca2169c7404a572f8a4eef8f99d94f
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Check panel and account rules
+        run: |
+          set -euo pipefail
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+          mkdir -p "$RUNNER_TEMP/pilot-tests"
+          javac -d "$RUNNER_TEMP/pilot-tests" browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotRules.java browser-app/tests/AccountPilotRulesChecks.java
+          java -cp "$RUNNER_TEMP/pilot-tests" np.com.santoshkumaradhikari.browser.gecko.AccountPilotRulesChecks
+          node browser-app/tests/test-gecko-stability.cjs
+      - name: Set version 0.3.36 (build 51)
+        run: |
+          set -euo pipefail
+          f=browser-app/gecko-preview/app/build.gradle
+          grep -q "versionCode 50" "$f"
+          sed -i "s/versionCode 50/versionCode 51/; s/versionName '0.3.35-gecko-cast-share'/versionName '0.3.36-gecko-account'/" "$f"
+          grep -F "versionName '0.3.36-gecko-account'" "$f"
+      - name: Build signed preview with Nepal Browser account
+        env:
+          NEPAL_ACCOUNT_PILOT: "1"
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+          NEPAL_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEPAL_SUPABASE_PUBLISHABLE_KEY }}
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$NEPAL_GOOGLE_WEB_CLIENT_ID" && test -n "$NEPAL_SUPABASE_PUBLISHABLE_KEY"
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Verify the APK
+        env:
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='51' versionName='0.3.36-gecko-account'" "$RUNNER_TEMP/badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"
+          mkdir -p "$RUNNER_TEMP/dex" && unzip -q -o "$apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          grep -qaF "$NEPAL_GOOGLE_WEB_CLIENT_ID" "$RUNNER_TEMP"/dex/classes*.dex
+          grep -qaF 'AccountPilotActivity' "$RUNNER_TEMP"/dex/classes*.dex
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/nepal-browser-geckoview-0.3.36-account.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-geckoview-0.3.36-account
+          path: ${{ runner.temp }}/out/*
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Nepal Browser GeckoView 0.3.36 · Nepal Browser account (build 51)
+
+          Everything in 0.3.35 Cast & Share, plus **Settings → Nepal Browser account → Account test**: optional sign-in with Google.
+
+          - Only the Google sign-in is used. Bookmarks, history, tabs, passwords and website cookies are not sent or synced.
+          - The session is kept in memory for at most one hour. Sign out ends it. Not available in private tabs.
+          - While Google sign-in is in testing, only Google accounts added as test users can sign in.
+
+          Same package and preview signer as 0.3.35, so it installs over it. Android 8+ / ARM64 only. Not tested on physical phones yet.
+          NOTES
+          tag=nepal-browser-gecko-account-v0.3.36
+          dir="$RUNNER_TEMP/out"
+          gh release create "$tag" "$dir/nepal-browser-geckoview-0.3.36-account.apk" "$dir/SHA256.txt" \
+            --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target 839cf3ba08ca2169c7404a572f8a4eef8f99d94f \
+            --title "Nepal Browser GeckoView 0.3.36 · Nepal Browser account" --notes-file "$RUNNER_TEMP/notes.md"
