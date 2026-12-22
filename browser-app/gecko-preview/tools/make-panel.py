@@ -19,6 +19,7 @@ from brave_settings import add_brave, add_brave_summary
 from feature_centre import add_feature_centre
 from tab_studio import add_tab_studio
 from cast_hub import add_cast_hub
+from shields_sheet import tidy_shields
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -181,7 +182,7 @@ def main():
     end = html.index("<b>Names</b>")
     html = html[:start] + "<b>Built with:</b> Gradle and the Android SDK (Apache-2.0) on GitHub Actions. These tools are not inside the app.<br>\n" + html[end:]
     html = add_tab_studio(add_brave_summary(add_feature_centre(add_brave(add_centre(organise_privacy(organise(html)))))))
-    html = add_cast_hub(html)
+    html = tidy_shields(add_cast_hub(html))
     marker = '    <h2 tabindex="-1" id="settings-search">Search engine</h2>'
     if html.count(marker) != 1:
         raise ValueError("account pilot settings anchor changed")
