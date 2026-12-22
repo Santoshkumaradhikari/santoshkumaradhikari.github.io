@@ -41,8 +41,15 @@ with tempfile.TemporaryDirectory() as t:                                        
     a = run_it(DATA / "record-2-evidence-workbook.json", "--dry-run"); assert a.returncode == 0, a.stderr
     ready = copy.deepcopy(real)
     for b in ready["banks"].values():
-        for k in F.HARD_LIMITS: b[k] = {"value": False, "status": "verified"}
+        for k in F.YES_NO: b[k] = {"value": False, "status": "verified"}
     json.dump(ready, open(t / "ready.json", "w"))
     a = run_it(t / "ready.json"); assert a.returncode == 0, a.stderr
     a = run_it(t / "ready.json"); assert a.returncode and "already exists" in a.stderr
+    assert sorted(p.name for p in (t / "o").iterdir() if "dry" not in p.name) == ["record-2-2027-01-15.csv", "record-2-2027-01-15.json"]
+    m = json.load(open(t / "o" / "record-2-2027-01-15.json")); assert len(m["price_files_sha256"]) == 19 and m["scores"]["EBL"]["parts"]
+    (t / "p" / "ZZZ.csv").write_text("published_date,close,traded_amount\n2027-01-10,5,5\n")                  # F20: any company's trade makes a market day
+    assert "2027-01-10" in F.trading_days(str(t / "p"))
+assert any("not the registered freeze date" in p for p in F.problems(wb, series, "2027-01-14"))              # F19
+x = {b: dict(i, car=12.001 if b == "NABIL" else 12.004 if b == "SCB" else i["car"]) for b, i in inp.items()}    # F21: ranks use unrounded figures
+q = {r["bank"]: r for r in F.table(wb, x, F.score(inp))}; assert q["NABIL"]["capital_cushion"] == q["SCB"]["capital_cushion"]
 print("Record 2 freeze script: unit, peer, payout, hard-limit, stop and no-overwrite checks passed (invented prices)")

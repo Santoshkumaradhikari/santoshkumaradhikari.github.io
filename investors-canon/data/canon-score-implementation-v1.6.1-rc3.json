@@ -1,0 +1,53 @@
+{
+  "version": "1.6.1-rc3",
+  "status": "release candidate; not adopted; do not re-score or overwrite historical records",
+  "base_rubric": "1.6.0",
+  "base_spec": "canon-score-spec-v1.6.0.json",
+  "changes": [
+    "Known capital-layer breach applies independently of missing total CAR.",
+    "Reject invalid moat categories and non-finite inputs; guard per-part and overall maxima.",
+    "Separate P/E and P/B peer universes; unknown peer evidence treated as in-line, not top-band.",
+    "Unknown discount gate cannot earn top valuation points; mark missing gate evidence.",
+    "Missing turnover median or trading-frequency evidence triggers middle-row cap.",
+    "Nonpositive book value for pre-COD scores zero.",
+    "Correct inclusive 8% and 15% CAGR boundaries for floating-point artefacts.",
+    "Missing payout ratios counted as outside range in Python; candidate UI flags missing payout evidence.",
+    "Sizing and eligibility conditioned on complete relevant inputs and hard limits; no order instruction."
+  ],
+  "unchanged": [
+    "7 scoring dimensions",
+    "75/25 split",
+    "dimension maxima and score bands",
+    "54 cap and fraud veto",
+    "0.5 x ADV ceiling as provisional historical rule",
+    "35% margin-of-safety policy",
+    "frozen historical scores and original 1.6.0 files"
+  ],
+  "approval_gate": "Compare old and candidate case scores including real examples; confirm current regulatory thresholds; document every moved score; adopt version only via controlled release.",
+  "supersedes": "1.6.1-rc2",
+  "date": "2026-12-23",
+  "engine": "js/canon-engine-v1.6.1-rc3.js",
+  "tests": [
+    "tools/test-canon-rc3.js",
+    "tools/test-canon-rc3-reference.py",
+    "tools/test-record-2-freeze.py"
+  ],
+  "changes_since_rc1": [
+    "Missing profit check (write-backs, cash conversion or insurer gains) makes earnings quality unverified: at most 2 of 5.",
+    "Incomplete bad-loan step (gross NPL, class NPL, adjusted NPL or restructured loans) makes loan growth unverified, at most 5 of 8, but only when the missing figure could change the points.",
+    "Insurer solvency from an unofficial source is unverified: at most 3 of 7, and it still cannot fire the 54 cap.",
+    "Pre-COD hydropower, and companies marked retained_by_design, take the rubric's 4 + 2 dividend placeholder.",
+    "Percentages outside 0-100 and fractional or negative counts are refused."
+  ],
+  "record_2": "record_2_freeze.py uses this engine; see record-2-amendment-2-2026-12-23.txt",
+  "reference": "data/canon_score_reference_v1_6_1_rc3.py",
+  "changes_since_rc2": [
+    "Company type is required and must come from the fixed list.",
+    "Negative debt-to-equity is refused (it used to earn full marks).",
+    "A missing late-filings record or legal minimum makes the board part unverified: at most 2 of 4.",
+    "Capital ratios must run total, Tier 1, common equity, in falling order.",
+    "Zero or negative P/E and P/B ratios score 0 in the single-part functions too, in Python and JavaScript.",
+    "Python refuses short ROE lists, negative debt-to-equity and points above a dimension's maximum.",
+    "Results show points by evidence status, and mark a capped total separately from the total before the cap."
+  ]
+}

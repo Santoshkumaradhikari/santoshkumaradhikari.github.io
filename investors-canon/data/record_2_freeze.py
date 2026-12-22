@@ -1,14 +1,15 @@
 """The Investor's Canon - Record 2 freeze script (Chapter 80, Lessons 80.9-80.10).
 
 Turns the evidence workbook into frozen Canon Scores on the freeze date (rubric 1.6.0, implementation candidate
-1.6.1-rc2: js/canon-engine-v1.6.1-rc2.js), and computes the protocol's simple rivals.
+1.6.1-rc3: js/canon-engine-v1.6.1-rc3.js), and computes the protocol's simple rivals.
 Run once, after the close of the freeze date (15 January 2027, 1 Magh 2083):
 
   python3 record_2_freeze.py <workbook.json> <nepse-data/data/company-wise> <YYYY-MM-DD> <out-folder> [--dry-run]
 
-Rules written into this script (record-2-preregistration-2026-12-02.txt and its amendment of 23 December 2026):
+Rules written into this script (record-2-preregistration-2026-12-02.txt and its two amendments of 23 December 2026):
   - price = that bank's closing price on the freeze date; if it did not trade, the last close before it.
-  - turnover = 6 calendar months up to the freeze date, divided by all NEPSE trading days in that window;
+  - turnover = 6 calendar months up to the freeze date, divided by all NEPSE trading days in that window (a trading day is
+    any date on which any company in the price folder traded);
     trading frequency is sent to the engine as a PERCENTAGE of those days.
   - P/E median = banks with positive EPS; P/B median = banks with positive book value; each needs its own five peers.
     Medians are used unrounded.
@@ -17,10 +18,10 @@ Rules written into this script (record-2-preregistration-2026-12-02.txt and its 
     one reading, the missing one is taken at its worst.
   - a real freeze stops if a bank has no recorded answer for a hard limit, or a figure the script cannot do without.
 """
-import calendar, csv, hashlib, json, os, statistics, subprocess, sys
+import calendar, csv, glob, hashlib, json, os, statistics, subprocess, sys
 from datetime import date
 
-ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'js', 'canon-engine-v1.6.1-rc2.js')
+ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'js', 'canon-engine-v1.6.1-rc3.js')
 # workbook field -> scored part whose evidence status it affects
 STATUS_OF = {"roes": "roe", "car": "capital", "tier1": "capital", "cet1": "capital", "breach_3y": "capital",
              "profits": "earnings", "writeback_max": "earnings", "promoter_fall": "promoter", "audit": "audit",
@@ -33,7 +34,8 @@ STATUS_OF = {"roes": "roe", "car": "capital", "tier1": "capital", "cet1": "capit
 ENGINE_JUDGES = {"gross_npl", "class_npl", "adj_npl", "adj_npl_prev", "restructured", "writeback_max",
                  "div_payout", "div_payout_running", "div_payout_year"}
 RANK = {None: 0, "verified": 0, "estimated": 1, "unavailable": 2, "unverified": 3}
-HARD_LIMITS = ("problematic", "fraud", "disclaimer", "penalised", "repeated_selling", "restated")
+FREEZE_DAY = '2027-01-15'            # the registered date; a real freeze runs for no other
+YES_NO = ("problematic", "fraud", "disclaimer", "penalised", "repeated_selling", "restated", "breach_3y", "merger", "credit_peak")
 NEEDED = ("car", "tier1", "loan_cagr", "system_cagr", "deposit_cagr", "free_float", "eps_ttm", "bvps")
 MAX = {"fin": 20, "gov": 15, "liq": 10, "val": 15, "dur": 15, "gro": 15, "div": 10}
 
@@ -85,14 +87,23 @@ def status_of(rec):
     return status
 
 
+def trading_days(src):
+    """Every date on which any company in the folder traded: the whole market's calendar, not only the banks'."""
+    out = set()
+    for p in glob.glob(os.path.join(src, '*.csv')):
+        with open(p) as fh:
+            out |= {r['published_date'] for r in csv.DictReader(fh) if float(r['traded_amount'] or 0) > 0}
+    return sorted(out)
+
+
 def problems(wb, series, day):
     """Everything that must be settled before a real freeze."""
     out = []
     for b in sorted(wb):
         val = lambda k: (wb[b].get(k) or {}).get('value')
-        for k in HARD_LIMITS:
+        for k in YES_NO:
             if not isinstance(val(k), bool):
-                out.append(f"{b}: hard-limit check '{k}' has no recorded yes/no answer")
+                out.append(f"{b}: check '{k}' has no recorded yes/no answer")
         for k in NEEDED:
             if val(k) is None:
                 out.append(f"{b}: '{k}' is missing")
@@ -103,14 +114,16 @@ def problems(wb, series, day):
             out.append(f"{b}: no price on or before {day}")
         elif (date.fromisoformat(day) - date.fromisoformat(before[-1][0])).days > 10:
             out.append(f"{b}: last price is from {before[-1][0]}")
+    if day != FREEZE_DAY:
+        out.append(f"{day} is not the registered freeze date, {FREEZE_DAY}")
     if not any(d == day for s in series.values() for d, _, _ in s):
         out.append(f"no bank has a price on {day}: the price files do not reach the freeze date")
     return out
 
 
-def build_inputs(wb, series, day):
+def build_inputs(wb, series, day, market=None):
     start = six_months_before(day)
-    days = sorted({d for s in series.values() for d, _, _ in s if start < d <= day})
+    days = [d for d in (market or sorted({d for s in series.values() for d, _, _ in s})) if start < d <= day]
     inputs, notes = {}, {}
     for b in sorted(wb):
         r = {k: v for k, v in wb[b].items() if isinstance(v, dict)}
@@ -169,12 +182,14 @@ def score(inputs):
 
 
 def table(wb, inputs, res):
-    rows = []
+    rows, exact = [], {}
     for b in sorted(wb):
         s, i = res['scores'][b], inputs[b]
         eq = statistics.mean(s['dims'][k] / m for k, m in MAX.items()) * 100
         roe_last = ((wb[b].get('roes') or {}).get('value') or [None])[-1]
         jgap = ((roe_last / 100 - 0.05) / 0.07) / i['pb_now'] if roe_last is not None and i['pb_now'] else None
+        exact[b] = dict(roe_latest=roe_last, gross_npl=i['gross_npl'], pb=i['pb_now'],
+                        capital_cushion=None if i['car'] is None else i['car'] - 11)
         rows.append(dict(bank=b, total="" if s['total'] is None else s['total'], before_cap=s['raw'], cap_reasons='; '.join(s['capReasons']),
                          excluded=s['excluded'], business_quality=s['bq'], share_attractiveness=s['sa'], grade=s['grade'],
                          provisional=s['provisional'], flagged_points=s['flaggedPts'], **{k: s['dims'][k] for k in MAX},
@@ -185,14 +200,13 @@ def table(wb, inputs, res):
                          capital_cushion=round(i['car'] - 11, 2) if i['car'] is not None else ""))
 
     def rank(key, high=True):
-        vals = sorted({r[key] for r in rows if r[key] not in ("", None)}, reverse=high)
-        nums = [r[key] for r in rows if r[key] not in ("", None)]
+        got = {b: x[key] for b, x in exact.items() if x[key] is not None}      # ranked on unrounded figures
         place, n = {}, 1
-        for v in vals:                       # equal figures share the average place
-            c = nums.count(v)
+        for v in sorted(set(got.values()), reverse=high):                      # equal figures share the average place
+            c = list(got.values()).count(v)
             place[v] = n + (c - 1) / 2
             n += c
-        return {r['bank']: place[r[key]] for r in rows if r[key] not in ("", None)}
+        return {b: place[v] for b, v in got.items()}
     rk = [rank('roe_latest'), rank('gross_npl', False), rank('capital_cushion'), rank('pb', False)]
     for r in rows:
         got = [x[r['bank']] for x in rk if r['bank'] in x]
@@ -218,7 +232,7 @@ def main():
     todo = problems(wb, series, day)
     if todo and not dry:
         sys.exit(f"FREEZE STOPPED: {len(todo)} item(s) to settle first; no file was written.\n  - " + "\n  - ".join(todo))
-    inputs, med, days, notes = build_inputs(wb, series, day)
+    inputs, med, days, notes = build_inputs(wb, series, day, trading_days(src))
     res = score(inputs)
     rows = table(wb, inputs, res)
     os.makedirs(out, exist_ok=True)
@@ -226,13 +240,19 @@ def main():
     files = [os.path.join(out, f'record-2-{tag}.{x}') for x in ('csv', 'json')]
     if not dry and any(os.path.exists(f) for f in files):
         sys.exit("FREEZE STOPPED: a frozen record already exists here and must not be overwritten.")
-    with open(files[0], 'w', newline='') as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
     sha = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest()
-    json.dump(dict(record=2, freeze_date=day, dry_run=dry, rubric='1.6.0', implementation=res['version'], engine_sha256=sha(ENGINE),
+    meta = dict(record=2, freeze_date=day, dry_run=dry, rubric='1.6.0', implementation=res['version'], engine_sha256=sha(ENGINE),
                    script_sha256=sha(os.path.abspath(__file__)), workbook_sha256=sha(path), medians=med,
-                   trading_days_in_window=len(days), payout_notes=notes, unsettled=todo, inputs=inputs, scores=res['scores']),
-              open(files[1], 'w'), indent=1)
+                   trading_days_in_window=len(days), payout_notes=notes, unsettled=todo, inputs=inputs, scores=res['scores'],
+                price_files_sha256={b: sha(os.path.join(src, b + '.csv')) for b in sorted(wb)},
+                source_limits="Turnover is as reported in the price files; block and negotiated trades are not separated unless "
+                              "'block_excluded' is recorded for a bank.")
+    with open(files[0] + '.part', 'w', newline='') as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+    with open(files[1] + '.part', 'w') as fh:
+        json.dump(meta, fh, indent=1)
+    for x in files:                          # both files appear complete, or not at all
+        os.replace(x + '.part', x)
     print(f"{'DRY RUN - not a record. ' if dry else ''}{len(rows)} banks scored, rubric 1.6.0 ({res['version']}); "
           f"{len(todo)} item(s) unsettled; files in {out}")
 

@@ -7,6 +7,7 @@ The scoring code is the same as the scripts behind Lessons 80.7 (rubric 1.1) and
 a parameter so it can be moved. Baselines are checked against the published results before anything is varied.
 """
 import csv, json, math, random, statistics as st, sys
+from datetime import date
 from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
@@ -60,7 +61,7 @@ def value(sym, start, d, allow_after=False):
             y = after(sym, d)
             if y and y[0] <= last[0]:
                 x = y
-        if x[0] < d and not allow_after and (int(d.replace("-", "")) - int(x[0].replace("-", ""))) > 5:
+        if x[0] < d and not allow_after and (date.fromisoformat(d) - date.fromisoformat(x[0])).days > 5:
             return None
         return x[2] / s0[2]
     acq, ratio = B.MERGERS[sym]
