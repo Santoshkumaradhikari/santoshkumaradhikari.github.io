@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 import re
+import json
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -116,6 +117,24 @@ def main():
     book_count = len(re.findall(r'<article class="chapter bk-chapter"', book))
     if book_count != 122:
         errors.append(f"whole book has {book_count} chapter articles; expected 122")
+
+    reading = json.loads((CANON / "data/chapter-reading-connections.json").read_text(encoding="utf-8"))["chapters"]
+    if set(reading) != chapter_files:
+        errors.append("reading connections do not match the chapter inventory")
+    for name, rec in reading.items():
+        path = CHAPTERS / name
+        if not path.is_file():
+            continue
+        source = path.read_text(encoding="utf-8")
+        match = re.findall(r"<!-- reading-connections:start -->(.*?)<!-- reading-connections:end -->", source, re.S)
+        if len(match) != 1:
+            errors.append(f"expected one reading-connection panel: {name}")
+            continue
+        for target in rec["recommended"] + rec["applied_by"]:
+            if target not in chapter_files or f'href="{target}"' not in match[0]:
+                errors.append(f"missing reading-connection target: {name} -> {target}")
+    if book.count("<!-- reading-connections:start -->") != len(chapter_files):
+        errors.append("whole book reading-connection panels do not match chapter inventory")
 
     if errors:
         for e in errors:
