@@ -1,0 +1,240 @@
+name: Nepal Browser 0.3.40 GeckoView settings pages (build 55)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-settings-pages.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 643c27b1747022c4571f060ab3fe545df050f90c
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Add Brave-style settings pages
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin main
+          git show FETCH_HEAD:.github/nb-src/settings_pages.py > browser-app/gecko-preview/tools/settings_pages.py
+          cat > "$RUNNER_TEMP/glue.py" <<'PYEOF'
+          import pathlib
+          p = pathlib.Path("browser-app/gecko-preview/tools/make-panel.py"); s = p.read_text(encoding="utf-8")
+          a = "from settings_order import order_settings\n"; b = "    html = order_settings(html)\n"
+          assert s.count(a) == 1 and s.count(b) == 1, "make-panel anchors changed"
+          p.write_text(s.replace(a, a + "from settings_pages import settings_pages\n").replace(b, b + "    html = settings_pages(html)\n"), encoding="utf-8")
+          p = pathlib.Path("browser-app/tests/test-brave-settings.cjs"); s = p.read_text(encoding="utf-8")
+          old = "      await page.evaluate(() => { UI.show('settings'); });\n      ok(await page.getByRole('heading', { name: 'Brave-style protections', exact: true }).isVisible());"
+          assert s.count(old) == 1, "brave test anchor changed"
+          p.write_text(s.replace(old, "      await page.evaluate(() => { UI.show('settings'); });\n      // Settings opens on its home list; the Brave-style protections row opens the page.\n      await page.locator('#settings [data-sp=\"brave\"]').click();\n      ok(await page.getByRole('heading', { name: 'Brave-style protections', exact: true }).isVisible());"), encoding="utf-8")
+          print("glue applied")
+          PYEOF
+          cat > "$RUNNER_TEMP/edit.py" <<'PYEOF'
+          import pathlib
+          G = pathlib.Path("browser-app/gecko-preview")
+          J = G / "app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+          def edit(path, pairs):
+              s = path.read_text(encoding="utf-8")
+              for old, new in pairs:
+                  assert s.count(old) == 1, (path.name, old[:80])
+                  s = s.replace(old, new)
+              path.write_text(s, encoding="utf-8")
+
+          edit(J / "AccountPilotActivity.java", [
+              ("    @Override protected void onCreate(Bundle saved) {", """    /** Sign-out from the Settings account page: clears the in-memory session and ends it on the server. */
+              static void signOutNow() {
+                  Session previous = active;
+                  active = null;
+                  if (previous != null) revoke(previous);
+              }
+
+              @Override protected void onCreate(Bundle saved) {"""),
+          ])
+
+          edit(J / "GeckoBrowserActivity.java", [
+              ('        if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }',
+               '        if (panel.getVisibility() == View.VISIBLE && "settings".equals(panelMode) && panelReady) {\n'
+               '            // A settings page goes back to the settings list first.\n'
+               '            panel.evaluateJavascript("window.spBack?spBack():false", r -> { if (!"true".equals(r)) hidePanel(); });\n'
+               '            return;\n'
+               '        }\n'
+               '        if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }'),
+              ('        if (tabs.isEmpty()) { cur = null; newTab(null, false); }\n        else if (t == cur)',
+               '        if (tabs.isEmpty()) { cur = null; newTab(null, false); if (on("close_all_exits", false)) moveTaskToBack(true); }\n        else if (t == cur)'),
+              ('''            case "accountpilot":''', '''            case "accountsignout":
+                          if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); toast("Signed out"); notifyPanel(); }
+                          break;
+                      case "accountpilot":'''),
+              ('"amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only"};',
+               '"amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",\n'
+               '                "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs"};'),
+              ('                true, true, false, true, true, false, false};',
+               '                true, true, false, true, true, false, false,\n                false, false, false, false, false};'),
+              ('                if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);\n',
+               '                if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);\n'
+               '                if (key.startsWith("yt_hide_")) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHide", null, ytHideMask());\n'),
+              ('        page(t, "youtubeHeader", null, on("yt_header", true));\n        youtubeTools(t);',
+               '        page(t, "youtubeHeader", null, on("yt_header", true));\n        page(t, "youtubeHide", null, ytHideMask());\n        youtubeTools(t);'),
+              ('    private void clearData(boolean cookies, boolean cache, boolean history) {',
+               '''    /** YouTube page clean-up switches as bits for media.js: Shorts 1, recommended 2, comments 4, thumbnails 8. */
+              int ytHideMask() {
+                  return (on("yt_hide_shorts", false) ? 1 : 0) | (on("yt_hide_recs", false) ? 2 : 0)
+                          | (on("yt_hide_comments", false) ? 4 : 0) | (on("yt_hide_thumbs", false) ? 8 : 0);
+              }
+
+              /** Delete browsing data with a time range. Gecko clears cookies, cache and permissions for all time. */
+              private void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) {
+                  boolean wholeHistory = history;
+                  if (history && hours > 0) {
+                      long from = System.currentTimeMillis() - hours * 3600000L;
+                      JSONArray old = rows("history"), next = new JSONArray();
+                      for (int i = 0; i < old.length(); i++) { JSONObject o = old.optJSONObject(i); if (o != null && o.optLong("t", 0) < from) next.put(o); }
+                      prefs.edit().putString("history", next.toString()).apply();
+                      closed.clear();
+                      wholeHistory = false;
+                  }
+                  final boolean others = cookies || cache || wholeHistory;
+                  if (perms) runtime.getStorageController().clearData(StorageController.ClearFlags.PERMISSIONS | StorageController.ClearFlags.SITE_SETTINGS)
+                          .then(v -> { if (!others) ui.post(() -> toast("Site permissions deleted")); return null; },
+                                e -> { ui.post(() -> toast("Could not delete site permissions")); return null; });
+                  if (others) clearData(cookies, cache, wholeHistory);
+                  else if (!perms) toast("History deleted for the selected time");
+                  notifyPanel();
+              }
+
+              private void clearData(boolean cookies, boolean cache, boolean history) {'''),
+              ('        @JavascriptInterface public void clearData(boolean cookies, boolean cache, boolean history) { run(() -> GeckoBrowserActivity.this.clearData(cookies, cache, history)); }',
+               '        @JavascriptInterface public void clearData(boolean cookies, boolean cache, boolean history) { run(() -> GeckoBrowserActivity.this.clearData(cookies, cache, history)); }\n'
+               '        @JavascriptInterface public void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) { run(() -> GeckoBrowserActivity.this.clearRange(cookies, cache, history, perms, Math.max(0, Math.min(hours, 24 * 365)))); }'),
+          ])
+
+          edit(G / "app/src/main/assets/nbext/media.js", [
+              ("  function youtubeHeader(enable) {", r"""  // Brave-style YouTube page clean-up. Bits: 1 Shorts, 2 recommended videos, 4 comments and chat, 8 thumbnails.
+            function youtubeHide(mask) {
+              if (!youtube()) return;
+              mask = mask | 0;
+              var css = '';
+              if (mask & 1) css += 'ytm-reel-shelf-renderer,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,ytm-reel-item-renderer,grid-shelf-view-model:has(ytm-shorts-lockup-view-model),ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model),ytm-rich-section-renderer:has(ytm-reel-shelf-renderer),ytm-rich-item-renderer:has(a[href^="/shorts/"]),ytm-video-with-context-renderer:has(a[href^="/shorts/"]),ytm-compact-video-renderer:has(a[href^="/shorts/"]),ytm-pivot-bar-item-renderer:has(.pivot-shorts){display:none!important}';
+              if (mask & 2) css += 'ytm-item-section-renderer[section-identifier="related-items"],ytm-watch-next-secondary-results-renderer,.related-chips-slot-wrapper,.ytp-ce-element,.ytp-endscreen-content,.ytp-autonav-endscreen-upnext-container,.ytp-videowall-still,.videowall-endscreen{display:none!important}';
+              if (mask & 4) css += 'ytm-comments-entry-point-header-renderer,ytm-comment-section-renderer,ytm-item-section-renderer[section-identifier="comment-item-section"],ytm-engagement-panel-section-list-renderer[target-id*="comment"],ytm-live-chat-renderer,ytm-merch-shelf-renderer,ytm-watch-metadata-app-promo-renderer{display:none!important}';
+              if (mask & 8) css += 'ytm-thumbnail-cover img,yt-thumbnail-view-model img,.media-item-thumbnail-container img,.video-thumbnail-img,.video-thumbnail-container-large img,ytm-shorts-lockup-view-model img{visibility:hidden!important}ytm-thumbnail-cover,yt-thumbnail-view-model,.media-item-thumbnail-container,.video-thumbnail-container-large{background:rgba(128,128,128,.25)!important}';
+              style('__nbYTHide', css);
+            }
+            function youtubeHeader(enable) {"""),
+              ("youtubeHeader:youtubeHeader,", "youtubeHeader:youtubeHeader, youtubeHide:youtubeHide,"),
+          ])
+          print("0.3.40 java and page-script edits applied")
+          PYEOF
+          python3 "$RUNNER_TEMP/glue.py"
+          python3 "$RUNNER_TEMP/edit.py"
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          grep -q 'id="spHome"' browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+      - name: Check panel and account rules
+        run: |
+          set -euo pipefail
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html || true
+          git status --short
+          mkdir -p "$RUNNER_TEMP/pilot-tests"
+          javac -d "$RUNNER_TEMP/pilot-tests" browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotRules.java browser-app/tests/AccountPilotRulesChecks.java
+          java -cp "$RUNNER_TEMP/pilot-tests" np.com.santoshkumaradhikari.browser.gecko.AccountPilotRulesChecks
+          node browser-app/tests/test-gecko-stability.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-shields test-brave-settings test-feature-centre test-cast-hub test-privacy-centre test-ad-controls test-media test-ytclean; do node browser-app/tests/$t.cjs; done
+      - name: Set version 0.3.40 (build 55)
+        run: |
+          set -euo pipefail
+          f=browser-app/gecko-preview/app/build.gradle
+          grep -q "versionCode 54" "$f"
+          sed -i "s/versionCode 54/versionCode 55/; s/versionName '0.3.39-gecko-account-profile'/versionName '0.3.40-gecko-settings-pages'/" "$f"
+          grep -F "versionName '0.3.40-gecko-settings-pages'" "$f"
+      - name: Build signed preview
+        env:
+          NEPAL_ACCOUNT_PILOT: "1"
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+          NEPAL_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEPAL_SUPABASE_PUBLISHABLE_KEY }}
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$NEPAL_GOOGLE_WEB_CLIENT_ID" && test -n "$NEPAL_SUPABASE_PUBLISHABLE_KEY"
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Verify the APK
+        env:
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='55' versionName='0.3.40-gecko-settings-pages'" "$RUNNER_TEMP/badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"
+          mkdir -p "$RUNNER_TEMP/dex" && unzip -q -o "$apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          grep -qaF "$NEPAL_GOOGLE_WEB_CLIENT_ID" "$RUNNER_TEMP"/dex/classes*.dex
+          grep -qaF 'AccountPilotActivity' "$RUNNER_TEMP"/dex/classes*.dex
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/nepal-browser-geckoview-0.3.40-settings-pages.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-geckoview-0.3.40-settings-pages
+          path: ${{ runner.temp }}/out/*
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Nepal Browser GeckoView 0.3.40 · Settings pages (build 55)
+
+          Everything in 0.3.39, with Settings rebuilt in the style of Brave and Chrome:
+
+          - **Settings list:** the account card, a search box and rows with icons. Each row opens its own page with a Back button; Android Back returns to the list.
+          - **Account page:** once signed in, the card opens a page with your photo, name, email, session time, Manage your Google Account and Sign out. Sync switches are shown but stay off until encrypted sync is ready.
+          - **Delete browsing data:** a time range (last hour to all time) for history, plus cookies, cached files and site permissions, with how many pages and sites are in the range.
+          - **YouTube clean-up:** hide Shorts, recommended videos, comments and thumbnails on youtube.com.
+          - **Tabs page:** "Closing all tabs closes the browser".
+
+          Same package and preview signer as 0.3.39, so it installs over it and keeps your data. Android 8+ / ARM64 only. Not tested on physical phones yet.
+          NOTES
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B codex/gecko-settings-pages
+          git add browser-app/gecko-preview/tools browser-app/tests/test-brave-settings.cjs browser-app/gecko-preview/app/src/main/assets/nbext/media.js browser-app/gecko-preview/app/src/main/java browser-app/gecko-preview/app/src/main/assets/ui/panel.html browser-app/gecko-preview/app/build.gradle
+          git commit -m "GeckoView 0.3.40: Brave-style settings pages and account page (build 55)"
+          git push -f origin HEAD:refs/heads/codex/gecko-settings-pages
+          src=$(git rev-parse HEAD)
+          tag=nepal-browser-gecko-settings-pages-v0.3.40
+          dir="$RUNNER_TEMP/out"
+          gh release create "$tag" "$dir/nepal-browser-geckoview-0.3.40-settings-pages.apk" "$dir/SHA256.txt" \
+            --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$src" \
+            --title "Nepal Browser GeckoView 0.3.40 · Settings pages" --notes-file "$RUNNER_TEMP/notes.md"
