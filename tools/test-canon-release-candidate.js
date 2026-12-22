@@ -18,3 +18,8 @@ for(let company of ['ebl','chcl']){
  let d=require('../investors-canon/data/real-example-'+company+'.json'),a=O.scoreCompany(d.inputs),b=E.scoreCompany(d.inputs);
  console.log(company, 'original', a.raw,a.total,a.grade,'candidate',b.raw,b.total,b.grade,'changed parts',b.parts.filter(p=>a.parts.find(q=>q.key===p.key).pts!==p.pts).map(p=>[p.key,a.parts.find(q=>q.key===p.key).pts,p.pts]));
 }
+
+/* the current candidate, 1.6.1-rc2, and the Record 2 freeze script */
+require('./test-canon-rc2.js');
+const run=require('child_process').spawnSync('python3',[__dirname+'/test-record-2-freeze.py'],{encoding:'utf8'});
+process.stdout.write(run.stdout||'');if(run.status){process.stderr.write(run.stderr||'');process.exit(1)}

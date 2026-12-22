@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Tests of data/record_2_freeze.py on invented prices (no real score is computed or shown)."""
+import copy, csv, importlib.util, json, statistics, subprocess, sys, tempfile
+from datetime import date, timedelta
+from pathlib import Path
+DATA = Path(__file__).resolve().parent.parent / "investors-canon" / "data"
+spec = importlib.util.spec_from_file_location("freeze", DATA / "record_2_freeze.py")
+F = importlib.util.module_from_spec(spec); spec.loader.exec_module(F)
+DAY = "2027-01-15"
+real = json.load(open(DATA / "record-2-evidence-workbook.json"))
+wb = real["banks"]
+days = [d for d in (date(2026, 7, 1) + timedelta(n) for n in range(199)) if d.weekday() < 5]
+series = {b: [(d.isoformat(), 300.0 + 10 * k, 6e6) for j, d in enumerate(days) if b != "EBL" or j % 10 < 3] for k, b in enumerate(sorted(wb))}
+assert F.six_months_before("2027-01-15") == "2026-07-15" and F.six_months_before("2026-08-31") == "2026-02-28"
+inp, med, win, _ = F.build_inputs(wb, series, DAY)
+assert 25 < inp["EBL"]["days_traded"] < 35 and inp["NABIL"]["days_traded"] == 100          # F06: a percentage
+w = copy.deepcopy(wb); w["NABIL"]["eps_ttm"]["value"] = -4; w["NBL"]["bvps"]["value"] = -10   # F12: separate peer groups
+i2, m2, _, _ = F.build_inputs(w, series, DAY)
+assert (m2["peers_pe"], m2["peers_pb"]) == (med["peers_pe"] - 1, med["peers_pb"] - 1) and i2["NABIL"]["pe_now"] is None
+assert med["pe"] == statistics.median(i["price"] / i["eps_ttm"] for i in inp.values() if i["eps_ttm"] > 0)
+year, run = [50] * 5, [20] * 5                                                              # F10: lower of two readings
+rec = {"div_cash": {"value": [True] * 5}, "div_payout_year": {"value": year}, "div_payout_running": {"value": run}}
+assert F.payout(rec)[0] == run and F.payout({"div_cash": rec["div_cash"], "div_payout": {"value": year}})[0] == [None] * 5
+w = copy.deepcopy(wb)                                                                       # F11: governance and capital inputs reach the engine
+for k in ("problematic", "penalised", "repeated_selling", "restated"): w["SCB"][k] = {"value": True, "status": "verified"}
+w["SCB"]["writeback_max"] = {"value": 40, "status": "verified"}
+w["SBI"]["fraud"] = {"value": True, "status": "verified"}
+i3, _, _, _ = F.build_inputs(w, series, DAY); r3 = F.score(i3)["scores"]
+assert "problematic" in " ".join(r3["SCB"]["capReasons"]) and r3["SCB"]["total"] <= 54 and r3["SCB"]["provisional"]
+assert i3["SCB"]["writeback_max"] == 40 and r3["SBI"]["excluded"]
+rows = F.table(w, i3, F.score(i3)); assert next(r for r in rows if r["bank"] == "SBI")["group"] == "Excluded" and len(rows) == 19
+assert inp["ADBL"]["status"]["capital"] == "estimated" and inp["ADBL"]["status"]["div_source"] == "unverified"
+with tempfile.TemporaryDirectory() as t:                                                    # a real freeze must stop; a dry run must not
+    t = Path(t); (t / "p").mkdir()
+    for b, s in series.items():
+        with open(t / "p" / f"{b}.csv", "w", newline="") as fh:
+            c = csv.writer(fh); c.writerow(["published_date", "close", "traded_amount"]); c.writerows(s)
+    def run_it(book, *x): return subprocess.run([sys.executable, str(DATA / "record_2_freeze.py"), str(book), str(t / "p"), DAY, str(t / "o"), *x], capture_output=True, text=True)
+    a = run_it(DATA / "record-2-evidence-workbook.json")
+    assert a.returncode and "FREEZE STOPPED" in a.stderr and not (t / "o").exists()
+    a = run_it(DATA / "record-2-evidence-workbook.json", "--dry-run"); assert a.returncode == 0, a.stderr
+    ready = copy.deepcopy(real)
+    for b in ready["banks"].values():
+        for k in F.HARD_LIMITS: b[k] = {"value": False, "status": "verified"}
+    json.dump(ready, open(t / "ready.json", "w"))
+    a = run_it(t / "ready.json"); assert a.returncode == 0, a.stderr
+    a = run_it(t / "ready.json"); assert a.returncode and "already exists" in a.stderr
+print("Record 2 freeze script: unit, peer, payout, hard-limit, stop and no-overwrite checks passed (invented prices)")
