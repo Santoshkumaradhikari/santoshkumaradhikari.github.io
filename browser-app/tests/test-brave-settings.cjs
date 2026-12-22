@@ -36,6 +36,8 @@ ok(java.indexOf('",\\"historyDays\\":"') > java.indexOf("speedName())).append('}
       });
       await page.goto('data:text/html;base64,' + Buffer.from(html).toString('base64'));
       await page.evaluate(() => { UI.show('settings'); });
+      // Settings opens on its home list; the Brave-style protections row opens the page.
+      await page.locator('#settings [data-sp="brave"]').click();
       ok(await page.getByRole('heading', { name: 'Brave-style protections', exact: true }).isVisible());
       for (const [k, v] of [['amp_redirect', true], ['debounce', false], ['allow_x', false], ['adblock_only', false]])
         eq(await page.locator(`[data-set="${k}"]`).isChecked(), v);

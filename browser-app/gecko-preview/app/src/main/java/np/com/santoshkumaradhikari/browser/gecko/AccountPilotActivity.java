@@ -73,6 +73,13 @@ public final class AccountPilotActivity extends Activity {
         } catch (Exception e) { return null; }
     }
 
+    /** Sign-out from the Settings account page: clears the in-memory session and ends it on the server. */
+    static void signOutNow() {
+        Session previous = active;
+        active = null;
+        if (previous != null) revoke(previous);
+    }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (!BuildConfig.ACCOUNT_PILOT) { finish(); return; }

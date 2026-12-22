@@ -529,6 +529,11 @@ public final class GeckoBrowserActivity extends Activity {
         if (fullscreen && cur != null) { endVideoFullscreen(cur); return; }
         if (immersivePage != null) { clearPageFullscreen(); return; }
         if (cur != null && cur.offlineFile != null && !cur.canBack) { goHome(cur); return; }
+        if (panel.getVisibility() == View.VISIBLE && "settings".equals(panelMode) && panelReady) {
+            // A settings page goes back to the settings list first.
+            panel.evaluateJavascript("window.spBack?spBack():false", r -> { if (!"true".equals(r)) hidePanel(); });
+            return;
+        }
         if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
         if (url.hasFocus()) { hideKeyboard(); return; }
         if (cur == null) { moveTaskToBack(true); return; }
@@ -848,7 +853,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (t.extTab >= 0) extTabs.remove(t.extTab);
         if (t.view != null) stage.removeView(t.view);
         closeSession(t);
-        if (tabs.isEmpty()) { cur = null; newTab(null, false); }
+        if (tabs.isEmpty()) { cur = null; newTab(null, false); if (on("close_all_exits", false)) moveTaskToBack(true); }
         else if (t == cur) { cur = null; select(tabs.get(Math.max(0, i - 1))); }
         else updateBar();
         saveSession();
@@ -1946,6 +1951,32 @@ public final class GeckoBrowserActivity extends Activity {
         return true;
     }
 
+    /** YouTube page clean-up switches as bits for media.js: Shorts 1, recommended 2, comments 4, thumbnails 8. */
+    int ytHideMask() {
+        return (on("yt_hide_shorts", false) ? 1 : 0) | (on("yt_hide_recs", false) ? 2 : 0)
+                | (on("yt_hide_comments", false) ? 4 : 0) | (on("yt_hide_thumbs", false) ? 8 : 0);
+    }
+
+    /** Delete browsing data with a time range. Gecko clears cookies, cache and permissions for all time. */
+    private void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) {
+        boolean wholeHistory = history;
+        if (history && hours > 0) {
+            long from = System.currentTimeMillis() - hours * 3600000L;
+            JSONArray old = rows("history"), next = new JSONArray();
+            for (int i = 0; i < old.length(); i++) { JSONObject o = old.optJSONObject(i); if (o != null && o.optLong("t", 0) < from) next.put(o); }
+            prefs.edit().putString("history", next.toString()).apply();
+            closed.clear();
+            wholeHistory = false;
+        }
+        final boolean others = cookies || cache || wholeHistory;
+        if (perms) runtime.getStorageController().clearData(StorageController.ClearFlags.PERMISSIONS | StorageController.ClearFlags.SITE_SETTINGS)
+                .then(v -> { if (!others) ui.post(() -> toast("Site permissions deleted")); return null; },
+                      e -> { ui.post(() -> toast("Could not delete site permissions")); return null; });
+        if (others) clearData(cookies, cache, wholeHistory);
+        else if (!perms) toast("History deleted for the selected time");
+        notifyPanel();
+    }
+
     private void clearData(boolean cookies, boolean cache, boolean history) {
         clearStudioPreviews();
         long flags = 0;
@@ -2702,6 +2733,9 @@ public final class GeckoBrowserActivity extends Activity {
             case "otherbrowser": playbackOptions(false, null); break;
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
+            case "accountsignout":
+                if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); toast("Signed out"); notifyPanel(); }
+                break;
             case "accountpilot":
                 if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv && !inPip && "settings".equals(panelMode)) {
                     startActivity(new Intent(this, AccountPilotActivity.class));
@@ -2979,12 +3013,14 @@ public final class GeckoBrowserActivity extends Activity {
         String[] keys = {"strip_tracking", "cosmetic", "https_first", "block_3p", "block_popups", "gpc", "save_history", "clear_on_exit", "dark_pages", "js", "no_autoplay",
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown",
-                "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only"};
+                "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",
+                "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
                 true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false,
-                true, true, false, true, true, false, false};
+                true, true, false, true, true, false, false,
+                false, false, false, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
@@ -3294,6 +3330,7 @@ public final class GeckoBrowserActivity extends Activity {
                     for (Tab tab : GeckoBrowserActivity.this.tabs) youtubeTools(tab);
                 if ("yt_ads_enabled".equals(key) || "js".equals(key)) pushConfig();
                 if ("yt_header".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHeader", null, v);
+                if (key.startsWith("yt_hide_")) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) page(t, "youtubeHide", null, ytHideMask());
                 if ("strict_privacy".equals(key)) {
                     for (Tab t : GeckoBrowserActivity.this.tabs) syncTracking(t, t.host);
                     toast("Privacy profile changed · reload open pages");
@@ -3384,6 +3421,7 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void removeBookmark(String u) { run(() -> removeRow("bookmarks", u)); }
         @JavascriptInterface public void removeHistory(String u) { run(() -> removeRow("history", u)); }
         @JavascriptInterface public void clearData(boolean cookies, boolean cache, boolean history) { run(() -> GeckoBrowserActivity.this.clearData(cookies, cache, history)); }
+        @JavascriptInterface public void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) { run(() -> GeckoBrowserActivity.this.clearRange(cookies, cache, history, perms, Math.max(0, Math.min(hours, 24 * 365)))); }
         @JavascriptInterface public void resetStats() { run(() -> { statBlocked = statPopups = statHttps = statParams = 0; saveStats(); notifyPanel(); }); }
         @JavascriptInterface public void ctx(String what, boolean image) { run(() -> ctxDo(what, image ? ctxImage : ctxLink)); }
         @JavascriptInterface public void quickRemove(String u) { run(() -> removeRow("quick", u)); }
@@ -3834,6 +3872,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (t.home || t.scriptsOff || !tabs.contains(t)) return;
         page(t, "background", null, on("bg_play", true) || (inPip && t == mediaTab));
         page(t, "youtubeHeader", null, on("yt_header", true));
+        page(t, "youtubeHide", null, ytHideMask());
         youtubeTools(t);
     }
 
