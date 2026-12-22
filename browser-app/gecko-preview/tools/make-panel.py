@@ -20,6 +20,7 @@ from feature_centre import add_feature_centre
 from tab_studio import add_tab_studio
 from cast_hub import add_cast_hub
 from shields_sheet import tidy_shields
+from settings_order import order_settings
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -190,6 +191,7 @@ def main():
                         '<button class="row" data-act="accountpilot"><span class="tx"><b>Account test</b>'
                         '<small>Optional Google sign-in. No browser data sync.</small></span></button></div>\n' + marker)
     html = html.replace('function paintSettings(){', 'function paintSettings(){\n  $("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;', 1)
+    html = order_settings(html)
 
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")
