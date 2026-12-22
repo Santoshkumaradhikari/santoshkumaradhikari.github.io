@@ -1,0 +1,506 @@
+### NB-FILE browser-app/gecko-preview/app/src/main/assets/nbext/farble.js
+"use strict";
+// Nepal Browser GeckoView preview: site-scoped fingerprint randomisation ("farbling", as Brave calls it).
+// Runs as an isolated content script in every frame at document_start, before the page's own scripts.
+//
+// Fingerprinting scripts read tiny details of how this phone draws a canvas, mixes audio or reports its hardware,
+// and combine them into an ID that is the same on every site. Here each site sees slightly different, stable values:
+// the same site gets the same answers for the whole session, so it keeps working, but two sites cannot match them.
+//
+// The per-site seed comes from a secret session key that only this isolated script sees (background.js registers
+// it just before this file). The page never sees the key, so it cannot undo the noise or work out other sites' seeds.
+// Every change is wrapped in try/catch: if anything fails, the page gets the browser's normal answer.
+(function () {
+  if (window.__nbFarble) return;
+  try { Object.defineProperty(window, "__nbFarble", { value: true }); } catch (e) { return; }
+  if (!/^https?:$/.test(location.protocol) && location.protocol !== "about:") return;
+  const KEY = typeof __nbFarbleKey === "string" ? __nbFarbleKey : "";
+  const OFF = typeof __nbFarbleOff === "object" && __nbFarbleOff ? __nbFarbleOff : [];
+  const STRICT = typeof __nbFarbleStrict === "boolean" ? __nbFarbleStrict : false;
+  if (!KEY) return;
+
+  // ---------- the site the noise belongs to ----------
+  // Brave keys farbling on the top-level site. A cross-site frame cannot read the top page's address, so it uses the
+  // page that embedded it (document.referrer, usually the top page), and its own site only when that is empty.
+  const TWO = /\.(co|com|net|org|gov|edu|ac|or|ne|go|mil|nic|ltd|plc|sch|info|biz|gen|ind|firm|res)\.[a-z]{2}$/;
+  function site(host) {
+    host = String(host || "").toLowerCase().replace(/\.$/, "");
+    if (!host || /^[\d.]+$/.test(host) || host.indexOf(":") >= 0) return host;
+    const parts = host.split(".");
+    if (parts.length <= 2) return host;
+    return parts.slice(TWO.test(host) ? -3 : -2).join(".");
+  }
+  function topHost() {
+    try { if (window.top === window) return location.hostname; } catch (e) { }
+    try { return window.top.location.hostname; } catch (e) { }
+    try { if (document.referrer) return new URL(document.referrer).hostname; } catch (e) { }
+    return location.hostname;
+  }
+  const SITE = site(topHost());
+  if (!SITE || OFF.indexOf(SITE) >= 0) return;
+
+  // ---------- deterministic randomness ----------
+  // FNV-1a over key + site gives a 32-bit seed; mulberry32 turns a seed into a stream.
+  function hash(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return h >>> 0;
+  }
+  function stream(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const SEED = hash(KEY + "|" + SITE);
+
+  // ---------- Firefox's way of changing page objects from an isolated script ----------
+  const W = window.wrappedJSObject || window;
+  const exp = typeof exportFunction === "function"
+    ? (fn, target, name) => exportFunction(fn, target, { defineAs: name })
+    : (fn, target, name) => { target[name] = fn; return fn; };
+  const expGetter = (fn) => (typeof exportFunction === "function" ? exportFunction(fn, W) : fn);
+  function wrap(proto, name, make) {
+    try {
+      if (!proto) return;
+      const orig = proto[name];
+      if (typeof orig !== "function") return;
+      exp(make(orig), proto, name);
+    } catch (e) { }
+  }
+  function getter(proto, name, value) {
+    try {
+      if (!proto) return;
+      Object.defineProperty(proto, name, { get: expGetter(function () { return value; }), configurable: true, enumerable: true });
+    } catch (e) { }
+  }
+
+  // ---------- canvas ----------
+  // A few pixels change by one step in one colour channel. Which pixels depends on the site and the canvas size,
+  // so the same drawing gives the same result every time on one site and a different one on the next.
+  const C2D = W.CanvasRenderingContext2D && W.CanvasRenderingContext2D.prototype;
+  const CANVAS = W.HTMLCanvasElement && W.HTMLCanvasElement.prototype;
+  const OFFSCREEN = W.OffscreenCanvas && W.OffscreenCanvas.prototype;
+  const origGetImageData = C2D && C2D.getImageData;
+  const origPutImageData = C2D && C2D.putImageData;
+  const origGetContext = CANVAS && CANVAS.getContext;
+  const origToDataURL = CANVAS && CANVAS.toDataURL;
+  const origToBlob = CANVAS && CANVAS.toBlob;
+  const origDrawImage = C2D && C2D.drawImage;
+
+  function noisePixels(data, w, h) {
+    if (!data || !w || !h) return;
+    const total = w * h;
+    const rnd = stream(SEED ^ Math.imul(w, 73856093) ^ Math.imul(h, 19349663));
+    const count = Math.min(10, Math.max(1, Math.floor(total / 2000)));
+    // Only pixels that are drawn (not fully transparent): a transparent pixel's colour is lost when it is exported.
+    for (let i = 0, tries = 0; i < count && tries < count * 40; tries++) {
+      const px = Math.floor(rnd() * total) * 4, ch = Math.floor(rnd() * 3), up = rnd() < 0.5;
+      if (data[px + 3] === 0) continue;
+      const v = data[px + ch];
+      data[px + ch] = v >= 255 ? 254 : v <= 0 ? 1 : v + (up ? -1 : 1);
+      i++;
+    }
+  }
+  wrap(C2D, "getImageData", orig => function () {
+    const img = orig.apply(this, arguments);
+    try { noisePixels(img.data, img.width, img.height); } catch (e) { }
+    return img;
+  });
+  // toDataURL / toBlob: draw the canvas onto a copy, add the same noise there, export the copy.
+  function noisyCopy(canvas) {
+    const w = canvas.width, h = canvas.height;
+    if (!w || !h || w * h > 4096 * 4096) return null;
+    const copy = W.document.createElement("canvas");
+    copy.width = w; copy.height = h;
+    const ctx = origGetContext.call(copy, "2d");
+    if (!ctx) return null;
+    origDrawImage.call(ctx, canvas, 0, 0);
+    const img = origGetImageData.call(ctx, 0, 0, w, h);
+    noisePixels(img.data, w, h);
+    origPutImageData.call(ctx, img, 0, 0);
+    return copy;
+  }
+  wrap(CANVAS, "toDataURL", orig => function () {
+    try { const copy = noisyCopy(this); if (copy) return orig.apply(copy, arguments); } catch (e) { }
+    return orig.apply(this, arguments);
+  });
+  wrap(CANVAS, "toBlob", orig => function () {
+    try { const copy = noisyCopy(this); if (copy) return orig.apply(copy, arguments); } catch (e) { }
+    return orig.apply(this, arguments);
+  });
+  if (OFFSCREEN) wrap(OFFSCREEN, "convertToBlob", orig => function () {
+    try {
+      const ctx = this.getContext("2d");
+      if (ctx && origGetImageData) {
+        const img = origGetImageData.call(ctx, 0, 0, this.width, this.height);
+        noisePixels(img.data, this.width, this.height);
+        origPutImageData.call(ctx, img, 0, 0);
+      }
+    } catch (e) { }
+    return orig.apply(this, arguments);
+  });
+
+  // ---------- WebGL ----------
+  function glReadPixels(orig) {
+    return function (x, y, w, h, format, type, pixels) {
+      const r = orig.apply(this, arguments);
+      try { if (pixels && pixels.length >= w * h * 4) noisePixels(pixels, w, h); } catch (e) { }
+      return r;
+    };
+  }
+  function glParameter(orig) {
+    return function (p) {
+      // Strict mode hides the graphics chip's name (UNMASKED_VENDOR_WEBGL / UNMASKED_RENDERER_WEBGL).
+      if (STRICT && (p === 37445 || p === 37446)) return p === 37445 ? "Mozilla" : "Mozilla";
+      return orig.apply(this, arguments);
+    };
+  }
+  for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) {
+    const proto = W[name] && W[name].prototype;
+    wrap(proto, "readPixels", glReadPixels);
+    wrap(proto, "getParameter", glParameter);
+  }
+
+  // ---------- audio ----------
+  // Every sample is scaled by a factor a hair below 1 that depends on the site, once per buffer.
+  const AB = W.AudioBuffer && W.AudioBuffer.prototype;
+  const AN = W.AnalyserNode && W.AnalyserNode.prototype;
+  const factor = 1 - (stream(SEED ^ 0x5bd1e995)() * 1e-4 + 1e-6);
+  const touched = new WeakSet();
+  function scale(arr) { for (let i = 0; i < arr.length; i++) arr[i] = arr[i] * factor; }
+  wrap(AB, "getChannelData", orig => function () {
+    const data = orig.apply(this, arguments);
+    try { if (!touched.has(data)) { touched.add(data); scale(data); } } catch (e) { }
+    return data;
+  });
+  wrap(AB, "copyFromChannel", orig => function (dest) {
+    const r = orig.apply(this, arguments);
+    try { scale(dest); } catch (e) { }
+    return r;
+  });
+  wrap(AN, "getFloatFrequencyData", orig => function (arr) {
+    const r = orig.apply(this, arguments);
+    try { for (let i = 0; i < arr.length; i++) arr[i] = arr[i] + (factor - 1) * 10; } catch (e) { }
+    return r;
+  });
+  wrap(AN, "getFloatTimeDomainData", orig => function (arr) {
+    const r = orig.apply(this, arguments);
+    try { scale(arr); } catch (e) { }
+    return r;
+  });
+
+  // ---------- hardware ----------
+  // Like Brave: a number of processor cores between 2 and the real count, fixed per site.
+  try {
+    const NAV = W.Navigator && W.Navigator.prototype;
+    const real = navigator.hardwareConcurrency | 0;
+    if (real > 2) getter(NAV, "hardwareConcurrency", STRICT ? 2 : 2 + Math.floor(stream(SEED ^ 0x27d4eb2d)() * (real - 1)));
+  } catch (e) { }
+})();
+### NB-FILE browser-app/gecko-preview/app/src/main/assets/nbext/cosmetic.js
+"use strict";
+// Nepal Browser GeckoView preview: Nepal Shield element hiding (isolated world, every frame, document_start).
+// The app's adblock-rust engine gives the hiding rules for this document's address; the background page puts them
+// in as a user style sheet for exactly this frame. Then the class and id names this document uses are sent in small
+// batches so the engine can answer with the generic rules ("##.ad-banner") that apply to them. Procedural rules
+// (":has-text()", ":upward()", ":matches-css()", ":matches-attr()", ":xpath()", ":remove()", ":style()" and the rest) run
+// here on the elements they select.
+// Only names of classes and ids leave the page, and only to the app.
+(function () {
+  if (window.__nbCosmetic) return;
+  window.__nbCosmetic = true;
+  if (!/^https?:$/.test(location.protocol)) return;
+
+  const MAX_NAMES = 8000, MAX_BATCHES = 60, WATCH_MS = 90000;
+  const seenC = new Set(), seenI = new Set();
+  let pendC = [], pendI = [], exc = [], generic = false, batches = 0, timer = 0, started = Date.now();
+  let rules = [], procTimer = 0, procRuns = 0;
+
+  const ask = m => { try { return browser.runtime.sendMessage(m); } catch (e) { return Promise.reject(e); } };
+
+  ask({ op: "nb-cosmetic", url: location.href }).then(r => {
+    if (!r || typeof r !== "object") return;
+    exc = Array.isArray(r.exc) ? r.exc.slice(0, 4000) : [];
+    generic = r.generichide !== true;
+    rules = [];
+    for (const p of Array.isArray(r.proc) ? r.proc.slice(0, 400) : []) { const x = parseRule(p); if (x) rules.push(x); }
+    if (generic) {
+      if (document.documentElement) collect(document.documentElement);
+      flush();
+    }
+    if (rules.length) runProcedural();
+    watch();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { if (generic) { collect(document.documentElement); flush(); } if (rules.length) runProcedural(); }, { once: true });
+  }, () => { });
+
+  // ---------- generic class / id rules ----------
+  function names(el) {
+    if (!el || el.nodeType !== 1) return;
+    const id = el.id;
+    if (id && typeof id === "string" && id.length < 200 && !seenI.has(id) && seenI.size < MAX_NAMES) { seenI.add(id); pendI.push(id); }
+    const cl = el.classList;
+    if (cl) for (let i = 0; i < cl.length && i < 30; i++) {
+      const c = cl[i];
+      if (c.length < 200 && !seenC.has(c) && seenC.size < MAX_NAMES) { seenC.add(c); pendC.push(c); }
+    }
+  }
+  function collect(root) {
+    if (!root || root.nodeType !== 1) return;
+    names(root);
+    const all = root.querySelectorAll ? root.querySelectorAll("[id],[class]") : [];
+    for (let i = 0; i < all.length && i < 20000; i++) names(all[i]);
+  }
+  function flush() {
+    timer = 0;
+    if (!generic || (!pendC.length && !pendI.length) || batches >= MAX_BATCHES) { pendC = []; pendI = []; return; }
+    batches++;
+    const m = { op: "nb-generic", classes: pendC.slice(0, 2000), ids: pendI.slice(0, 2000), exc: exc };
+    pendC = []; pendI = [];
+    ask(m).catch(() => { });
+  }
+  function later() { if (!timer) timer = setTimeout(flush, batches < 3 ? 150 : 500); }
+
+  // ---------- procedural rules ----------
+  function needle(s) {
+    s = String(s == null ? "" : s);
+    const m = /^\/(.+)\/([imsu]*)$/.exec(s);
+    if (m) { try { const re = new RegExp(m[1], m[2]); return t => re.test(t); } catch (e) { return null; } }
+    return t => t.indexOf(s) >= 0;
+  }
+  function parseRule(json) {
+    let o;
+    try { o = JSON.parse(json); } catch (e) { return null; }
+    if (!o || !Array.isArray(o.selector) || !o.selector.length || (o.selector[0].type !== "css-selector" && o.selector[0].type !== "xpath")) return null;
+    const steps = [];
+    for (let i = 0; i < o.selector.length; i++) {
+      const s = o.selector[i], arg = String(s.arg == null ? "" : s.arg);
+      if (s.type === "css-selector") {
+        if (i === 0) steps.push(list => document.querySelectorAll(arg));
+        else if (/^\s*>/.test(arg) || /^\s+\S/.test(arg)) steps.push(list => { const out = []; for (const el of list) try { el.querySelectorAll(":scope" + arg).forEach(x => out.push(x)); } catch (e) { } return out; });
+        else steps.push(list => list.filter(el => { try { return el.matches(arg); } catch (e) { return false; } }));
+      } else if (s.type === "has-text") {
+        const t = needle(arg); if (!t) return null;
+        steps.push(list => list.filter(el => t(el.textContent || "")));
+      } else if (s.type === "min-text-length") {
+        const n = parseInt(arg, 10) || 0;
+        steps.push(list => list.filter(el => (el.textContent || "").length >= n));
+      } else if (s.type === "has") {
+        steps.push(list => list.filter(el => { try { return !!el.querySelector(/^\s*[>+~]/.test(arg) ? ":scope" + arg : arg); } catch (e) { return false; } }));
+      } else if (s.type === "matches-path") {
+        const t = needle(arg); if (!t) return null;
+        steps.push(list => t(location.pathname + location.search) ? list : []);
+      } else if (s.type === "upward") {
+        if (/^\d+$/.test(arg)) { const n = Math.min(+arg, 64); steps.push(list => list.map(el => { let x = el; for (let k = 0; x && k < n; k++) x = x.parentElement; return x; }).filter(Boolean)); }
+        else steps.push(list => list.map(el => { try { return el.parentElement && el.parentElement.closest(arg); } catch (e) { return null; } }).filter(Boolean));
+      } else if (s.type === "matches-attr") {
+        // "name"="value" or name=value; either side may be /regex/flags. A bare name only checks that it exists.
+        const m = /^\s*("?)(.+?)\1\s*(?:=\s*("?)(.*?)\3)?\s*$/.exec(arg);
+        if (!m) return null;
+        const nameTest = needle(m[2]), valueTest = m[4] === undefined ? null : needle(m[4]);
+        if (!nameTest || (m[4] !== undefined && !valueTest)) return null;
+        steps.push(list => list.filter(el => {
+          for (const a of el.attributes || []) if (nameTest(a.name) && (!valueTest || valueTest(a.value))) return true;
+          return false;
+        }));
+      } else if (s.type === "matches-css" || s.type === "matches-css-before" || s.type === "matches-css-after") {
+        // property: value, where value may be /regex/flags. Compared with the computed style.
+        const i = arg.indexOf(":");
+        if (i <= 0) return null;
+        const prop = arg.slice(0, i).trim().toLowerCase(), want = needle(arg.slice(i + 1).trim());
+        if (!want || !/^[-a-z]+$/.test(prop)) return null;
+        const pseudo = s.type === "matches-css-before" ? "::before" : s.type === "matches-css-after" ? "::after" : null;
+        steps.push(list => list.filter(el => {
+          try { return want(getComputedStyle(el, pseudo).getPropertyValue(prop)); } catch (e) { return false; }
+        }));
+      } else if (s.type === "xpath") {
+        // An XPath expression: from the document when it starts the rule, otherwise from each element so far.
+        steps.push(list => {
+          const out = [], from = i === 0 ? [document] : list;
+          for (const ctx of from) {
+            try {
+              const r = document.evaluate(arg, ctx, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+              for (let k = 0; k < r.snapshotLength && out.length < 2000; k++) { const n = r.snapshotItem(k); if (n && n.nodeType === 1) out.push(n); }
+            } catch (e) { }
+          }
+          return out;
+        });
+      } else return null;                            // anything newer is skipped, never guessed
+    }
+    const a = o.action || null;
+    let act;
+    if (!a) act = el => el.style.setProperty("display", "none", "important");
+    else if (a.type === "remove") act = el => el.remove();
+    else if (a.type === "style") {
+      const css = String(a.arg || "");
+      if (/url\(|expression|@import|\\/i.test(css)) return null;
+      act = el => { el.style.cssText += ";" + css; };
+    } else if (a.type === "remove-attr") { const n = String(a.arg || ""); act = el => { try { el.removeAttribute(n); } catch (e) { } }; }
+    else if (a.type === "remove-class") { const n = String(a.arg || ""); act = el => el.classList.remove(n); }
+    else return null;
+    return { steps, act, done: new WeakSet() };
+  }
+  function runProcedural() {
+    procTimer = 0;
+    if (++procRuns > 200) return;
+    for (const r of rules) {
+      let list;
+      try {
+        list = Array.from(r.steps[0]());
+        for (let i = 1; i < r.steps.length && list.length; i++) list = Array.from(r.steps[i](list));
+      } catch (e) { continue; }
+      for (const el of list.slice(0, 500)) if (el && el !== document.documentElement && el !== document.body && !r.done.has(el)) { r.done.add(el); try { r.act(el); } catch (e) { } }
+    }
+  }
+
+  // ---------- changes after load ----------
+  function watch() {
+    if ((!generic && !rules.length) || typeof MutationObserver !== "function") return;
+    const mo = new MutationObserver(muts => {
+      if (Date.now() - started > WATCH_MS) { mo.disconnect(); return; }
+      if (generic) {
+        for (const m of muts) {
+          if (m.type === "attributes") names(m.target);
+          else for (const n of m.addedNodes) if (n.nodeType === 1) collect(n);
+        }
+        if (pendC.length || pendI.length) later();
+      }
+      if (rules.length && !procTimer) procTimer = setTimeout(runProcedural, 400);
+    });
+    const root = document.documentElement || document;
+    mo.observe(root, { childList: true, subtree: true, attributes: generic, attributeFilter: generic ? ["class", "id"] : undefined });
+  }
+})();
+### NB-FILE browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/CnameUncloak.java
+package np.com.santoshkumaradhikari.browser.gecko;
+
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * CNAME uncloaking, as in Brave. Some trackers hide behind a site's own subdomain (metrics.example.com) whose DNS
+ * record points to the tracker (example.tracker-cloud.net). Filter lists name the tracker, not every site's alias,
+ * so the app asks the phone's DNS resolver for the alias chain and checks the real name too.
+ *
+ * Only first-party subdomains are looked up, each at most once per 30 minutes, with a 250 ms limit. The query goes
+ * to the same resolver Gecko itself uses for that page, so nobody learns a name they would not have seen anyway;
+ * for that reason it is skipped when Secure DNS (DNS over HTTPS) or Tor is on. Needs Android 10 or newer.
+ */
+final class CnameUncloak {
+    private CnameUncloak() { }
+
+    static final int TIMEOUT_MS = 250;
+    private static final long TTL_MS = 30 * 60 * 1000L;
+    private static final String NONE = "";
+    private static final Map<String, Object[]> cache = new LinkedHashMap<String, Object[]>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) { return size() > 3000; }
+    };
+    static volatile long lookups, uncloaked, blocked, timeouts;
+
+    static boolean supported() { return android.os.Build.VERSION.SDK_INT >= 29; }
+
+    /** The last name in host's CNAME chain, or null (no alias, not known yet, or lookups unavailable). */
+    static String canonical(String host) {
+        if (host == null || host.isEmpty() || !supported()) return null;
+        host = host.toLowerCase(Locale.ROOT);
+        synchronized (cache) {
+            Object[] hit = cache.get(host);
+            if (hit != null && System.currentTimeMillis() < (Long) hit[1]) return NONE.equals(hit[0]) ? null : (String) hit[0];
+        }
+        String found = query(host);
+        synchronized (cache) { cache.put(host, new Object[]{found == null ? NONE : found, System.currentTimeMillis() + TTL_MS}); }
+        if (found != null) uncloaked++;
+        return found;
+    }
+
+    private static String query(String host) {
+        lookups++;
+        final CountDownLatch done = new CountDownLatch(1);
+        final AtomicReference<String> out = new AtomicReference<>();
+        try {
+            android.os.CancellationSignal cancel = new android.os.CancellationSignal();
+            android.net.DnsResolver.getInstance().rawQuery(null, host, android.net.DnsResolver.CLASS_IN, android.net.DnsResolver.TYPE_A,
+                    android.net.DnsResolver.FLAG_EMPTY, Runnable::run, cancel, new android.net.DnsResolver.Callback<byte[]>() {
+                        @Override public void onAnswer(byte[] answer, int rcode) { out.set(rcode == 0 ? DnsAnswer.chain(answer, host) : null); done.countDown(); }
+                        @Override public void onError(android.net.DnsResolver.DnsException e) { done.countDown(); }
+                    });
+            if (!done.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { cancel.cancel(); timeouts++; return null; }
+        } catch (Throwable e) { return null; }
+        return out.get();
+    }
+
+    static String statusJson() {
+        return "{\"supported\":" + supported() + ",\"lookups\":" + lookups + ",\"uncloaked\":" + uncloaked + ",\"blocked\":" + blocked + ",\"timeouts\":" + timeouts + "}";
+    }
+}
+### NB-FILE browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DnsAnswer.java
+package np.com.santoshkumaradhikari.browser.gecko;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** The CNAME part of a raw DNS answer (RFC 1035), for CnameUncloak. Pure Java, tested on a computer. */
+final class DnsAnswer {
+    private DnsAnswer() { }
+
+    /**
+     * Reads a raw DNS answer (RFC 1035) and follows qname's CNAME records to their end. Returns null when there is
+     * no alias. Pure Java: tested on a computer with real-looking packets.
+     */
+    static String chain(byte[] msg, String qname) {
+        try {
+            if (msg == null || msg.length < 12) return null;
+            int qd = u16(msg, 4), an = u16(msg, 6);
+            int[] pos = {12};
+            for (int i = 0; i < qd; i++) { name(msg, pos); pos[0] += 4; }
+            Map<String, String> alias = new HashMap<>();
+            for (int i = 0; i < an && pos[0] < msg.length; i++) {
+                String owner = name(msg, pos);
+                int type = u16(msg, pos[0]), len = u16(msg, pos[0] + 8);
+                pos[0] += 10;
+                if (pos[0] + len > msg.length) return null;
+                if (type == 5) { int[] p = {pos[0]}; alias.put(owner, name(msg, p)); }
+                pos[0] += len;
+            }
+            String at = qname.toLowerCase(Locale.ROOT).replaceAll("\\.$", ""), last = null;
+            for (int hops = 0; hops < 10 && alias.containsKey(at); hops++) { at = alias.get(at); last = at; }
+            return last;
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private static int u16(byte[] b, int i) { return ((b[i] & 255) << 8) | (b[i + 1] & 255); }
+
+    private static String name(byte[] msg, int[] pos) {
+        StringBuilder b = new StringBuilder();
+        int p = pos[0], jumps = 0;
+        boolean jumped = false;
+        while (true) {
+            int len = msg[p] & 255;
+            if (len == 0) { p++; break; }
+            if ((len & 0xC0) == 0xC0) {
+                int to = ((len & 0x3F) << 8) | (msg[p + 1] & 255);
+                if (!jumped) pos[0] = p + 2;
+                jumped = true;
+                if (++jumps > 20 || to >= msg.length) throw new IllegalStateException("loop");
+                p = to;
+                continue;
+            }
+            p++;
+            if (b.length() > 0) b.append('.');
+            for (int i = 0; i < len; i++) b.append((char) (msg[p + i] & 255));
+            p += len;
+            if (b.length() > 255) throw new IllegalStateException("long");
+        }
+        if (!jumped) pos[0] = p;
+        return b.toString().toLowerCase(Locale.ROOT);
+    }
+}
