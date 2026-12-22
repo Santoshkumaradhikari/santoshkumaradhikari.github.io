@@ -441,6 +441,7 @@ public final class GeckoBrowserActivity extends Activity {
         visibleNow = true;
         if (cur != null) cur.session.setActive(true);
         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
+        if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();
     }
 
     @Override protected void onPause() {
@@ -2930,6 +2931,10 @@ public final class GeckoBrowserActivity extends Activity {
         b.append("\"version\":").append(q(VERSION)).append(",\"gecko\":true");
         b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
         b.append(",\"accountPilot\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);
+        if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv) {
+            String account = AccountPilotActivity.profileJson();
+            if (account != null) b.append(",\"account\":").append(account);
+        }
 
         b.append(",\"engineVersion\":").append(q(BuildConfig.GECKO_VERSION));
         if (updates != null) {

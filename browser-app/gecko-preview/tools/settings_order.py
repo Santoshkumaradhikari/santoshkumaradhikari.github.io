@@ -13,12 +13,40 @@ ACCOUNT_OLD = ('<div id="accountPilotEntry" hidden><h2>Nepal Browser account</h2
 
 ACCOUNT_NEW = '''<div id="accountPilotEntry" class="set-account" hidden>
 <button type="button" data-act="accountpilot" aria-label="Nepal Browser account: sign in with Google">
-<span class="set-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
-<span class="set-account-text"><b>Nepal Browser account</b><small>Sign in with Google. Optional, and no browser data is synced.</small></span>
-<span class="set-account-go">Sign in</span>
+<span class="set-avatar" id="acctAvatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
+<span class="set-account-text"><b id="acctName">Nepal Browser account</b><small id="acctSub">Sign in with Google. Optional, and no browser data is synced.</small></span>
+<span class="set-account-go" id="acctGo">Sign in</span>
 </button>
 </div>
 '''
+
+ACCOUNT_JS = r'''
+const ACCT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+function paintAccount(){
+  const box = $("accountPilotEntry"); if (!box) return;
+  const a = S.account && typeof S.account === "object" ? S.account : null;
+  const av = $("acctAvatar"), btn = typeof box.querySelector === "function" ? box.querySelector("button") : null;
+  box.classList.toggle("signed", !!a);
+  av.textContent = "";
+  if (a) {
+    const name = String(a.name || "Signed in"), email = String(a.email || "");
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.photo || "")) {
+      const img = document.createElement("img"); img.alt = ""; img.src = a.photo; av.appendChild(img);
+    } else av.textContent = (name.trim()[0] || "N").toUpperCase();
+    $("acctName").textContent = name;
+    $("acctSub").textContent = (email ? email + " · " : "") + "Signed in · sync off";
+    $("acctGo").textContent = "Manage";
+    if (btn) btn.setAttribute("aria-label", "Nepal Browser account: signed in as " + name + ". Manage or sign out");
+  } else {
+    av.innerHTML = ACCT_ICON;
+    $("acctName").textContent = "Nepal Browser account";
+    $("acctSub").textContent = "Sign in with Google. Optional, and no browser data is synced.";
+    $("acctGo").textContent = "Sign in";
+    if (btn) btn.setAttribute("aria-label", "Nepal Browser account: sign in with Google");
+  }
+}
+'''
+PAINT_HOOK = '$("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;'
 
 # (group title, caption, section ids)
 GROUPS = [
@@ -37,6 +65,12 @@ CSS = '''
   background:linear-gradient(135deg,color-mix(in srgb,var(--red) 16%,var(--card)),var(--card));color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 #settings .set-avatar{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#c8102e,#8a0a1f);color:#fff}
 #settings .set-avatar svg{width:28px;height:28px}
+#settings .set-avatar{overflow:hidden;font-size:1.45rem;font-weight:800}
+#settings .set-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+#settings .set-account.signed .set-avatar{box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 70%,transparent)}
+#settings .set-account.signed .set-account-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#settings .set-account.signed .set-account-text small{overflow-wrap:anywhere}
+#settings .set-account.signed .set-account-go{background:transparent;color:var(--ink);border:1px solid var(--line)}
 #settings .set-account-text{flex:1;min-width:0}
 #settings .set-account-text b{display:block;font-size:1.05rem;font-weight:750}
 #settings .set-account-text small{display:block;margin-top:3px;color:var(--muted);font-size:.8rem;line-height:1.4}
@@ -115,6 +149,10 @@ def order_settings(html):
                '<small>Updates, credits and licences</small></div>\n')
     out.append(sections["about"].rstrip("\n"))
     html = html[:b0] + "".join(out) + html[b1:]
+    if html.count(PAINT_HOOK) != 1 or html.count("function paintSettings(){") != 1:
+        raise ValueError("Settings paint hook changed")
+    html = html.replace(PAINT_HOOK, PAINT_HOOK + "\n  paintAccount();", 1)
+    html = html.replace("function paintSettings(){", ACCOUNT_JS.strip("\n") + "\nfunction paintSettings(){", 1)
     if html.count("</style>") != 1:
         raise ValueError("Expected one style block")
     return html.replace("</style>", CSS + "</style>", 1)

@@ -1,6 +1,9 @@
 package np.com.santoshkumaradhikari.browser.gecko;
 
 import android.app.Activity;
+import android.net.Uri;
+import android.util.Base64;
+import android.widget.Toast;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
@@ -41,16 +44,33 @@ public final class AccountPilotActivity extends Activity {
     private static volatile Session active;
     private final CancellationSignal signal = new CancellationSignal();
     private Button google, logout;
-    private TextView status;
+    private TextView status, who;
     private boolean busy;
     private final Runnable redrawExpiry = () -> paint(null);
     private static final class Session {
-        final String access;
+        final String access, name, email, photo;
         final long until;
-        Session(String access, long millis) {
+        Session(String access, long millis, String name, String email, String photo) {
             this.access = access;
+            this.name = name;
+            this.email = email;
+            this.photo = photo;
             until = SystemClock.elapsedRealtime() + millis;
         }
+    }
+
+    /** The signed-in profile for the Settings card, from memory only; null when signed out or expired. */
+    static String profileJson() {
+        Session current = active;
+        if (current == null) return null;
+        long left = current.until - SystemClock.elapsedRealtime();
+        if (left <= 0) { active = null; return null; }
+        try {
+            JSONObject o = new JSONObject().put("name", current.name).put("email", current.email)
+                    .put("minutes", Math.max(1L, (left + 59999L) / 60000L));
+            if (current.photo != null) o.put("photo", current.photo);
+            return o.toString();
+        } catch (Exception e) { return null; }
     }
 
     @Override protected void onCreate(Bundle saved) {
@@ -73,6 +93,10 @@ public final class AccountPilotActivity extends Activity {
         explanation.setText("Optional test sign-in. Google verifies your account and Supabase signs you in. No bookmarks, history, tabs, passwords, or website cookies are sent. The session stays in memory only.");
         explanation.setPadding(0, pad / 2, 0, pad);
         layout.addView(explanation);
+        who = new TextView(this);
+        who.setTextSize(18);
+        who.setPadding(0, 0, 0, pad / 2);
+        layout.addView(who);
         google = new Button(this);
         google.setText("Sign in with Google");
         google.setOnClickListener(v -> begin());
@@ -111,6 +135,8 @@ public final class AccountPilotActivity extends Activity {
         if (signed) main.postDelayed(redrawExpiry, Math.max(1L, current.until - SystemClock.elapsedRealtime()));
         google.setEnabled(!busy && !signed);
         logout.setEnabled(!busy && signed);
+        who.setVisibility(signed ? TextView.VISIBLE : TextView.GONE);
+        if (signed) who.setText(current.email.isEmpty() ? current.name : current.name + "\n" + current.email);
         status.setText(message != null ? message : signed
                 ? "Signed in for this app session. Sync is off." : "Browsing does not require an account.");
     }
@@ -134,9 +160,11 @@ public final class AccountPilotActivity extends Activity {
                                         || !GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(value.getType())) {
                                     fail("Google did not return a compatible account."); return;
                                 }
-                                String token = GoogleIdTokenCredential.createFrom(value.getData()).getIdToken();
+                                GoogleIdTokenCredential g = GoogleIdTokenCredential.createFrom(value.getData());
+                                String token = g.getIdToken();
                                 if (!AccountPilotRules.jwtShape(token)) { fail("Google returned an invalid response."); return; }
-                                exchange(token, raw);
+                                Uri pic = g.getProfilePictureUri();
+                                exchange(token, raw, g.getDisplayName(), g.getId(), pic == null ? null : pic.toString());
                             } catch (Exception e) { fail("Google sign-in could not be read."); }
                         }
                         @Override public void onError(GetCredentialException error) {
@@ -150,7 +178,7 @@ public final class AccountPilotActivity extends Activity {
         }
     }
 
-    private void exchange(String googleToken, String nonce) {
+    private void exchange(String googleToken, String nonce, String googleName, String googleEmail, String picture) {
         paint("Verifying with the Nepal Browser test project…");
         AUTH_IO.execute(() -> {
             Session verified = null;
@@ -163,7 +191,15 @@ public final class AccountPilotActivity extends Activity {
                 if (!AccountPilotRules.jwtShape(access) || expiresIn < 1
                         || !response.has("user") || response.getJSONObject("user").optString("id").isEmpty())
                     throw new IOException("Incomplete verification");
-                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L);
+                JSONObject user = response.getJSONObject("user");
+                JSONObject meta = user.optJSONObject("user_metadata");
+                String email = clean(user.optString("email", googleEmail), 120);
+                String name = clean(googleName, 80);
+                if (name.isEmpty() && meta != null) name = clean(meta.optString("full_name", meta.optString("name", "")), 80);
+                if (name.isEmpty()) name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Signed in";
+                String pic = picture;
+                if (pic == null && meta != null) pic = meta.optString("avatar_url", null);
+                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, photo(pic));
             } catch (Exception ignored) { /* Keep sensitive response and credentials out of logs and UI. */ }
             Session result = verified;
             main.post(() -> {
@@ -175,8 +211,46 @@ public final class AccountPilotActivity extends Activity {
                 busy = false;
                 active = result;
                 paint(null);
+                Toast.makeText(this, "Signed in as " + result.name, Toast.LENGTH_SHORT).show();
+                finish();
             });
         });
+    }
+
+    private static String clean(String value, int max) {
+        if (value == null) return "";
+        String v = value.replaceAll("\\p{Cntrl}", " ").trim();
+        return v.length() > max ? v.substring(0, max) : v;
+    }
+
+    /** Google's profile picture as an in-memory data: URI, so the Settings page loads nothing from the network. */
+    private static String photo(String url) {
+        if (url == null) return null;
+        HttpsURLConnection c = null;
+        try {
+            Uri u = Uri.parse(url);
+            String host = u.getHost();
+            if (!"https".equals(u.getScheme()) || host == null || !host.endsWith(".googleusercontent.com")) return null;
+            c = (HttpsURLConnection) new URL(url.replaceFirst("=s\\d+(-c)?$", "=s128-c")).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setUseCaches(false);
+            if (c.getResponseCode() != 200) return null;
+            String type = c.getContentType();
+            if (type == null || !(type.startsWith("image/jpeg") || type.startsWith("image/png") || type.startsWith("image/webp"))) return null;
+            try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096];
+                int n;
+                while ((n = in.read(buffer)) >= 0) {
+                    if (out.size() + n > 120000) return null;
+                    out.write(buffer, 0, n);
+                }
+                return "data:" + type.split(";")[0].trim() + ";base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            }
+        } catch (Exception e) {
+            return null;
+        } finally { if (c != null) c.disconnect(); }
     }
 
     private void fail(String message) { busy = false; paint(message); }
