@@ -43,7 +43,7 @@ for (const file of ['app/assets/ui/panel.html', 'gecko-preview/app/src/main/asse
   change(nf,false); change(yt,true); window.UI.show('menu');
   eq(writes.splice(0),[['netflix_mute',false],['yt_ads_enabled',true]]); eq([yt.checked,nf.checked],[true,false]);
   tap(max); eq(writes.shift(),['level',6]); eq(max['aria-pressed'],'true'); eq(off['aria-pressed'],'false');
-  eq(/Pro Max/.test(get('menuAdStatus').textContent),true);
+  eq(/Pro Max|Lockdown/.test(get('menuAdStatus').textContent),true);
   tap(off); eq(writes.shift(),['level',0]); eq(off['aria-pressed'],'true');
   eq(/Shields are off/.test(get('menuAdStatus').textContent),true);
   prefs.level=6; prefs.pausedHere=true; window.UI.show('menu');

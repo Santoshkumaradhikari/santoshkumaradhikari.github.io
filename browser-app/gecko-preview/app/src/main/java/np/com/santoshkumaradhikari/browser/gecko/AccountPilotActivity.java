@@ -48,9 +48,12 @@ public final class AccountPilotActivity extends Activity {
     private boolean busy;
     private final Runnable redrawExpiry = () -> paint(null);
     private static final class Session {
-        final String access, name, email, photo;
+        final String access, name, email, photo, refresh, uid;
         final long until;
-        Session(String access, long millis, String name, String email, String photo) {
+        Session(String access, long millis, String name, String email, String photo) { this(access, millis, name, email, photo, null, null); }
+        Session(String access, long millis, String name, String email, String photo, String refresh, String uid) {
+            this.refresh = refresh;
+            this.uid = uid;
             this.access = access;
             this.name = name;
             this.email = email;
@@ -80,6 +83,37 @@ public final class AccountPilotActivity extends Activity {
         if (previous != null) revoke(previous);
     }
 
+    /** For encrypted sync: the current access token, or null when signed out or about to expire. */
+    static String accessToken() {
+        Session s = active;
+        return s == null || s.until - SystemClock.elapsedRealtime() < 60000L ? null : s.access;
+    }
+    static String userId() { Session s = active; return s == null ? null : s.uid; }
+    static String refreshToken() { Session s = active; return s == null ? null : s.refresh; }
+
+    /**
+     * Encrypted sync keeps you signed in between app starts: a new session from the stored refresh token (Supabase
+     * rotates it, so the new one is returned for storage). Off the main thread only. Null when it was refused.
+     */
+    static String refreshWith(String refresh) {
+        try {
+            JSONObject response = post("/token?grant_type=refresh_token", new JSONObject().put("refresh_token", refresh), null);
+            String access = response.getString("access_token");
+            long expiresIn = response.getLong("expires_in");
+            JSONObject user = response.optJSONObject("user");
+            if (!AccountPilotRules.jwtShape(access) || expiresIn < 1 || user == null || user.optString("id").isEmpty()) return null;
+            JSONObject meta = user.optJSONObject("user_metadata");
+            String email = clean(user.optString("email", ""), 120);
+            String name = meta == null ? "" : clean(meta.optString("full_name", meta.optString("name", "")), 80);
+            if (name.isEmpty()) name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Signed in";
+            Session old = active;
+            String pic = old != null && old.photo != null ? old.photo : photo(meta == null ? null : meta.optString("avatar_url", null));
+            String next = response.optString("refresh_token", null);
+            active = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, pic, next, user.optString("id"));
+            return next;
+        } catch (Exception e) { return null; }
+    }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (!BuildConfig.ACCOUNT_PILOT) { finish(); return; }
@@ -97,7 +131,7 @@ public final class AccountPilotActivity extends Activity {
         title.setText("Nepal Browser account");
         layout.addView(title);
         TextView explanation = new TextView(this);
-        explanation.setText("Optional test sign-in. Google verifies your account and Supabase signs you in. No bookmarks, history, tabs, passwords, or website cookies are sent. The session stays in memory only.");
+        explanation.setText("Optional sign-in. Google verifies your account and Supabase signs you in. Nothing from your browsing is sent unless you turn on encrypted sync in Settings › Account; then bookmarks, settings and (if you choose) history are sealed on this phone before they are uploaded. Without sync the session stays in memory only.");
         explanation.setPadding(0, pad / 2, 0, pad);
         layout.addView(explanation);
         who = new TextView(this);
@@ -206,7 +240,8 @@ public final class AccountPilotActivity extends Activity {
                 if (name.isEmpty()) name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Signed in";
                 String pic = picture;
                 if (pic == null && meta != null) pic = meta.optString("avatar_url", null);
-                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, photo(pic));
+                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, photo(pic),
+                        response.optString("refresh_token", null), user.optString("id"));
             } catch (Exception ignored) { /* Keep sensitive response and credentials out of logs and UI. */ }
             Session result = verified;
             main.post(() -> {
@@ -217,6 +252,7 @@ public final class AccountPilotActivity extends Activity {
                 if (result == null) { fail("The test project could not verify this sign-in. Check the connection or provider setup."); return; }
                 busy = false;
                 active = result;
+                NepalSync.signedIn(this, result.refresh);
                 paint(null);
                 Toast.makeText(this, "Signed in as " + result.name, Toast.LENGTH_SHORT).show();
                 finish();
@@ -265,7 +301,8 @@ public final class AccountPilotActivity extends Activity {
     private void signOut() {
         Session previous = active;
         active = null;
-        paint("Signed out on this device.");
+        NepalSync.off(this);
+        paint("Signed out on this device. Sync is off on this phone.");
         if (previous != null) revoke(previous);
     }
 

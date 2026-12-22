@@ -23,6 +23,7 @@ from shields_sheet import tidy_shields
 from settings_order import order_settings
 from settings_pages import settings_pages
 from shield_engine import shield_engine
+from audit42 import audit42
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -196,6 +197,7 @@ def main():
     html = order_settings(html)
     html = settings_pages(html)
     html = shield_engine(html)
+    html = audit42(html)
 
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")

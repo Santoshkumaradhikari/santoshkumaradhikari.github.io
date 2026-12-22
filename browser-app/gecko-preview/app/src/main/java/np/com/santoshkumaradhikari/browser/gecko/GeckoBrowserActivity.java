@@ -306,7 +306,10 @@ public final class GeckoBrowserActivity extends Activity {
         prefs = Shields.prefs(this);
         migratePrefs();
         Shields.bootstrap(this);
+        if (BuildConfig.LAB && !prefs.getBoolean("lab_init", false))
+            prefs.edit().putBoolean("lab_init", true).putInt("level", Shields.MAXIMUM).putBoolean("fp_farble_strict", true).apply();
         level = Shields.level(this);
+        NepalSync.pendingApplied = () -> ui(() -> { level = Shields.level(this); applyRuntime(); pushConfig(); notifyPanel(); });
         videoFit = prefs.getString("video_fit", "fit");
         videoZoom = VideoSize.factor(videoFit);
         statBlocked = prefs.getLong("stat_blocked", 0); statPopups = prefs.getLong("stat_popups", 0);
@@ -347,6 +350,8 @@ public final class GeckoBrowserActivity extends Activity {
                 NepalShield.ensure(this, Shields.level(this), on("adblock_only", false) && Shields.level(this) > 0, lowMemoryPhone());
                 // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
                 if (!safeStart && Shields.level(this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(this, true, null);
+                List<String> refused = ListGuard.check(this);
+                if (!refused.isEmpty()) NepalShield.recheck();
             } catch (Throwable e) { problem("loading block lists", e); }
             ui(() -> { pushConfig(); notifyPanel(); });
         }, "shields").start();
@@ -443,6 +448,8 @@ public final class GeckoBrowserActivity extends Activity {
         if (cur != null) cur.session.setActive(true);
         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
         if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();
+        if (BuildConfig.ACCOUNT_PILOT && NepalSync.on(this) && System.currentTimeMillis() - prefs.getLong("sync_last", 0) > 10 * 60000L)
+            NepalSync.syncNow(this, NepalSync.pendingApplied, (msg, ok) -> ui(this::notifyPanel));
     }
 
     @Override protected void onPause() {
@@ -1864,7 +1871,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.session.getSettings().setUseTrackingProtection(strictOn() || (level > 0 && siteOn(host) && !paused));
     }
 
-    private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); }
+    private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); pushConfig(); }
 
     /** Shields protect this page (the release's protectedPage). */
     boolean protectedPage(Tab t) {
@@ -1903,10 +1910,12 @@ public final class GeckoBrowserActivity extends Activity {
                 if (o != null && !u.equals(o.optString("url")) && o.optLong("t", Long.MAX_VALUE) >= oldest) next.put(o);
             }
             prefs.edit().putString(key, next.toString()).apply();
+            if (!"history".equals(key) || NepalSync.kind(this, "hist")) NepalSync.changed(this);
         } catch (Exception ignored) { }
     }
 
     private void removeRow(String key, String u) {
+        if ("bookmarks".equals(key) || "quick".equals(key) || "history".equals(key)) NepalSync.removed(this, key, u);
         JSONArray old = rows(key), next = new JSONArray();
         for (int i = 0; i < old.length(); i++) { JSONObject o = old.optJSONObject(i); if (o != null && !o.optString("url").equals(u)) next.put(o); }
         prefs.edit().putString(key, next.toString()).apply();
@@ -1963,6 +1972,7 @@ public final class GeckoBrowserActivity extends Activity {
         boolean wholeHistory = history;
         if (history && hours > 0) {
             long from = System.currentTimeMillis() - hours * 3600000L;
+            syncForgetHistory(from);
             JSONArray old = rows("history"), next = new JSONArray();
             for (int i = 0; i < old.length(); i++) { JSONObject o = old.optJSONObject(i); if (o != null && o.optLong("t", 0) < from) next.put(o); }
             prefs.edit().putString("history", next.toString()).apply();
@@ -1978,7 +1988,17 @@ public final class GeckoBrowserActivity extends Activity {
         notifyPanel();
     }
 
+    /** History deleted on this phone (from a time on) is deleted on your other phones too, when history syncs. */
+    private void syncForgetHistory(long from) {
+        if (!NepalSync.on(this) || !NepalSync.kind(this, "hist")) return;
+        JSONArray a = rows("history");
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && o.optLong("t", 0) >= from) urls.add(o.optString("url")); }
+        NepalSync.removedAll(this, "history", urls);
+    }
+
     private void clearData(boolean cookies, boolean cache, boolean history) {
+        if (history) syncForgetHistory(0);
         clearStudioPreviews();
         long flags = 0;
         if (cookies) flags |= StorageController.ClearFlags.COOKIES | StorageController.ClearFlags.AUTH_SESSIONS | StorageController.ClearFlags.DOM_STORAGES;
@@ -1994,6 +2014,8 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void burn() {
+        // "Delete all browsing data" is for this phone: sync is turned off first, so it does not empty your other phones.
+        if (NepalSync.on(this)) NepalSync.off(this);
         clearStudioPreviews();
         if (fullscreen) setFullscreen(false);
         clearPageFullscreen();
@@ -2735,7 +2757,7 @@ public final class GeckoBrowserActivity extends Activity {
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
             case "accountsignout":
-                if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); toast("Signed out"); notifyPanel(); }
+                if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); NepalSync.off(this); toast("Signed out · sync is off on this phone"); notifyPanel(); }
                 break;
             case "accountpilot":
                 if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv && !inPip && "settings".equals(panelMode)) {
@@ -2789,7 +2811,9 @@ public final class GeckoBrowserActivity extends Activity {
                 else page(owner, "direct", v -> nativeDialog(owner, v instanceof String ? (String) v : "", doc));
                 break;
             }
-            case "checkupdate": updates.check(this); break;
+            case "checkupdate":
+                if (BuildConfig.LAB) { toast("Nepal Browser Lab updates by hand from the website"); break; }
+                updates.check(this); break;
             case "extensions":
                 hidePanel();
                 if (t != null && !t.priv && !inPip) userAddons.show(extensions::manage, address -> { if (cur != null && !cur.priv) go(address); });
@@ -2966,6 +2990,8 @@ public final class GeckoBrowserActivity extends Activity {
         b.append("\"version\":").append(q(VERSION)).append(",\"gecko\":true");
         b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
         b.append(",\"accountPilot\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);
+        b.append(",\"sync\":").append(BuildConfig.ACCOUNT_PILOT ? NepalSync.statusJson(this) : "{}");
+        b.append(",\"lab\":").append(BuildConfig.LAB).append(",\"cname\":").append(CnameUncloak.statusJson());
         if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv) {
             String account = AccountPilotActivity.profileJson();
             if (account != null) b.append(",\"account\":").append(account);
@@ -3007,7 +3033,9 @@ public final class GeckoBrowserActivity extends Activity {
                     .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"previous\":").append(Shields.previous(this, l[0]).exists())
                     .append(",\"held\":").append(prefs.getBoolean("hold_" + l[0], false)).append(",\"size\":").append(Shields.size(l[0]))
                     .append(",\"err\":").append(q(prefs.getString("err_" + l[0], ""))).append(",\"longLines\":").append(prefs.getInt("long_" + l[0], 0))
-                    .append(",\"at\":").append(prefs.getLong("at_" + l[0], 0)).append('}');
+                    .append(",\"at\":").append(prefs.getLong("at_" + l[0], 0))
+                    .append(",\"sha\":").append(q(prefs.getString("sha_" + l[0], ""))).append(",\"rulesN\":").append(prefs.getInt("rules_" + l[0], 0))
+                    .append(",\"guard\":").append(q(prefs.getString("guard_" + l[0], ""))).append('}');
         }
         b.append("]}");
         b.append(",\"set\":{");
@@ -3015,13 +3043,15 @@ public final class GeckoBrowserActivity extends Activity {
                 "bar_bottom", "sleep_tabs", "no_images", "pip", "safe_browsing", "bg_play", "keep_screen",
                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown",
                 "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",
-                "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs"};
+                "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs",
+                "fp_farble", "fp_farble_strict", "cname_uncloak"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
                 true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false,
                 true, true, false, true, true, false, false,
-                false, false, false, false, false};
+                false, false, false, false, false,
+                true, BuildConfig.LAB, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
@@ -3306,6 +3336,9 @@ public final class GeckoBrowserActivity extends Activity {
                     return;
                 }
                 SharedPreferences.Editor edit = prefs.edit().putBoolean(key, v);
+                NepalSync.settingChanged(GeckoBrowserActivity.this, key);
+                if (key.startsWith("fp_") || "cname_uncloak".equals(key) || "fingerprint_guard".equals(key) || "adblock_only".equals(key))
+                    ui.post(() -> pushConfig());
                 if ("strict_privacy".equals(key) && !v) edit.putBoolean("extreme_fingerprint", false);
                 edit.apply();
                 if ("secure_regular".equals(key)) {
@@ -3406,7 +3439,7 @@ public final class GeckoBrowserActivity extends Activity {
             });
         }
         @JavascriptInterface public void videoFit(String mode) { run(() -> setFit(mode)); }
-        @JavascriptInterface public void setEngine(String e) { prefs.edit().putString("engine", e).apply(); }
+        @JavascriptInterface public void setEngine(String e) { prefs.edit().putString("engine", e).apply(); NepalSync.settingChanged(GeckoBrowserActivity.this, "engine"); }
         @JavascriptInterface public void siteShields(boolean onNow) {
             run(() -> {
                 if (cur == null || cur.host == null) return;
@@ -3423,6 +3456,19 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void removeBookmark(String u) { run(() -> removeRow("bookmarks", u)); }
         @JavascriptInterface public void removeHistory(String u) { run(() -> removeRow("history", u)); }
         @JavascriptInterface public void clearData(boolean cookies, boolean cache, boolean history) { run(() -> GeckoBrowserActivity.this.clearData(cookies, cache, history)); }
+        @JavascriptInterface public void syncStart() { if (BuildConfig.ACCOUNT_PILOT) ui(() -> { NepalSync.start(GeckoBrowserActivity.this, NepalSync.pendingApplied, syncDone()); notifyPanel(); }); }
+        @JavascriptInterface public void syncJoin(String code) { if (BuildConfig.ACCOUNT_PILOT && code != null && code.length() < 200) ui(() -> NepalSync.join(GeckoBrowserActivity.this, code, NepalSync.pendingApplied, syncDone())); }
+        @JavascriptInterface public void syncNow() { if (BuildConfig.ACCOUNT_PILOT) ui(() -> { NepalSync.syncNow(GeckoBrowserActivity.this, NepalSync.pendingApplied, syncDone()); notifyPanel(); }); }
+        @JavascriptInterface public void syncOff() { if (BuildConfig.ACCOUNT_PILOT) ui(() -> { NepalSync.off(GeckoBrowserActivity.this); toast("Sync is off on this phone. Synced data stays for your other phones."); notifyPanel(); }); }
+        @JavascriptInterface public void syncDelete() {
+            if (!BuildConfig.ACCOUNT_PILOT) return;
+            ui(() -> new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle("Delete synced data?")
+                    .setMessage("Deletes your encrypted bookmarks, settings and history from the sync server and turns sync off here. Each phone keeps its own copy. This cannot be undone.")
+                    .setPositiveButton("Delete", (d, w) -> NepalSync.deleteServer(GeckoBrowserActivity.this, syncDone()))
+                    .setNegativeButton("Cancel", null).show());
+        }
+        @JavascriptInterface public String syncCode() { return BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode) ? NepalSync.code(GeckoBrowserActivity.this) : null; }
+        @JavascriptInterface public void syncKind(String k, boolean v) { if (BuildConfig.ACCOUNT_PILOT) { NepalSync.setKind(GeckoBrowserActivity.this, k, v); ui(GeckoBrowserActivity.this::notifyPanel); } }
         @JavascriptInterface public void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) { run(() -> GeckoBrowserActivity.this.clearRange(cookies, cache, history, perms, Math.max(0, Math.min(hours, 24 * 365)))); }
         @JavascriptInterface public void resetStats() { run(() -> { statBlocked = statPopups = statHttps = statParams = 0; saveStats(); notifyPanel(); }); }
         @JavascriptInterface public void ctx(String what, boolean image) { run(() -> ctxDo(what, image ? ctxImage : ctxLink)); }
@@ -3445,6 +3491,7 @@ public final class GeckoBrowserActivity extends Activity {
                 applyRuntime();
                 pushConfig();
                 NepalShield.recheck();
+                NepalSync.settingChanged(GeckoBrowserActivity.this, "level");
                 for (Tab t : GeckoBrowserActivity.this.tabs) { syncTracking(t, t.host); youtubeTools(t); }
                 if (level >= Shields.MAXIMUM) getAllLists(old != level && Math.max(old, level) >= Shields.EXTREME);
                 else if (old >= Shields.EXTREME && old != level) new Thread(() -> {
@@ -3456,7 +3503,10 @@ public final class GeckoBrowserActivity extends Activity {
         }
         @JavascriptInterface public void downloadList(String id) {
             new Thread(() -> {
-                final int n = Shields.download(GeckoBrowserActivity.this, id);
+                int got = Shields.download(GeckoBrowserActivity.this, id);
+                if (ListGuard.check(GeckoBrowserActivity.this).contains(id)) got = -1;
+                NepalShield.recheck();
+                final int n = got;
                 ui(() -> { if (panelReady) panel.evaluateJavascript("window.UI&&UI.listDone(" + q(id) + "," + n + ")", null); });
             }).start();
         }
@@ -3513,6 +3563,7 @@ public final class GeckoBrowserActivity extends Activity {
                 // Read the tab on this (UI) thread; match the filter lists on a worker so pages never wait on the screen.
                 Tab t = extTabs.get(m.optInt("tabId", -1));
                 boolean paused = t != null && t.paused();
+                try { m.put("nbPriv", t != null && t.priv); } catch (Exception ignored) { }
                 GeckoResult<Object> r = new GeckoResult<>();
                 try { shieldsWorker.execute(() -> r.complete(paused ? 0 : decide(m))); }
                 catch (RuntimeException closed) { r.complete(0); }
@@ -3601,12 +3652,58 @@ public final class GeckoBrowserActivity extends Activity {
                     // A list exception (@@) keeps a site working, as in Brave. The user's own blocked hosts still apply.
                     if (j != 0 && n.optBoolean("x") && j != CUSTOM_HOST) return 0;
                     if (j != 0) return j;
+                    if (!n.optBoolean("x")) { int cn = uncloak(m, page, h, url, kind, k); if (cn != 0) return cn; }
                     String u = n.optString("u", "");
                     return u.isEmpty() ? (Object) 0 : "{\"reason\":0,\"url\":" + JSONObject.quote(u) + "}";
                 }
             }
-            return Shields.decide(level, page, h, url, k);
+            int plain = Shields.decide(level, page, h, url, k);
+            if (plain == 0 && level >= 2) { int cn = uncloak(m, page, h, url, kind, k); if (cn != 0) return cn; }
+            return plain;
         } catch (Throwable e) { return 0; }
+    }
+
+    /**
+     * CNAME uncloaking (Aggressive and higher): a first-party subdomain whose DNS alias points to another site is
+     * checked again under its real name, with the native engine and the Java lists. 0 when it stays allowed.
+     */
+    private int uncloak(JSONObject m, String page, String h, String url, String kind, int k) {
+        try {
+            if (!on("cname_uncloak", true) || !CnameUncloak.supported() || adblockOnly()) return 0;
+            String dns = prefs.getString("privacy_dns", "default");
+            if (!"default".equals(dns) && !"system".equals(dns)) return 0;          // Secure DNS: never ask the phone's resolver
+            if (m.optBoolean("nbPriv") && on("tor_private", false)) return 0;      // Tor: names only through Tor
+            if (h.equals(page) || NepalShield.youtubeCore(h) || !SiteDomains.base(h).equals(SiteDomains.base(page))) return 0;
+            String canon = CnameUncloak.canonical(h);
+            if (canon == null) return 0;
+            canon = SiteDomains.canonical(canon);
+            if (canon.isEmpty() || SiteDomains.base(canon).equals(SiteDomains.base(page))) return 0;
+            android.net.Uri u = android.net.Uri.parse(url);
+            String cloaked = u.buildUpon().encodedAuthority(canon + (u.getPort() > 0 ? ":" + u.getPort() : "")).build().toString();
+            int r = 0;
+            if (level >= Shields.MAXIMUM) {
+                JSONObject n = NepalShield.check(cloaked, m.optString("page"), kind, m.optString("method", "GET"), canon);
+                if (n != null && n.optBoolean("b")) r = NATIVE_BLOCK;
+            }
+            if (r == 0) { int j = Shields.decide(level, page, canon, cloaked, k); if (j != 0 && j != CUSTOM_HOST) r = j; }
+            if (r != 0) CnameUncloak.blocked++;
+            return r;
+        } catch (Throwable e) { return 0; }
+    }
+
+    private NepalSync.Done syncDone() {
+        return (msg, ok) -> ui(() -> { toast(msg); notifyPanel(); });
+    }
+
+    /** Fingerprint randomisation: on unless Shields are off, Adblock-only mode is on or Gecko's own protection runs. */
+    private boolean farbleOn() {
+        return Shields.loaded && level > 0 && on("fp_farble", true) && !adblockOnly() && !on("fingerprint_guard", false)
+                && !(on("strict_privacy", true) && on("extreme_fingerprint", false));
+    }
+    private org.json.JSONArray farbleOff() {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (String host : Shields.allow) { String b = SiteDomains.base(host); if (b != null && !b.isEmpty()) a.put(b); }
+        return a;
     }
 
     private volatile int lowMem = -1;
@@ -3860,7 +3957,9 @@ public final class GeckoBrowserActivity extends Activity {
         try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
                 .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))
                 .put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)
-                .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))); }
+                .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))
+                .put("farble", farbleOn()).put("farbleStrict", on("fp_farble_strict", BuildConfig.LAB) || level >= Shields.PRO)
+                .put("farbleOff", farbleOff())); }
         catch (Exception ignored) { }
     }
 
@@ -4822,6 +4921,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxProgress(" + done + "," + total + ")", null);
             }));
             if (reload) try { Shields.reload(this); } catch (Throwable e) { problem("reloading block lists", e); }
+            ListGuard.check(this);
             NepalShield.recheck();
             ui(() -> {
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxDone(" + failed + ")", null);

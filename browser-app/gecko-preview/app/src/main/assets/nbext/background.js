@@ -16,7 +16,7 @@ function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); syncFarble(m); }
     });
     port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
@@ -353,4 +353,35 @@ function shieldCosmetic(m, sender, tabId) {
     put(hideCss(o.hide));
     return { exc: shortNames(o.exc, 4000), proc: Array.isArray(o.proc) ? o.proc.filter(x => typeof x === "string" && x.length < 4000).slice(0, 400) : [], generichide: o.generichide === true };
   }, () => null);
+}
+
+// Site-scoped fingerprint randomisation (0.3.42). A random session key is made here, once per app start, and
+// handed to farble.js through a code snippet that runs in the same isolated world just before it. Pages never see
+// the key; each site gets its own stable noise derived from it.
+let farbleKey = null, farbleReg = null, farbleWanted = "", farbleBusy = Promise.resolve();
+function farbleSecret() {
+  if (!farbleKey) {
+    const b = new Uint8Array(32);
+    crypto.getRandomValues(b);
+    farbleKey = Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  }
+  return farbleKey;
+}
+function syncFarble(m) {
+  const off = Array.isArray(m.farbleOff) ? m.farbleOff.filter(x => typeof x === "string" && x.length < 255).slice(0, 500) : [];
+  const want = m.farble === true ? JSON.stringify([m.farbleStrict === true, off]) : "";
+  if (want === farbleWanted) return;
+  farbleWanted = want;
+  farbleBusy = farbleBusy.then(async () => {
+    if (farbleWanted !== want) return;
+    if (farbleReg) { try { await farbleReg.unregister(); } catch (e) { } farbleReg = null; }
+    if (!want) return;
+    try {
+      farbleReg = await browser.contentScripts.register({
+        js: [{ code: "var __nbFarbleKey=" + JSON.stringify(farbleSecret()) + ";var __nbFarbleStrict=" + (m.farbleStrict === true) +
+                     ";var __nbFarbleOff=" + JSON.stringify(off) + ";" }, { file: "farble.js" }],
+        matches: ["http://*/*", "https://*/*"], allFrames: true, matchAboutBlank: true, runAt: "document_start"
+      });
+    } catch (e) { farbleWanted = ""; if (port) port.postMessage({ type: "log", text: "farbling: " + e }); }
+  });
 }

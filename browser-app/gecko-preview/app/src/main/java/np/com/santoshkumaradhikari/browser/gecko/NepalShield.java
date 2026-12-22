@@ -127,7 +127,13 @@ final class NepalShield {
             String[] ids = new String[in.size()], paths = new String[in.size()];
             for (int i = 0; i < in.size(); i++) { ids[i] = in.get(i)[0]; paths[i] = in.get(i)[1]; }
             h = nBuild(ids, paths);
-            if (h == 0) { error = "engine could not be built"; return; }
+            if (h == 0) {
+                // New lists the engine cannot use are rolled back to the copies that last worked (ListGuard).
+                java.util.List<String> rolled = ListGuard.engineFailed(c, Shields.prefs(c).getString("ns_good", ""), in);
+                error = rolled.isEmpty() ? "engine could not be built" : "engine could not use updated lists; restored " + rolled;
+                if (!rolled.isEmpty()) recheck();
+                return;
+            }
             how = "built from lists";
             // Saved for a fast start next time; written beside and then renamed, so a crash never leaves half a file.
             try {
@@ -139,6 +145,7 @@ final class NepalShield {
         loadMs = System.currentTimeMillis() - t0;
         if (!sig.equals(wanted)) { nFree(h); return; }    // turned off or changed again meanwhile
         swap(h, nStats(h), how);
+        Shields.prefs(c).edit().putString("ns_good", sig).apply();
         signature = sig;
         error = "";
     }

@@ -3,7 +3,8 @@
 // The app's adblock-rust engine gives the hiding rules for this document's address; the background page puts them
 // in as a user style sheet for exactly this frame. Then the class and id names this document uses are sent in small
 // batches so the engine can answer with the generic rules ("##.ad-banner") that apply to them. Procedural rules
-// (":has-text()", ":upward()", ":remove()", ":style()") run here on the elements they select.
+// (":has-text()", ":upward()", ":matches-css()", ":matches-attr()", ":xpath()", ":remove()", ":style()" and the rest) run
+// here on the elements they select.
 // Only names of classes and ids leave the page, and only to the app.
 (function () {
   if (window.__nbCosmetic) return;
@@ -69,7 +70,7 @@
   function parseRule(json) {
     let o;
     try { o = JSON.parse(json); } catch (e) { return null; }
-    if (!o || !Array.isArray(o.selector) || !o.selector.length || o.selector[0].type !== "css-selector") return null;
+    if (!o || !Array.isArray(o.selector) || !o.selector.length || (o.selector[0].type !== "css-selector" && o.selector[0].type !== "xpath")) return null;
     const steps = [];
     for (let i = 0; i < o.selector.length; i++) {
       const s = o.selector[i], arg = String(s.arg == null ? "" : s.arg);
@@ -91,7 +92,39 @@
       } else if (s.type === "upward") {
         if (/^\d+$/.test(arg)) { const n = Math.min(+arg, 64); steps.push(list => list.map(el => { let x = el; for (let k = 0; x && k < n; k++) x = x.parentElement; return x; }).filter(Boolean)); }
         else steps.push(list => list.map(el => { try { return el.parentElement && el.parentElement.closest(arg); } catch (e) { return null; } }).filter(Boolean));
-      } else return null;                            // matches-css, xpath and the rest are not supported yet
+      } else if (s.type === "matches-attr") {
+        // "name"="value" or name=value; either side may be /regex/flags. A bare name only checks that it exists.
+        const m = /^\s*("?)(.+?)\1\s*(?:=\s*("?)(.*?)\3)?\s*$/.exec(arg);
+        if (!m) return null;
+        const nameTest = needle(m[2]), valueTest = m[4] === undefined ? null : needle(m[4]);
+        if (!nameTest || (m[4] !== undefined && !valueTest)) return null;
+        steps.push(list => list.filter(el => {
+          for (const a of el.attributes || []) if (nameTest(a.name) && (!valueTest || valueTest(a.value))) return true;
+          return false;
+        }));
+      } else if (s.type === "matches-css" || s.type === "matches-css-before" || s.type === "matches-css-after") {
+        // property: value, where value may be /regex/flags. Compared with the computed style.
+        const i = arg.indexOf(":");
+        if (i <= 0) return null;
+        const prop = arg.slice(0, i).trim().toLowerCase(), want = needle(arg.slice(i + 1).trim());
+        if (!want || !/^[-a-z]+$/.test(prop)) return null;
+        const pseudo = s.type === "matches-css-before" ? "::before" : s.type === "matches-css-after" ? "::after" : null;
+        steps.push(list => list.filter(el => {
+          try { return want(getComputedStyle(el, pseudo).getPropertyValue(prop)); } catch (e) { return false; }
+        }));
+      } else if (s.type === "xpath") {
+        // An XPath expression: from the document when it starts the rule, otherwise from each element so far.
+        steps.push(list => {
+          const out = [], from = i === 0 ? [document] : list;
+          for (const ctx of from) {
+            try {
+              const r = document.evaluate(arg, ctx, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+              for (let k = 0; k < r.snapshotLength && out.length < 2000; k++) { const n = r.snapshotItem(k); if (n && n.nodeType === 1) out.push(n); }
+            } catch (e) { }
+          }
+          return out;
+        });
+      } else return null;                            // anything newer is skipped, never guessed
     }
     const a = o.action || null;
     let act;
