@@ -70,3 +70,12 @@ for L,b in [(2,'ch12'),(0,'fwd6')]:
         keep=[lo<=t<hi for t in range(n)]
         count=sum(1 for i,(u,v) in enumerate(zip(x,y)) if u is not None and v is not None and keep[i])
         print('interbank_population_sensitivity',label,L,b,round(corr(x,y,keep),3),'pairs',count)
+
+# Table 0.1.2: forward tests. A reading at quarter t against NEPSE's change over the next
+# h quarters, starting at once (wait 0) or one quarter later (wait 1, a publication allowance).
+for name in ('dg','ib'):
+    for wait,h in ((0,2),(1,2),(1,4)):
+        fwd=[nx[i+wait+h]/nx[i+wait]-1 if i+wait+h<n else None for i in range(n)]
+        print('forward',name,'wait_quarters',wait,'horizon_quarters',h,round(corr(X[name],fwd),3),'pairs',sum(v is not None for v in fwd))
+jumps=[i for i in range(2,n-2) if ib[i]-ib[i-2]>=1.5]
+print('interbank rise >=1.5 points over two quarters:',len(jumps),'cases; NEPSE higher six months later in',sum(nx[i+2]>nx[i] for i in jumps))

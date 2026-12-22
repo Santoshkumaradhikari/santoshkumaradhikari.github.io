@@ -285,9 +285,9 @@ def build(V):
         deal = lanes(
             "Two ways to get in and out",
             "The savings cooperative and the dhukuti: who you deal with decides the price you get.",
-            [("Open-ended fund", chip("good", "Deal with the manager"), ["Subscribe: the manager creates new units", "Redeem: the manager cancels your units", "Price linked to NAV, within 90%–110% of it", "Sellers pay a 0.03% SEBON fee"], "No NEPSE trading; the manager is always the other side."),
-             ("Closed-ended fund", chip("watch", "Trade on NEPSE"), ["Fixed units from the IPO", "Buy or sell through a broker", "Price set by buyers and sellers", "Paid out when the scheme matures"], "In August 2026 every scheme checked traded below NAV.")],
-            source="Source: Mutual Fund Regulations, 2067, Regulations 27, 31–32, as described in this lesson.")
+            [("Open-ended fund", chip("good", "Deal with the manager"), ["Subscribe: the manager creates new units", "Redeem: the manager cancels your units", "Price linked to NAV, within 90%–110% of it", "Sellers pay a 0.03% SEBON fee"], "Units are dealt with through the manager under the scheme terms."),
+             ("Closed-ended fund", chip("watch", "Trade on NEPSE"), ["Fixed units from the IPO", "Buy or sell through a broker", "Price set by buyers and sellers", "Wind-up distribution follows cancellation approval"], "No premium appeared among the 42 matched August 2026 observations; this was not a full-market census.")],
+            source="Source: Regulations 27 and 31–32 in the published 2067 English translation; the August 2026 price/NAV observation is the 42-row sample in Lesson 16.3.")
         nav = cards(
             "Worked example: working out NAV per unit",
             "An imaginary scheme. NAV = (portfolio at market value + cash and receivables − liabilities) ÷ units.",
@@ -372,7 +372,7 @@ def build(V):
             [("1. Legitimate?", "On SEBON's lists; current scheme document."),
              ("2. Right structure?", "Open-ended or closed-ended, for your needs."),
              ("3. What does it own?", "Holdings, concentration, cash and debt."),
-             ("4. Real performance?", "Total return against a fitting benchmark, full cycle."),
+             ("4. Real performance?", "Total return against a fitting benchmark, over varied conditions where reliable data permit."),
              ("5. Right price?", "Discount against its own history and peers."),
              ("6. Total cost?", "Expenses, trading, your charges, tax."),
              ("7. Decide", "Apply, Watch or Reject.")])
