@@ -172,6 +172,7 @@ def set_ld(page, obj):
 
 ARTICLE_RE = re.compile(r'(<article\b.*?</article>)', re.S)
 NAV_RE = re.compile(r'<div class="chapter-nav">.*?</div>', re.S)
+LINKS_RE = re.compile(r'\s*<!-- chapter-links:start -->.*?<!-- chapter-links:end -->', re.S)
 TOC_RE = re.compile(r'<section class="roadmap">.*?</section>', re.S)
 
 
@@ -179,7 +180,8 @@ def body_hash(page):
     m = ARTICLE_RE.search(page)
     if not m:
         return None
-    body = NAV_RE.sub("", m.group(1))
+    # the navigation panels are not chapter content, so they never bump dates
+    body = LINKS_RE.sub("", NAV_RE.sub("", m.group(1)))
     return hashlib.md5(re.sub(r"\s+", " ", body).encode("utf-8")).hexdigest()
 
 
@@ -187,7 +189,7 @@ def word_count(page):
     m = ARTICLE_RE.search(page)
     if not m:
         return 0
-    body = re.sub(r"<[^>]+>", " ", NAV_RE.sub("", m.group(1)))
+    body = re.sub(r"<[^>]+>", " ", LINKS_RE.sub("", NAV_RE.sub("", m.group(1))))
     return len(html.unescape(body).split())
 
 
