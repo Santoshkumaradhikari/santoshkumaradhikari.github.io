@@ -1,0 +1,256 @@
+name: Nepal Browser 0.3.38 GeckoView Settings layout (build 53)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-settings-layout.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5df29c06d74fed8beef79bc06253798d2713c4db
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Add the new settings order and layout
+        run: |
+          set -euo pipefail
+          cat > browser-app/gecko-preview/tools/settings_order.py <<'PYEOF'
+          """Settings page order and layout for the GeckoView preview (0.3.38).
+
+          Moves the Nepal Browser account to the top as a sign-in card, shows the section shortcuts as a
+          grid instead of hiding them in a "Jump to original settings sections" box, and puts the sections
+          in four labelled groups. Every section keeps its id, heading and controls, so the app code, the
+          Feature Centre and the tests keep working; only their order and the wrappers change.
+          """
+          import re
+
+          ACCOUNT_OLD = ('<div id="accountPilotEntry" hidden><h2>Nepal Browser account</h2>'
+                         '<button class="row" data-act="accountpilot"><span class="tx"><b>Account test</b>'
+                         '<small>Optional Google sign-in. No browser data sync.</small></span></button></div>\n')
+
+          ACCOUNT_NEW = '''<div id="accountPilotEntry" class="set-account" hidden>
+          <button type="button" data-act="accountpilot" aria-label="Nepal Browser account: sign in with Google">
+          <span class="set-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
+          <span class="set-account-text"><b>Nepal Browser account</b><small>Sign in with Google. Optional, and no browser data is synced.</small></span>
+          <span class="set-account-go">Sign in</span>
+          </button>
+          </div>
+          '''
+
+          # (group title, caption, section ids)
+          GROUPS = [
+              ("Protection", "Ads, trackers, privacy and safety", ["shields", "privacy", "brave", "network", "security"]),
+              ("Browsing", "Search and how the browser looks", ["search", "appearance"]),
+              ("Video & media", "YouTube and video playback", ["youtube", "video"]),
+              ("Device & data", "Battery, mobile data and stored data", ["battery", "data"]),
+          ]
+          CHIP_ORDER = ["shields", "privacy", "security", "network", "search", "appearance",
+                        "youtube", "video", "battery", "data", "about"]
+
+          CSS = '''
+          /* ---------- Settings order and layout (0.3.38) ---------- */
+          #settings .set-account{margin:2px 0 14px}
+          #settings .set-account button{display:flex;align-items:center;gap:14px;width:100%;padding:16px;border-radius:20px;border:1px solid var(--line);
+            background:linear-gradient(135deg,color-mix(in srgb,var(--red) 16%,var(--card)),var(--card));color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+          #settings .set-avatar{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#c8102e,#8a0a1f);color:#fff}
+          #settings .set-avatar svg{width:28px;height:28px}
+          #settings .set-account-text{flex:1;min-width:0}
+          #settings .set-account-text b{display:block;font-size:1.05rem;font-weight:750}
+          #settings .set-account-text small{display:block;margin-top:3px;color:var(--muted);font-size:.8rem;line-height:1.4}
+          #settings .set-account-go{flex:none;padding:9px 14px;border-radius:999px;background:var(--red);color:#fff;font-size:.84rem;font-weight:750}
+          #settings .set-account button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+          #settings .set-index{margin:0 0 6px}
+          #settings .set-index>p{margin:0 4px 8px;font-size:.74rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+          #settings .set-index .settings-jump{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:0}
+          #settings .set-index .settings-jump button{grid-column:span 2}
+          #settings .set-index .settings-jump button:nth-last-child(-n+2){grid-column:span 3}
+          #settings .set-index .settings-jump button{min-height:46px;padding:8px 6px;border-radius:14px;font-size:.8rem;line-height:1.2;text-align:center}
+          #settings .set-group{margin:30px 4px 4px}
+          #settings .set-group b{display:block;font-size:1.2rem;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+          #settings .set-group small{display:block;margin-top:2px;font-size:.8rem;color:var(--muted)}
+          #settings .set-group+.privacy-dashboard{margin-top:12px}
+          #settings .wrap>h2[id^="settings-"]{display:flex;align-items:center;gap:8px;margin:22px 4px 10px;color:var(--ink);font-size:.8rem;font-weight:800}
+          #settings .wrap>h2[id^="settings-"]::before{content:"";width:4px;height:14px;border-radius:2px;background:var(--red)}
+          #settings .set-group+h2[id^="settings-"]{margin-top:14px}
+          #settings .wrap>.fc{margin-top:30px}
+          @media(max-width:340px){#settings .set-index .settings-jump{grid-template-columns:repeat(2,minmax(0,1fr))}#settings .set-index .settings-jump button,#settings .set-index .settings-jump button:nth-last-child(-n+2){grid-column:auto}#settings .set-index .settings-jump button:last-child{grid-column:1/-1}#settings .set-account-go{display:none}}
+          '''
+
+
+          def _take(body, start_marker, end_marker):
+              i = body.find(start_marker)
+              j = body.find(end_marker, i)
+              if i < 0 or j < 0 or body.count(start_marker) != 1:
+                  raise ValueError("Settings anchor changed: " + start_marker[:60])
+              return body[i:j], body[:i] + body[j:]
+
+
+          def order_settings(html):
+              head = '<section class="view solid" id="settings">'
+              if html.count(head) != 1 or html.count(ACCOUNT_OLD) != 1:
+                  raise ValueError("Settings page anchors changed")
+              sec = html.index(head)
+              wrap = '  <div class="wrap">\n'
+              b0 = html.index(wrap, sec) + len(wrap)
+              b1 = html.index('\n  </div>\n</section>', b0)
+              body = html[b0:b1]
+
+              body = body.replace(ACCOUNT_OLD, "", 1)
+              fc, body = _take(body, '<div role="region" class="fc" id="feature-centre"', '<details class="fcOriginal">')
+              jump, body = _take(body, '<details class="fcOriginal">', '<div class="privacy-dashboard">')
+              dash, body = _take(body, '<div class="privacy-dashboard">', '    <h2 tabindex="-1" id="settings-')
+              if body.strip(" \n") and not body.lstrip(" \n").startswith('<h2 tabindex="-1" id="settings-'):
+                  raise ValueError("Unexpected content before the first settings section")
+
+              parts = re.split(r'(?=    <h2 tabindex="-1" id="settings-)', body)
+              sections = {}
+              for part in parts:
+                  if not part.strip():
+                      continue
+                  m = re.match(r'    <h2 tabindex="-1" id="settings-([a-z]+)"', part)
+                  if not m or m.group(1) in sections:
+                      raise ValueError("Unexpected settings section layout")
+                  sections[m.group(1)] = part if part.endswith("\n") else part + "\n"
+              wanted = {s for _, _, ids in GROUPS for s in ids} | {"about"}
+              if set(sections) != wanted:
+                  raise ValueError("Settings sections changed: " + ", ".join(sorted(set(sections) ^ wanted)))
+
+              buttons = {k: v for v, k in re.findall(r'(<button data-settings-jump="settings-([a-z]+)">[^<]*</button>)', jump)}
+              if sorted(buttons) != sorted(CHIP_ORDER):
+                  raise ValueError("Settings shortcuts changed")
+              chips = ('<div class="set-index"><p>Go to</p><nav class="settings-jump" aria-label="Settings categories">'
+                       + "".join(buttons[k] for k in CHIP_ORDER) + '</nav></div>\n')
+
+              out = [ACCOUNT_NEW, chips]
+              for title, caption, ids in GROUPS:
+                  out.append(f'<div class="set-group" role="presentation"><b>{title}</b><small>{caption}</small></div>\n')
+                  if title == "Protection":
+                      out.append(dash)
+                  out.extend(sections[i] for i in ids)
+              out.append(fc)
+              out.append('<div class="set-group" role="presentation"><b>About</b>'
+                         '<small>Updates, credits and licences</small></div>\n')
+              out.append(sections["about"].rstrip("\n"))
+              html = html[:b0] + "".join(out) + html[b1:]
+              if html.count("</style>") != 1:
+                  raise ValueError("Expected one style block")
+              return html.replace("</style>", CSS + "</style>", 1)
+          PYEOF
+          python3 - <<'PYEOF'
+          p = "browser-app/gecko-preview/tools/make-panel.py"; s = open(p, encoding="utf-8").read()
+          a = "from shields_sheet import tidy_shields\n"
+          b = "    html = html.replace('function paintSettings(){', 'function paintSettings(){\\n  $(\"accountPilotEntry\").hidden = S.accountPilot !== true || !!S.priv;', 1)\n"
+          assert s.count(a) == 1 and s.count(b) == 1, "make-panel anchors changed"
+          s = s.replace(a, a + "from settings_order import order_settings\n").replace(b, b + "    html = order_settings(html)\n")
+          open(p, "w", encoding="utf-8").write(s)
+          PYEOF
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          grep -q 'set-account' browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+      - name: Check panel and account rules
+        run: |
+          set -euo pipefail
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html || true
+          git status --short
+          mkdir -p "$RUNNER_TEMP/pilot-tests"
+          javac -d "$RUNNER_TEMP/pilot-tests" browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotRules.java browser-app/tests/AccountPilotRulesChecks.java
+          java -cp "$RUNNER_TEMP/pilot-tests" np.com.santoshkumaradhikari.browser.gecko.AccountPilotRulesChecks
+          node browser-app/tests/test-gecko-stability.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-shields test-brave-settings test-feature-centre test-cast-hub test-privacy-centre test-ad-controls; do node browser-app/tests/$t.cjs; done
+      - name: Set version 0.3.38 (build 53)
+        run: |
+          set -euo pipefail
+          f=browser-app/gecko-preview/app/build.gradle
+          grep -q "versionCode 52" "$f"
+          sed -i "s/versionCode 52/versionCode 53/; s/versionName '0.3.37-gecko-shields-layout'/versionName '0.3.38-gecko-settings'/" "$f"
+          grep -F "versionName '0.3.38-gecko-settings'" "$f"
+      - name: Build signed preview
+        env:
+          NEPAL_ACCOUNT_PILOT: "1"
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+          NEPAL_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEPAL_SUPABASE_PUBLISHABLE_KEY }}
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$NEPAL_GOOGLE_WEB_CLIENT_ID" && test -n "$NEPAL_SUPABASE_PUBLISHABLE_KEY"
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Verify the APK
+        env:
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='53' versionName='0.3.38-gecko-settings'" "$RUNNER_TEMP/badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"
+          mkdir -p "$RUNNER_TEMP/dex" && unzip -q -o "$apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          grep -qaF "$NEPAL_GOOGLE_WEB_CLIENT_ID" "$RUNNER_TEMP"/dex/classes*.dex
+          grep -qaF 'AccountPilotActivity' "$RUNNER_TEMP"/dex/classes*.dex
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/nepal-browser-geckoview-0.3.38-settings.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-geckoview-0.3.38-settings
+          path: ${{ runner.temp }}/out/*
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Nepal Browser GeckoView 0.3.38 · Settings layout (build 53)
+
+          Everything in 0.3.37, with a rearranged **Settings** page:
+
+          - **Nepal Browser account comes first:** a sign-in card at the top. Tap Sign in to use your Google account. It is hidden in private tabs.
+          - **Go to:** shortcuts to every section, always visible instead of hidden in a folded box.
+          - **Grouped sections:** Protection (Shields, Privacy, Brave-style protections, Network, Security), Browsing (Search engine, Appearance), Video & media (YouTube, Video playback), Device & data (Battery, Clear browsing data), then the Feature Centre search and About.
+
+          No setting or behaviour changed. Same package and preview signer as 0.3.37, so it installs over it and keeps your data. Android 8+ / ARM64 only. Not tested on physical phones yet.
+          NOTES
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B codex/gecko-settings-layout
+          git add browser-app/gecko-preview/tools/settings_order.py browser-app/gecko-preview/tools/make-panel.py browser-app/gecko-preview/app/src/main/assets/ui/panel.html browser-app/gecko-preview/app/build.gradle
+          git commit -m "GeckoView 0.3.38: account first and grouped settings (build 53)"
+          git push -f origin HEAD:refs/heads/codex/gecko-settings-layout
+          src=$(git rev-parse HEAD)
+          tag=nepal-browser-gecko-settings-v0.3.38
+          dir="$RUNNER_TEMP/out"
+          gh release create "$tag" "$dir/nepal-browser-geckoview-0.3.38-settings.apk" "$dir/SHA256.txt" \
+            --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$src" \
+            --title "Nepal Browser GeckoView 0.3.38 · Settings layout" --notes-file "$RUNNER_TEMP/notes.md"
