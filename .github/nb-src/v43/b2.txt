@@ -1,0 +1,311 @@
+### NB-FILE browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/CastMedia.java
+package np.com.santoshkumaradhikari.browser.gecko;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Predicate;
+
+/**
+ * "Cast to TV" for whatever is playing (0.3.43). Pure Java, tested on a computer.
+ *
+ * A Chromecast cannot see the phone's screen or cookies: it must fetch the media itself from an address. This decides,
+ * for the page that is open, which address (if any) the TV can play, and what kind of media it is:
+ *  - the player's own file address (MP4, WebM, MP3...), when the page plays a plain file;
+ *  - otherwise a stream playlist the page loaded (HLS .m3u8 or DASH .mpd), newest first;
+ *  - YouTube goes to the YouTube app, which casts by itself;
+ *  - copy-protected (DRM) players and the big subscription services cannot be cast by anyone but their own apps;
+ *  - services that keep their videos to their own player (Vimeo, Twitch, Facebook...) have their own Cast icon;
+ *  - anything else (players that build the video from pieces with no address) needs screen mirroring.
+ */
+final class CastMedia {
+    private CastMedia() { }
+
+    static final int DIRECT = 1, YOUTUBE = 2, DRM = 3, NONE = 4, OWN = 5;
+
+    static final String[] YOUTUBE_SITES = {"youtube.com", "youtu.be", "youtube-nocookie.com"};
+    static final String[] DRM_SITES = {"netflix.com", "nflxvideo.net", "primevideo.com", "disneyplus.com", "hotstar.com",
+            "jiohotstar.com", "jiocinema.com", "hulu.com", "max.com", "hbomax.com", "tv.apple.com", "spotify.com",
+            "sonyliv.com", "zee5.com", "peacocktv.com", "paramountplus.com", "crunchyroll.com"};
+
+    /** What the page's player reported (page.js castInfo: seven lines). */
+    static final class Info {
+        String url = "", kind = "video", title = "";
+        boolean blob, drm, live;
+        long ms;
+    }
+
+    static final class Pick {
+        final int kind;
+        final String url, mime, label;
+        final long ms;
+        Pick(int kind, String url, String mime, String label, long ms) { this.kind = kind; this.url = url; this.mime = mime; this.label = label; this.ms = ms; }
+    }
+
+    static Info info(String raw) {
+        Info i = new Info();
+        if (raw == null || raw.isEmpty()) return i;
+        String[] p = raw.split("\n", 7);
+        if (p.length < 7) return i;
+        i.url = p[0].length() <= 8192 ? p[0] : "";
+        i.blob = "1".equals(p[1]);
+        i.drm = "1".equals(p[2]);
+        try { i.ms = Math.max(0, Long.parseLong(p[3])); } catch (NumberFormatException e) { i.ms = 0; }
+        i.kind = "audio".equals(p[4]) ? "audio" : "video";
+        i.live = "1".equals(p[5]);
+        i.title = p[6].length() > 200 ? p[6].substring(0, 200) : p[6];
+        return i;
+    }
+
+    static boolean site(String host, String[] list) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        for (String d : list) if (h.equals(d) || h.endsWith("." + d)) return true;
+        return false;
+    }
+
+    /** An address a TV on the same network can open by itself. */
+    static boolean castable(String url) {
+        if (url == null || url.isEmpty() || url.length() > 8192) return false;
+        try {
+            URI u = URI.create(url);
+            String s = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            String h = u.getHost();
+            if (!("https".equals(s) || "http".equals(s)) || h == null || u.getRawUserInfo() != null) return false;
+            h = h.toLowerCase(Locale.ROOT);
+            // "localhost" on the TV is the TV itself, not this phone.
+            if (h.equals("localhost") || h.endsWith(".localhost") || h.startsWith("127.") || h.equals("[::1]") || h.equals("0.0.0.0")) return false;
+            return !site(h, DRM_SITES) && !site(h, YOUTUBE_SITES);
+        } catch (RuntimeException e) { return false; }
+    }
+
+    /** The content type Google Cast's media receiver understands, or null when it is not media it can play. */
+    static String mime(String url, String reported, boolean hls) {
+        if (url == null) return null;
+        String path;
+        try { path = URI.create(url).getRawPath(); } catch (RuntimeException e) { return null; }
+        path = path == null ? "" : path.toLowerCase(Locale.ROOT);
+        String type = reported == null ? "" : reported.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (hls || path.endsWith(".m3u8") || type.contains("mpegurl")) return "application/x-mpegURL";
+        if (path.endsWith(".mpd") || type.contains("dash+xml")) return "application/dash+xml";
+        if (path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mov")) return "video/mp4";
+        if (path.endsWith(".webm")) return "video/webm";
+        if (path.endsWith(".ogv")) return "video/ogg";
+        if (path.endsWith(".mp3")) return "audio/mpeg";
+        if (path.endsWith(".m4a") || path.endsWith(".aac")) return "audio/mp4";
+        if (path.endsWith(".ogg") || path.endsWith(".oga") || path.endsWith(".opus")) return "audio/ogg";
+        if (path.endsWith(".flac")) return "audio/flac";
+        if (path.endsWith(".wav")) return "audio/wav";
+        if (type.matches("(video|audio)/[a-z0-9.+-]{1,40}") && !type.equals("video/mp2t") && !type.equals("video/x-matroska")) return type;
+        return null;
+    }
+
+    static String label(String mime) {
+        if (mime == null) return "";
+        if (mime.toLowerCase(Locale.ROOT).contains("mpegurl")) return "Stream (HLS)";
+        if (mime.contains("dash")) return "Stream (DASH)";
+        if (mime.startsWith("audio/")) return "Audio file";
+        return "Video file";
+    }
+
+    static String host(String url) {
+        try { String h = URI.create(url).getHost(); return h == null ? null : h.toLowerCase(Locale.ROOT); }
+        catch (RuntimeException e) { return null; }
+    }
+
+    /**
+     * ownCast: sites (page or media server) whose videos stay in their own player.
+     * found: what the page loaded, newest first, as {url, reported mime, "1" when HLS, size in bytes or -1}.
+     */
+    static Pick choose(String pageHost, Predicate<String> ownCast, Info info, List<String[]> found) {
+        if (site(pageHost, YOUTUBE_SITES)) return new Pick(YOUTUBE, null, null, "YouTube", info.ms);
+        if (info.drm || site(pageHost, DRM_SITES)) return new Pick(DRM, null, null, "Protected", 0);
+        if (ownCast.test(pageHost)) return new Pick(OWN, null, null, "Own player", 0);
+        long at = info.live ? 0 : info.ms;
+        if (castable(info.url) && !ownCast.test(host(info.url))) {
+            String m = mime(info.url, null, false);
+            if (m != null) return new Pick(DIRECT, info.url, m, label(m), at);
+        }
+        if (found != null) for (String[] f : found) {
+            if (f == null || f.length < 4 || !castable(f[0]) || ownCast.test(host(f[0]))) continue;
+            boolean hls = "1".equals(f[2]);
+            long size;
+            try { size = Long.parseLong(f[3]); } catch (NumberFormatException e) { size = -1; }
+            String m = mime(f[0], f[1], hls);
+            if (m == null) continue;
+            boolean stream = m.toLowerCase(Locale.ROOT).contains("mpegurl") || m.contains("dash");
+            if (!stream && size >= 0 && size < 300 * 1024) continue;              // previews and short advert clips
+            if (!stream && "audio".equals(info.kind) != m.startsWith("audio/")) continue; // the kind that is playing
+            return new Pick(DIRECT, f[0], m, label(m), at);
+        }
+        return new Pick(NONE, null, null, info.blob ? "Built in the page" : "No address", 0);
+    }
+
+    /** The YouTube video id of a watch, Shorts, live or youtu.be page, or null. */
+    static String youtubeId(String address) {
+        if (address == null || address.length() > 4096) return null;
+        try {
+            URI u = URI.create(address);
+            String h = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            String path = u.getRawPath() == null ? "" : u.getRawPath();
+            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getRawUserInfo() != null) return null;
+            String id = null;
+            if (h.equals("youtu.be")) id = path.length() > 1 ? path.substring(1) : null;
+            else if (h.equals("youtube.com") || h.endsWith(".youtube.com")) {
+                if ("/watch".equals(path) && u.getRawQuery() != null) {
+                    for (String kv : u.getRawQuery().split("&")) if (kv.startsWith("v=")) { id = kv.substring(2); break; }
+                } else if (path.startsWith("/shorts/") || path.startsWith("/live/") || path.startsWith("/embed/")) {
+                    id = path.substring(path.indexOf('/', 1) + 1);
+                }
+            } else if (h.equals("youtube-nocookie.com") || h.endsWith(".youtube-nocookie.com")) {
+                if (path.startsWith("/embed/")) id = path.substring(7);
+            }
+            if (id != null && id.contains("/")) id = id.substring(0, id.indexOf('/'));
+            return id != null && id.matches("[A-Za-z0-9_-]{11}") ? id : null;
+        } catch (RuntimeException e) { return null; }
+    }
+
+    static String youtubeLink(String id, long ms) {
+        long s = Math.max(0, ms / 1000);
+        return "https://www.youtube.com/watch?v=" + id + (s > 0 ? "&t=" + s + "s" : "");
+    }
+}
+### NB-FILE browser-app/tests/CastChecks.java
+package np.com.santoshkumaradhikari.browser.gecko;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+
+/** Host checks for the 0.3.43 Cast button (CastMedia). Run: java CastChecks */
+public final class CastChecks {
+    static int pass, fail;
+    static void ok(boolean c, String what) { if (c) pass++; else { fail++; System.out.println("FAIL " + what); } }
+    static void eq(Object a, Object b, String what) { ok(a == null ? b == null : a.equals(b), what + " (got " + a + ", want " + b + ")"); }
+
+    static final Predicate<String> OWN = h -> h != null && (h.endsWith("vimeo.com") || h.endsWith("vimeocdn.com") || h.endsWith("twitch.tv")
+            || h.endsWith("youtube.com") || h.endsWith("googlevideo.com"));
+
+    static CastMedia.Info info(String url, boolean blob, boolean drm, long ms, String kind, boolean live) {
+        return CastMedia.info(url + "\n" + (blob ? 1 : 0) + "\n" + (drm ? 1 : 0) + "\n" + ms + "\n" + kind + "\n" + (live ? 1 : 0) + "\nA title");
+    }
+    static List<String[]> seen(String[]... rows) { List<String[]> l = new ArrayList<>(); for (String[] r : rows) l.add(r); return l; }
+
+    public static void main(String[] a) {
+        // the page's report
+        CastMedia.Info i = info("https://cdn.example.org/v/movie.mp4", false, false, 61500, "video", false);
+        eq(i.url, "https://cdn.example.org/v/movie.mp4", "info url");
+        eq(i.ms, 61500L, "info ms");
+        eq(i.title, "A title", "info title");
+        eq(CastMedia.info(null).url, "", "empty info");
+        eq(CastMedia.info("x\n1").url, "", "short info");
+        eq(CastMedia.info("u\n0\n0\nNaN\nvideo\n0\nt").ms, 0L, "bad position");
+        eq(CastMedia.info("u\n0\n0\n-5\naudio\n0\nt").ms, 0L, "negative position");
+        eq(CastMedia.info("u\n0\n0\n5\naudio\n0\nt").kind, "audio", "audio kind");
+        eq(CastMedia.info("u\n0\n0\n5\nzzz\n0\nt").kind, "video", "unknown kind");
+
+        // what a TV can open
+        ok(CastMedia.castable("https://cdn.example.org/a.mp4"), "https file");
+        ok(CastMedia.castable("http://radio.example.net/live.mp3"), "http file");
+        ok(!CastMedia.castable("blob:https://example.org/1234"), "blob");
+        ok(!CastMedia.castable("data:video/mp4;base64,AAAA"), "data");
+        ok(!CastMedia.castable("https://user:pw@example.org/a.mp4"), "user info");
+        ok(!CastMedia.castable("https://localhost/a.mp4"), "localhost");
+        ok(!CastMedia.castable("http://127.0.0.1:8080/a.mp4"), "loopback");
+        ok(!CastMedia.castable("ftp://example.org/a.mp4"), "ftp");
+        ok(!CastMedia.castable("https://www.netflix.com/watch/1"), "netflix");
+        ok(!CastMedia.castable("https://www.youtube.com/watch?v=abc"), "youtube page");
+        ok(!CastMedia.castable("https://e.org/" + "a".repeat(8200)), "too long");
+        ok(!CastMedia.castable(null), "null");
+
+        // content types
+        eq(CastMedia.mime("https://e.org/s/master.m3u8?t=1", null, false), "application/x-mpegURL", "hls path");
+        eq(CastMedia.mime("https://e.org/s/play", "application/vnd.apple.mpegurl", false), "application/x-mpegURL", "hls type");
+        eq(CastMedia.mime("https://e.org/s/play", null, true), "application/x-mpegURL", "hls flag");
+        eq(CastMedia.mime("https://e.org/s/manifest.mpd", null, false), "application/dash+xml", "dash path");
+        eq(CastMedia.mime("https://e.org/s/m", "application/dash+xml", false), "application/dash+xml", "dash type");
+        eq(CastMedia.mime("https://e.org/a.MP4", null, false), "video/mp4", "mp4 upper");
+        eq(CastMedia.mime("https://e.org/a.m4v", null, false), "video/mp4", "m4v");
+        eq(CastMedia.mime("https://e.org/a.webm", null, false), "video/webm", "webm");
+        eq(CastMedia.mime("https://e.org/a.mp3", null, false), "audio/mpeg", "mp3");
+        eq(CastMedia.mime("https://e.org/a.m4a", null, false), "audio/mp4", "m4a");
+        eq(CastMedia.mime("https://e.org/a.opus", null, false), "audio/ogg", "opus");
+        eq(CastMedia.mime("https://e.org/a.flac", null, false), "audio/flac", "flac");
+        eq(CastMedia.mime("https://e.org/a.wav", null, false), "audio/wav", "wav");
+        eq(CastMedia.mime("https://e.org/stream", "audio/aacp; charset=x", false), "audio/aacp", "reported audio type");
+        eq(CastMedia.mime("https://e.org/seg", "video/mp2t", false), null, "ts piece");
+        eq(CastMedia.mime("https://e.org/page.html", "text/html", false), null, "html");
+        eq(CastMedia.mime("https://e.org/x", "video/x-matroska", false), null, "mkv");
+
+        // choosing
+        CastMedia.Pick p = CastMedia.choose("example.org", OWN, info("https://cdn.example.org/v/movie.mp4", false, false, 61500, "video", false), seen());
+        eq(p.kind, CastMedia.DIRECT, "plain file kind");
+        eq(p.url, "https://cdn.example.org/v/movie.mp4", "plain file url");
+        eq(p.mime, "video/mp4", "plain file mime");
+        eq(p.ms, 61500L, "plain file position");
+        eq(p.label, "Video file", "plain file label");
+
+        p = CastMedia.choose("example.org", OWN, info("", true, false, 9000, "video", false),
+                seen(new String[]{"https://cdn.example.org/hls/master.m3u8", "application/vnd.apple.mpegurl", "1", "-1"},
+                     new String[]{"https://cdn.example.org/old.mp4", "video/mp4", "0", "9999999"}));
+        eq(p.kind, CastMedia.DIRECT, "blob player uses stream");
+        eq(p.url, "https://cdn.example.org/hls/master.m3u8", "newest first");
+        eq(p.mime, "application/x-mpegURL", "stream mime");
+        eq(p.label, "Stream (HLS)", "stream label");
+        eq(p.ms, 9000L, "stream position");
+
+        p = CastMedia.choose("example.org", OWN, info("", true, false, 9000, "video", true),
+                seen(new String[]{"https://cdn.example.org/live/index.mpd", "application/dash+xml", "0", "-1"}));
+        eq(p.mime, "application/dash+xml", "dash stream");
+        eq(p.ms, 0L, "live starts at the live edge");
+
+        p = CastMedia.choose("example.org", OWN, info("", true, false, 0, "video", false),
+                seen(new String[]{"https://ads.example.org/preroll.mp4", "video/mp4", "0", "120000"}));
+        eq(p.kind, CastMedia.NONE, "short clip skipped");
+        eq(p.label, "Built in the page", "built label");
+
+        p = CastMedia.choose("radio.example", OWN, info("", true, false, 0, "audio", false),
+                seen(new String[]{"https://radio.example/v.mp4", "video/mp4", "0", "9000000"},
+                     new String[]{"https://radio.example/song.mp3", "audio/mpeg", "0", "4000000"}));
+        eq(p.url, "https://radio.example/song.mp3", "music player picks the music file");
+        eq(p.label, "Audio file", "audio label");
+
+        p = CastMedia.choose("radio.example", OWN, info("https://radio.example/ep1.mp3", false, false, 1000, "audio", false), seen());
+        eq(p.mime, "audio/mpeg", "audio element file");
+
+        p = CastMedia.choose("example.org", OWN, info("https://cdn.example.org/a.mp4", false, true, 0, "video", false), seen());
+        eq(p.kind, CastMedia.DRM, "protected player");
+        p = CastMedia.choose("www.netflix.com", OWN, info("", true, false, 0, "video", false), seen());
+        eq(p.kind, CastMedia.DRM, "netflix");
+        p = CastMedia.choose("m.youtube.com", OWN, info("", true, false, 5000, "video", false), seen());
+        eq(p.kind, CastMedia.YOUTUBE, "youtube");
+        p = CastMedia.choose("vimeo.com", OWN, info("", true, false, 0, "video", false),
+                seen(new String[]{"https://x.vimeocdn.com/a.m3u8", "", "1", "-1"}));
+        eq(p.kind, CastMedia.OWN, "own player site");
+        p = CastMedia.choose("blog.example", OWN, info("", true, false, 0, "video", false),
+                seen(new String[]{"https://x.vimeocdn.com/a.m3u8", "", "1", "-1"}));
+        eq(p.kind, CastMedia.NONE, "embedded own-player stream not sent");
+        p = CastMedia.choose("blog.example", OWN, info("https://user:p@cdn.blog.example/a.mp4", false, false, 0, "video", false), seen());
+        eq(p.kind, CastMedia.NONE, "user info never sent");
+        p = CastMedia.choose("blog.example", OWN, info("", false, false, 0, "video", false), seen());
+        eq(p.label, "No address", "nothing");
+
+        // YouTube hand-off
+        eq(CastMedia.youtubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=x"), "dQw4w9WgXcQ", "watch id");
+        eq(CastMedia.youtubeId("https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ"), "dQw4w9WgXcQ", "mobile watch id");
+        eq(CastMedia.youtubeId("https://www.youtube.com/shorts/abcdefghijk"), "abcdefghijk", "shorts id");
+        eq(CastMedia.youtubeId("https://www.youtube.com/live/abcdefghijk?si=1"), "abcdefghijk", "live id");
+        eq(CastMedia.youtubeId("https://youtu.be/abcdefghijk"), "abcdefghijk", "short link");
+        eq(CastMedia.youtubeId("https://www.youtube-nocookie.com/embed/abcdefghijk"), "abcdefghijk", "nocookie embed");
+        eq(CastMedia.youtubeId("https://www.youtube.com/"), null, "home");
+        eq(CastMedia.youtubeId("https://www.youtube.com/watch?v=short"), null, "bad id");
+        eq(CastMedia.youtubeId("https://evil.example/watch?v=dQw4w9WgXcQ"), null, "other site");
+        eq(CastMedia.youtubeId("https://www.youtube.com.evil.example/watch?v=dQw4w9WgXcQ"), null, "look-alike");
+        eq(CastMedia.youtubeId("http://www.youtube.com/watch?v=dQw4w9WgXcQ"), null, "plain http");
+        eq(CastMedia.youtubeLink("dQw4w9WgXcQ", 83999), "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=83s", "link with time");
+        eq(CastMedia.youtubeLink("dQw4w9WgXcQ", 0), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "link from start");
+
+        System.out.println("CastChecks: " + pass + " passed, " + fail + " failed");
+        if (fail > 0) System.exit(1);
+    }
+}
