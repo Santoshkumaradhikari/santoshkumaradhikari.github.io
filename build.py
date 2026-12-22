@@ -173,8 +173,15 @@ def set_ld(page, obj):
 
 ARTICLE_RE = re.compile(r'(<article\b.*?</article>)', re.S)
 NAV_RE = re.compile(r'<div class="chapter-nav">.*?</div>', re.S)
+XREF_RE = re.compile(r'<a class="xref"[^>]*>(.*?)</a>', re.S)
+OLD_ANCHOR_RE = re.compile(r'<span class="old-anchor"[^>]*></span>')
 LINKS_RE = re.compile(r'\s*<!-- chapter-links:start -->.*?<!-- chapter-links:end -->', re.S)
 TOC_RE = re.compile(r'<section class="roadmap">.*?</section>', re.S)
+
+
+def strip_generated(page):
+    """Undo tools/link-chapters.py: automatic links and old lesson addresses are not chapter text."""
+    return XREF_RE.sub(r"\1", OLD_ANCHOR_RE.sub("", page))
 
 
 def body_hash(page):
@@ -182,7 +189,7 @@ def body_hash(page):
     if not m:
         return None
     # the navigation panels are not chapter content, so they never bump dates
-    body = LINKS_RE.sub("", NAV_RE.sub("", m.group(1)))
+    body = strip_generated(LINKS_RE.sub("", NAV_RE.sub("", m.group(1))))
     return hashlib.md5(re.sub(r"\s+", " ", body).encode("utf-8")).hexdigest()
 
 
@@ -474,8 +481,10 @@ def main():
     feed_url = base + "/feed.xml"
 
     # the "Read first / Used later in" panels, from data/chapter-reading-connections.json
-    if subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tools" / "build-chapter-links.py")]).returncode:
-        fail("chapter link panels could not be built")
+    # and the links from one chapter's text to another chapter or lesson
+    for tool in ("build-chapter-links.py", "link-chapters.py"):
+        if subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tools" / tool)]).returncode:
+            fail(f"{tool} stopped; see the message above")
     bump_count = nav_count = link_count = 0
     for i, (_, _, c) in enumerate(iter_chapters(data)):
         p = docs / "chapters" / c["slug"]

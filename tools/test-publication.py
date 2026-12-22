@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 import re
 import json
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -109,6 +110,30 @@ def main():
             if fragment and target == path and fragment not in id_set and not fragment.startswith("load="):
                 errors.append(f"broken local fragment in {path.relative_to(ROOT)}: {url}")
 
+    # a link to a place inside another page must land on that place, not just on the page
+    ids_of = {}
+    for path in pages + [CANON / "book.html"]:
+        if not path.is_file():
+            continue
+        for url in re.findall(r'href="([^"]*#[^"]+)"', path.read_text(encoding="utf-8", errors="replace")):
+            target, fragment = local_target(path, url)
+            if target is None or target.suffix != ".html" or not target.is_file() or fragment.startswith("load="):
+                continue
+            if target not in ids_of:
+                ids_of[target] = set(re.findall(r'\bid="([^"]+)"', target.read_text(encoding="utf-8", errors="replace")))
+            if unquote(fragment) not in ids_of[target]:
+                errors.append(f"link lands on a missing place in {path.relative_to(ROOT)}: {url}")
+
+    # mentions of other chapters are linked, and old lesson addresses still work
+    check = subprocess.run([sys.executable, str(ROOT / "tools/link-chapters.py"), "--check"], capture_output=True, text=True)
+    if check.returncode:
+        errors.append("chapter and lesson links: " + (check.stdout + check.stderr).strip()[-400:])
+    legacy = json.loads((CANON / "data/legacy-lesson-anchors.json").read_text(encoding="utf-8"))["anchors"]
+    for name, old in legacy.items():
+        have = set(re.findall(r'\bid="([^"]+)"', (CHAPTERS / name).read_text(encoding="utf-8")))
+        if not set(old) <= have:
+            errors.append(f"old lesson address lost: {name} {sorted(set(old) - have)[:3]}")
+
     score = (CHAPTERS / "ch-64-seven-dimension-score.html").read_text(encoding="utf-8")
     for required in ("Business Quality", "/75", "Share Attractiveness", "/25", "seven dimensions"):
         if required.lower() not in score.lower():
@@ -140,6 +165,15 @@ def main():
         read_first = re.findall(r'<a href="([^"]+)"', panels[0].split("Used later in")[0])
         if set(read_first) != set(first.get(name, [])):
             errors.append(f"read-first list out of date: {name}")
+    # a lesson link in a chapter must still reach that lesson in the whole book
+    want = {f for name in chapter_files for f in re.findall(r'href="ch-[^"#]+\.html#((?:lesson-|0-\d-\d)[^"]*)"', (CHAPTERS / name).read_text(encoding="utf-8"))}
+    lost = sorted(f for f in want if f'href="#{f}"' not in book or f'id="{f}"' not in book)
+    if lost:
+        errors.append(f"whole book loses lesson links: {lost[:5]}")
+    book_ids = re.findall(r'\bid="([^"]+)"', book)
+    twice = sorted({x for x in book_ids if x.startswith(("lesson-", "0-")) and book_ids.count(x) > 1})
+    if twice:
+        errors.append(f"lesson address used twice in the whole book: {twice[:5]}")
     if book.count("<!-- chapter-links:start -->") != len(chapter_files):
         errors.append("whole book connected-chapters panels do not match the chapter inventory")
 

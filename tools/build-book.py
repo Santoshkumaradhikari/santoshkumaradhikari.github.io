@@ -65,17 +65,21 @@ def extract_article(path, anchors):
     # the per-chapter mini-TOC links to heading ids that are not unique once
     # 121 chapters share one page, so drop it and the ids it points at
     body = re.sub(r'<nav class="chapter-toc".*?</nav>', "", body, flags=re.S)
-    body = re.sub(r'<h2 id="[^"]*">', "<h2>", body)
+    # lesson ids carry the chapter number, so they stay unique; other heading ids may not
+    body = re.sub(r'<h2 id="(?!lesson-|0-\d-\d)[^"]*">', "<h2>", body)
+    body = re.sub(r'<span class="old-anchor"[^>]*></span>', "", body)
     # a document has one <h1>; chapter titles become styled <h2>s here
     body = re.sub(r"<h1>(.*?)</h1>", r'<h2 class="bk-ch-title">\1</h2>', body, flags=re.S)
     # Chapters link to each other by filename. Inside the merged book those
     # relative paths do not resolve, so point them at the in-page anchors.
-    # Heading ids were stripped above, so a #fragment goes to the chapter.
+    # A link to a lesson goes to that lesson; any other #fragment goes to the chapter.
     def to_anchor(mm):
+        if mm.group(2) and re.match(r"#(lesson-|0-\d-\d)", mm.group(2)):
+            return f'href="{mm.group(2)}"'
         anchor = anchors.get(mm.group(1))
         return 'href="#' + anchor + '"' if anchor else mm.group(0)
 
-    body = re.sub(r'href="(ch-[^"#/]+\.html)(?:#[^"]*)?"', to_anchor, body)
+    body = re.sub(r'href="(ch-[^"#/]+\.html)(#[^"]*)?"', to_anchor, body)
     # Chapters live in chapters/, the book one folder up, so "../x" from a
     # chapter is plain "x" from book.html.
     body = re.sub(r"""((?:href|src)=["'])\.\./""", r"\1", body)
