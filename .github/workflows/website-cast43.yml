@@ -1,0 +1,95 @@
+name: Website - Nepal Browser GeckoView 0.3.43 Cast everywhere
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/website-cast43.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  pages:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add 0.3.43 and the Cast privacy notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=nepal-browser-gecko-cast-v0.3.43
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/rel"
+          (cd "$RUNNER_TEMP/rel" && sha256sum -c SHA256.txt)
+          main="$RUNNER_TEMP/rel/nepal-browser-geckoview-0.3.43-cast.apk"
+          lab="$RUNNER_TEMP/rel/nepal-browser-lab-0.3.43.apk"
+          MS=$(sha256sum "$main" | cut -d' ' -f1); LS=$(sha256sum "$lab" | cut -d' ' -f1)
+          MM=$(( ($(stat -c%s "$main") + 500000) / 1000000 )); LM=$(( ($(stat -c%s "$lab") + 500000) / 1000000 ))
+          cat > "$RUNNER_TEMP/edit.py" <<'PYEOF'
+          import pathlib, sys
+          R = "https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases"
+          TAG = "nepal-browser-gecko-cast-v0.3.43"
+          APK = f"{R}/download/{TAG}/nepal-browser-geckoview-0.3.43-cast.apk"
+          LAB = f"{R}/download/{TAG}/nepal-browser-lab-0.3.43.apk"
+          MS, MM, LS, LM = sys.argv[1:5]
+
+          def once(s, old, new):
+              if s.count(old) != 1:
+                  sys.exit(f"expected one match: {old[:70]!r} found {s.count(old)}")
+              return s.replace(old, new)
+
+          p = pathlib.Path("browser/index.html"); s = p.read_text(encoding="utf-8")
+          if TAG not in s:
+              section = f'''<section class="c" id="cast-everywhere">
+          <h2>Cast on every video and song · GeckoView 0.3.43 Preview</h2>
+          <p>Everything in 0.3.42, plus a Cast button for whatever a page plays.</p>
+          <ul>
+          <li><strong>Round blue Cast button (📺):</strong> appears over any page that plays video or audio. Tap it, choose your Chromecast, and it starts playing on the TV. Hold it to open Cast &amp; mirror.</li>
+          <li><strong>Plays on the TV by itself:</strong> MP4, WebM, MP3, AAC, Ogg/Opus, FLAC, WAV and HLS or DASH streams go to the Chromecast's own player at the moment you had reached. The phone pauses and stays free; Play/Pause and Stop casting are on the Cast screen.</li>
+          <li><strong>YouTube:</strong> opens the same video in the YouTube app at the same moment, ready for its Cast icon.</li>
+          <li><strong>Protected video and services with their own player</strong> (Netflix, Prime Video, Hotstar, Vimeo, Twitch, Facebook and others): the app explains why it cannot send them and offers screen mirroring instead.</li>
+          <li><strong>Private:</strong> never in private tabs, nothing is sent before you tap Cast, and only the media address goes to your own Chromecast. Videos that need a sign-in may not play on the TV.</li>
+          </ul>
+          <p><a class="gdl" href="{APK}">Download signed 0.3.43 APK · Build 58</a></p>
+          <p class="muted">Manual preview · Android 8+ / ARM64 · {MM} MB. Installs over 0.3.35–0.3.42 (same preview key). SHA-256 <code>{MS}</code></p>
+          <p><a class="gdl" href="{LAB}">Download Nepal Browser Lab 0.3.43</a></p>
+          <p class="muted">Experimental separate app · {LM} MB. SHA-256 <code>{LS}</code></p>
+          <p><a href="{R}/tag/{TAG}">GitHub release and source</a> · <a href="{R}/download/{TAG}/SHA256.txt">SHA-256 checksums</a> · <a href="/browser/privacy.html#cast">What Cast sends</a></p>
+          <p class="muted">Not yet tested on a physical phone or TV.</p>
+          </section>
+          '''
+              s = once(s, '<section class="c" id="audit-sync">', section + '<section class="c" id="audit-sync">')
+              row = (f'<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#cast-everywhere">v0.3.43 (build 58) — manual Cast Preview</a></td>'
+                     f'<td style="padding:8px 6px">23 Dec 2026</td><td style="padding:8px 6px">Everything in 0.3.42. A Cast button on every video and song: files and HLS/DASH streams play on the Chromecast by themselves, YouTube opens in its app at the same moment, protected video is explained with mirroring offered. Also released: Nepal Browser Lab 0.3.43 ({LM} MB, SHA-256 <code>{LS}</code>).</td>'
+                     f'<td style="padding:8px 6px">{MM} MB</td><td style="padding:8px 6px">Preview key</td><td style="padding:8px 6px"><code>{MS}</code></td></tr>\n')
+              first = '<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#audit-sync">v0.3.42 (build 57)'
+              s = once(s, first, row + first)
+              s = once(s, '<li><strong>GeckoView 0.3.42 (build 57)</strong> · <a href="#audit-sync">newest manual preview</a>:',
+                       '<li><strong>GeckoView 0.3.43 (build 58)</strong> · <a href="#cast-everywhere">newest manual preview</a>: a Cast button on every video and song, on top of everything in 0.3.42. Installs over 0.3.35–0.3.42.</li>'
+                       '<li><strong>GeckoView 0.3.42 (build 57)</strong> · <a href="#audit-sync">previous manual preview</a>:')
+              s = once(s, '<li><strong>Nepal Browser Lab 0.3.42</strong> · <a href="#audit-sync">experimental separate app</a>',
+                       '<li><strong>Nepal Browser Lab 0.3.43</strong> · <a href="#cast-everywhere">experimental separate app</a>')
+              s = once(s, '<a href="#audit-sync">0.3.42 + Lab download</a>', '<a href="#cast-everywhere">0.3.43 + Lab download</a><a href="#audit-sync">0.3.42 download</a>')
+              p.write_text(s, encoding="utf-8")
+              print("index edited")
+
+          q = pathlib.Path("browser/privacy.html"); t = q.read_text(encoding="utf-8")
+          if 'id="cast"' not in t:
+              old = '<li><b>Chromecast controls</b> are off by default and hidden in private tabs.'
+              t = once(t, old,
+                       '<li id="cast"><b>Cast button (0.3.43 and later).</b> A Cast button appears over pages that play video or audio in regular tabs; it never appears in private tabs, and you can turn it off in Settings or in Cast &amp; mirror. Nothing is sent until you tap it. Then the app asks the page which media it is playing and looks at the media addresses the page has already loaded on your phone. If one can play on a TV, the Cast screen sends only that address, its type, the page title, the site name and the moment you had reached to the Chromecast you choose; the Chromecast then fetches the media from the site itself. Your screen, cookies, sign-ins and history are not sent, which is why videos that need a sign-in may not play on the TV. Google Cast handles finding and connecting to the receiver (<a href="https://developers.google.com/cast/docs/android_sender/data_disclosure">Google\'s Cast data disclosure</a>). For YouTube the app only opens the same video in the YouTube app. For copy-protected video or services that keep videos in their own player nothing is sent; the app offers screen mirroring instead. The addresses the page loaded are kept in memory for that page only and forgotten when you leave it.</li>\n  ' + old)
+              q.write_text(t, encoding="utf-8")
+              print("privacy edited")
+          PYEOF
+          python3 "$RUNNER_TEMP/edit.py" "$MS" "$MM" "$LS" "$LM"
+          for f in browser/index.html browser/privacy.html; do python3 -c "import html.parser,sys;html.parser.HTMLParser().feed(open(sys.argv[1],encoding='utf-8').read())" "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html browser/privacy.html
+          if git diff --cached --quiet; then echo "Already up to date"; exit 0; fi
+          git commit -m "Browser page and privacy policy: GeckoView 0.3.43 Cast on every video and song"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
