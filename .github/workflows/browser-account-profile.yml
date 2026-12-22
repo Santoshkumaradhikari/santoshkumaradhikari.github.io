@@ -1,0 +1,311 @@
+name: Nepal Browser 0.3.39 GeckoView account profile (build 54)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-account-profile.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1a5eb0660628bd3b377c32a675591ee5b6abadb6
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Show the signed-in profile in Settings
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/profile_edit.py" <<'PYEOF'
+          import pathlib
+          G = pathlib.Path("browser-app/gecko-preview")
+          J = G / "app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+          def edit(path, pairs):
+              s = path.read_text(encoding="utf-8")
+              for old, new in pairs:
+                  assert s.count(old) == 1, (path.name, old[:70])
+                  s = s.replace(old, new)
+              path.write_text(s, encoding="utf-8")
+
+          ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>'
+          ACCOUNT_JS = r'''
+          ACCOUNT_JS = r\'\'\'
+          const ACCT_ICON = '@SVG@';
+          function paintAccount(){
+            const box = $("accountPilotEntry"); if (!box) return;
+            const a = S.account && typeof S.account === "object" ? S.account : null;
+            const av = $("acctAvatar"), btn = typeof box.querySelector === "function" ? box.querySelector("button") : null;
+            box.classList.toggle("signed", !!a);
+            av.textContent = "";
+            if (a) {
+              const name = String(a.name || "Signed in"), email = String(a.email || "");
+              if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.photo || "")) {
+                const img = document.createElement("img"); img.alt = ""; img.src = a.photo; av.appendChild(img);
+              } else av.textContent = (name.trim()[0] || "N").toUpperCase();
+              $("acctName").textContent = name;
+              $("acctSub").textContent = (email ? email + " · " : "") + "Signed in · sync off";
+              $("acctGo").textContent = "Manage";
+              if (btn) btn.setAttribute("aria-label", "Nepal Browser account: signed in as " + name + ". Manage or sign out");
+            } else {
+              av.innerHTML = ACCT_ICON;
+              $("acctName").textContent = "Nepal Browser account";
+              $("acctSub").textContent = "Sign in with Google. Optional, and no browser data is synced.";
+              $("acctGo").textContent = "Sign in";
+              if (btn) btn.setAttribute("aria-label", "Nepal Browser account: sign in with Google");
+            }
+          }
+          \'\'\'
+          PAINT_HOOK = '$("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;'
+          '''.replace("@SVG@", ICON).replace("\\'", "'")
+
+          edit(G / "tools/settings_order.py", [
+              ('<span class="set-avatar" aria-hidden="true">', '<span class="set-avatar" id="acctAvatar" aria-hidden="true">'),
+              ('<b>Nepal Browser account</b><small>Sign in', '<b id="acctName">Nepal Browser account</b><small id="acctSub">Sign in'),
+              ('<span class="set-account-go">Sign in</span>', '<span class="set-account-go" id="acctGo">Sign in</span>'),
+              ("</div>\n'''\n\n# (group title", "</div>\n'''\n" + ACCOUNT_JS + "\n# (group title"),
+              ("#settings .set-avatar svg{width:28px;height:28px}\n", "#settings .set-avatar svg{width:28px;height:28px}\n"
+               "#settings .set-avatar{overflow:hidden;font-size:1.45rem;font-weight:800}\n"
+               "#settings .set-avatar img{width:100%;height:100%;object-fit:cover;display:block}\n"
+               "#settings .set-account.signed .set-avatar{box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 70%,transparent)}\n"
+               "#settings .set-account.signed .set-account-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n"
+               "#settings .set-account.signed .set-account-text small{overflow-wrap:anywhere}\n"
+               "#settings .set-account.signed .set-account-go{background:transparent;color:var(--ink);border:1px solid var(--line)}\n"),
+              ('    html = html[:b0] + "".join(out) + html[b1:]\n', '    html = html[:b0] + "".join(out) + html[b1:]\n'
+               '    if html.count(PAINT_HOOK) != 1 or html.count("function paintSettings(){") != 1:\n'
+               '        raise ValueError("Settings paint hook changed")\n'
+               '    html = html.replace(PAINT_HOOK, PAINT_HOOK + "\\n  paintAccount();", 1)\n'
+               '    html = html.replace("function paintSettings(){", ACCOUNT_JS.strip("\\n") + "\\nfunction paintSettings(){", 1)\n'),
+          ])
+
+          edit(J / "GeckoBrowserActivity.java", [
+              ('        b.append(",\\"accountPilot\\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);\n',
+               '        b.append(",\\"accountPilot\\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);\n'
+               '        if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv) {\n'
+               '            String account = AccountPilotActivity.profileJson();\n'
+               '            if (account != null) b.append(",\\"account\\":").append(account);\n'
+               '        }\n'),
+              ('        if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);\n    }',
+               '        if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);\n'
+               '        if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();\n    }'),
+          ])
+
+          edit(J / "AccountPilotActivity.java", [
+              ("import android.app.Activity;\n", "import android.app.Activity;\nimport android.net.Uri;\nimport android.util.Base64;\nimport android.widget.Toast;\n"),
+              ("    private TextView status;\n", "    private TextView status, who;\n"),
+              ("""        final String access;
+                  final long until;
+                  Session(String access, long millis) {
+                      this.access = access;
+                      until = SystemClock.elapsedRealtime() + millis;
+                  }
+              }
+          """, """        final String access, name, email, photo;
+                  final long until;
+                  Session(String access, long millis, String name, String email, String photo) {
+                      this.access = access;
+                      this.name = name;
+                      this.email = email;
+                      this.photo = photo;
+                      until = SystemClock.elapsedRealtime() + millis;
+                  }
+              }
+
+              /** The signed-in profile for the Settings card, from memory only; null when signed out or expired. */
+              static String profileJson() {
+                  Session current = active;
+                  if (current == null) return null;
+                  long left = current.until - SystemClock.elapsedRealtime();
+                  if (left <= 0) { active = null; return null; }
+                  try {
+                      JSONObject o = new JSONObject().put("name", current.name).put("email", current.email)
+                              .put("minutes", Math.max(1L, (left + 59999L) / 60000L));
+                      if (current.photo != null) o.put("photo", current.photo);
+                      return o.toString();
+                  } catch (Exception e) { return null; }
+              }
+          """),
+              ("""        layout.addView(explanation);
+                  google = new Button(this);""", """        layout.addView(explanation);
+                  who = new TextView(this);
+                  who.setTextSize(18);
+                  who.setPadding(0, 0, 0, pad / 2);
+                  layout.addView(who);
+                  google = new Button(this);"""),
+              ("        logout.setEnabled(!busy && signed);\n", """        logout.setEnabled(!busy && signed);
+                  who.setVisibility(signed ? TextView.VISIBLE : TextView.GONE);
+                  if (signed) who.setText(current.email.isEmpty() ? current.name : current.name + "\\n" + current.email);
+          """),
+              ("""                                String token = GoogleIdTokenCredential.createFrom(value.getData()).getIdToken();
+                                          if (!AccountPilotRules.jwtShape(token)) { fail("Google returned an invalid response."); return; }
+                                          exchange(token, raw);""", """                                GoogleIdTokenCredential g = GoogleIdTokenCredential.createFrom(value.getData());
+                                          String token = g.getIdToken();
+                                          if (!AccountPilotRules.jwtShape(token)) { fail("Google returned an invalid response."); return; }
+                                          Uri pic = g.getProfilePictureUri();
+                                          exchange(token, raw, g.getDisplayName(), g.getId(), pic == null ? null : pic.toString());"""),
+              ("    private void exchange(String googleToken, String nonce) {",
+               "    private void exchange(String googleToken, String nonce, String googleName, String googleEmail, String picture) {"),
+              ("                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L);", """                JSONObject user = response.getJSONObject("user");
+                          JSONObject meta = user.optJSONObject("user_metadata");
+                          String email = clean(user.optString("email", googleEmail), 120);
+                          String name = clean(googleName, 80);
+                          if (name.isEmpty() && meta != null) name = clean(meta.optString("full_name", meta.optString("name", "")), 80);
+                          if (name.isEmpty()) name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Signed in";
+                          String pic = picture;
+                          if (pic == null && meta != null) pic = meta.optString("avatar_url", null);
+                          verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, photo(pic));"""),
+              ("""                active = result;
+                          paint(null);
+          """, """                active = result;
+                          paint(null);
+                          Toast.makeText(this, "Signed in as " + result.name, Toast.LENGTH_SHORT).show();
+                          finish();
+          """),
+              ("    private void fail(String message)", """    private static String clean(String value, int max) {
+                  if (value == null) return "";
+                  String v = value.replaceAll("\\\\p{Cntrl}", " ").trim();
+                  return v.length() > max ? v.substring(0, max) : v;
+              }
+
+              /** Google's profile picture as an in-memory data: URI, so the Settings page loads nothing from the network. */
+              private static String photo(String url) {
+                  if (url == null) return null;
+                  HttpsURLConnection c = null;
+                  try {
+                      Uri u = Uri.parse(url);
+                      String host = u.getHost();
+                      if (!"https".equals(u.getScheme()) || host == null || !host.endsWith(".googleusercontent.com")) return null;
+                      c = (HttpsURLConnection) new URL(url.replaceFirst("=s\\\\d+(-c)?$", "=s128-c")).openConnection();
+                      c.setInstanceFollowRedirects(false);
+                      c.setConnectTimeout(8000);
+                      c.setReadTimeout(8000);
+                      c.setUseCaches(false);
+                      if (c.getResponseCode() != 200) return null;
+                      String type = c.getContentType();
+                      if (type == null || !(type.startsWith("image/jpeg") || type.startsWith("image/png") || type.startsWith("image/webp"))) return null;
+                      try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                          byte[] buffer = new byte[4096];
+                          int n;
+                          while ((n = in.read(buffer)) >= 0) {
+                              if (out.size() + n > 120000) return null;
+                              out.write(buffer, 0, n);
+                          }
+                          return "data:" + type.split(";")[0].trim() + ";base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                      }
+                  } catch (Exception e) {
+                      return null;
+                  } finally { if (c != null) c.disconnect(); }
+              }
+
+              private void fail(String message)"""),
+          ])
+          print("profile edits applied")
+          PYEOF
+          python3 "$RUNNER_TEMP/profile_edit.py"
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          grep -q 'function paintAccount' browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+      - name: Check panel and account rules
+        run: |
+          set -euo pipefail
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/assets/ui/panel.html || true
+          git status --short
+          mkdir -p "$RUNNER_TEMP/pilot-tests"
+          javac -d "$RUNNER_TEMP/pilot-tests" browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotRules.java browser-app/tests/AccountPilotRulesChecks.java
+          java -cp "$RUNNER_TEMP/pilot-tests" np.com.santoshkumaradhikari.browser.gecko.AccountPilotRulesChecks
+          node browser-app/tests/test-gecko-stability.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-shields test-brave-settings test-feature-centre test-cast-hub test-privacy-centre test-ad-controls; do node browser-app/tests/$t.cjs; done
+      - name: Set version 0.3.39 (build 54)
+        run: |
+          set -euo pipefail
+          f=browser-app/gecko-preview/app/build.gradle
+          grep -q "versionCode 53" "$f"
+          sed -i "s/versionCode 53/versionCode 54/; s/versionName '0.3.38-gecko-settings'/versionName '0.3.39-gecko-account-profile'/" "$f"
+          grep -F "versionName '0.3.39-gecko-account-profile'" "$f"
+      - name: Build signed preview
+        env:
+          NEPAL_ACCOUNT_PILOT: "1"
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+          NEPAL_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEPAL_SUPABASE_PUBLISHABLE_KEY }}
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$NEPAL_GOOGLE_WEB_CLIENT_ID" && test -n "$NEPAL_SUPABASE_PUBLISHABLE_KEY"
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+      - name: Verify the APK
+        env:
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          apk="browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$RUNNER_TEMP/signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko' versionCode='54' versionName='0.3.39-gecko-account-profile'" "$RUNNER_TEMP/badging.txt"
+          ! grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"
+          mkdir -p "$RUNNER_TEMP/dex" && unzip -q -o "$apk" 'classes*.dex' -d "$RUNNER_TEMP/dex"
+          grep -qaF "$NEPAL_GOOGLE_WEB_CLIENT_ID" "$RUNNER_TEMP"/dex/classes*.dex
+          grep -qaF 'AccountPilotActivity' "$RUNNER_TEMP"/dex/classes*.dex
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/nepal-browser-geckoview-0.3.39-account-profile.apk"
+          (cd "$RUNNER_TEMP/out" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-geckoview-0.3.39-account-profile
+          path: ${{ runner.temp }}/out/*
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Nepal Browser GeckoView 0.3.39 · Account profile (build 54)
+
+          Everything in 0.3.38, plus a fix for the Nepal Browser account:
+
+          - **Your profile shows after sign-in:** the account card at the top of Settings now shows your Google photo (or initial), name and email, with a **Manage** button to see the account or sign out. Before, it kept showing "Sign in".
+          - **Back to Settings automatically:** after Google confirms the account, the sign-in screen closes and Settings updates straight away.
+          - The photo is downloaded once from Google and kept in memory with the session; nothing is written to storage. The session still lasts at most one hour or until the app is closed, and no browser data is synced.
+
+          Same package and preview signer as 0.3.38, so it installs over it and keeps your data. Android 8+ / ARM64 only. Not tested on physical phones yet.
+          NOTES
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B codex/gecko-account-profile
+          git add browser-app/gecko-preview/tools/settings_order.py browser-app/gecko-preview/app/src/main/java browser-app/gecko-preview/app/src/main/assets/ui/panel.html browser-app/gecko-preview/app/build.gradle
+          git commit -m "GeckoView 0.3.39: show the signed-in account in Settings (build 54)"
+          git push -f origin HEAD:refs/heads/codex/gecko-account-profile
+          src=$(git rev-parse HEAD)
+          tag=nepal-browser-gecko-account-profile-v0.3.39
+          dir="$RUNNER_TEMP/out"
+          gh release create "$tag" "$dir/nepal-browser-geckoview-0.3.39-account-profile.apk" "$dir/SHA256.txt" \
+            --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$src" \
+            --title "Nepal Browser GeckoView 0.3.39 · Account profile" --notes-file "$RUNNER_TEMP/notes.md"
