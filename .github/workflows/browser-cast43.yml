@@ -1,0 +1,205 @@
+name: Nepal Browser 0.3.43 GeckoView Cast everywhere (build 58) + Lab
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-cast43.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0002a764299e9be9fe917206733d5ef758ab96e7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Add 0.3.43 sources
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin main
+          for b in b1 b2 b3 b4; do git show "FETCH_HEAD:.github/nb-src/v43/$b.txt" > "$RUNNER_TEMP/$b.txt"; done
+          cat > "$RUNNER_TEMP/split.py" <<'PYEOF'
+          import pathlib, sys
+          n = 0
+          for b in sys.argv[1:]:
+              path, buf = None, []
+              def flush():
+                  global n
+                  if path:
+                      p = pathlib.Path(path)
+                      assert not p.is_absolute() and ".." not in p.parts, path
+                      p.parent.mkdir(parents=True, exist_ok=True)
+                      p.write_text("".join(buf), encoding="utf-8")
+                      n += 1
+              for line in pathlib.Path(b).read_text(encoding="utf-8").splitlines(keepends=True):
+                  if line.startswith("### NB-FILE "):
+                      flush()
+                      path, buf = line[len("### NB-FILE "):].strip(), []
+                  else:
+                      buf.append(line)
+              flush()
+          print("wrote", n, "files")
+          PYEOF
+          python3 "$RUNNER_TEMP/split.py" "$RUNNER_TEMP"/b1.txt "$RUNNER_TEMP"/b2.txt "$RUNNER_TEMP"/b3.txt "$RUNNER_TEMP"/b4.txt
+          python3 .github/nb-src/v43/v43_edit.py
+          python3 browser-app/gecko-preview/tools/make-panel.py
+          p=browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+          for id in 'id="nsInfo"' 'id="apSync"' 'id="fpInfo"' 'id="cnInfo"' 'data-level="6"' 'id="castNow"' 'data-act="cast_media"' 'data-set="cast_button"'; do grep -qF "$id" "$p"; done
+          if grep -q 'Pro Max' "$p"; then echo 'unexpected match'; exit 1; fi
+      - name: Test the engine bridge (host)
+        run: |
+          set -euo pipefail
+          cd browser-app/gecko-preview/native-adblock
+          cargo test --release --locked
+          cargo build --release --locked
+          mkdir -p "$RUNNER_TEMP/lists" "$RUNNER_TEMP/jh"
+          for u in filters/filters.txt thirdparties/easylist/easylist.txt thirdparties/easylist/easyprivacy.txt filters/privacy.txt; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/lists/uBlockOrigin_uAssets_master_$(echo "$u" | tr / _)" "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/$u"
+          done
+          javac -d "$RUNNER_TEMP/jh" ../../tests/native/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+          java -cp "$RUNNER_TEMP/jh" np.com.santoshkumaradhikari.browser.gecko.NepalShield "$PWD/target/release/libnepal_adblock.so" "$RUNNER_TEMP/lists" | tee "$RUNNER_TEMP/harness.txt"
+          grep -q 'ALL OK' "$RUNNER_TEMP/harness.txt"
+      - name: Build the engine for Android (arm64-v8a)
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version "^3"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -d "$ANDROID_NDK_HOME"
+          cd browser-app/gecko-preview/native-adblock
+          cargo ndk -t arm64-v8a --platform 26 -o ../app/src/main/jniLibs build --release --locked
+          ls -la ../app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so
+          file ../app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so | grep -q 'ARM aarch64'
+      - name: Check panel and app rules
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pilot-tests"
+          javac -d "$RUNNER_TEMP/pilot-tests" browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotRules.java browser-app/tests/AccountPilotRulesChecks.java
+          java -cp "$RUNNER_TEMP/pilot-tests" np.com.santoshkumaradhikari.browser.gecko.AccountPilotRulesChecks
+          g=browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko
+          mkdir -p "$RUNNER_TEMP/audit-tests"
+          javac -d "$RUNNER_TEMP/audit-tests" browser-app/tests/AuditChecks.java $g/SyncCrypto.java $g/SyncMerge.java $g/DnsAnswer.java $g/ListRules.java
+          java -cp "$RUNNER_TEMP/audit-tests" np.com.santoshkumaradhikari.browser.gecko.AuditChecks
+          mkdir -p "$RUNNER_TEMP/cast-tests"
+          javac -d "$RUNNER_TEMP/cast-tests" browser-app/tests/CastChecks.java $g/CastMedia.java
+          java -cp "$RUNNER_TEMP/cast-tests" np.com.santoshkumaradhikari.browser.gecko.CastChecks
+          command -v ffmpeg || { sudo apt-get update -q && sudo apt-get install -y -q ffmpeg; }
+          node browser-app/tests/test-gecko-stability.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-shields test-brave-settings test-feature-centre test-cast-hub test-privacy-centre test-ad-controls test-media test-ytclean test-nepal-shield test-audit42 test-cast43; do node browser-app/tests/$t.cjs; done
+      - name: Set version 0.3.43 (build 58)
+        run: |
+          set -euo pipefail
+          f=browser-app/gecko-preview/app/build.gradle
+          grep -q "versionCode 57" "$f"
+          sed -i "s/versionCode 57/versionCode 58/; s/versionName '0.3.42-gecko-audit-sync'/versionName '0.3.43-gecko-cast'/" "$f"
+          grep -F "versionName '0.3.43-gecko-cast'" "$f"
+      - name: Build signed preview
+        env:
+          NEPAL_ACCOUNT_PILOT: "1"
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+          NEPAL_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEPAL_SUPABASE_PUBLISHABLE_KEY }}
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$NEPAL_GOOGLE_WEB_CLIENT_ID" && test -n "$NEPAL_SUPABASE_PUBLISHABLE_KEY"
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon assembleRelease
+          mkdir -p "$RUNNER_TEMP/apks"
+          cp browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apks/main.apk"
+          # The Lab build: its own package, no account or sync, strongest defaults.
+          NEPAL_LAB=1 NEPAL_ACCOUNT_PILOT=0 NEPAL_GOOGLE_WEB_CLIENT_ID= NEPAL_SUPABASE_PUBLISHABLE_KEY= \
+            gradle -p browser-app/gecko-preview --no-daemon clean assembleRelease
+          cp browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apks/lab.apk"
+      - name: Verify both APKs
+        env:
+          NEPAL_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEPAL_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p "$RUNNER_TEMP/out"
+          for kind in main lab; do
+            apk="$RUNNER_TEMP/apks/$kind.apk"
+            d="$RUNNER_TEMP/v-$kind"; mkdir -p "$d/dex"
+            "$bt/apksigner" verify --print-certs "$apk" | tee "$d/signer.txt"
+            grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$d/signer.txt"
+            "$bt/aapt2" dump badging "$apk" > "$d/badging.txt"
+            pkg=np.com.santoshkumaradhikari.browser.gecko; [ "$kind" = lab ] && pkg=$pkg.lab
+            grep -F "package: name='$pkg' versionCode='58' versionName='0.3.43-gecko-cast'" "$d/badging.txt"
+            if grep -q 'application-debuggable' "$d/badging.txt"; then echo 'unexpected match'; exit 1; fi
+            unzip -l "$apk" > "$d/files.txt"
+            for f in lib/arm64-v8a/libnepal_adblock.so assets/nbext/cosmetic.js assets/nbext/farble.js assets/nbext/war/noop.js; do grep -qF "$f" "$d/files.txt"; done
+            unzip -q -o "$apk" 'classes*.dex' -d "$d/dex"
+            for c in NepalShield nepal_adblock NepalSync CnameUncloak ListGuard SyncCrypto CastMedia nepal_browser_cast_url; do grep -qaF "$c" "$d"/dex/classes*.dex; done
+            if [ "$kind" = main ]; then
+              grep -qaF "$NEPAL_GOOGLE_WEB_CLIENT_ID" "$d"/dex/classes*.dex
+              grep -qF "application-label:'Nepal Browser Gecko Preview'" "$d/badging.txt"
+              cp "$apk" "$RUNNER_TEMP/out/nepal-browser-geckoview-0.3.43-cast.apk"
+            else
+              if grep -qaF "$NEPAL_GOOGLE_WEB_CLIENT_ID" "$d"/dex/classes*.dex; then echo 'unexpected match'; exit 1; fi
+              grep -qF "application-label:'Nepal Browser Lab'" "$d/badging.txt"
+              cp "$apk" "$RUNNER_TEMP/out/nepal-browser-lab-0.3.43.apk"
+            fi
+          done
+          (cd "$RUNNER_TEMP/out" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-geckoview-0.3.43-cast
+          path: ${{ runner.temp }}/out/*
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Nepal Browser GeckoView 0.3.43 · Cast on every video and song (build 58)
+
+          Everything in 0.3.42, plus a Cast button for whatever a page plays.
+
+          - **Round blue Cast button (📺):** appears over any page that plays video or audio, above the download button. Tap it and choose your Chromecast. Hold it to open Cast & mirror.
+          - **Plain files and streams play on the TV by themselves:** MP4, WebM, MP3, AAC, Ogg/Opus, FLAC, WAV and HLS (.m3u8) or DASH (.mpd) streams go to the Chromecast's own player, at the moment you had reached. The phone's copy pauses, and you can lock the phone or keep browsing. Play/Pause and Stop casting are on the Cast screen.
+          - **YouTube:** opens the same video in the YouTube app at the same moment, where its Cast icon sends it to the TV.
+          - **Protected (DRM) video and services with their own player** (Netflix, Prime Video, Hotstar, Vimeo, Twitch, Facebook and others): the app explains why it cannot send them and offers screen mirroring (Google Home or Android Cast) instead. Players that build the video inside the page with no address get the same offer.
+          - **Fullscreen TV button and Cast & mirror panel** now cast what is playing. A switch in Settings › Media (and in the panel) turns the round button off.
+          - **Privacy:** never in private tabs, nothing is sent until you tap Cast, and only the media address goes to your own Chromecast, never your screen, cookies or sign-in. So videos that need a sign-in may not play on the TV.
+
+          Same package and preview signer as 0.3.42, so the main APK installs over it and keeps your data. The Lab APK gets the same feature. Android 8+ / ARM64 only. Not tested on a physical phone or TV yet.
+          NOTES
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B codex/gecko-cast
+          git add browser-app/gecko-preview/tools browser-app/gecko-preview/supabase browser-app/gecko-preview/app/src/main/assets/nbext browser-app/gecko-preview/app/src/main/java browser-app/gecko-preview/app/src/main/AndroidManifest.xml browser-app/gecko-preview/app/src/main/assets/ui/panel.html browser-app/gecko-preview/app/build.gradle browser-app/tests/test-cast43.cjs browser-app/tests/CastChecks.java
+          git commit -m "GeckoView 0.3.43: Cast on every video and audio (build 58)"
+          git push -f origin HEAD:refs/heads/codex/gecko-cast
+          src=$(git rev-parse HEAD)
+          tag=nepal-browser-gecko-cast-v0.3.43
+          dir="$RUNNER_TEMP/out"
+          gh release create "$tag" "$dir/nepal-browser-geckoview-0.3.43-cast.apk" "$dir/nepal-browser-lab-0.3.43.apk" "$dir/SHA256.txt" \
+            --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$src" \
+            --title "Nepal Browser GeckoView 0.3.43 · Cast on every video and song (and Lab)" --notes-file "$RUNNER_TEMP/notes.md"
