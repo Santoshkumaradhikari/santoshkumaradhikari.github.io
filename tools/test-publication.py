@@ -2,6 +2,7 @@
 """Pre-build structural checks for every Canon chapter and key companion page."""
 from __future__ import annotations
 
+from collections import Counter
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -51,7 +52,8 @@ def fail(message):
 def local_target(source: Path, url: str):
     parts = urlsplit(url)
     if parts.scheme or parts.netloc or url.startswith("//"):
-        return None, parts.fragment
+        if parts.scheme not in ("", "http", "https") or parts.netloc != "santoshkumaradhikari.com.np" or not parts.path.startswith("/investors-canon/"):
+            return None, parts.fragment
     raw_path = unquote(parts.path)
     if not raw_path:
         return source, parts.fragment
@@ -130,9 +132,14 @@ def main():
         errors.append("chapter and lesson links: " + (check.stdout + check.stderr).strip()[-400:])
     legacy = json.loads((CANON / "data/legacy-lesson-anchors.json").read_text(encoding="utf-8"))["anchors"]
     for name, old in legacy.items():
-        have = set(re.findall(r'\bid="([^"]+)"', (CHAPTERS / name).read_text(encoding="utf-8")))
-        if not set(old) <= have:
-            errors.append(f"old lesson address lost: {name} {sorted(set(old) - have)[:3]}")
+        source = (CHAPTERS / name).read_text(encoding="utf-8")
+        # All adjacent legacy aliases must lead to the specific mapped heading.
+        aliases = {}
+        for match in re.finditer(r'((?:<span class="old-anchor"[^>]*></span>\s*)+)<h[2-6] id="([^"]+)"', source):
+            for alias in re.findall(r'\bid="([^"]+)"', match[1]):
+                aliases[alias] = match[2]
+        if aliases != old:
+            errors.append(f"old lesson address mapping differs: {name}")
 
     score = (CHAPTERS / "ch-64-seven-dimension-score.html").read_text(encoding="utf-8")
     for required in ("Business Quality", "/75", "Share Attractiveness", "/25", "seven dimensions"):
@@ -165,11 +172,50 @@ def main():
         read_first = re.findall(r'<a href="([^"]+)"', panels[0].split("Used later in")[0])
         if set(read_first) != set(first.get(name, [])):
             errors.append(f"read-first list out of date: {name}")
-    # a lesson link in a chapter must still reach that lesson in the whole book
-    want = {f for name in chapter_files for f in re.findall(r'href="ch-[^"#]+\.html#((?:lesson-|0-\d-\d)[^"]*)"', (CHAPTERS / name).read_text(encoding="utf-8"))}
-    lost = sorted(f for f in want if f'href="#{f}"' not in book or f'id="{f}"' not in book)
-    if lost:
-        errors.append(f"whole book loses lesson links: {lost[:5]}")
+    # Validate reciprocal prerequisites and preserve every panel and deep-link
+    # occurrence in its actual source chapter, not merely somewhere in book.html.
+    merged = dict(re.findall(r'<article class="chapter bk-chapter" id="([^"]+)">(.*?)</article>', book, re.S))
+    slug_to_id = {}
+    for v in parse_chapters_yaml((ROOT / "chapters.yml").read_text(encoding="utf-8"))["volumes"]:
+        for part in v["parts"]:
+            for chapter in part["chapters"]:
+                slug_to_id[chapter["slug"]] = "ch-" + str(chapter["num"]).replace(".", "-")
+    # The generator uses the displayed number, including case 64A.
+    if set(slug_to_id.values()) != set(merged):
+        errors.append("combined book article IDs diverge from inventory")
+    deep_count = 0
+    for name in sorted(chapter_files):
+        standalone = (CHAPTERS / name).read_text(encoding="utf-8")
+        current = merged.get(slug_to_id.get(name), "")
+        source_panel = re.search(r"<!-- chapter-links:start -->(.*?)<!-- chapter-links:end -->", standalone, re.S)
+        book_panel = re.search(r"<!-- chapter-links:start -->(.*?)<!-- chapter-links:end -->", current, re.S)
+        if not source_panel or not book_panel:
+            errors.append(f"missing source/merged panel: {name}")
+            continue
+        later = source_panel[1].split("Used later in")
+        used = set(re.findall(r'<a href="([^"]+)"', later[1].split("Also connected")[0])) if len(later) > 1 else set()
+        expected = {source for source, prereqs in first.items() if name in prereqs}
+        if used != expected:
+            errors.append(f"reciprocal prerequisites differ: {name}")
+        source_links = Counter("#" + slug_to_id[x] for x in re.findall(r'<a href="([^"]+)"', source_panel[1]) if x in slug_to_id)
+        merged_links = Counter(re.findall(r'<a href="([^"]+)"', book_panel[1]))
+        if source_links != merged_links:
+            errors.append(f"combined book panel links differ: {name}")
+        article = re.search(r'<article class="chapter">(.*?)</article>', standalone, re.S)
+        expected_deep = Counter()
+        if article:
+            for url, label in re.findall(r'<a\b[^>]*\bhref="([^"]+)"[^>]*>(.*?)</a>', article[1], re.S):
+                target, frag = local_target(CHAPTERS / name, url)
+                if target and target.parent == CHAPTERS and target != CHAPTERS / name and frag.startswith(("lesson-", "0-")):
+                    # An old alias is not retained in the book; preserve its standalone URL.
+                    if frag in legacy.get(target.name, {}):
+                        continue
+                    expected_deep[("#" + frag, label)] += 1
+        have_deep = Counter(re.findall(r'<a\b[^>]*\bhref="(#(?:lesson-|0-)[^"]+)"[^>]*>(.*?)</a>', current, re.S))
+        if expected_deep - have_deep:
+            errors.append(f"combined book loses lesson occurrences in {name}: {list((expected_deep - have_deep).items())[:3]}")
+        deep_count += sum(expected_deep.values())
+    print(f"Checked {deep_count} cross-chapter lesson addresses in their original combined-book articles.")
     book_ids = re.findall(r'\bid="([^"]+)"', book)
     twice = sorted({x for x in book_ids if x.startswith(("lesson-", "0-")) and book_ids.count(x) > 1})
     if twice:

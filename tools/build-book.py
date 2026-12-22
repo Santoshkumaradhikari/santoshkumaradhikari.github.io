@@ -23,6 +23,7 @@ import html
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 CANON = "investors-canon"
 OUT = os.path.join(CANON, "book.html")
@@ -53,7 +54,7 @@ def build_structure(idx):
             yield ("chapter", m.group("file"), m.group("num"), m.group("title"))
 
 
-def extract_article(path, anchors):
+def extract_article(path, anchors, retained):
     """Pull a chapter's <article> body, minus anything that is page furniture."""
     c = read(path)
     m = re.search(r'<article class="chapter">(.*?)</article>', c, re.S)
@@ -70,16 +71,28 @@ def extract_article(path, anchors):
     body = re.sub(r'<span class="old-anchor"[^>]*></span>', "", body)
     # a document has one <h1>; chapter titles become styled <h2>s here
     body = re.sub(r"<h1>(.*?)</h1>", r'<h2 class="bk-ch-title">\1</h2>', body, flags=re.S)
-    # Chapters link to each other by filename. Inside the merged book those
-    # relative paths do not resolve, so point them at the in-page anchors.
-    # A link to a lesson goes to that lesson; any other #fragment goes to the chapter.
+    # Keep both relative and absolute same-site chapter links inside the book.
+    # Only known retained fragments can become in-page links. If the target is
+    # a legacy/non-retained fragment, keep its exact standalone address.
     def to_anchor(mm):
-        if mm.group(2) and re.match(r"#(lesson-|0-\d-\d)", mm.group(2)):
-            return f'href="{mm.group(2)}"'
-        anchor = anchors.get(mm.group(1))
-        return 'href="#' + anchor + '"' if anchor else mm.group(0)
+        quote, url = mm.groups()
+        parts = urlsplit(html.unescape(url))
+        if parts.scheme not in ("", "https", "http") or parts.netloc not in ("", urlsplit(DOMAIN).netloc):
+            return mm.group(0)
+        prefix = "/" + CANON + "/chapters/"
+        if parts.path.startswith(prefix):
+            name = parts.path[len(prefix):]
+        elif not parts.netloc and parts.path in anchors:
+            name = parts.path
+        else:
+            return mm.group(0)
+        if name not in anchors:
+            return mm.group(0)
+        if parts.query or (parts.fragment and parts.fragment not in retained[name]):
+            return f"href={quote}{prefix}{name}" + (f"?{parts.query}" if parts.query else "") + (f"#{parts.fragment}" if parts.fragment else "") + quote
+        return f"href={quote}#{parts.fragment or anchors[name]}{quote}"
 
-    body = re.sub(r'href="(ch-[^"#/]+\.html)(#[^"]*)?"', to_anchor, body)
+    body = re.sub(r"""href=(["'])([^"']+)\1""", to_anchor, body)
     # Chapters live in chapters/, the book one folder up, so "../x" from a
     # chapter is plain "x" from book.html.
     body = re.sub(r"""((?:href|src)=["'])\.\./""", r"\1", body)
@@ -100,6 +113,8 @@ def main():
         for item in structure
         if item[0] == "chapter"
     }
+
+    retained = {name: set(re.findall(r'\bid="((?:lesson-|0-\d-\d)[^"]*)"', re.sub(r'<span class="old-anchor"[^>]*></span>', "", read(os.path.join(CANON, "chapters", name))))) for name in anchors}
 
     for item in structure:
         if item[0] == "volume":
@@ -129,7 +144,7 @@ def main():
         else:
             _, fname, num, title = item
             path = os.path.join(CANON, "chapters", fname)
-            body = extract_article(path, anchors)
+            body = extract_article(path, anchors, retained)
             if body is None:
                 print("  skipped (no article): " + fname)
                 continue
@@ -165,11 +180,11 @@ TEMPLATE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Investor's Canon &mdash; Complete Book (Print Edition)</title>
-<meta name="description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
+<meta name="description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including supplementary case study 64A, formatted for printing or saving as one PDF.">
 <link rel="canonical" href="{domain}/investors-canon/book.html">
 <meta property="og:type" content="book">
 <meta property="og:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta property="og:description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
+<meta property="og:description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including supplementary case study 64A, formatted for printing or saving as one PDF.">
 <meta property="og:url" content="{domain}/investors-canon/book.html">
 <meta property="og:image" content="{domain}/og-image.png?v=2">
 <meta property="og:image:width" content="1200">
@@ -180,7 +195,7 @@ TEMPLATE = """<!DOCTYPE html>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{domain}/og-image.png?v=2">
 <meta name="twitter:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta name="twitter:description" content="The complete Investor's Canon on a single page: all 121 chapters across four volumes, formatted for printing or saving as one PDF.">
+<meta name="twitter:description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including supplementary case study 64A, formatted for printing or saving as one PDF.">
 <meta name="author" content="Santosh Kumar Adhikari">
 <meta name="robots" content="noindex, follow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
