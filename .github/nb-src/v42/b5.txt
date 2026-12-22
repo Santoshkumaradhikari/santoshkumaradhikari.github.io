@@ -1,0 +1,360 @@
+### NB-FILE .github/nb-src/v42/v42_edit.py
+"""Nepal Browser GeckoView 0.3.42: the rest of the Brave Shields audit, the Lab build switch and encrypted sync.
+
+Run from the repository root (on top of 0.3.41) after the new files are in place:
+  farble.js, cosmetic.js (more procedural rules), CnameUncloak, ListGuard, SyncCrypto, SyncMerge, SecureStore,
+  NepalSync (Java), tools/audit42.py (panel).
+"""
+import json
+import pathlib
+
+G = pathlib.Path("browser-app/gecko-preview")
+J = G / "app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+X = G / "app/src/main/assets/nbext"
+
+
+def edit(path, pairs):
+    s = path.read_text(encoding="utf-8")
+    for old, new in pairs:
+        assert s.count(old) == 1, (path.name, old[:100])
+        s = s.replace(old, new)
+    path.write_text(s, encoding="utf-8")
+
+
+# ---------- build: the separate Lab APK (NEPAL_LAB=1) ----------
+edit(G / "app/build.gradle", [
+    ("def accountPilot = System.getenv('NEPAL_ACCOUNT_PILOT') == '1'\n",
+     "def accountPilot = System.getenv('NEPAL_ACCOUNT_PILOT') == '1'\n"
+     "// Nepal Browser Lab: the experimental build, a separate app beside the preview (own package, own data).\n"
+     "def lab = System.getenv('NEPAL_LAB') == '1'\n"),
+    ("        applicationId 'np.com.santoshkumaradhikari.browser.gecko'\n",
+     "        applicationId lab ? 'np.com.santoshkumaradhikari.browser.gecko.lab' : 'np.com.santoshkumaradhikari.browser.gecko'\n"),
+    ("        buildConfigField 'boolean', 'ACCOUNT_PILOT', accountPilot.toString()\n",
+     "        buildConfigField 'boolean', 'ACCOUNT_PILOT', accountPilot.toString()\n"
+     "        buildConfigField 'boolean', 'LAB', lab.toString()\n"
+     "        manifestPlaceholders = [appLabel: lab ? 'Nepal Browser Lab' : 'Nepal Browser Gecko Preview']\n"),
+])
+edit(G / "app/src/main/AndroidManifest.xml", [
+    ('android:label="Nepal Browser Gecko Preview"', 'android:label="${appLabel}"'),
+])
+
+# ---------- extension: fingerprint randomisation registration ----------
+edit(X / "background.js", [
+    ("syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); }",
+     "syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); syncFarble(m); }"),
+])
+bg = X / "background.js"
+bg.write_text(bg.read_text(encoding="utf-8") + r'''
+// Site-scoped fingerprint randomisation (0.3.42). A random session key is made here, once per app start, and
+// handed to farble.js through a code snippet that runs in the same isolated world just before it. Pages never see
+// the key; each site gets its own stable noise derived from it.
+let farbleKey = null, farbleReg = null, farbleWanted = "", farbleBusy = Promise.resolve();
+function farbleSecret() {
+  if (!farbleKey) {
+    const b = new Uint8Array(32);
+    crypto.getRandomValues(b);
+    farbleKey = Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  }
+  return farbleKey;
+}
+function syncFarble(m) {
+  const off = Array.isArray(m.farbleOff) ? m.farbleOff.filter(x => typeof x === "string" && x.length < 255).slice(0, 500) : [];
+  const want = m.farble === true ? JSON.stringify([m.farbleStrict === true, off]) : "";
+  if (want === farbleWanted) return;
+  farbleWanted = want;
+  farbleBusy = farbleBusy.then(async () => {
+    if (farbleWanted !== want) return;
+    if (farbleReg) { try { await farbleReg.unregister(); } catch (e) { } farbleReg = null; }
+    if (!want) return;
+    try {
+      farbleReg = await browser.contentScripts.register({
+        js: [{ code: "var __nbFarbleKey=" + JSON.stringify(farbleSecret()) + ";var __nbFarbleStrict=" + (m.farbleStrict === true) +
+                     ";var __nbFarbleOff=" + JSON.stringify(off) + ";" }, { file: "farble.js" }],
+        matches: ["http://*/*", "https://*/*"], allFrames: true, matchAboutBlank: true, runAt: "document_start"
+      });
+    } catch (e) { farbleWanted = ""; if (port) port.postMessage({ type: "log", text: "farbling: " + e }); }
+  });
+}
+''', encoding="utf-8")
+
+# ---------- account: keeps the refresh token only while sync is on ----------
+A = J / "AccountPilotActivity.java"
+edit(A, [
+    ("""    private static final class Session {
+        final String access, name, email, photo;
+        final long until;
+        Session(String access, long millis, String name, String email, String photo) {
+            this.access = access;""",
+     """    private static final class Session {
+        final String access, name, email, photo, refresh, uid;
+        final long until;
+        Session(String access, long millis, String name, String email, String photo) { this(access, millis, name, email, photo, null, null); }
+        Session(String access, long millis, String name, String email, String photo, String refresh, String uid) {
+            this.refresh = refresh;
+            this.uid = uid;
+            this.access = access;"""),
+    ("""                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, photo(pic));""",
+     """                verified = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, photo(pic),
+                        response.optString("refresh_token", null), user.optString("id"));"""),
+    ("""                active = result;
+                paint(null);""",
+     """                active = result;
+                NepalSync.signedIn(this, result.refresh);
+                paint(null);"""),
+    ("""    @Override protected void onCreate(Bundle saved) {""",
+     """    /** For encrypted sync: the current access token, or null when signed out or about to expire. */
+    static String accessToken() {
+        Session s = active;
+        return s == null || s.until - SystemClock.elapsedRealtime() < 60000L ? null : s.access;
+    }
+    static String userId() { Session s = active; return s == null ? null : s.uid; }
+    static String refreshToken() { Session s = active; return s == null ? null : s.refresh; }
+
+    /**
+     * Encrypted sync keeps you signed in between app starts: a new session from the stored refresh token (Supabase
+     * rotates it, so the new one is returned for storage). Off the main thread only. Null when it was refused.
+     */
+    static String refreshWith(String refresh) {
+        try {
+            JSONObject response = post("/token?grant_type=refresh_token", new JSONObject().put("refresh_token", refresh), null);
+            String access = response.getString("access_token");
+            long expiresIn = response.getLong("expires_in");
+            JSONObject user = response.optJSONObject("user");
+            if (!AccountPilotRules.jwtShape(access) || expiresIn < 1 || user == null || user.optString("id").isEmpty()) return null;
+            JSONObject meta = user.optJSONObject("user_metadata");
+            String email = clean(user.optString("email", ""), 120);
+            String name = meta == null ? "" : clean(meta.optString("full_name", meta.optString("name", "")), 80);
+            if (name.isEmpty()) name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Signed in";
+            Session old = active;
+            String pic = old != null && old.photo != null ? old.photo : photo(meta == null ? null : meta.optString("avatar_url", null));
+            String next = response.optString("refresh_token", null);
+            active = new Session(access, Math.min(expiresIn, 3600L) * 1000L, name, email, pic, next, user.optString("id"));
+            return next;
+        } catch (Exception e) { return null; }
+    }
+
+    @Override protected void onCreate(Bundle saved) {"""),
+    ("""        explanation.setText("Optional test sign-in. Google verifies your account and Supabase signs you in. No bookmarks, history, tabs, passwords, or website cookies are sent. The session stays in memory only.");""",
+     """        explanation.setText("Optional sign-in. Google verifies your account and Supabase signs you in. Nothing from your browsing is sent unless you turn on encrypted sync in Settings › Account; then bookmarks, settings and (if you choose) history are sealed on this phone before they are uploaded. Without sync the session stays in memory only.");"""),
+    ("""        Session previous = active;
+        active = null;
+        paint("Signed out on this device.");""",
+     """        Session previous = active;
+        active = null;
+        NepalSync.off(this);
+        paint("Signed out on this device. Sync is off on this phone.");"""),
+])
+
+# ---------- the app ----------
+edit(J / "NepalShield.java", [
+    ("""            h = nBuild(ids, paths);
+            if (h == 0) { error = "engine could not be built"; return; }""",
+     """            h = nBuild(ids, paths);
+            if (h == 0) {
+                // New lists the engine cannot use are rolled back to the copies that last worked (ListGuard).
+                java.util.List<String> rolled = ListGuard.engineFailed(c, Shields.prefs(c).getString("ns_good", ""), in);
+                error = rolled.isEmpty() ? "engine could not be built" : "engine could not use updated lists; restored " + rolled;
+                if (!rolled.isEmpty()) recheck();
+                return;
+            }"""),
+    ("""        swap(h, nStats(h), how);
+        signature = sig;""",
+     """        swap(h, nStats(h), how);
+        Shields.prefs(c).edit().putString("ns_good", sig).apply();
+        signature = sig;"""),
+])
+
+edit(J / "GeckoBrowserActivity.java", [
+    # Lab: its own starting point.
+    ("        level = Shields.level(this);\n",
+     "        if (BuildConfig.LAB && !prefs.getBoolean(\"lab_init\", false))\n"
+     "            prefs.edit().putBoolean(\"lab_init\", true).putInt(\"level\", Shields.MAXIMUM).putBoolean(\"fp_farble_strict\", true).apply();\n"
+     "        level = Shields.level(this);\n"
+     "        NepalSync.pendingApplied = () -> ui(() -> { level = Shields.level(this); applyRuntime(); pushConfig(); notifyPanel(); });\n"),
+    ("            case \"checkupdate\": updates.check(this); break;",
+     "            case \"checkupdate\":\n"
+     "                if (BuildConfig.LAB) { toast(\"Nepal Browser Lab updates by hand from the website\"); break; }\n"
+     "                updates.check(this); break;"),
+    # Lists: verify after every download, and once at start.
+    ("                if (!safeStart && Shields.level(this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(this, true, null);\n",
+     "                if (!safeStart && Shields.level(this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(this, true, null);\n"
+     "                List<String> refused = ListGuard.check(this);\n"
+     "                if (!refused.isEmpty()) NepalShield.recheck();\n"),
+    ("            NepalShield.recheck();\n            ui(() -> {\n                if (panelReady) panel.evaluateJavascript(\"window.UI&&UI.maxDone(\"",
+     "            ListGuard.check(this);\n            NepalShield.recheck();\n            ui(() -> {\n                if (panelReady) panel.evaluateJavascript(\"window.UI&&UI.maxDone(\""),
+    ("                final int n = Shields.download(GeckoBrowserActivity.this, id);\n",
+     "                int got = Shields.download(GeckoBrowserActivity.this, id);\n"
+     "                if (ListGuard.check(GeckoBrowserActivity.this).contains(id)) got = -1;\n"
+     "                NepalShield.recheck();\n"
+     "                final int n = got;\n"),
+    ('.append(",\\"at\\":").append(prefs.getLong("at_" + l[0], 0)).append(\'}\');',
+     '.append(",\\"at\\":").append(prefs.getLong("at_" + l[0], 0))\n'
+     '                    .append(",\\"sha\\":").append(q(prefs.getString("sha_" + l[0], ""))).append(",\\"rulesN\\":").append(prefs.getInt("rules_" + l[0], 0))\n'
+     '                    .append(",\\"guard\\":").append(q(prefs.getString("guard_" + l[0], ""))).append(\'}\');'),
+    # New switches.
+    ('"close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs"};',
+     '"close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs",\n'
+     '                "fp_farble", "fp_farble_strict", "cname_uncloak"};'),
+    ('                false, false, false, false, false};',
+     '                false, false, false, false, false,\n                true, BuildConfig.LAB, true};'),
+    # State for the panel.
+    ('b.append(",\\"accountPilot\\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);',
+     'b.append(",\\"accountPilot\\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);\n'
+     '        b.append(",\\"sync\\":").append(BuildConfig.ACCOUNT_PILOT ? NepalSync.statusJson(this) : "{}");\n'
+     '        b.append(",\\"lab\\":").append(BuildConfig.LAB).append(",\\"cname\\":").append(CnameUncloak.statusJson());'),
+    # Settings changes: sync times, farbling config.
+    ("""                SharedPreferences.Editor edit = prefs.edit().putBoolean(key, v);""",
+     """                SharedPreferences.Editor edit = prefs.edit().putBoolean(key, v);
+                NepalSync.settingChanged(GeckoBrowserActivity.this, key);
+                if (key.startsWith("fp_") || "cname_uncloak".equals(key) || "fingerprint_guard".equals(key) || "adblock_only".equals(key))
+                    ui.post(() -> pushConfig());"""),
+    ("                pushConfig();\n                NepalShield.recheck();\n",
+     "                pushConfig();\n                NepalShield.recheck();\n                NepalSync.settingChanged(GeckoBrowserActivity.this, \"level\");\n"),
+    ('        @JavascriptInterface public void setEngine(String e) { prefs.edit().putString("engine", e).apply(); }',
+     '        @JavascriptInterface public void setEngine(String e) { prefs.edit().putString("engine", e).apply(); NepalSync.settingChanged(GeckoBrowserActivity.this, "engine"); }'),
+    # Deletions travel to the other phones.
+    ("""    private void removeRow(String key, String u) {
+""",
+     """    private void removeRow(String key, String u) {
+        if ("bookmarks".equals(key) || "quick".equals(key) || "history".equals(key)) NepalSync.removed(this, key, u);
+"""),
+    ("""            prefs.edit().putString(key, next.toString()).apply();
+        } catch (Exception ignored) { }
+    }""",
+     """            prefs.edit().putString(key, next.toString()).apply();
+            if (!"history".equals(key) || NepalSync.kind(this, "hist")) NepalSync.changed(this);
+        } catch (Exception ignored) { }
+    }"""),
+    ("""    private void clearData(boolean cookies, boolean cache, boolean history) {
+""",
+     """    /** History deleted on this phone (from a time on) is deleted on your other phones too, when history syncs. */
+    private void syncForgetHistory(long from) {
+        if (!NepalSync.on(this) || !NepalSync.kind(this, "hist")) return;
+        JSONArray a = rows("history");
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && o.optLong("t", 0) >= from) urls.add(o.optString("url")); }
+        NepalSync.removedAll(this, "history", urls);
+    }
+
+    private void clearData(boolean cookies, boolean cache, boolean history) {
+        if (history) syncForgetHistory(0);
+"""),
+    ("""        if (history && hours > 0) {
+            long from = System.currentTimeMillis() - hours * 3600000L;""",
+     """        if (history && hours > 0) {
+            long from = System.currentTimeMillis() - hours * 3600000L;
+            syncForgetHistory(from);"""),
+    ("""    private void burn() {
+""",
+     """    private void burn() {
+        // "Delete all browsing data" is for this phone: sync is turned off first, so it does not empty your other phones.
+        if (NepalSync.on(this)) NepalSync.off(this);
+"""),
+    ("""            case "accountsignout":
+                if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); toast("Signed out"); notifyPanel(); }""",
+     """            case "accountsignout":
+                if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); NepalSync.off(this); toast("Signed out · sync is off on this phone"); notifyPanel(); }"""),
+    ("    private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); }",
+     "    private void setSite(String h, boolean onNow) { Shields.setSite(this, h, onNow); pushConfig(); }"),
+    # Sync on start and when coming back.
+    ("""        if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();""",
+     """        if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();
+        if (BuildConfig.ACCOUNT_PILOT && NepalSync.on(this) && System.currentTimeMillis() - prefs.getLong("sync_last", 0) > 10 * 60000L)
+            NepalSync.syncNow(this, NepalSync.pendingApplied, (msg, ok) -> ui(this::notifyPanel));"""),
+    # Bridge for the account page.
+    ("        @JavascriptInterface public void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) {",
+     """        @JavascriptInterface public void syncStart() { if (BuildConfig.ACCOUNT_PILOT) ui(() -> { NepalSync.start(GeckoBrowserActivity.this, NepalSync.pendingApplied, syncDone()); notifyPanel(); }); }
+        @JavascriptInterface public void syncJoin(String code) { if (BuildConfig.ACCOUNT_PILOT && code != null && code.length() < 200) ui(() -> NepalSync.join(GeckoBrowserActivity.this, code, NepalSync.pendingApplied, syncDone())); }
+        @JavascriptInterface public void syncNow() { if (BuildConfig.ACCOUNT_PILOT) ui(() -> { NepalSync.syncNow(GeckoBrowserActivity.this, NepalSync.pendingApplied, syncDone()); notifyPanel(); }); }
+        @JavascriptInterface public void syncOff() { if (BuildConfig.ACCOUNT_PILOT) ui(() -> { NepalSync.off(GeckoBrowserActivity.this); toast("Sync is off on this phone. Synced data stays for your other phones."); notifyPanel(); }); }
+        @JavascriptInterface public void syncDelete() {
+            if (!BuildConfig.ACCOUNT_PILOT) return;
+            ui(() -> new AlertDialog.Builder(GeckoBrowserActivity.this).setTitle("Delete synced data?")
+                    .setMessage("Deletes your encrypted bookmarks, settings and history from the sync server and turns sync off here. Each phone keeps its own copy. This cannot be undone.")
+                    .setPositiveButton("Delete", (d, w) -> NepalSync.deleteServer(GeckoBrowserActivity.this, syncDone()))
+                    .setNegativeButton("Cancel", null).show());
+        }
+        @JavascriptInterface public String syncCode() { return BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode) ? NepalSync.code(GeckoBrowserActivity.this) : null; }
+        @JavascriptInterface public void syncKind(String k, boolean v) { if (BuildConfig.ACCOUNT_PILOT) { NepalSync.setKind(GeckoBrowserActivity.this, k, v); ui(GeckoBrowserActivity.this::notifyPanel); } }
+        @JavascriptInterface public void clearRange(boolean cookies, boolean cache, boolean history, boolean perms, int hours) {"""),
+    # CNAME uncloaking in the request decision.
+    ("""                Tab t = extTabs.get(m.optInt("tabId", -1));
+                boolean paused = t != null && t.paused();
+                GeckoResult<Object> r = new GeckoResult<>();
+                try { shieldsWorker.execute(() -> r.complete(paused ? 0 : decide(m))); }""",
+     """                Tab t = extTabs.get(m.optInt("tabId", -1));
+                boolean paused = t != null && t.paused();
+                try { m.put("nbPriv", t != null && t.priv); } catch (Exception ignored) { }
+                GeckoResult<Object> r = new GeckoResult<>();
+                try { shieldsWorker.execute(() -> r.complete(paused ? 0 : decide(m))); }"""),
+    ("""                    if (j != 0) return j;
+                    String u = n.optString("u", "");""",
+     """                    if (j != 0) return j;
+                    if (!n.optBoolean("x")) { int cn = uncloak(m, page, h, url, kind, k); if (cn != 0) return cn; }
+                    String u = n.optString("u", "");"""),
+    ("""            return Shields.decide(level, page, h, url, k);
+        } catch (Throwable e) { return 0; }
+    }""",
+     """            int plain = Shields.decide(level, page, h, url, k);
+            if (plain == 0 && level >= 2) { int cn = uncloak(m, page, h, url, kind, k); if (cn != 0) return cn; }
+            return plain;
+        } catch (Throwable e) { return 0; }
+    }
+
+    /**
+     * CNAME uncloaking (Aggressive and higher): a first-party subdomain whose DNS alias points to another site is
+     * checked again under its real name, with the native engine and the Java lists. 0 when it stays allowed.
+     */
+    private int uncloak(JSONObject m, String page, String h, String url, String kind, int k) {
+        try {
+            if (!on("cname_uncloak", true) || !CnameUncloak.supported() || adblockOnly()) return 0;
+            String dns = prefs.getString("privacy_dns", "default");
+            if (!"default".equals(dns) && !"system".equals(dns)) return 0;          // Secure DNS: never ask the phone's resolver
+            if (m.optBoolean("nbPriv") && on("tor_private", false)) return 0;      // Tor: names only through Tor
+            if (h.equals(page) || NepalShield.youtubeCore(h) || !SiteDomains.base(h).equals(SiteDomains.base(page))) return 0;
+            String canon = CnameUncloak.canonical(h);
+            if (canon == null) return 0;
+            canon = SiteDomains.canonical(canon);
+            if (canon.isEmpty() || SiteDomains.base(canon).equals(SiteDomains.base(page))) return 0;
+            android.net.Uri u = android.net.Uri.parse(url);
+            String cloaked = u.buildUpon().encodedAuthority(canon + (u.getPort() > 0 ? ":" + u.getPort() : "")).build().toString();
+            int r = 0;
+            if (level >= Shields.MAXIMUM) {
+                JSONObject n = NepalShield.check(cloaked, m.optString("page"), kind, m.optString("method", "GET"), canon);
+                if (n != null && n.optBoolean("b")) r = NATIVE_BLOCK;
+            }
+            if (r == 0) { int j = Shields.decide(level, page, canon, cloaked, k); if (j != 0 && j != CUSTOM_HOST) r = j; }
+            if (r != 0) CnameUncloak.blocked++;
+            return r;
+        } catch (Throwable e) { return 0; }
+    }
+
+    private NepalSync.Done syncDone() {
+        return (msg, ok) -> ui(() -> { toast(msg); notifyPanel(); });
+    }
+
+    /** Fingerprint randomisation: on unless Shields are off, Adblock-only mode is on or Gecko's own protection runs. */
+    private boolean farbleOn() {
+        return Shields.loaded && level > 0 && on("fp_farble", true) && !adblockOnly() && !on("fingerprint_guard", false)
+                && !(on("strict_privacy", true) && on("extreme_fingerprint", false));
+    }
+    private org.json.JSONArray farbleOff() {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (String host : Shields.allow) { String b = SiteDomains.base(host); if (b != null && !b.isEmpty()) a.put(b); }
+        return a;
+    }"""),
+    ("""                .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))); }""",
+     """                .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))
+                .put("farble", farbleOn()).put("farbleStrict", on("fp_farble_strict", BuildConfig.LAB) || level >= Shields.PRO)
+                .put("farbleOff", farbleOff())); }"""),
+])
+
+# ---------- panel ----------
+edit(G / "tools/make-panel.py", [
+    ("from shield_engine import shield_engine\n", "from shield_engine import shield_engine\nfrom audit42 import audit42\n"),
+    ("    html = shield_engine(html)\n", "    html = shield_engine(html)\n    html = audit42(html)\n"),
+])
+edit(pathlib.Path("browser-app/tests/test-ad-controls.cjs"), [
+    ("eq(/Pro Max/.test(get('menuAdStatus').textContent),true);", "eq(/Pro Max|Lockdown/.test(get('menuAdStatus').textContent),true);"),
+])
+print("0.3.42 edits applied")
