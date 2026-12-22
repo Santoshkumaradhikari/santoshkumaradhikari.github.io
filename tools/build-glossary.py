@@ -190,7 +190,7 @@ def main():
 
     page = PAGE.read_text(encoding="utf-8")
     a = page.index('<article class="chapter')
-    b = page.index("</article>", a) + len("</article>")
+    b = page.rindex("</article>") + len("</article>")   # the terms are nested <article>s
     page = page[:a] + article + page[b:]
 
     desc = (f"A searchable, plain-English glossary of {n} NEPSE, NRB, banking, hydropower, insurance, "

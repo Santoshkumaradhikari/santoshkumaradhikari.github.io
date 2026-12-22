@@ -9,7 +9,7 @@ import html, re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "investors-canon"
-SRC = ROOT / "first-purchase.html"
+SRC = ROOT / "first-purchase-checklist.html"   # its own header, footer and scripts are kept
 OUT = ROOT / "first-purchase-checklist.html"
 e = lambda s: html.escape(s, quote=False)
 
@@ -54,7 +54,7 @@ PART2 = [
   ("c7", "", "I know no turnover formula guarantees an exit: on lower-circuit days sell orders queue and many are never filled. I looked at how it traded on the market's worst days.", "Chapter 58."),
   ("c8", "gate", "It shows no circuit-trap pattern: limit hits day after day on tiny turnover, a small free float, and a rise driven by a rumour rather than results.", ""),
   ("c9", "", "I know the 15% daily limit on each ordinary share (since 20 April 2026) and the market-wide breakers: a 5% index move in the first two hours pauses trading for 15 minutes; 8% stops it for the day.", "Chapters 8 and 10."),
-  ("c10", "gate", "No red flag: more than half of promoter shares pledged, or a lender selling pledged shares; an auditor's disclaimer; a fraud or \"problematic institution\" notice; a bank or insurer below its capital requirement.", "Smaller pledges are scored in Step 4, not removed here."),
+  ("c10", "gate", "No red flag: more than half of promoter shares pledged, or a lender selling pledged shares; an auditor's disclaimer; a final fraud finding (this excludes the company completely); a \"problematic institution\" notice; a bank or insurer below its capital requirement in the latest figures.", "Smaller pledges are scored in Step 4, not removed here."),
   ("c11", "", "My shortlist covers 3–4 sectors, and I aim for about four or five shares in the end, not ten banks.", "Companies in one sector often fall together (microfinance 2021–26; the Rasuwa flood of 26 Aug 2026)."),
  ]),
  ("d", "Step 4 — Can I trust the people?", "step-4", "Governance: 15 points in three checks. Check it before you trust the numbers.", [
@@ -72,14 +72,14 @@ PART2 = [
  ]),
  ("e", "Step 5 — Are the numbers healthy?", "step-5", "Financial Strength: 20 points in three parts.", [
   ("e1", "", "ROE: three-year average, each year as profit ÷ average of opening and closing equity. 15%+ with no year below 10% = 8; 10–15% = 6; 7–10% = 4; under 7% or any loss = 1.", "Part A."),
-  ("e2", "", "I compared ROE with the cost of equity (low-to-mid teens in Nepal; the book uses 12% for banks, 14.5% for hydropower), not with the deposit rate, and did not count high ROE from heavy borrowing or thin provisions as quality.", ""),
+  ("e2", "", "I compared ROE with the cost of equity (about 11–15.5% by Chapter 46's Nepali method; the book uses 12% for banks as a provisional figure), not with the deposit rate, and did not count high ROE from heavy borrowing or thin provisions as quality.", ""),
   ("e3", "", "I identified the lender's class and used its own minimum in every layer: commercial banks and national-level development banks 11% total, 8.5% Tier 1, 7% common equity; other development banks and finance companies 10% total, 6% core; microfinance 8% capital fund, 4% core. Points: 2+ points above the class's total minimum 7; 0.5–2 above 5; 0–0.5 above 3. Insurer: solvency ratio on NIA's ladder (200%+ = 7, 130–200% = 5, 100–130% = 3). Others: debt-to-equity (3 points) plus interest cover (4 points), counting capitalised interest.", "Part B. Chapter 64, from NRB's Unified Directive 2082."),
   ("e4", "", "For a lender: no quarter-end below the requirement in the last 3 years (otherwise at most 3 points). If I found only the total CAR, I did not give full points: I marked the capital part unverified.", ""),
   ("e5", "", "For an insurer: if the report gives two ratios (with and without transitional provisions), I used the lower. I noted that below 130% NIA restricts cash dividends.", "NIA Risk Based Capital and Solvency Directive 2026."),
   ("e6", "", "For hydropower: I wrote down the DSCR (cash available for lenders ÷ principal and interest due).", ""),
-  ("e7", "gate", "No financial hard limit: a lender's capital is not below its minimum in any layer, an insurer's solvency is at least 100%, there is no NRB \"problematic\" status and no fraud.", "Any one caps the score at 54."),
+  ("e7", "gate", "No financial hard limit: a lender's capital is not below its minimum in any layer, an insurer's solvency is at least 100%, and there is no NRB \"problematic\" status.", "Any one caps the score at 54. A final fraud finding is not a cap: it excludes the company. An open allegation means Not enough evidence until it is settled."),
   ("e8", "", "Profit record over six years (five comparisons): no loss and grew in 4+ = 5; no loss, flat or falling in exactly 2 = 3; flat or falling in 3+, or one loss = 2; two or more losses or erratic = 1.", "Part C."),
-  ("e9", "", "Profit check, minus 1 if it fails: non-financial — 3-year operating cash flow at least half of 3-year profit; lender — no year with over a quarter of profit from write-backs or one-off gains; insurer — no year with over a quarter from realised investment gains or released reserves.", ""),
+  ("e9", "", "Profit check, minus 1 if it fails: non-financial — 3-year operating cash flow at least half of 3-year net profit (only when that profit is positive); lender — in none of the last 3 years did write-backs or one-off gains, before tax, pass a quarter of profit before tax; insurer — no year with over a quarter from realised investment gains or released reserves.", ""),
   ("e10", "", "I watched for profit up but cash down, one-off gains, and the bonus-share illusion (compare total profit, not just EPS).", ""),
   ("e11", "", "Sector notes written (they change no points): bank NPL against its class, naming the series, and CD ratio against NRB's 90% ceiling; hydropower production stage, same-quarter comparison, royalty step-up after 15 years, single-river risk; insurer profit from investments versus insurance.", ""),
   ("e12", "", "I wrote the financial strength score out of 20.", "Step 5 check."),
@@ -98,11 +98,11 @@ PART2 = [
  ]),
  ("g", "Step 7 — Is today's price sensible?", "step-7", "Valuation: 15 points, which completes the Canon Score.", [
   ("g1", "", "Peer group by business model (operating hydropower apart from projects being built; life apart from non-life; commercial banks apart from development banks and finance companies; microfinance on its own), on one price date, same accounting basis, latest published quarter.", ""),
-  ("g1b", "", "I built the two medians separately: the P/E median leaves out loss-makers; the P/B median keeps loss-makers with positive book value and leaves out only zero or negative book. Each median has at least five companies of its own.", "Fewer than five for one median: mark that part unverified and score it in the \"in line\" row. One can be verified while the other is not."),
+  ("g1b", "", "I built the two medians separately: the P/E median leaves out loss-makers; the P/B median keeps loss-makers with positive book value and leaves out only zero or negative book. Each median has at least five companies of its own. I wrote down the list of peers, and whether the company itself is in it.", "Fewer than five for one median: mark that part unverified and score it in the \"in line\" row. One can be verified while the other is not."),
   ("g2", "", "P/E ratio ÷ sector median, unrounded: 0.8 or less 8 (if earned); to 1.1 6; to 1.5 3; over 1.5 1; loss 0.", ""),
   ("g2b", "", "For a hydropower plant not yet producing: P/E is not applicable, and valuation = P/B points ÷ 7 × 15, rounded, labelled \"one measure only\" (at most 11).", "Chapter 64."),
   ("g3", "", "P/B ratio ÷ sector median: 0.8 or less 7 (if earned); to 1.1 5; to 1.5 3; over 1.5 1; zero or negative book 0.", ""),
-  ("g4", "", "If it looks cheap, the discount is earned: ROE at or above the sector median and, for a bank, NPL at or below its class figure. Otherwise I scored the \"in line\" row.", ""),
+  ("g4", "", "If it looks cheap, the discount is earned: ROE at or above the sector median; for a lender, NPL at or below its class figure; for a company that is not a lender or insurer, the cash check passed. If any of these fails or is not known, I scored the \"in line\" row.", ""),
   ("g5", "", "Beside each ratio I wrote the price and its date, the earnings period, the book-value period and the source of each figure.", ""),
   ("g6", "", "I asked the four questions: will today's profits last? Is ROE above the cost of equity? What growth does the price assume? What could permanently cut what it earns?", ""),
   ("g7", "", "Plain-number check: the sector itself is not so expensive that \"cheap for the sector\" is still dear.", ""),
@@ -118,20 +118,20 @@ PART2 = [
   ("p4", "gate", "My own order passes the Chapter 56 liquidity rule, including a stressed week.", ""),
   ("p5", "wait", "The season allows buying: two checks agree on a phase other than Phase 2, and in Phase 3 the score is 70 or more.", "In Phase 2 the active part buys nothing new, however good the score."),
  ]),
- ("h", "Step 8, part A — How much?", "step-8", "The most you may hold is the smallest of three limits. You may buy less.", [
+ ("h", "Step 8, part A — How much?", "step-8", "Three limits set the most you may hold. What you may buy now is the smallest of five amounts of room, and nothing at all until every gate passes.", [
   ("h1", "", "Limit 1, the band's ceiling, as a share of my whole share money (steady plus active): Exceptional 6–8% (8% is the most you may buy into one share; trim if price rises lift it above 12%); Strong 4–6%; Adequate 1.5–3%; Watch list and Avoid nothing new.", "Chapter 66."),
-  ("h2", "", "Limit 2, liquidity: no more than about half of one day's average turnover.", "Chapter 56."),
+  ("h2", "", "Limit 2, liquidity: my own direct holding is no more than about half of one day's average turnover, using the last 20 trading days.", "Chapter 56. The six-month average is for the score, not for this check."),
   ("h3", "", "Limit 3, sector: no more than about 25–30% in one sector, counting my mutual fund's holdings (look-through) and company-by-company overlap.", "Chapters 60, 61 and 66."),
-  ("h4", "", "My amount is no more than the smallest of the three, and less if the price is only fair, the company is new to me, or it would be hard to sell. More debt, thinner trading or more overlap means a smaller amount.", ""),
-  ("h5", "", "It fits within what the season allows me to use from the active part (Step 2), and within my available cash.", ""),
-  ("h6", "", "I worked out the round-trip cost: commission (0.36% up to Rs 50,000, minimum Rs 10; lower for larger trades), SEBON fee 0.015% each way, DP charge about Rs 25 per company per selling day, and capital gains tax (3.75% if held over 365 days, 5% otherwise, for resident individuals). It is a small share of the amount.", "Rates as of November 2026; check your broker's schedule."),
+  ("h4", "", "My amount is no more than the smallest of five: room left under Limits 1, 2 and 3 after what I already hold (Limits 1 and 3 count my funds' holdings), the season allowance, and my cash after costs. It is less if the price is only fair, the company is new to me, or it would be hard to sell. More debt, thinner trading or more overlap means a smaller amount.", ""),
+  ("h5", "", "The cash is ready in my account for settlement, and it covers the shares plus commission and SEBON fee. I rounded the number of shares down, never up.", ""),
+  ("h6", "", "I worked out the round-trip cost: commission (0.36% up to Rs 50,000, minimum Rs 10; lower for larger trades), SEBON fee 0.015% each way, DP charge about Rs 25 per company per selling day, and capital gains tax (3.75% if held over 365 days, 5% otherwise, for resident individuals, as reported since 22 September 2026; other sellers differ). It is a small share of the amount.", "Rates as of November 2026; check your broker's schedule."),
   ("h7", "", "If the amount is large enough, I will buy in two or three parts, and I wrote what allows the later parts (a better price, or results that confirm my reason).", ""),
  ]),
  ("i", "Step 8, part B — When will I sell?", "step-8", "Write it before you buy, while you are calm.", [
   ("i1", "", "Why I am buying, in one or two lines.", ""),
   ("i2", "", "What would prove me wrong: specific signs I can check.", ""),
   ("i3", "", "What I will do then: sell, reduce, or hold without adding.", ""),
-  ("i4", "", "I know the seven reasons to sell or reduce: reason proven wrong; governance worse; business weaker (score 45–54 stop adding, below 45 a candidate to sell); price far ahead of value; hard to sell; one share over 8% or a sector over 25–30%; my own needs change.", ""),
+  ("i4", "", "I know the seven reasons to sell or reduce: reason proven wrong; governance worse; business weaker (score 45–54 stop adding, below 45 a candidate to sell); price far ahead of value; hard to sell; one share grown above 12% or a sector above my chosen ceiling; my own needs change.", ""),
   ("i5", "", "I know a 10–15% fall alone is not proof I was wrong, and a 30% rise alone is not a reason to sell. A falling score starts a structured review (re-score, then decide whether the business, the price or my portfolio changed), never an automatic sell order.", ""),
   ("i6", "", "My next re-score date (after the next quarterly results) is in my calendar, and I will re-score at once after fraud news, an NRB or SEBON action, an audit qualification, a lender selling pledged shares, a disaster at a plant, or a large rights issue.", ""),
   ("i7", "", "I will never add to a company whose score is falling just because it is cheaper, and I will cut the active part to about half if two checks agree on Phase 2.", ""),
@@ -149,7 +149,7 @@ PART2 = [
  ]),
 ]
 
-RECORD = ["Company and symbol", "Price and its date", "Score before any cap, and every hard rule that fired",
+RECORD = ["Company and symbol", "Price and its date", "Score before any cap, score after it, every hard rule that fired, and the fraud check",
           "Business Quality + Share Attractiveness = total; band; evidence grade",
           "Value method, bear / base / bull values, and margin of safety at today's price (35% needed)",
           "Earnings yield against the one-year deposit rate; sector overheating test",
@@ -188,7 +188,8 @@ def main():
     article = f'''<article class="chapter fpc-page">
   <div class="chapter-kicker">Nepal Edition · Practical Guide</div>
   <h1>The Complete First Purchase Checklist</h1>
-  <p class="fpc-lead">Every check in <a href="first-purchase.html">Your First Share Purchase</a>, in order, with nothing left out: {n_items} checks across eight steps, plus a score-and-size calculator and a decision record. Tick as you go; your ticks are saved in this browser for each company you study. To see every step done on two real companies, with published figures, read <a href="first-purchase-real-example.html">A Real Example: Everest Bank and Chilime Hydropower</a>.</p>
+  <aside class="callout"><span class="callout-label">EVIDENCE AND EXECUTION</span><p>This is a manual evidence checklist, not a data feed or a prediction. Do not mark a gate passed without a dated source. Missing mandatory evidence means Not enough evidence; a known hard limit means Reject for now. A score-screen pass never authorises an order, and a position ceiling is not a target. The four post-trade checks (fill, settlement, EDIS/receipt and journal) are completed after an order, not before the suggested pre-order result. The calculator checks planned additional purchase against remaining limits.</p></aside>
+<p class="fpc-lead">Every check in <a href="first-purchase.html">Your First Share Purchase</a>, in order, with nothing left out: {n_items} checks across eight steps, plus a score-and-size calculator and a decision record. Tick as you go; your ticks are saved in this browser for each company you study. To see every step done on two real companies, with published figures, read <a href="first-purchase-real-example.html">A Real Example: Everest Bank and Chilime Hydropower</a>.</p>
 
   <div class="fpc-legend">
     <p><span class="fpc-tag fpc-tag-gate">Gate</span> Failing a gate ends the study, however good the rest looks. Part 1 gates mean <strong>stop and fix it first</strong>; company gates mean <strong>Reject</strong>.</p>
@@ -219,7 +220,7 @@ def main():
 {chr(10).join(section(s, 2) for s in PART2)}
 
   <h2 id="calculator">Score and size calculator</h2>
-  <p>Enter the points you scored in each dimension. The calculator applies Chapter 64's caps and Chapter 66's ceilings. It does arithmetic only: the judgement in each score is still yours. <strong>To score from the company's raw figures instead</strong> (ROE, CAR, NPL, prices, promoter holdings and so on), use the <a href="canon-score-engine.html">Canon Score Engine</a>: it works out all sixteen parts for you and shows how every point was reached.</p>
+  <p>Enter the points you scored in each dimension. The calculator applies Chapter 64's caps and Chapter 66's ceilings. It shows two different amounts: the <strong>room</strong> your limits leave, and what you <strong>may buy now</strong>, which stays at nothing until every check passes. It does arithmetic only: the judgement in each score is still yours. <strong>To score from the company's raw figures instead</strong> (ROE, CAR, NPL, prices, promoter holdings and so on), use the <a href="canon-score-engine.html">Canon Score Engine</a>: it works out all sixteen parts for you and shows how every point was reached.</p>
   <div class="fpc-calc">
     <fieldset>
       <legend>Business Quality (75)</legend>
@@ -235,14 +236,20 @@ def main():
       <label>Valuation <span>of 15</span><input type="number" min="0" max="15" step="1" data-calc="val"></label>
       <label>Unverified or estimated parts <span>full points; enter 0 if none</span><input type="number" min="0" max="100" step="1" data-calc="unv"></label>
       <label class="fpc-check"><input type="checkbox" data-calc="cap"> A hard rule fires (cap at 54)</label>
+      <label>Fraud check <span>court or regulator</span><select data-calc="fraud"><option value="">Not checked yet</option><option value="none">Checked: no finding</option><option value="open">Allegation or case still open</option><option value="final">Final finding of fraud</option></select></label>
+      <label class="fpc-check"><input type="checkbox" data-calc="restated"> Accounts materially restated, no full new audited year yet</label>
     </fieldset>
     <fieldset>
       <legend>Your money and the market</legend>
       <label>Whole share money <span>Rs</span><input type="number" min="0" step="1000" data-calc="money"></label>
-      <label>Active part you may use now <span>Rs</span><input type="number" min="0" step="1000" data-calc="active"></label>
+      <label>Remaining season allowance for new orders <span>Rs</span><input type="number" min="0" step="1000" data-calc="active"></label>
       <label>20-day average daily turnover <span>Rs</span><input type="number" min="0" step="10000" data-calc="adv"></label>
-      <label>Already in this sector, counting funds <span>Rs</span><input type="number" min="0" step="1000" data-calc="sector"></label>
-      <label>Sector ceiling <span>%</span><input type="number" min="0" max="100" step="1" data-calc="secpct" placeholder="25"></label>
+      <label>Already in this sector, counting funds and this company <span>Rs</span><input type="number" min="0" step="1000" data-calc="sector"></label>
+      <label>I already hold directly in this company <span>Rs; 0 if none</span><input type="number" min="0" step="any" data-calc="holding"></label>
+      <label>My funds hold for me in this company <span>Rs; 0 if none</span><input type="number" min="0" step="any" data-calc="fundheld"></label>
+      <label>Cash ready for settlement <span>Rs</span><input type="number" min="0" step="any" data-calc="cash"></label>
+      <label>Planned additional purchase <span>Rs, before costs</span><input type="number" min="0" step="any" data-calc="order"></label>
+      <label>My sector ceiling <span>%, 30 at most</span><input type="number" min="0" max="30" step="1" data-calc="secpct" placeholder="Choose 25 to 30"></label>
     </fieldset>
     <fieldset>
       <legend>Three purchase checks</legend>
@@ -265,7 +272,7 @@ def main():
   </table>
   </div>
 
-  <p class="fpc-note">This checklist follows <a href="first-purchase.html">Your First Share Purchase</a> and the Canon Score rubric 1.6.0 (<a href="chapters/ch-64-seven-dimension-score.html">Chapter 64</a>, <a href="chapters/ch-66-using-canon-score-portfolio.html">Chapter 66</a>). Rates and rules were checked on 28 November 2026; check the latest NEPSE, SEBON, CDSC, NRB and NIA notices before you act. It is education, not advice to buy or sell any share. For sector-by-sector versions, see <a href="chapters/ch-101-pre-buy-checklists.html">Chapter 101, Pre-Buy Checklists</a>.</p>
+  <p class="fpc-note">This checklist follows <a href="first-purchase.html">Your First Share Purchase</a> and the Canon Score rubric 1.6.0 (<a href="chapters/ch-64-seven-dimension-score.html">Chapter 64</a>, <a href="chapters/ch-66-using-canon-score-portfolio.html">Chapter 66</a>). Rates and rules were checked on 28 November 2026, and this page was revised on 23 December 2026; check the latest NEPSE, SEBON, CDSC, NRB and NIA notices before you act. It is education, not advice to buy or sell any share. For sector-by-sector versions, see <a href="chapters/ch-101-pre-buy-checklists.html">Chapter 101, Pre-Buy Checklists</a>.</p>
 
   <div class="chapter-nav">
     <a href="first-purchase.html">← Your First Share Purchase</a>
@@ -282,7 +289,6 @@ def main():
     t = t.replace("Your First Share Purchase: An 8-Step Guide — The Investor's Canon", title + " — The Investor's Canon")
     od = re.search(r'<meta name="description" content="([^"]*)"', t).group(1)
     t = t.replace(od, html.escape(desc, quote=True))
-    t = t.replace("investors-canon/first-purchase.html", "investors-canon/first-purchase-checklist.html")
     a = t.index('<article class="chapter'); b = t.index("</article>", a) + len("</article>")
     t = t[:a] + article + t[b:]
     if "css/checklist.css" not in t:

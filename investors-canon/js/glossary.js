@@ -50,14 +50,41 @@
   function esc(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
-  function reEsc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
+  /* mark matches in the plain text first, then escape each piece: a search for "amp" must not touch "&amp;".
+     Matching runs on the accent-free text, with a map back to the original letters. */
+  function markText(text, tokens) {
+    var flat = '', map = [], i, k, on = [];
+    for (i = 0; i < text.length; i++) {
+      var p = norm(text.charAt(i));
+      for (k = 0; k < p.length; k++) { map.push(i); }
+      flat += p;
+    }
+    tokens.forEach(function (t) {
+      if (!t) { return; }
+      for (var at = flat.indexOf(t); at > -1; at = flat.indexOf(t, at + t.length)) {
+        for (k = map[at]; k <= map[at + t.length - 1]; k++) { on[k] = true; }
+      }
+    });
+    var out = '', open = false;
+    for (i = 0; i < text.length; i++) {
+      /* keep combining signs (Devanagari vowels too) with the letter before them */
+      var hit = !!on[i] || (open && /[\u0300-\u036f\u0900-\u0903\u093a-\u094f]/.test(text.charAt(i)));
+      if (hit !== open) { out += hit ? '<mark>' : '</mark>'; open = hit; }
+      out += esc(text.charAt(i));
+    }
+    return out + (open ? '</mark>' : '');
+  }
   function highlight(c, tokens) {
     c._hl.forEach(function (h) {
       if (!tokens.length) { h.el.textContent = h.text; return; }
-      var re = new RegExp('(' + tokens.map(reEsc).join('|') + ')', 'gi');
-      h.el.innerHTML = esc(h.text).replace(re, '<mark>$1</mark>');
+      h.el.innerHTML = markText(h.text, tokens);
     });
+  }
+  /* a broken link such as #%E0%A4 must not stop the page */
+  function hashId() {
+    var raw = window.location.hash.slice(1);
+    try { return decodeURIComponent(raw); } catch (e) { return raw; }
   }
 
   function score(c, q, tokens) {
@@ -188,7 +215,7 @@
   });
 
   window.addEventListener('hashchange', function () {
-    reveal(decodeURIComponent(window.location.hash.slice(1)), true);
+    reveal(hashId(), true);
   });
 
   /* term of the day: the same for everyone on a given day */
@@ -236,7 +263,7 @@
   } catch (e) { /* ignore */ }
   render();
   if (window.location.hash.length > 1) {
-    var h = decodeURIComponent(window.location.hash.slice(1));
+    var h = hashId();
     if (document.getElementById(h) && document.getElementById(h).classList.contains('gl-term')) {
       setTimeout(function () { reveal(h, true); }, 60);
     }
