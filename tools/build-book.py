@@ -65,7 +65,6 @@ def extract_article(path, anchors):
     # the per-chapter mini-TOC links to heading ids that are not unique once
     # 121 chapters share one page, so drop it and the ids it points at
     body = re.sub(r'<nav class="chapter-toc".*?</nav>', "", body, flags=re.S)
-    body = re.sub(r'<!-- chapter-links:start -->.*?<!-- chapter-links:end -->\s*', "", body, flags=re.S)
     body = re.sub(r'<h2 id="[^"]*">', "<h2>", body)
     # a document has one <h1>; chapter titles become styled <h2>s here
     body = re.sub(r"<h1>(.*?)</h1>", r'<h2 class="bk-ch-title">\1</h2>', body, flags=re.S)
@@ -238,6 +237,7 @@ TEMPLATE = """<!DOCTYPE html>
   }}
 
   @page {{ margin: 18mm 16mm; }}
+  @media (max-width: 640px) {{ #main table.figures td, #main table.figures th {{ overflow-wrap: anywhere; }} }}
 </style>
 <link rel="stylesheet" href="/site-navigation.css">
 <script src="/site-navigation.js" defer></script>

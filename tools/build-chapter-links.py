@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Start-of-chapter panel: "Builds on" and "Used later in".
+"""Start-of-chapter panel: "Read first", "Used later in" and "Also connected".
 
-Built only from references that already exist in the chapter text (links, "Chapter 25",
-"Lesson 59.7", "Chapters 19-23"). Nothing is invented: if a chapter names no earlier
-chapter, the panel says so. Safe to run any time; the panel is rewritten in place.
+"Read first" is the author's list in investors-canon/data/chapter-reading-connections.json.
+"Used later in" is that list read backwards. "Also connected" is worked out from references
+in the text itself (links, "Chapter 25", "Lesson 59.7", "Chapters 19-23") that the other two
+lists do not already show. Titles come from chapters.yml. build.py runs this file on every
+build; it is safe to run at any time, because the panel is rewritten in place.
 """
-import html, re, sys
+import html, json, re, sys
 from collections import Counter
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from build import parse_chapters_yaml, iter_chapters  # noqa: E402
 CH = ROOT / "investors-canon" / "chapters"
-LIMIT = 5
+LIMIT = 5   # also connected
+SHOWN = 6   # used later in: the rest go under "more"
 PANEL = re.compile(r"<!-- chapter-links:start -->.*?<!-- chapter-links:end -->\n?", re.S)
+OLD = re.compile(r"\s*<!-- reading-connections:start -->.*?<!-- reading-connections:end -->", re.S)
 
 
 def flat(data):
@@ -35,7 +39,7 @@ NUM = r"0\.[123]|64A|1[01]\d|[1-9]\d?"
 def refs(slug):
     s = (CH / slug).read_text(encoding="utf-8")
     m = re.search(r'<article class="chapter">(.*?)</article>', s, re.S)
-    b = PANEL.sub("", m.group(1))
+    b = OLD.sub("", PANEL.sub("", m.group(1)))
     b = re.sub(r'<nav class="chapter-toc".*?</nav>|<div class="chapter-nav">.*?</div>|<(script|style|svg)\b.*?</\1>', " ", b, flags=re.S)
     c = Counter()
     for t in re.findall(r'href="[^"]*?(ch-[\w-]+\.html)', b):
@@ -60,31 +64,41 @@ def refs(slug):
 R = {c["slug"]: refs(c["slug"]) for c in chapters}
 
 
-def items(pairs):
-    top = sorted(sorted(pairs, key=lambda p: (-p[1], order[p[0]]))[:LIMIT], key=lambda p: order[p[0]])
-    return "".join(f'<li><a href="{t}">Chapter {num[t]} — {html.escape(title[t], quote=False)}</a></li>' for t, _ in top)
+first = json.loads((ROOT / "investors-canon" / "data" / "chapter-reading-connections.json").read_text(encoding="utf-8"))["read_first"]
+if set(first) != set(order):
+    sys.exit("STOP: chapter-reading-connections.json does not list exactly the chapters in chapters.yml")
+for s, ks in first.items():
+    for k in ks:
+        if k not in order or order[k] >= order[s]:
+            sys.exit(f"STOP {s}: 'read first' names {k}, which is not an earlier chapter")
+later = {s: sorted((t for t, ks in first.items() if s in ks), key=order.get) for s in order}
 
 
-empty = [0, 0]
+def items(slugs):
+    return "".join(f'<li><a href="{t}">Chapter {num[t]} — {html.escape(title[t], quote=False)}</a></li>' for t in sorted(slugs, key=order.get))
+
+
 for c in chapters:
     s = c["slug"]
-    before = [(t, n) for t, n in R[s].items() if order[t] < order[s]]
-    after = Counter({t: n for t, n in R[s].items() if order[t] > order[s]})
+    linked = Counter(R[s])
     for t, rr in R.items():
-        if order[t] > order[s] and rr[s]:
-            after[t] += rr[s]
-    left = items(before) or "<li>No earlier chapter is needed.</li>" if before or order[s] < 3 else "<li>This chapter names no earlier chapter. Read it in book order.</li>"
-    right = items(after.items()) or "<li>No later chapter refers to this one.</li>"
-    empty[0] += not before; empty[1] += not after
+        if t != s and rr[s]:
+            linked[t] += rr[s]
+    also = [t for t in sorted(linked, key=lambda t: (-linked[t], order[t])) if t not in first[s] and t not in later[s]][:LIMIT]
+    left = items(first[s]) or "<li>Start here. No earlier chapter is needed.</li>"
+    right = items(later[s][:SHOWN]) or "<li>No later chapter needs this one first.</li>"
+    rest = later[s][SHOWN:]
+    more = f"<details><summary>{len(rest)} more</summary><ul>{items(rest)}</ul></details>" if rest else ""
+    extra = f'<div class="chapter-links-also"><p class="chapter-links-t">Also connected</p><ul>{items(also)}</ul></div>\n' if also else ""
     panel = ('<!-- chapter-links:start -->\n<nav class="chapter-links" aria-label="Connected chapters">\n'
-             f'<div><p class="chapter-links-t">Builds on</p><ul>{left}</ul></div>\n'
-             f'<div><p class="chapter-links-t">Used later in</p><ul>{right}</ul></div>\n</nav>\n<!-- chapter-links:end -->\n')
+             f'<div><p class="chapter-links-t">Read first</p><ul>{left}</ul></div>\n'
+             f'<div><p class="chapter-links-t">Used later in</p><ul>{right}</ul>{more}</div>\n{extra}</nav>\n<!-- chapter-links:end -->\n')
     p = CH / s
-    x = PANEL.sub("", p.read_text(encoding="utf-8"))
+    old = p.read_text(encoding="utf-8")
+    x = PANEL.sub("", OLD.sub("", old))
     m = re.search(r'<nav class="chapter-toc".*?</nav>\n?', x, re.S)
     if not m: sys.exit(f"STOP {s}: no chapter contents box")
-    p.write_text(x[:m.end()] + ("" if m.group(0).endswith("\n") else "\n") + panel + x[m.end():], encoding="utf-8")
-print(f"chapter-links: {len(chapters)} panels; {empty[0]} name no earlier chapter, {empty[1]} have no later use")
-if "--show" in sys.argv:
-    for c in chapters:
-        s = c["slug"]; print(num[s], "<-", {num[t]: n for t, n in R[s].most_common(9)})
+    new = x[:m.end()] + ("" if m.group(0).endswith("\n") else "\n") + panel + x[m.end():]
+    if new != old:
+        p.write_text(new, encoding="utf-8")
+print(f"chapter-links: {len(chapters)} panels; {sum(map(len, first.values()))} read-first links")

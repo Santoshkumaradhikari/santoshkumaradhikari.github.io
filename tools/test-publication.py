@@ -2,6 +2,7 @@
 """Pre-build structural checks for every Canon chapter and key companion page."""
 from __future__ import annotations
 
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -118,23 +119,29 @@ def main():
     if book_count != 122:
         errors.append(f"whole book has {book_count} chapter articles; expected 122")
 
-    reading = json.loads((CANON / "data/chapter-reading-connections.json").read_text(encoding="utf-8"))["chapters"]
-    if set(reading) != chapter_files:
-        errors.append("reading connections do not match the chapter inventory")
-    for name, rec in reading.items():
-        path = CHAPTERS / name
-        if not path.is_file():
+    sys.path.insert(0, str(ROOT))
+    from build import parse_chapters_yaml
+    titles = {c["slug"]: f'Chapter {c["num"]} — {c["title"]}' for v in parse_chapters_yaml((ROOT / "chapters.yml").read_text(encoding="utf-8"))["volumes"] for p in v["parts"] for c in p["chapters"]}
+    first = json.loads((CANON / "data/chapter-reading-connections.json").read_text(encoding="utf-8"))["read_first"]
+    if set(first) != chapter_files:
+        errors.append("read-first lists do not match the chapter inventory")
+    for name in sorted(chapter_files):
+        source = (CHAPTERS / name).read_text(encoding="utf-8")
+        panels = re.findall(r"<!-- chapter-links:start -->(.*?)<!-- chapter-links:end -->", source, re.S)
+        if len(panels) != 1 or "reading-connections:start" in source:
+            errors.append(f"expected exactly one connected-chapters panel: {name}")
             continue
-        source = path.read_text(encoding="utf-8")
-        match = re.findall(r"<!-- reading-connections:start -->(.*?)<!-- reading-connections:end -->", source, re.S)
-        if len(match) != 1:
-            errors.append(f"expected one reading-connection panel: {name}")
-            continue
-        for target in rec["recommended"] + rec["applied_by"]:
-            if target not in chapter_files or f'href="{target}"' not in match[0]:
-                errors.append(f"missing reading-connection target: {name} -> {target}")
-    if book.count("<!-- reading-connections:start -->") != len(chapter_files):
-        errors.append("whole book reading-connection panels do not match chapter inventory")
+        links = re.findall(r'<a href="([^"]+)">(.*?)</a>', panels[0])
+        if len({t for t, _ in links}) != len(links):
+            errors.append(f"a chapter appears twice in the panel: {name}")
+        for target, text in links:
+            if unescape(text) != unescape(titles.get(target, "")):
+                errors.append(f"panel title out of date: {name} -> {target}")
+        read_first = re.findall(r'<a href="([^"]+)"', panels[0].split("Used later in")[0])
+        if set(read_first) != set(first.get(name, [])):
+            errors.append(f"read-first list out of date: {name}")
+    if book.count("<!-- chapter-links:start -->") != len(chapter_files):
+        errors.append("whole book connected-chapters panels do not match the chapter inventory")
 
     if errors:
         for e in errors:

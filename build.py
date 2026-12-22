@@ -29,6 +29,7 @@ import hashlib
 import html
 import json
 import re
+import subprocess
 import sys
 import xml.sax.saxutils as sx
 from datetime import date
@@ -172,7 +173,6 @@ def set_ld(page, obj):
 
 ARTICLE_RE = re.compile(r'(<article\b.*?</article>)', re.S)
 NAV_RE = re.compile(r'<div class="chapter-nav">.*?</div>', re.S)
-READING_RE = re.compile(r"\s*<!-- reading-connections:start -->.*?<!-- reading-connections:end -->", re.S)
 LINKS_RE = re.compile(r'\s*<!-- chapter-links:start -->.*?<!-- chapter-links:end -->', re.S)
 TOC_RE = re.compile(r'<section class="roadmap">.*?</section>', re.S)
 
@@ -182,7 +182,7 @@ def body_hash(page):
     if not m:
         return None
     # the navigation panels are not chapter content, so they never bump dates
-    body = READING_RE.sub("", LINKS_RE.sub("", NAV_RE.sub("", m.group(1))))
+    body = LINKS_RE.sub("", NAV_RE.sub("", m.group(1)))
     return hashlib.md5(re.sub(r"\s+", " ", body).encode("utf-8")).hexdigest()
 
 
@@ -190,34 +190,12 @@ def word_count(page):
     m = ARTICLE_RE.search(page)
     if not m:
         return 0
-    body = re.sub(r"<[^>]+>", " ", READING_RE.sub("", LINKS_RE.sub("", NAV_RE.sub("", m.group(1)))))
+    body = re.sub(r"<[^>]+>", " ", LINKS_RE.sub("", NAV_RE.sub("", m.group(1))))
     return len(html.unescape(body).split())
 
 
 def esc(s):
     return html.escape(s, quote=False)
-
-
-def reading_connections(page, slug, mapping):
-    if slug not in mapping:
-        fail(f"Missing reading-connection entry: {slug}")
-    rec = mapping[slug]
-    def links(keys):
-        return ", ".join(f'<a href="{html.escape(k, quote=True)}">Ch {esc(mapping[k]["id"])} — {esc(mapping[k]["title"])}</a>' for k in keys)
-    items = []
-    if rec["recommended"]:
-        items.append("<p><strong>Recommended preparation:</strong> " + links(rec["recommended"]) + ".</p>")
-    else:
-        items.append('<p><strong>Recommended preparation:</strong> start here, or check the <a href="../study-guide.html#prerequisites">Study Guide</a>.</p>')
-    if rec["applied_by"]:
-        items.append("<p><strong>Related later reading:</strong> " + links(rec["applied_by"]) + ".</p>")
-    panel = ('\n<!-- reading-connections:start -->\n<aside class="callout" aria-label="Reading connections"><span class="callout-label">READING CONNECTIONS</span>'
-             + "".join(items) + '<p><small>Suggested reading order; not independent evidence or a change to the rubric.</small></p></aside>\n<!-- reading-connections:end -->')
-    page = READING_RE.sub("", page)
-    page, n = re.subn(r"(</h1>)", lambda m: m.group(1) + panel, page, count=1)
-    if n != 1:
-        fail(f"Cannot insert reading connections: {slug}")
-    return page
 
 
 def regen_nav(page, prev_ch, next_ch):
@@ -495,15 +473,9 @@ def main():
     base = data["site"]["base_url"] + data["site"]["base_path"]
     feed_url = base + "/feed.xml"
 
-    reading_path = docs / "data" / "chapter-reading-connections.json"
-    reading = json.loads(read(reading_path))["chapters"]
-    actual_slugs = {c["slug"] for c in chapters}
-    if set(reading) != actual_slugs:
-        fail("Reading connections do not match canonical chapter inventory")
-    for slug, record in reading.items():
-        for field in ("recommended", "applied_by"):
-            if slug in record[field] or not set(record[field]) <= actual_slugs:
-                fail(f"Invalid reading connection in {slug}: {field}")
+    # the "Read first / Used later in" panels, from data/chapter-reading-connections.json
+    if subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tools" / "build-chapter-links.py")]).returncode:
+        fail("chapter link panels could not be built")
     bump_count = nav_count = link_count = 0
     for i, (_, _, c) in enumerate(iter_chapters(data)):
         p = docs / "chapters" / c["slug"]
@@ -512,8 +484,6 @@ def main():
             continue
         page = read(p)
         orig = page
-
-        page = reading_connections(page, c["slug"], reading)
 
         # 1. bump dateModified only when the body text actually changed
         h = body_hash(page)
