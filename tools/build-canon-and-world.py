@@ -181,6 +181,8 @@ def page(rows, titles):
 
 
 def main():
+    raise SystemExit("STOP: the chapters are now the source for these tables. Edit the table in the chapter, then run "
+                     "tools/sync-summary-tables.py. This older builder would put withdrawn text back into the chapters.")
     rows = load()
     for s in rows:
         if not (CH / f"{s}.html").exists():

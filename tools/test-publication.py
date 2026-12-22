@@ -126,6 +126,11 @@ def main():
             if unquote(fragment) not in ids_of[target]:
                 errors.append(f"link lands on a missing place in {path.relative_to(ROOT)}: {url}")
 
+    # the two summary pages say what the chapters say
+    check = subprocess.run([sys.executable, str(ROOT / "tools/sync-summary-tables.py"), "--check"], capture_output=True, text=True)
+    if check.returncode:
+        errors.append("summary pages: " + (check.stdout + check.stderr).strip()[-300:])
+
     # mentions of other chapters are linked, and old lesson addresses still work
     check = subprocess.run([sys.executable, str(ROOT / "tools/link-chapters.py"), "--check"], capture_output=True, text=True)
     if check.returncode:
