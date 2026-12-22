@@ -44,23 +44,14 @@ for k in table: print(k, round(obs[k],3), 'shuffle_exceedance_frequency=%.3f'%(c
 print('combinations searched', len(obs), 'maximum absolute correlation', round(best_obs,3), 'frequency max >= observed=%.3f'%(cnt_max/B))
 print('Interpretation: Monte Carlo frequencies under this chosen block-shuffle scheme; not conventional p-values or out-of-sample validation.')
 
-# Sensitivity: exclude any predictor reading that uses an interpolated credit/deposit value.
-interpolated={i for i,row in enumerate(r) if 'interpolated' in row['source'].lower()}
+# Effect of the correction of 23 December 2026: April 2018 and October 2024 credit and deposit
+# growth were estimates between neighbouring quarters; they are now the figures NRB published.
+old=dict(cg=list(cg),dg=list(dg)); pos={row['month']:i for i,row in enumerate(r)}
+for m,c0,d0 in (('2018-04',19.9,16.5),('2024-10',6.4,11.5)): old['cg'][pos[m]]=c0; old['dg'][pos[m]]=d0
+old['dcg']=[None]*4+[old['cg'][i]-old['cg'][i-4] for i in range(4,n)]
 Y=series(nx)
 for a,L,b in table:
-    keep=[]
-    for t in range(n):
-        signal=t-L
-        if a in ('cg','dg','dcg'):
-            source_rows={signal}
-            if a=='dcg': source_rows.add(signal-4)
-            keep.append(signal>=0 and not (source_rows & interpolated))
-        else:
-            keep.append(True)
-    x=lag(X[a],L)
-    value=corr(x,Y[b],keep)
-    count=sum(1 for i,(u,v) in enumerate(zip(x,Y[b])) if u is not None and v is not None and keep[i])
-    print('exclude_interpolated_predictors',a,L,b,round(value,3),'pairs',count)
+    if a in old: print('with_the_old_estimates',a,L,b,round(corr(lag(old[a],L),Y[b]),3),'now',round(obs[(a,L,b)],3))
 
 # The source note says the published interbank series changes to a BFI population in Oct 2023.
 # Split by signal-date population; small segment samples are descriptive only.
@@ -79,3 +70,5 @@ for name in ('dg','ib'):
         print('forward',name,'wait_quarters',wait,'horizon_quarters',h,round(corr(X[name],fwd),3),'pairs',sum(v is not None for v in fwd))
 jumps=[i for i in range(2,n-2) if ib[i]-ib[i-2]>=1.5]
 print('interbank rise >=1.5 points over two quarters:',len(jumps),'cases; NEPSE higher six months later in',sum(nx[i+2]>nx[i] for i in jumps))
+rest=[i for i in range(2,n-2) if i not in jumps]
+print('all other quarters:',len(rest),'; NEPSE higher six months later in',sum(nx[i+2]>nx[i] for i in rest))
