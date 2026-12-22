@@ -180,6 +180,8 @@ public final class GeckoBrowserActivity extends Activity {
         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
         // Video files and HLS streams this page loaded (from the page tools extension), newest last; cleared on a new page.
         final java.util.LinkedHashMap<String, Found> found = new java.util.LinkedHashMap<>();
+        // Every video, music file, HLS and DASH stream this page loaded, newest last, for the Cast button.
+        final java.util.LinkedHashMap<String, Found> castSeen = new java.util.LinkedHashMap<>();
         boolean paused() {
             return host != null && host.equals(pausedHost) && android.os.SystemClock.elapsedRealtime() < pauseUntil;
         }
@@ -1054,6 +1056,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (t == cur && fullscreen) endVideoFullscreen(t);
                 t.resetReport();
                 t.found.clear();
+                t.castSeen.clear();
                 if (t == cur) updateDlFab();
                 String h = host(u);
                 if (h == null || !h.equals(t.pausedHost)) t.pausedHost = null;
@@ -2491,6 +2494,7 @@ public final class GeckoBrowserActivity extends Activity {
             if (toolsOverlay != null) toolsOverlay.setVisibility(View.GONE);
             if (gestureTip != null) gestureTip.setVisibility(View.GONE);
             if (dlFab != null) dlFab.setVisibility(View.GONE);
+            if (castFab != null) castFab.setVisibility(View.GONE);
             if (pipTab != null) {
                 pipTab.session.setActive(true);
                 page(pipTab, "background", null, true);
@@ -2823,6 +2827,11 @@ public final class GeckoBrowserActivity extends Activity {
                 if (t == null || t.priv || inPip) return;
                 showPanel("castHub");
                 break;
+            case "cast_media":
+                if (t == null || t.priv || inPip || !"castHub".equals(panelMode)) return;
+                hidePanel();
+                castMedia(t);
+                break;
             case "cast_enable":
                 if (t == null || t.priv || inPip || !"castHub".equals(panelMode)) return;
                 prefs.edit().putBoolean("cast_controls", true).apply();
@@ -3044,14 +3053,14 @@ public final class GeckoBrowserActivity extends Activity {
                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown",
                 "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",
                 "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs",
-                "fp_farble", "fp_farble_strict", "cname_uncloak"};
+                "fp_farble", "fp_farble_strict", "cname_uncloak", "cast_button"};
         boolean hist = on("save_history", true);
         // Same defaults as the release
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
                 true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false,
                 true, true, false, true, true, false, false,
                 false, false, false, false, false,
-                true, BuildConfig.LAB, true};
+                true, BuildConfig.LAB, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
@@ -3398,7 +3407,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
-                if ("dl_button".equals(key)) updateDlFab();
+                if ("dl_button".equals(key) || "cast_button".equals(key)) updateDlFab();
                 if ("zoom_all".equals(key) || "yt_page_zoom".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageZoom(t);
                 if ("cosmetic".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageStyles(t);
                 if ("bg_play".equals(key)) {
@@ -3810,6 +3819,12 @@ public final class GeckoBrowserActivity extends Activity {
             String frame = host(m.optString("frame"));
             if (frame != null && noDownloadSite(frame)) return;            // a no-download site's player embedded here
             if (noDownloadSite(Uri.parse(u).getHost())) return;
+            if (!t.castSeen.containsKey(u)) {
+                if (t.castSeen.size() >= 24) t.castSeen.remove(t.castSeen.keySet().iterator().next());
+                t.castSeen.put(u, new Found(u, m.optString("mime"), m.optLong("size", -1), m.optBoolean("hls")));
+                if (t == cur) updateCastFab();
+            }
+            if (m.optBoolean("castOnly")) return;
             if (t.found.containsKey(u)) return;
             if (t.found.size() >= 16) t.found.remove(t.found.keySet().iterator().next());
             t.found.put(u, new Found(u, m.optString("mime"), m.optLong("size", -1), m.optBoolean("hls")));
@@ -4341,6 +4356,154 @@ public final class GeckoBrowserActivity extends Activity {
                 && !t.priv && !t.home && !noDownloadSite(t.host) && on("dl_button", true);
     }
 
+    // ================= Cast to TV (0.3.43) =================
+    // A Chromecast fetches media by itself from an address: it never sees this phone's screen, cookies or sign-in.
+    // So only addresses go to your own Chromecast, only after you tap Cast, and never from a private tab.
+
+    private TextView castFab;
+    private boolean castChecking;
+
+    private boolean canCast(Tab t) {
+        return t != null && !t.priv && !t.home && on("cast_button", true) && (t == mediaTab || !t.castSeen.isEmpty());
+    }
+
+    /** Round blue Cast button over a page that plays video or audio, just above the download button. */
+    private void updateCastFab() {
+        try {
+            boolean show = cur != null && canCast(cur) && !fullscreen && immersivePage == null && !inPip;
+            float d = getResources().getDisplayMetrics().density;
+            if (show && castFab == null) {
+                castFab = new TextView(this);
+                castFab.setText("📺");
+                castFab.setTextSize(21);
+                castFab.setTextColor(0xFFFFFFFF);
+                castFab.setGravity(Gravity.CENTER);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(0xFF1A73E8);
+                bg.setCornerRadius(26 * d);
+                castFab.setBackground(bg);
+                castFab.setContentDescription("Cast to TV");
+                castFab.setLayoutParams(new FrameLayout.LayoutParams((int) (52 * d), (int) (52 * d), Gravity.BOTTOM | Gravity.RIGHT));
+                castFab.setOnClickListener(v -> castMedia(cur));
+                castFab.setOnLongClickListener(v -> { if (cur != null && !cur.priv) doAction("cast"); return true; });
+                content.addView(castFab);
+            }
+            if (castFab != null) {
+                boolean visible = show && panel.getVisibility() != View.VISIBLE;
+                boolean dlShown = dlFab != null && dlFab.getVisibility() == View.VISIBLE;
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) castFab.getLayoutParams();
+                int right = (int) (20 * d), bottom = (int) ((dlShown ? 22 + 56 + 14 : 22) * d);
+                if (lp.rightMargin != right || lp.bottomMargin != bottom) {
+                    lp.rightMargin = right;
+                    lp.bottomMargin = bottom;
+                    castFab.setLayoutParams(lp);
+                }
+                castFab.setVisibility(visible ? View.VISIBLE : View.GONE);
+                if (visible) castFab.bringToFront();
+            }
+        } catch (Throwable e) { problem("cast button", e); }
+    }
+
+    /** The Cast button: play what this page plays on a Chromecast, hand YouTube to its app, or explain mirroring. */
+    private void castMedia(Tab t) {
+        if (t == null || t != cur || t.priv || t.home || inPip || openingCast || nativeOpen || castChecking || isFinishing()) return;
+        final String pageUrl = t.url, host = t.host;
+        if (CastMedia.site(host, CastMedia.YOUTUBE_SITES)) { castYoutube(t, CastMedia.youtubeId(pageUrl)); return; }
+        castChecking = true;
+        ui.postDelayed(() -> castChecking = false, 5000);
+        page(t, "castInfo", r -> {
+            castChecking = false;
+            if (t != cur || !tabs.contains(t) || t.priv || !java.util.Objects.equals(pageUrl, t.url) || isFinishing() || isDestroyed()) return;
+            CastMedia.Info info = CastMedia.info(r instanceof String ? (String) r : null);
+            List<String[]> seen = new ArrayList<>();
+            List<Found> all = new ArrayList<>(t.castSeen.values());
+            for (int i = all.size() - 1; i >= 0; i--) {
+                Found f = all.get(i);
+                seen.add(new String[]{f.url, f.mime == null ? "" : f.mime, f.hls ? "1" : "0", Long.toString(f.size)});
+            }
+            CastMedia.Pick p = CastMedia.choose(host, h -> h != null && noDownloadSite(h), info, seen);
+            String site = host == null ? "" : Shields.site(host);
+            if (p.kind == CastMedia.DIRECT) {
+                String title = info.title.isEmpty() ? (t.title == null ? site : t.title) : info.title;
+                castDirect(t, p, title, site, info.live);
+            } else if (p.kind == CastMedia.YOUTUBE) {
+                castYoutube(t, CastMedia.youtubeId(pageUrl));
+            } else if (p.kind == CastMedia.DRM) {
+                castDialog("Protected video",
+                        "This video is copy-protected (DRM). Only the service's own app can send it to a TV. Open the "
+                        + (site.isEmpty() ? "service's" : site) + " app and use its Cast icon, or mirror your whole screen (protected video may show black on the TV).", true);
+            } else if (p.kind == CastMedia.OWN) {
+                castDialog("Use the player's own Cast",
+                        (site.isEmpty() ? "This service" : site) + " streams through its own player, so Nepal Browser does not send its videos. Use the Cast icon inside the video player or the service's app, or mirror your whole screen.", true);
+            } else if (t == mediaTab || !all.isEmpty()) {
+                castDialog("No address to send",
+                        "This player builds the " + ("audio".equals(info.kind) ? "sound" : "video") + " inside the page, so a Chromecast cannot fetch it by itself. You can mirror your whole screen instead. Your display and notifications are then visible on the TV.", true);
+            } else {
+                castDialog("Nothing playing", "Start the video or music on this page, then tap Cast again. Or mirror your whole screen.", true);
+            }
+        });
+    }
+
+    private void castDirect(Tab t, CastMedia.Pick p, String title, String site, boolean live) {
+        Intent i = new Intent(this, DirectCastActivity.class)
+                .putExtra(DirectCastActivity.CAST_URL, p.url)
+                .putExtra(DirectCastActivity.CAST_MIME, p.mime)
+                .putExtra(DirectCastActivity.CAST_TITLE, title)
+                .putExtra(DirectCastActivity.CAST_SITE, site)
+                .putExtra(DirectCastActivity.CAST_LABEL, p.label)
+                .putExtra(DirectCastActivity.CAST_AT, p.ms)
+                .putExtra(DirectCastActivity.CAST_LIVE, live);
+        openingCast = true;
+        updatePip();
+        try {
+            startActivity(i);
+            if (mediaTab == t && mediaPlaying) mediaCmd("pause");    // the TV plays it now; no double sound
+        } catch (RuntimeException unavailable) {
+            openingCast = false;
+            updatePip();
+            castDialog("Cast unavailable", "The Cast screen could not open. Check Google Play services, or mirror your screen instead.", true);
+        }
+    }
+
+    /** YouTube casts through its own app: open the same video there at the same moment. */
+    private void castYoutube(Tab t, String id) {
+        if (id == null) {
+            castDialog("YouTube", "Open a video first, then tap Cast. YouTube videos go to the TV through the YouTube app, which plays them on the Chromecast by itself.", false);
+            return;
+        }
+        page(t, "playerInfo", r -> {
+            if (t != cur || !tabs.contains(t) || t.priv || inPip || openingCast || isFinishing() || isDestroyed()) return;
+            long ms = 0;
+            String s = r instanceof String ? (String) r : "";
+            int c = s.indexOf(',');
+            if (c > 0 && (s.startsWith("active") || s.startsWith("paused")))
+                try { ms = Long.parseLong(s.substring(c + 1)); } catch (NumberFormatException ignored) { }
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(CastMedia.youtubeLink(id, ms))).setPackage("com.google.android.youtube");
+            openingCast = true;
+            updatePip();
+            try {
+                startActivity(i);
+                if (mediaTab == t && mediaPlaying) mediaCmd("pause");
+                toast("Opening in YouTube · tap the Cast icon there to play on your TV");
+            } catch (RuntimeException missing) {
+                openingCast = false;
+                updatePip();
+                castDialog("YouTube app needed", "YouTube videos go to a TV through the YouTube app. Install or enable YouTube, or mirror your whole screen instead.", true);
+            }
+        });
+    }
+
+    private void castDialog(String title, String message, boolean mirror) {
+        if (isFinishing() || isDestroyed()) return;
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(title).setMessage(message);
+        if (mirror) {
+            b.setPositiveButton("Google Home", (d, w) -> openCastControl("mirror_home"));
+            b.setNeutralButton("Android Cast", (d, w) -> openCastControl("mirror_android"));
+            b.setNegativeButton("Cancel", null);
+        } else b.setPositiveButton("OK", null);
+        b.show();
+    }
+
     /** Round download button over the page (bottom right), like the release. */
     private void updateDlFab() {
         try {
@@ -4369,6 +4532,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (show) dlFab.bringToFront();
             }
         } catch (Throwable e) { problem("download button", e); }
+        updateCastFab();
     }
 
     /**
@@ -4680,7 +4844,7 @@ public final class GeckoBrowserActivity extends Activity {
         fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
         if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
-        if (on("cast_controls", false) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast and mirror", v -> doAction("cast")));
+        if ((on("cast_controls", false) || on("cast_button", true)) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast to TV", v -> castMedia(cur)));
         if (cur != null && !cur.priv && cur.host != null && !noDownloadSite(cur.host))
             fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
         dlFullBtn = pill("⬇ Save", "Download video", v -> saveVideo(fullTab));

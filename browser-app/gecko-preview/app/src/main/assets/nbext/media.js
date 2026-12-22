@@ -158,6 +158,19 @@
     if(ms>=0 && ms<old.media.duration*1000) old.media.currentTime=ms/1000;
     if(resume) play();
   }
+  // For the Cast button: seven lines (address, built-in-page, protected, position ms, kind, live, title).
+  // Only the player's own address goes to the app; nothing is fetched here.
+  function castInfo() {
+    var m = best();
+    if (!m || m.error || (m.closest && m.closest(adSelector)) || adMedia === m) return '';
+    var u = String(m.currentSrc || m.src || '');
+    var built = !!m.srcObject || /^(blob|data|mediasource):/i.test(u);
+    if (built || u.length > 8192 || /[\r\n]/.test(u)) u = '';
+    var ms = isFinite(m.currentTime) && m.currentTime > 0 ? Math.floor(m.currentTime * 1000) : 0;
+    var title = String(document.title || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    return [u, built ? 1 : 0, m.mediaKeys ? 1 : 0, ms, m.tagName === 'AUDIO' ? 'audio' : 'video',
+      isFinite(m.duration) ? 0 : 1, title].join('\n');
+  }
   function direct() {
     var m=best(), u=video(m) && (m.currentSrc || m.src);
     return u && !m.mediaKeys && /^https:\/\/[^?#]+\.(mp4|webm|m4v|m3u8|mpd)(\?[^#]*)?$/i.test(u) ? u : '';
@@ -861,7 +874,7 @@
   }
   window.__nbMedia = {
     restoreVideo:restoreVideo,undoSponsor:undoSponsor,pickBox:pickBox,undoBox:undoBox,
-    webTracks:webTracks, webCaption:webCaption, playerInfo:playerInfo, youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, youtubeHide:youtubeHide, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek, webSeek:webSeek,
+    webTracks:webTracks, webCaption:webCaption, playerInfo:playerInfo, youtubeTransfer:youtubeTransfer, returnTransfer:returnTransfer, direct:direct, castInfo:castInfo, cards:cards, sponsors:sponsors, youtubeHeader:youtubeHeader, youtubeHide:youtubeHide, background:background, preparePip:preparePip, cancelPrepare:cancelPrepare, enterPip:enterPip, probePip:probePip, resumePip:resumePip, best:best, src:function () { return source(best()); }, pip:pip, fit:setFit, resetSize:resetSize, seek:seek, webSeek:webSeek,
     play:play, pause:pause, toggle:function () { var m=best(); if (m && active(m)) pause(); else play(); },
     rate:function (r) {
       var m = best();

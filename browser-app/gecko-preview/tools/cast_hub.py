@@ -31,6 +31,12 @@ HTML = """
       <p class="tv-note" id="castHubStatus" role="status"></p>
       <button type="button" class="tv-button" data-act="cast_enable" id="castHubEnable" hidden>Enable Cast controls</button>
     </div>
+    <div class="tv-card" id="castNow">
+      <strong>This page</strong><h2>Cast what is playing</h2>
+      <p>Sends the video or music playing on this page to your Chromecast. Plain files and HLS/DASH streams play on the TV by themselves, so your phone stays free. YouTube opens in the YouTube app at the same moment, ready for its Cast icon. Copy-protected video and players without an address are explained, with screen mirroring offered instead.</p>
+      <button type="button" class="tv-button" data-act="cast_media">Cast this page's media</button>
+      <label class="tv-note"><input type="checkbox" data-set="cast_button"> Show the round Cast button over videos and music</label>
+    </div>
     <div class="tv-grid">
       <article class="tv-card">
         <strong>Media only</strong><h2>Chromecast</h2>
@@ -72,6 +78,8 @@ function paintCastHub(){
     : "Choose a method. Enabling these controls does not share a page.";
   $("castHubSecure").hidden = !(S.set || {}).secure_regular;
   $("castHub").querySelectorAll('[data-act="cast_direct"],[data-act^="mirror_"]').forEach(b => b.disabled = blocked);
+  $("castNow").hidden = !!S.priv;
+  $("castNow").querySelector('[data-set="cast_button"]').checked = (S.set || {}).cast_button !== false;
 }
 """
 
@@ -82,6 +90,8 @@ def add_cast_hub(html):
     html = replace_one(html, '\nfunction paint(m){', '\n' + JS + '\nfunction paint(m){')
     html = replace_one(html, '  else if (m === "tabs") paintTabs();',
                        '  else if (m === "tabs") paintTabs();\n  else if (m === "castHub") paintCastHub();')
+    dl = '<input type="checkbox" data-set="dl_button"><i></i></span></label>'
+    html = replace_one(html, dl, dl + '\n      <label class="row"><span class="tx"><b>Cast button on videos and music</b><small>A round blue Cast button appears over a page that plays video or audio. Tap it to play it on your Chromecast; YouTube opens in its app. Not in private tabs. Only the media address goes to your TV, never your screen, cookies or sign-in.</small></span><span class="sw"><input type="checkbox" data-set="cast_button"><i></i></span></label>')
     html = replace_one(html, '$("mCast").hidden = !!S.priv || !(S.set || {}).cast_controls;',
                        '$("mCast").hidden = !!S.priv;')
     return html

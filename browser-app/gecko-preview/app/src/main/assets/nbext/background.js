@@ -95,6 +95,9 @@ const seen = new Map();            // tabId -> Set of reported addresses
 const VIDEO_TYPE = /^(video\/(?!mp2t)|application\/(vnd\.apple\.mpegurl|x-mpegurl))/i;
 const VIDEO_PATH = /\.(mp4|webm|m4v|mov|ogv|m3u8)$/i;
 const PIECE_PATH = /\.(ts|m4s|m4a|m4f|aac|cmfv|cmfa|key|vtt|webvtt)$/i;
+// Only for the Cast button (not offered for download): music files and DASH stream descriptions.
+const CAST_TYPE = /^(audio\/(?!(x-)?mpegurl)[a-z0-9.+-]+|application\/dash\+xml)$/i;
+const CAST_PATH = /\.(mp3|ogg|oga|opus|flac|wav|mpd)$/i;
 function header(d, name) {
   for (const h of d.responseHeaders || []) if (h.name && h.name.toLowerCase() === name) return h.value || "";
   return "";
@@ -106,7 +109,11 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   const type = header(d, "content-type").split(";")[0].trim();
   if (PIECE_PATH.test(path) || /^video\/mp2t$/i.test(type)) return;
   const playlist = /\.m3u8$/i.test(path) || /mpegurl/i.test(type);
-  if (!VIDEO_TYPE.test(type) && !VIDEO_PATH.test(path)) return;
+  let castOnly = false;
+  if (!VIDEO_TYPE.test(type) && !VIDEO_PATH.test(path)) {
+    if (!CAST_TYPE.test(type) && !CAST_PATH.test(path)) return;
+    castOnly = true;
+  }
   if (!playlist && /^(text|image)\//i.test(type)) return;
   let set = seen.get(d.tabId);
   if (!set) { if (seen.size > 60) seen.clear(); seen.set(d.tabId, set = new Set()); }
@@ -115,7 +122,7 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   let size = -1;
   const range = /\/(\d+)\s*$/.exec(header(d, "content-range"));
   if (range) size = +range[1]; else if (d.statusCode === 200 && header(d, "content-length")) size = +header(d, "content-length");
-  port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), frame: d.documentUrl || "", url: d.url, mime: type, size: size, hls: playlist });
+  port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), frame: d.documentUrl || "", url: d.url, mime: type, size: size, hls: playlist, castOnly: castOnly });
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "object"] }, ["responseHeaders"]);
 browser.tabs.onRemoved.addListener(id => { seen.delete(id); invalidateDecisions(); });
 browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) { seen.delete(d.tabId); invalidateDecisions(); } },

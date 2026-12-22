@@ -688,6 +688,12 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <p class="tv-note" id="castHubStatus" role="status"></p>
       <button type="button" class="tv-button" data-act="cast_enable" id="castHubEnable" hidden>Enable Cast controls</button>
     </div>
+    <div class="tv-card" id="castNow">
+      <strong>This page</strong><h2>Cast what is playing</h2>
+      <p>Sends the video or music playing on this page to your Chromecast. Plain files and HLS/DASH streams play on the TV by themselves, so your phone stays free. YouTube opens in the YouTube app at the same moment, ready for its Cast icon. Copy-protected video and players without an address are explained, with screen mirroring offered instead.</p>
+      <button type="button" class="tv-button" data-act="cast_media">Cast this page's media</button>
+      <label class="tv-note"><input type="checkbox" data-set="cast_button"> Show the round Cast button over videos and music</label>
+    </div>
     <div class="tv-grid">
       <article class="tv-card">
         <strong>Media only</strong><h2>Chromecast</h2>
@@ -909,6 +915,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
         <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="width">Fit width</button><button data-fit="height">Fit height</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
       <label class="row"><span class="tx"><b>Download button on videos</b><small>A round ⬇ button appears over a page whose video is a plain file that can be saved (as in Aloha and Opera). Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on streamed videos. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Cast button on videos and music</b><small>A round blue Cast button appears over a page that plays video or audio. Tap it to play it on your Chromecast; YouTube opens in its app. Not in private tabs. Only the media address goes to your TV, never your screen, cookies or sign-in.</small></span><span class="sw"><input type="checkbox" data-set="cast_button"><i></i></span></label>
       <label class="row"><span class="tx"><b>Turn wide videos sideways in full screen</b><small>A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright.</small></span><span class="sw"><input type="checkbox" data-set="auto_rotate"><i></i></span></label>
       <label class="row"><span class="tx"><b>Use site full-screen controls only</b><small>If the picture disappears, turn this on and enter full screen again. Disables Nepal Browser’s size overrides, gestures and floating toolbar in full screen.</small></span><span class="sw"><input type="checkbox" data-set="site_fullscreen"><i></i></span></label>
       <label class="row"><span class="tx"><b>Pinch to zoom video</b><small>In full screen, spread two fingers to enlarge or pinch to shrink (50–400%). Tap the percentage to reset to Fit. Hold any size button to reset. Custom zoom ends when you leave full screen.</small></span><span class="sw"><input type="checkbox" data-set="pinch_video"><i></i></span></label>
@@ -1059,6 +1066,8 @@ function paintCastHub(){
     : "Choose a method. Enabling these controls does not share a page.";
   $("castHubSecure").hidden = !(S.set || {}).secure_regular;
   $("castHub").querySelectorAll('[data-act="cast_direct"],[data-act^="mirror_"]').forEach(b => b.disabled = blocked);
+  $("castNow").hidden = !!S.priv;
+  $("castNow").querySelector('[data-set="cast_button"]').checked = (S.set || {}).cast_button !== false;
 }
 
 function paint(m){
