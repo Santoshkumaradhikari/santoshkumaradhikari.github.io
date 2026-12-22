@@ -1,0 +1,355 @@
+### NB-FILE .github/nb-src/v41/v41_edit.py
+"""Nepal Browser GeckoView 0.3.41: wire the Nepal Shield engine (adblock-rust) into the app.
+
+Run from the repository root after the new files are in place:
+  browser-app/gecko-preview/native-adblock/ (Rust bridge), NepalShield.java, nbext/cosmetic.js, tools/shield_engine.py
+"""
+import base64
+import json
+import pathlib
+
+G = pathlib.Path("browser-app/gecko-preview")
+J = G / "app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+X = G / "app/src/main/assets/nbext"
+
+
+def edit(path, pairs):
+    s = path.read_text(encoding="utf-8")
+    for old, new in pairs:
+        assert s.count(old) == 1, (path.name, old[:90])
+        s = s.replace(old, new)
+    path.write_text(s, encoding="utf-8")
+
+
+# ---------- stand-in files for $redirect rules (the same bytes the engine knows) ----------
+res = json.loads((G / "native-adblock/resources.json").read_text(encoding="utf-8"))
+war = X / "war"
+war.mkdir(exist_ok=True)
+names = []
+for r in res:
+    n = r["name"]
+    assert "/" not in n and ".." not in n and n.strip() == n, n
+    (war / n).write_bytes(base64.b64decode(r["content"]))
+    names.append(n)
+(war / "README.txt").write_text(
+    "Blank stand-in files that Nepal Shield serves instead of blocked ad scripts, pictures and clips\n"
+    "($redirect= filter rules). They are Nepal Browser's own trivial files, generated from\n"
+    "browser-app/gecko-preview/native-adblock/resources.json.\n", encoding="utf-8")
+
+# ---------- extension manifest: element hiding in every frame, stand-in files ----------
+mp = X / "manifest.json"
+m = json.loads(mp.read_text(encoding="utf-8"))
+assert not any("cosmetic.js" in c.get("js", []) for c in m["content_scripts"])
+m["content_scripts"].append({"matches": ["http://*/*", "https://*/*"], "js": ["cosmetic.js"],
+                             "run_at": "document_start", "all_frames": True})
+m["web_accessible_resources"] = ["war/*"]
+mp.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+
+# ---------- background page ----------
+edit(X / "background.js", [
+    ("function remember(key, reason) {",
+     "// Nepal Shield: stand-in files the app's engine may name for $redirect rules (nbext/war/).\n"
+     "const WAR = new Set(" + json.dumps(names) + ");\n"
+     "// The app answers with a reason number, or JSON for a replacement file or a cleaned address.\n"
+     "function verdict(r) {\n"
+     "  if (typeof r === \"string\" && r.charAt(0) === \"{\") {\n"
+     "    try {\n"
+     "      const o = JSON.parse(r);\n"
+     "      return { reason: o.reason | 0, redirect: WAR.has(o.redirect) ? o.redirect : \"\", url: typeof o.url === \"string\" ? o.url : \"\" };\n"
+     "    } catch (e) { }\n"
+     "  }\n"
+     "  return { reason: r | 0, redirect: \"\", url: \"\" };\n"
+     "}\n"
+     "// $removeparam may only drop parameters: same scheme and host, http(s) only.\n"
+     "function safeRewrite(a, b) {\n"
+     "  try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && x.host === y.host; }\n"
+     "  catch (e) { return false; }\n"
+     "}\n\n"
+     "function remember(key, reason) {"),
+    ("""function report(d, page, reason) {
+  if (!reason) return {};
+  if (port) port.postMessage({ type: "blocked", tabId: d.tabId, page: page, host: hostOf(d.url), reason: reason, kind: d.type });
+  return { cancel: true };
+}""",
+     """function report(d, page, v) {
+  if (typeof v !== "object" || !v) v = { reason: v | 0, redirect: "", url: "" };
+  if (v.reason) {
+    if (port) port.postMessage({ type: "blocked", tabId: d.tabId, page: page, host: hostOf(d.url), reason: v.reason, kind: d.type });
+    // A blank file of the same kind keeps pages that wait for the ad script working ($redirect rules).
+    if (v.redirect) return { redirectUrl: browser.runtime.getURL("war/" + v.redirect) };
+    return { cancel: true };
+  }
+  if (v.url && v.url !== d.url && safeRewrite(d.url, v.url)) return { redirectUrl: v.url };
+  return {};
+}"""),
+    ("""  return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type })
+    .then(r => {
+      const reason = (r | 0);""",
+     """  return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type, method: d.method || "GET" })
+    .then(r => {
+      const reason = verdict(r);"""),
+    ("""  if (m.type === "hello") return Promise.resolve({ tabId: tabId });""",
+     """  if (m.op === "nb-cosmetic" || m.op === "nb-generic") return shieldCosmetic(m, sender, tabId);
+  if (m.type === "hello") return Promise.resolve({ tabId: tabId });"""),
+])
+bg = X / "background.js"
+bg.write_text(bg.read_text(encoding="utf-8") + r'''
+// Nepal Shield element hiding (Maximum and higher): cosmetic.js runs in every frame and asks here; the app's
+// adblock-rust engine answers with selectors, and they go in as a user style sheet for exactly that frame.
+function hideCss(list) {
+  if (!Array.isArray(list)) return "";
+  const out = [];
+  for (const s of list) {
+    if (typeof s !== "string" || !s || s.length > 1000 || /[{}]/.test(s) || /^\s*@/.test(s)) continue;
+    out.push(s + "{display:none!important}");
+    if (out.length >= 6000) break;
+  }
+  return out.join("\n");
+}
+function shortNames(a, max) {
+  return Array.isArray(a) ? a.filter(x => typeof x === "string" && x.length < 200).slice(0, max) : [];
+}
+function shieldCosmetic(m, sender, tabId) {
+  if ((config.level | 0) < 3) return Promise.resolve(null);
+  const frameId = sender.frameId | 0;
+  const top = sender.tab && sender.tab.url ? sender.tab.url : "";
+  const url = String(m.url || sender.url || "").slice(0, 4096);
+  const ask = m.op === "nb-generic"
+    ? { type: "generic", tabId: tabId, page: top, url: url, classes: shortNames(m.classes, 2000), ids: shortNames(m.ids, 2000), exc: shortNames(m.exc, 4000) }
+    : { type: "cosmetic", tabId: tabId, page: frameId === 0 ? url : top, url: url };
+  const put = css => css ? browser.tabs.insertCSS(tabId, { code: css, frameId: frameId, cssOrigin: "user", runAt: "document_start" }).then(() => true, () => false) : Promise.resolve(false);
+  return browser.runtime.sendNativeMessage(APP, ask).then(r => {
+    let o = null;
+    try { o = typeof r === "string" && r ? JSON.parse(r) : null; } catch (e) { o = null; }
+    if (!o) return null;
+    if (m.op === "nb-generic") return put(hideCss(o));
+    put(hideCss(o.hide));
+    return { exc: shortNames(o.exc, 4000), proc: Array.isArray(o.proc) ? o.proc.filter(x => typeof x === "string" && x.length < 4000).slice(0, 400) : [], generichide: o.generichide === true };
+  }, () => null);
+}
+''', encoding="utf-8")
+
+# ---------- the app ----------
+edit(J / "GeckoBrowserActivity.java", [
+    ("""            if ("scriptlets".equals(m.optString("type"))) {""",
+     """            if ("cosmetic".equals(m.optString("type")) || "generic".equals(m.optString("type"))) {
+                Tab t = extTabs.get(m.optInt("tabId", -1));
+                boolean paused = t != null && t.paused();
+                GeckoResult<Object> r = new GeckoResult<>();
+                try { shieldsWorker.execute(() -> r.complete(paused ? "" : cosmeticFor(m))); }
+                catch (RuntimeException closed) { r.complete(""); }
+                return r;
+            }
+            if ("scriptlets".equals(m.optString("type"))) {"""),
+    ("    /** The background page asks about one request: the release's Shields.decide, as in shouldInterceptRequest. */\n    private int decide(JSONObject m) {", """    /** Reason codes the panel and reports know (Shields.reasons): "Filter rule" and the user's own "Custom host". */
+    private static final int NATIVE_BLOCK = 5, CUSTOM_HOST = 7;
+
+    /**
+     * Returns a reason number, or JSON when Nepal Shield (adblock-rust) wants a blank stand-in file ($redirect)
+     * or a cleaned address ($removeparam). Without the native engine this is exactly the release's Shields.decide,
+     * as in the release's shouldInterceptRequest.
+     */
+    private Object decide(JSONObject m) {"""),
+    ("""            int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
+            return Shields.decide(level, page, h, url, k);""",
+     """            int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
+            if (level >= Shields.MAXIMUM) {
+                NepalShield.ensure(this, level, adblockOnly(), lowMemoryCached());
+                JSONObject n = NepalShield.check(url, m.optString("page"), kind, m.optString("method", "GET"), h);
+                if (n != null) {
+                    if (n.optBoolean("b")) {
+                        String r = n.optString("r", "");
+                        return r.isEmpty() ? (Object) NATIVE_BLOCK : "{\\"reason\\":" + NATIVE_BLOCK + ",\\"redirect\\":" + JSONObject.quote(r) + "}";
+                    }
+                    int j = Shields.decide(level, page, h, url, k);
+                    // A list exception (@@) keeps a site working, as in Brave. The user's own blocked hosts still apply.
+                    if (j != 0 && n.optBoolean("x") && j != CUSTOM_HOST) return 0;
+                    if (j != 0) return j;
+                    String u = n.optString("u", "");
+                    return u.isEmpty() ? (Object) 0 : "{\\"reason\\":0,\\"url\\":" + JSONObject.quote(u) + "}";
+                }
+            }
+            return Shields.decide(level, page, h, url, k);"""),
+    ("""    /** Brave / uBlock Origin scriptlet rules for one page or frame (Maximum and up), as JSON, or "". */""",
+     """    private volatile int lowMem = -1;
+    /** lowMemoryPhone(), asked once: decide() runs for every request. */
+    private boolean lowMemoryCached() {
+        if (lowMem < 0) lowMem = lowMemoryPhone() ? 1 : 0;
+        return lowMem == 1;
+    }
+
+    /** Nepal Shield element hiding for one document or frame (Maximum and up), as JSON, or "". */
+    private String cosmeticFor(JSONObject m) {
+        try {
+            if (!Shields.loaded || level < Shields.MAXIMUM || !NepalShield.ready()) return "";
+            String page = host(m.optString("page")), url = m.optString("url");
+            if (page == null || !url.startsWith("http") || !Shields.onFor(this, page)) return "";
+            if ("generic".equals(m.optString("type"))) return NepalShield.hidden(m.optJSONArray("classes"), m.optJSONArray("ids"), m.optJSONArray("exc"));
+            return NepalShield.cosmetic(url);
+        } catch (Throwable e) { return ""; }
+    }
+
+    /** Brave / uBlock Origin scriptlet rules for one page or frame (Maximum and up), as JSON, or "". */"""),
+    ("                Shields.load(this);\n",
+     "                Shields.load(this);\n"
+     "                NepalShield.ensure(this, Shields.level(this), on(\"adblock_only\", false) && Shields.level(this) > 0, lowMemoryPhone());\n"),
+    ("                applyRuntime();\n                pushConfig();\n",
+     "                applyRuntime();\n                pushConfig();\n                NepalShield.recheck();\n"),
+    ("""                        try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
+                        ui(() -> { pushConfig(); notifyPanel(); });""",
+     """                        try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
+                        NepalShield.recheck();
+                        ui(() -> { pushConfig(); notifyPanel(); });"""),
+    ("            if (reload) try { Shields.reload(this); } catch (Throwable e) { problem(\"reloading block lists\", e); }\n",
+     "            if (reload) try { Shields.reload(this); } catch (Throwable e) { problem(\"reloading block lists\", e); }\n"
+     "            NepalShield.recheck();\n"),
+    ('.append(",\\"busy\\":").append(Shields.busy)', '.append(",\\"busy\\":").append(Shields.busy).append(",\\"engine\\":").append(NepalShield.statusJson())'),
+])
+
+# ---------- panel ----------
+p = G / "tools/make-panel.py"
+edit(p, [("from settings_pages import settings_pages\n", "from settings_pages import settings_pages\nfrom shield_engine import shield_engine\n"),
+         ("    html = settings_pages(html)\n", "    html = settings_pages(html)\n    html = shield_engine(html)\n")])
+print("0.3.41 Nepal Shield edits applied;", len(names), "stand-in files")
+### NB-FILE browser-app/tests/test-nepal-shield.cjs
+"use strict";
+// Nepal Shield (0.3.41): the background page's structured decisions and frame element hiding, the frame script
+// cosmetic.js in a real browser page, and the Shields panel engine row. The native engine itself is tested by
+// cargo test and the JNI harness (browser-app/tests/native).
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const assert = require("assert");
+
+const ROOT = path.resolve(__dirname, "..");
+const X = path.join(ROOT, "gecko-preview/app/src/main/assets/nbext");
+let passed = 0;
+const ok = (c, m) => { assert.ok(c, m); passed++; };
+
+// ---------- background.js with a mock WebExtension API ----------
+function loadBackground(answer) {
+  const listeners = {};
+  const css = [];
+  const sent = [];
+  function api(p) {
+    const fn = function () { };
+    return new Proxy(fn, {
+      get(t, k) {
+        if (k === "then") return undefined;
+        const name = p + "." + String(k);
+        if (k === "addListener") return (f) => { (listeners[p] = listeners[p] || []).push(f); };
+        if (name === "browser.runtime.sendNativeMessage") return (app, m) => { sent.push(m); return Promise.resolve(answer(m)); };
+        if (name === "browser.runtime.getURL") return (u) => "moz-extension://uuid/" + u;
+        if (name === "browser.tabs.insertCSS") return (tab, o) => { css.push({ tab, ...o }); return Promise.resolve(); };
+        if (name === "browser.runtime.connectNative") return () => ({ onMessage: { addListener() { } }, onDisconnect: { addListener() { } }, postMessage() { } });
+        return api(name);
+      },
+      apply() { return Promise.resolve([]); }
+    });
+  }
+  const ctx = { browser: api("browser"), console, URL, setTimeout: () => 0, clearTimeout() { }, Promise, JSON, Date, Map, Set, Math };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(X, "background.js"), "utf8") + "\n;globalThis.__setLevel = l => { config.level = l; };", ctx);
+  return { listeners, css, sent, ctx };
+}
+
+(async () => {
+  const replies = { decide: 0, cosmetic: "" };
+  const bg = loadBackground(m => typeof replies[m.type] === "function" ? replies[m.type](m) : replies[m.type]);
+  bg.ctx.__setLevel(3);
+  const onReq = bg.listeners["browser.webRequest.onBeforeRequest"][0];
+  const req = (url, type, method) => onReq({ tabId: 4, type: type || "script", url, documentUrl: "https://news.example.org/a", method: method || "GET" });
+
+  replies.decide = 5;
+  ok((await req("https://ads.example.com/1.js")).cancel === true, "a reason number cancels the request");
+  ok(bg.sent[bg.sent.length - 1].method === "GET" && bg.sent[bg.sent.length - 1].kind === "script", "method and request type go to the app");
+  replies.decide = '{"reason":5,"redirect":"noop.js"}';
+  ok((await req("https://ads.example.com/2.js")).redirectUrl === "moz-extension://uuid/war/noop.js", "$redirect gives the blank stand-in file");
+  replies.decide = '{"reason":5,"redirect":"../../evil.js"}';
+  ok((await req("https://ads.example.com/3.js")).cancel === true, "an unknown stand-in name is only blocked");
+  replies.decide = '{"reason":0,"url":"https://shop.example.com/p?id=1"}';
+  ok((await req("https://shop.example.com/p?id=1&utm_source=x", "xmlhttprequest")).redirectUrl === "https://shop.example.com/p?id=1", "$removeparam cleans the address");
+  replies.decide = '{"reason":0,"url":"https://elsewhere.example.net/p"}';
+  const moved = await req("https://shop.example.com/q?utm_source=x", "xmlhttprequest");
+  ok(!moved.redirectUrl && !moved.cancel, "a rewrite to another host is refused");
+  replies.decide = 0;
+  const allowed = await req("https://cdn.example.com/app.js");
+  ok(!allowed.cancel && !allowed.redirectUrl, "0 allows");
+  replies.decide = 5;
+  ok((await req("https://ads.example.com/2.js")).redirectUrl, "decisions are cached with their stand-in file");
+
+  const onMsg = bg.listeners["browser.runtime.onMessage"][0];
+  replies.cosmetic = JSON.stringify({ hide: [".ad-box", "div{color:red}.x", "@import url(x)", "#sponsor"], proc: ['{"selector":[{"type":"css-selector","arg":".p"}],"action":{"type":"remove"}}'], exc: [".keep"], generichide: false });
+  const r = await onMsg({ op: "nb-cosmetic", url: "https://frame.example.net/ad" }, { tab: { id: 4, url: "https://news.example.org/a" }, frameId: 7, url: "https://frame.example.net/ad" });
+  ok(r && r.exc[0] === ".keep" && r.proc.length === 1 && r.generichide === false, "the frame gets exceptions and procedural rules");
+  const asked = bg.sent[bg.sent.length - 1];
+  ok(asked.type === "cosmetic" && asked.page === "https://news.example.org/a" && asked.url === "https://frame.example.net/ad", "a frame is judged with its top page");
+  await new Promise(res => setImmediate(res));
+  const sheet = bg.css[bg.css.length - 1];
+  ok(sheet.frameId === 7 && sheet.cssOrigin === "user", "the style sheet goes into exactly that frame, as a user sheet");
+  ok(/\.ad-box\{display:none!important\}/.test(sheet.code) && /#sponsor\{/.test(sheet.code), "hiding rules are applied");
+  ok(!/color:red/.test(sheet.code) && !/@import/.test(sheet.code), "selectors that could inject CSS are dropped");
+
+  replies.generic = '[".ad-banner"]';
+  const g = await onMsg({ op: "nb-generic", classes: ["ad-banner", "x".repeat(300)], ids: [], exc: [] }, { tab: { id: 4, url: "https://news.example.org/a" }, frameId: 0, url: "https://news.example.org/a" });
+  ok(g === true && bg.sent[bg.sent.length - 1].classes.length === 1, "generic rules for the names in use; overlong names are not sent");
+  bg.ctx.__setLevel(2);
+  ok((await onMsg({ op: "nb-cosmetic", url: "https://a.example/" }, { tab: { id: 4, url: "https://a.example/" }, frameId: 0 })) === null, "below Maximum nothing is asked");
+
+  // ---------- manifest and stand-in files ----------
+  const man = JSON.parse(fs.readFileSync(path.join(X, "manifest.json"), "utf8"));
+  const cs = man.content_scripts.find(c => c.js.includes("cosmetic.js"));
+  ok(cs && cs.all_frames === true && cs.run_at === "document_start", "cosmetic.js runs in every frame at document_start");
+  ok(Array.isArray(man.web_accessible_resources) && man.web_accessible_resources.includes("war/*"), "stand-in files are web-accessible");
+  for (const f of ["noop.js", "1x1.gif", "noop.html", "noop-1s.mp4"]) ok(fs.existsSync(path.join(X, "war", f)), "stand-in file " + f);
+  ok(/\(function\(\)\{\}\)\(\);/.test(fs.readFileSync(path.join(X, "war/noop.js"), "utf8")), "noop.js is an empty script");
+
+  // ---------- cosmetic.js in a real page ----------
+  const { chromium } = require("playwright-core");
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const page = await browser.newPage();
+  await page.route("https://site.test/**", route => route.fulfill({ contentType: "text/html", body:
+    `<!DOCTYPE html><html><body><div class="feed"><div class="post"><span>News</span></div><div class="post"><span class="lbl">Sponsored</span></div></div>
+     <div class="gone">x</div><div class="styled">y</div><a class="clicky" onclick="x()">z</a><div id="side" class="ad-banner">ad</div></body></html>` }));
+  await page.addInitScript(() => {
+    window.__sent = [];
+    window.browser = { runtime: { sendMessage(m) {
+      window.__sent.push(m);
+      if (m.op === "nb-cosmetic") return Promise.resolve({ exc: [], generichide: false, proc: [
+        '{"selector":[{"type":"css-selector","arg":".post"},{"type":"has-text","arg":"Sponsored"}]}',
+        '{"selector":[{"type":"css-selector","arg":".lbl"},{"type":"has-text","arg":"/sponsor/i"},{"type":"upward","arg":"1"}],"action":{"type":"style","arg":"opacity: 0.5"}}',
+        '{"selector":[{"type":"css-selector","arg":".gone"}],"action":{"type":"remove"}}',
+        '{"selector":[{"type":"css-selector","arg":".styled"}],"action":{"type":"style","arg":"background: url(https://x)"}}',
+        '{"selector":[{"type":"css-selector","arg":".clicky"}],"action":{"type":"remove-attr","arg":"onclick"}}',
+        '{"selector":[{"type":"css-selector","arg":".x"},{"type":"xpath","arg":"//div"}]}'] });
+      return Promise.resolve(true);
+    } } };
+  });
+  await page.addInitScript({ content: fs.readFileSync(path.join(X, "cosmetic.js"), "utf8") });
+  await page.goto("https://site.test/");
+  await page.waitForTimeout(600);
+  const res = await page.evaluate(() => {
+    const posts = document.querySelectorAll(".post");
+    return { first: getComputedStyle(posts[0]).display, second: posts[1].style.display, opacity: posts[1].style.opacity, gone: !document.querySelector(".gone"),
+      styled: document.querySelector(".styled").style.background, onclick: document.querySelector(".clicky").hasAttribute("onclick"),
+      generic: window.__sent.filter(m => m.op === "nb-generic") };
+  });
+  ok(res.first !== "none" && res.second === "none", ":has-text() hides only the sponsored post");
+  ok(res.opacity === "0.5", ":upward() with :style() reaches the parent");
+  ok(res.gone, ":remove() removes the element");
+  ok(res.styled === "", ":style() with url() is refused");
+  ok(!res.onclick, ":remove-attr() removes the attribute");
+  const names = res.generic.flatMap(m => m.classes);
+  ok(names.includes("ad-banner") && names.includes("post") && res.generic.some(m => m.ids.includes("side")), "class and id names go for generic rules");
+  await page.evaluate(() => { const d = document.createElement("div"); d.className = "late-ad"; document.body.appendChild(d); });
+  await page.waitForTimeout(700);
+  ok(await page.evaluate(() => window.__sent.some(m => m.op === "nb-generic" && m.classes.includes("late-ad"))), "names added later are sent too");
+  ok(await page.evaluate(() => window.__sent.filter(m => m.op === "nb-generic").every(m => !m.classes.includes("post") || m === window.__sent.find(x => x.op === "nb-generic" && x.classes.includes("post")))), "each name is sent once");
+
+  // ---------- panel ----------
+  const panelPath = path.join(ROOT, "gecko-preview/app/src/main/assets/ui/panel.html");
+  const html = fs.readFileSync(panelPath, "utf8");
+  ok(html.includes('id="nsInfo"') && html.includes("adblock-rust 0.14.0 by Brave Software"), "engine row and MPL-2.0 notice are in the panel");
+  await browser.close();
+  console.log(passed + " Nepal Shield checks passed (background decisions, frame hiding, stand-in files, panel).");
+})().catch(e => { console.error(e); process.exit(1); });
