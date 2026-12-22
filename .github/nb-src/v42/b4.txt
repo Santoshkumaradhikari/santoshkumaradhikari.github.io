@@ -1,0 +1,317 @@
+### NB-FILE browser-app/gecko-preview/tools/audit42.py
+"""GeckoView preview 0.3.42 panel: the rest of the Brave Shields audit and encrypted sync.
+
+ - Shields modes are named Disabled, Standard, Aggressive, Maximum and Lockdown; Extreme and Extreme+ stay
+   available under "Expert filter depth".
+ - Shields page: switches for site-scoped fingerprint randomisation (normal and strict) and CNAME uncloaking, and the
+   CNAME counters next to the Nepal Shield engine row.
+ - Filter list library: each list shows its rule count, SHA-256 fingerprint and whether an update was refused.
+ - Account page: end-to-end encrypted sync (bookmarks and quick links, settings, history) replaces the
+   "Coming with encrypted sync" placeholders.
+ - Lab: the experimental build says so at the top of Settings.
+"""
+import re
+
+BTN = ('<button type="button" data-level="{n}" aria-pressed="false"><span class="level-index">{i}</span>'
+       '<span class="level-label"><b>{name}</b><small>{small}</small></span><span aria-hidden="true" class="level-check"></span></button>')
+
+
+def _b(n, i, name, small):
+    return BTN.format(n=n, i=i, name=name, small=small)
+
+
+LEVELS = ('<div class="level-group"><h3>Everyday</h3><div class="level-choices">'
+          + _b(0, "D", "Disabled", "No filtering · for troubleshooting")
+          + _b(1, "S", "Standard", "Recommended for everyday use")
+          + _b(2, "A", "Aggressive", "Stronger everyday privacy")
+          + '</div></div><div class="level-group"><h3>Strongest protection</h3><div class="level-choices">'
+          + _b(3, "M", "Maximum", "Brave’s default lists · Nepal Shield engine")
+          + _b(6, "L", "Lockdown", "Every list · strict fingerprint randomisation")
+          + '</div></div><details class="more level-expert"><summary>Expert filter depth · Extreme and Extreme+</summary>'
+          + '<div class="level-group"><div class="level-choices">'
+          + _b(4, "E", "Extreme", "24 optional list sources")
+          + _b(5, "E+", "Extreme+", "28 optional list sources")
+          + '</div></div></details>')
+
+LEVEL_END = ('Pro Max</b><small>34 optional list sources</small></span><span aria-hidden="true" class="level-check"></span></button>'
+             '</div></div>')
+
+COMPARE_OLD = '<summary>Compare all seven levels</summary>'
+COMPARE_NEW = '<summary>Compare the modes</summary>'
+DT = [('<dt>0 · Off</dt>', '<dt>Disabled</dt>'), ('<dt>1 · Standard</dt>', '<dt>Standard</dt>'), ('<dt>2 · Aggressive</dt>', '<dt>Aggressive</dt>'),
+      ('<dt>3 · Maximum</dt>', '<dt>Maximum</dt>'), ('<dt>4 · Extreme</dt>', '<dt>Extreme (expert)</dt>'),
+      ('<dt>5 · Extreme+</dt>', '<dt>Extreme+ (expert)</dt>'), ('<dt>6 · Pro Max</dt>', '<dt>Lockdown</dt>')]
+
+LVNAME_OLD = 'const LVNAME = ["Off", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+", "Pro Max"];'
+LVNAME_NEW = 'const LVNAME = ["Disabled", "Standard", "Aggressive", "Maximum", "Extreme", "Extreme+", "Lockdown"];'
+
+SW = ('<label class="row"><span class="tx"><b>{b}</b><small>{s}</small></span>'
+      '<span class="sw"><input type="checkbox" data-set="{k}"><i></i></span></label>')
+SHIELD_ROWS_AFTER = '<small id="nsInfo">Used at Maximum and higher.</small></span></div>'
+SHIELD_ROWS = ('\n      <div class="row" style="display:block"><b>Fingerprinting</b><small id="fpInfo">Site-scoped randomisation, as in Brave.</small></div>'
+               + SW.format(k="fp_farble", b="Randomise fingerprints per site",
+                           s="Canvas, WebGL and audio readings and the number of processor cores differ slightly for every site and stay the same within a site for this session, so sites cannot match you by them. Off when Fingerprint protection (Gecko) or Adblock-only mode is on.")
+               + SW.format(k="fp_farble_strict", b="Strict randomisation",
+                           s="Also hides the graphics chip’s name and reports two processor cores. Always on in Lockdown. May change how some games and maps look.")
+               + '\n      <div class="row" style="display:block"><b>CNAME uncloaking</b><small id="cnInfo">Finds trackers hiding behind a site’s own subdomain.</small></div>'
+               + SW.format(k="cname_uncloak", b="Uncloak first-party trackers",
+                           s="Looks up the real name behind a site’s own subdomains (as Brave does) and blocks it when a list names it. Aggressive and higher, Android 10 and newer. Skipped when Secure DNS or Tor is on, so no name is sent anywhere it would not go anyway."))
+
+PAINT_ENGINE_OLD = '  })(L.engine);'
+PAINT_ENGINE_NEW = r'''  })(L.engine);
+  (function paintAudit(){
+    const fp = $("fpInfo"), cn = $("cnInfo"), s = S.set || {};
+    if (fp) fp.textContent = S.level === 0 ? "Off while Shields are disabled." : s.fingerprint_guard ? "Gecko fingerprint protection is on, so randomisation steps aside." :
+      s.adblock_only ? "Off in Adblock-only mode." : s.fp_farble === false ? "Off." : (S.level >= 6 || s.fp_farble_strict ? "On · strict" : "On") + " · a new random key each time the app starts.";
+    const c = S.cname || {};
+    if (cn) cn.textContent = c.supported === false ? "Needs Android 10 or newer." : s.cname_uncloak === false ? "Off." :
+      `On at Aggressive and higher · ${fmt(c.lookups || 0)} names looked up, ${fmt(c.uncloaked || 0)} aliases found, ${fmt(c.blocked || 0)} hidden trackers blocked since start.`;
+  })();'''
+
+LIST_OLD = '${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} host or URL entries, ${new Date(l.at).toLocaleDateString()}</span>` : ""}'
+LIST_NEW = ('${l.has ? ` <span class="ok">Downloaded · ${fmt(l.size)} host or URL entries, ${new Date(l.at).toLocaleDateString()}</span>` : ""}'
+            '${l.has && l.sha ? ` · ${fmt(l.rulesN || 0)} rules · SHA-256 <code title="${esc(l.sha)}">${esc(String(l.sha).slice(0, 12))}…</code>` : ""}'
+            '${l.guard ? ` · <b>${esc(l.guard)}</b>` : ""}')
+
+SYNC_OLD_START = '<div class="card ap-sync">'
+SYNC_OLD_END = 'and nothing from your browsing leaves this phone.</p>'
+SYNC_NEW = '''<div class="card ap-sync" id="apSync">
+  <div class="row" style="display:block"><b id="apSyncTitle">Sync is off</b><small id="apSyncSub">Keep bookmarks, settings and history the same on your phones, end-to-end encrypted.</small></div>
+  <label class="row"><span class="tx"><b>Bookmarks and quick links</b><small>Added, renamed and deleted ones</small></span><span class="sw"><input type="checkbox" data-sync="bm" aria-label="Sync bookmarks and quick links"><i></i></span></label>
+  <label class="row"><span class="tx"><b>Settings</b><small>Shields mode, search engine and privacy and video switches. Device settings such as camera or screen stay on each phone.</small></span><span class="sw"><input type="checkbox" data-sync="set" aria-label="Sync settings"><i></i></span></label>
+  <label class="row"><span class="tx"><b>History</b><small>The 1,000 most recent pages from regular tabs. Off unless you turn it on; private tabs are never synced.</small></span><span class="sw"><input type="checkbox" data-sync="hist" aria-label="Sync history"><i></i></span></label>
+  <div class="row is-soon"><span class="tx"><b>Passwords</b><small>Nepal Browser does not save passwords, so there are none to sync.</small></span></div>
+</div>
+<div class="ap-sync-actions" id="apSyncOff">
+  <button type="button" class="dd-go" data-sync-act="start">Start sync on this phone</button>
+  <button type="button" class="pill ghost" data-sync-act="showjoin">I have a sync code</button>
+  <div id="apSyncJoin" hidden><label for="apSyncCodeIn" class="privacy-status">Sync code from your other phone</label>
+    <input id="apSyncCodeIn" class="ap-code-in" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-…">
+    <button type="button" class="dd-go" data-sync-act="join">Join sync</button></div>
+</div>
+<div class="ap-sync-actions" id="apSyncOn" hidden>
+  <button type="button" class="dd-go" data-sync-act="now">Sync now</button>
+  <button type="button" class="pill ghost" data-sync-act="code">Show sync code</button>
+  <div id="apSyncCode" class="ap-code" hidden></div>
+  <button type="button" class="pill ghost" data-sync-act="off">Turn off sync on this phone</button>
+  <button type="button" class="pill" style="background:#7f1d1d" data-sync-act="delete">Delete synced data from the server</button>
+</div>
+<p class="sp-hint" id="apSyncHint">End-to-end encrypted: this phone makes a 256-bit key and seals everything with AES-256-GCM before it leaves. The server (Supabase) keeps only the sealed data and when it changed; nobody without your sync code, including Nepal Browser, can read it. Anyone with the code and your Google account could, so keep it private. To add a phone, sign in there with the same Google account and enter the code.</p>'''
+
+SYNC_CSS = '''<style>
+.ap-sync-actions{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.ap-code{font:600 15px/1.6 ui-monospace,monospace;letter-spacing:.04em;word-break:break-word;padding:12px;border-radius:12px;background:rgba(127,127,127,.14)}
+.ap-code-in{width:100%;box-sizing:border-box;font:600 15px ui-monospace,monospace;padding:12px;border-radius:12px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;margin:6px 0}
+.level-expert summary{padding:10px 4px;font-weight:600}
+.lab-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;background:rgba(245,158,11,.16);font-size:13px}
+</style>'''
+
+SYNC_JS = r'''<script>
+/* ---------- Encrypted sync (0.3.42) ---------- */
+(function(){
+  const $s = id => document.getElementById(id);
+  function ago(t){ if (!t) return "never"; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : new Date(t).toLocaleDateString(); }
+  window.syncPaint = function(){
+    const y = S.sync && typeof S.sync === "object" ? S.sync : {};
+    const title = $s("apSyncTitle"); if (!title) return;
+    title.textContent = y.busy ? "Syncing…" : y.on ? "Sync is on" : "Sync is off";
+    $s("apSyncSub").textContent = y.on ? (y.status || "") + (y.status ? " · " : "") + "Last synced " + ago(y.last) + (y.keyId ? " · chain " + y.keyId : "")
+      : "Keep bookmarks, settings and history the same on your phones, end-to-end encrypted.";
+    $s("apSyncSub").classList.toggle("bad", !!y.error);
+    document.querySelectorAll("[data-sync]").forEach(i => { i.checked = y[i.dataset.sync] !== false && (i.dataset.sync !== "hist" || y.hist === true); });
+    $s("apSyncOff").hidden = !!y.on; $s("apSyncOn").hidden = !y.on;
+    if (!y.on) { const c = $s("apSyncCode"); c.hidden = true; c.textContent = ""; }
+    const sub = $s("acctSub"), a = S.account && typeof S.account === "object" ? S.account : null;
+    if (sub && a) sub.textContent = (a.email ? a.email + " · " : "") + (y.on ? "Sync on · " + ago(y.last) : "Signed in · sync off");
+    const lab = $s("labNote"); if (lab) lab.hidden = !S.lab;
+  };
+  document.addEventListener("change", e => {
+    const i = e.target && e.target.dataset && e.target.dataset.sync;
+    if (i) { try { NB.syncKind(i, !!e.target.checked); } catch (x) {} }
+  }, true);
+  document.addEventListener("click", e => {
+    const b = e.target && e.target.closest ? e.target.closest("[data-sync-act]") : null;
+    if (!b) return;
+    const act = b.dataset.syncAct;
+    try {
+      if (act === "start") NB.syncStart();
+      else if (act === "showjoin") { $s("apSyncJoin").hidden = false; $s("apSyncCodeIn").focus(); }
+      else if (act === "join") { const v = $s("apSyncCodeIn").value; if (v.trim()) { NB.syncJoin(v); $s("apSyncCodeIn").value = ""; } }
+      else if (act === "now") NB.syncNow();
+      else if (act === "code") { const c = $s("apSyncCode"); if (c.hidden) { c.textContent = NB.syncCode() || ""; c.hidden = !c.textContent; b.textContent = "Hide sync code"; } else { c.hidden = true; c.textContent = ""; b.textContent = "Show sync code"; } }
+      else if (act === "off") NB.syncOff();
+      else if (act === "delete") NB.syncDelete();
+    } catch (x) {}
+  });
+})();
+</script>'''
+
+LAB_NOTE_AFTER = '<div id="accountPilotEntry" class="set-account" hidden>'
+LAB_NOTE = ('<p class="lab-note" id="labNote" hidden><b>Nepal Browser Lab</b> · experimental build. It installs beside the regular preview, '
+            'starts at Maximum with strict fingerprint randomisation, and gets new protections first. Expect more site breakage.</p>\n')
+
+
+def audit42(html):
+    # Shields modes, in both level pickers (the Shields sheet and Settings).
+    for lv in ('id="lv1"', 'id="lv2"'):
+        s = html.index(lv)
+        a = html.index('<div class="level-group">', s)
+        b = html.index(LEVEL_END, a) + len(LEVEL_END)
+        html = html[:a] + LEVELS + html[b:]
+    for old, new in [(COMPARE_OLD, COMPARE_NEW), (LVNAME_OLD, LVNAME_NEW), (SHIELD_ROWS_AFTER, SHIELD_ROWS_AFTER + SHIELD_ROWS),
+                     (PAINT_ENGINE_OLD, PAINT_ENGINE_NEW), (LIST_OLD, LIST_NEW), (LAB_NOTE_AFTER, LAB_NOTE + LAB_NOTE_AFTER),
+                     ('  if (window.spAccount) spAccount();', '  if (window.spAccount) spAccount();\n  if (window.syncPaint) syncPaint();')] + DT:
+        if html.count(old) != 1:
+            raise ValueError("audit42 anchor changed: " + old[:70])
+        html = html.replace(old, new)
+    html = html.replace("Highest breakage and resource risk; no live CNAME lookup, no anonymity.",
+                        "Also turns on strict fingerprint randomisation and CNAME uncloaking. Highest breakage and resource risk; no anonymity.")
+    html = html.replace("Pro Max", "Lockdown")
+    s = html.index(SYNC_OLD_START)
+    e = html.index(SYNC_OLD_END, s) + len(SYNC_OLD_END)
+    html = html[:s] + SYNC_NEW + html[e:]
+    i = html.rindex("</body>")
+    html = html[:i] + SYNC_CSS + SYNC_JS + html[i:]
+    return html
+### NB-FILE browser-app/tests/test-audit42.cjs
+"use strict";
+// 0.3.42: site-scoped fingerprint randomisation (farble.js), the remaining procedural rules (cosmetic.js), the
+// Shields mode names, list fingerprints and the encrypted-sync account page, in a real browser page.
+// (Firefox runs farble.js in an isolated world with exportFunction; Chromium has neither, so the script's own
+// fallback path runs here: the same noise logic on the page's objects.)
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+const ROOT = path.resolve(__dirname, "..");
+const X = path.join(ROOT, "gecko-preview/app/src/main/assets/nbext");
+let passed = 0;
+const ok = (c, m) => { assert.ok(c, m); passed++; };
+
+(async () => {
+  const { chromium } = require("playwright-core");
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const farble = fs.readFileSync(path.join(X, "farble.js"), "utf8");
+  const body = `<!DOCTYPE html><html><body><canvas id="c" width="220" height="60"></canvas></body></html>`;
+
+  async function probe(host, key, opts = {}) {
+    const page = await browser.newPage();
+    await page.route(/^https:\/\/[^/]+\/.*/, route => route.fulfill({ contentType: "text/html", body }));
+    if (key !== null) await page.addInitScript({ content: "var __nbFarbleKey=" + JSON.stringify(key) + ";var __nbFarbleStrict=" + !!opts.strict + ";var __nbFarbleOff=" + JSON.stringify(opts.off || []) + ";\n" + farble });
+    await page.goto("https://" + host + "/");
+    const r = await page.evaluate(() => {
+      const c = document.getElementById("c"), x = c.getContext("2d");
+      x.fillStyle = "#f60"; x.fillRect(10, 10, 100, 30); x.fillStyle = "#069"; x.font = "16px sans-serif"; x.fillText("Nepal Browser 😀", 12, 30);
+      const a = c.toDataURL(), b = c.toDataURL();
+      const d1 = Array.from(x.getImageData(0, 0, 220, 60).data), d2 = Array.from(x.getImageData(0, 0, 220, 60).data);
+      const ctx = new OfflineAudioContext(1, 4410, 44100), buf = ctx.createBuffer(1, 4410, 44100);
+      buf.copyToChannel(new Float32Array(4410).fill(0.5), 0);
+      const audio = buf.getChannelData(0)[100];
+      let gl = null;
+      try { const g = document.createElement("canvas").getContext("webgl"); const ext = g && g.getExtension("WEBGL_debug_renderer_info"); gl = g && ext ? g.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "n/a"; } catch (e) { gl = "err"; }
+      return { a, b, same: a === b, img: d1.join(","), imgSame: d1.join(",") === d2.join(","), cores: navigator.hardwareConcurrency, audio, gl };
+    });
+    await page.close();
+    return r;
+  }
+
+  const plain = await probe("news.example.org", null);
+  const siteA = await probe("news.example.org", "k1");
+  const siteA2 = await probe("www.news.example.org", "k1");
+  const siteB = await probe("shop.example.net", "k1");
+  const nextSession = await probe("news.example.org", "k2");
+  const excluded = await probe("news.example.org", "k1", { off: ["example.org"] });
+  const strict = await probe("news.example.org", "k1", { strict: true });
+
+  ok(siteA.same && siteA.imgSame, "the same site gets the same canvas answer every time");
+  ok(siteA.a !== plain.a, "the canvas answer differs from the real one");
+  ok(siteA.a === siteA2.a, "subdomains of one site share their noise");
+  ok(siteA.a !== siteB.a, "another site gets a different canvas answer");
+  ok(siteA.a !== nextSession.a, "a new session key gives new answers");
+  ok(excluded.a === plain.a && excluded.cores === plain.cores, "sites with Shields off are left alone");
+  const diff = siteA.img.split(",").filter((v, i) => v !== plain.img.split(",")[i]).length;
+  ok(diff > 0 && diff <= 10, "only a few pixel values change (" + diff + ")");
+  ok(siteA.cores >= 2 && siteA.cores <= plain.cores, "processor cores between 2 and the real count");
+  ok(strict.cores === 2 || plain.cores <= 2, "strict mode reports two cores");
+  ok(siteA.audio !== 0.5 && Math.abs(siteA.audio - 0.5) < 0.0001, "audio samples are scaled a hair");
+  ok(plain.gl === "n/a" || plain.gl === "err" || strict.gl === "Mozilla", "strict mode hides the graphics chip name");
+
+  // ---------- the remaining procedural rules ----------
+  const page = await browser.newPage();
+  await page.route("https://site.test/**", route => route.fulfill({ contentType: "text/html", body:
+    `<!DOCTYPE html><html><head><style>.boxed{position:fixed} .tag::before{content:"Ad"}</style></head><body>
+     <div class="card" data-kind="promo-1">a</div><div class="card" data-kind="story">b</div>
+     <div class="banner boxed">c</div><div class="banner">d</div>
+     <span class="tag">e</span><span>f</span>
+     <section><p>Sponsored content</p></section><section><p>News</p></section></body></html>` }));
+  await page.addInitScript(() => {
+    window.browser = { runtime: { sendMessage(m) {
+      if (m.op === "nb-cosmetic") return Promise.resolve({ exc: [], generichide: true, proc: [
+        '{"selector":[{"type":"css-selector","arg":".card"},{"type":"matches-attr","arg":"\\"data-kind\\"=\\"/^promo/\\""}]}',
+        '{"selector":[{"type":"css-selector","arg":".banner"},{"type":"matches-css","arg":"position: fixed"}]}',
+        '{"selector":[{"type":"css-selector","arg":"span"},{"type":"matches-css-before","arg":"content: /Ad/"}]}',
+        '{"selector":[{"type":"xpath","arg":"//section[p[contains(text(),\'Sponsored\')]]"}]}'] });
+      return Promise.resolve(true);
+    } } };
+  });
+  await page.addInitScript({ content: fs.readFileSync(path.join(X, "cosmetic.js"), "utf8") });
+  await page.goto("https://site.test/");
+  await page.waitForTimeout(500);
+  const hidden = await page.evaluate(() => Array.from(document.querySelectorAll("body > *")).map(e => e.style.display === "none" ? 1 : 0).join(""));
+  ok(hidden === "10101010", ":matches-attr, :matches-css, :matches-css-before and :xpath hide only their targets (" + hidden + ")");
+  await page.close();
+
+  // ---------- panel: modes, list fingerprints, sync ----------
+  const html = fs.readFileSync(path.join(ROOT, "gecko-preview/app/src/main/assets/ui/panel.html"), "utf8");
+  ok(!html.includes("Pro Max") && html.includes("<b>Lockdown</b>") && html.includes("<b>Disabled</b>"), "Shields modes are Disabled, Standard, Aggressive, Maximum and Lockdown");
+  ok((html.match(/data-level="6"/g) || []).length >= 2 && html.includes("Expert filter depth"), "Extreme and Extreme+ remain as expert depth");
+  ok(html.includes('data-set="fp_farble"') && html.includes('data-set="cname_uncloak"') && html.includes('data-set="fp_farble_strict"'), "fingerprint and CNAME switches");
+  ok(!html.includes("Coming with encrypted sync"), "sync placeholders are gone");
+
+  const p = await browser.newPage({ viewport: { width: 390, height: 860 } });
+  const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.route(/^https?:/, r => r.abort());
+  await p.addInitScript(() => {
+    window.calls = [];
+    window.state = { level: 6, version: "0.3.42", home: false, host: "a.com", url: "https://a.com", siteOn: true, accountPilot: true, lab: true, priv: false,
+      set: { js: true, fp_farble: true, cname_uncloak: true }, cname: { supported: true, lookups: 12, uncloaked: 3, blocked: 2 },
+      lists: { items: [{ id: "easylist", name: "EasyList", lic: "GPL", has: true, size: 100, at: Date.now(), sha: "ab12cd34ef56aa99bb88", rulesN: 59155, guard: "" }], engine: {} },
+      account: { name: "Santosh", email: "s@example.com", minutes: 40 },
+      sync: { on: false, bm: true, set: true, hist: false, last: 0, status: "", keyId: "" } };
+    window.NB = new Proxy({ state: () => JSON.stringify(window.state), syncCode: () => "ABCD-EFGH-IJKL" }, { get: (o, k) => k in o ? o[k] : (...a) => { window.calls.push([k, ...a]); return "[]"; } });
+  });
+  await p.goto("data:text/html;base64," + Buffer.from(html).toString("base64"));
+  await p.evaluate(() => UI.show("settings"));
+  await p.waitForTimeout(150);
+  ok(await p.isVisible("#labNote"), "Lab builds say so at the top of Settings");
+  await p.click('#accountPilotEntry button');
+  await p.waitForTimeout(100);
+  ok((await p.textContent("#apSyncTitle")) === "Sync is off" && await p.isVisible("#apSyncOff") && !(await p.isVisible("#apSyncOn")), "sync off: start and join buttons");
+  await p.click('[data-sync-act="start"]');
+  await p.click('[data-sync-act="showjoin"]');
+  await p.fill("#apSyncCodeIn", "abcd-efgh");
+  await p.click('[data-sync-act="join"]');
+  await p.click('label.row:has([data-sync="hist"])');
+  let calls = await p.evaluate(() => window.calls.filter(c => c[0].startsWith("sync")));
+  ok(calls.some(c => c[0] === "syncStart") && calls.some(c => c[0] === "syncJoin" && c[1] === "abcd-efgh") && calls.some(c => c[0] === "syncKind" && c[1] === "hist" && c[2] === true), "start, join and history switch reach the app");
+  await p.evaluate(() => { state.sync = { on: true, bm: true, set: true, hist: true, last: Date.now() - 120000, status: "Synced · 12 bookmarks", keyId: "ab12cd34" }; UI.show("settings"); });
+  await p.click('#accountPilotEntry button');
+  await p.waitForTimeout(100);
+  ok((await p.textContent("#apSyncTitle")) === "Sync is on" && /2 min ago/.test(await p.textContent("#apSyncSub")), "sync on: status and last sync time");
+  await p.click('[data-sync-act="code"]');
+  ok((await p.textContent("#apSyncCode")) === "ABCD-EFGH-IJKL", "the sync code is shown only when asked");
+  await p.click('[data-sync-act="code"]');
+  ok(!(await p.isVisible("#apSyncCode")), "and hidden again");
+  await p.click('[data-sync-act="now"]'); await p.click('[data-sync-act="off"]'); await p.click('[data-sync-act="delete"]');
+  calls = await p.evaluate(() => window.calls.map(c => c[0]));
+  ok(["syncNow", "syncOff", "syncDelete"].every(k => calls.includes(k)), "sync now, off and delete reach the app");
+  const wide = await p.evaluate(() => [...document.querySelectorAll("#settings *")].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).length);
+  ok(wide === 0, "nothing wider than the phone");
+  await p.evaluate(() => UI.show("settings"));
+  await p.click('[data-sp="shields"]');
+  await p.waitForTimeout(100);
+  ok(/12 names looked up, 3 aliases found, 2 hidden trackers blocked/.test(await p.textContent("#cnInfo")), "CNAME counters");
+  ok(/strict/.test(await p.textContent("#fpInfo")), "Lockdown means strict randomisation");
+  ok(errs.length === 0, "no script errors: " + errs.join(" | "));
+  await browser.close();
+  console.log(passed + " checks passed (fingerprint randomisation, procedural rules, modes, sync page).");
+})().catch(e => { console.error(e); process.exit(1); });
