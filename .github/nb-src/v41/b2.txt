@@ -1,0 +1,473 @@
+### NB-FILE browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+package np.com.santoshkumaradhikari.browser.gecko;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
+/**
+ * Nepal Shield: Brave's adblock-rust engine (MPL-2.0, used unmodified as a library) inside the app as native code
+ * (libnepal_adblock.so). It reads the same filter list files the Java Shields engine downloads, at the same levels
+ * and with the same Adblock-only choice, and answers with a structured decision: block, important, exception,
+ * a stand-in file for $redirect rules, and a cleaned address for $removeparam rules. It also gives element hiding
+ * for every frame.
+ *
+ * Whenever the library is missing, fails to build or the phone is short of memory, it stays off and Shields.decide
+ * decides alone, exactly as before. Nothing here goes to the network.
+ */
+final class NepalShield {
+    private NepalShield() { }
+
+    /** Changes whenever the saved engine format or the inputs it is built from change meaning. */
+    static final String ENGINE = "adblock-rust 0.14.0 · nepal_adblock 0.1.0";
+    private static final String DAT = "nepal_shield.dat", KEY = "nepal_shield.key", STATS = "nepal_shield.json";
+
+    private static boolean triedLib, haveLib;
+    private static long handle;                          // guarded by lock
+    private static final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+    private static volatile String signature = "", wanted = "", stats = "{}", error = "", from = "";
+    private static volatile boolean building, lowMemory;
+    private static volatile long checkedAt, readyAt, loadMs;
+    static volatile long decisions, blocks, redirects, rewrites, exceptions, cosmeticAsks;
+
+    private static native long nBuild(String[] ids, String[] paths);
+    private static native long nLoad(byte[] data, String stats);
+    private static native byte[] nSave(long h);
+    private static native String nStats(long h);
+    private static native String nCheck(long h, String url, String source, String kind, String method);
+    private static native String nCosmetic(long h, String url);
+    private static native String nHidden(long h, String[] classes, String[] ids, String[] exceptions);
+    private static native void nFree(long h);
+
+    static synchronized boolean library() {
+        if (!triedLib) {
+            triedLib = true;
+            try { System.loadLibrary("nepal_adblock"); haveLib = true; }
+            catch (Throwable e) { haveLib = false; error = "native library unavailable on this phone"; }
+        }
+        return haveLib;
+    }
+
+    static boolean ready() {
+        lock.readLock().lock();
+        try { return handle != 0; } finally { lock.readLock().unlock(); }
+    }
+
+    /** The filter lists the engine is built from: the same choice as Shields.load (ABP-format lists only). */
+    private static ArrayList<String[]> inputs(Context c, int level, boolean adblockOnly) {
+        ArrayList<String[]> out = new ArrayList<>();
+        for (String[] l : Shields.LISTS) {
+            if (!"abp".equals(l[4])) continue;
+            if (adblockOnly && Shields.PRIVACY_ONLY.contains(l[0])) continue;
+            if (Shields.tier(l) >= Shields.EXTREME && Shields.tier(l) > level) continue;
+            File f = Shields.file(c, l[0]);
+            if (f.isFile() && f.length() > 0) out.add(new String[]{l[0], f.getAbsolutePath(), f.length() + ":" + f.lastModified()});
+        }
+        return out;
+    }
+
+    private static String signatureOf(ArrayList<String[]> in) {
+        StringBuilder b = new StringBuilder(ENGINE);
+        for (String[] x : in) b.append('|').append(x[0]).append('=').append(x[2]);
+        return b.toString();
+    }
+
+    /** The next ensure() looks again at once (after a level, list or Adblock-only change). */
+    static void recheck() { checkedAt = 0; }
+
+    /**
+     * Cheap and called often: at most every 15 seconds it looks whether the lists, level or Adblock-only choice
+     * changed, and if so builds the engine again on its own thread. Pages keep the old engine until the new one is in.
+     */
+    static void ensure(Context c, int level, boolean adblockOnly, boolean lowMemoryPhone) {
+        long now = System.currentTimeMillis();
+        if (now - checkedAt < 15000 && !wanted.isEmpty()) return;
+        checkedAt = now;
+        lowMemory = lowMemoryPhone;
+        if (level < Shields.MAXIMUM || lowMemoryPhone || !library()) {
+            if (lowMemoryPhone) error = "off on phones with little memory";
+            wanted = "off";
+            if (ready()) swap(0, "{}", "");
+            return;
+        }
+        final Context app = c.getApplicationContext();
+        final ArrayList<String[]> in = inputs(app, level, adblockOnly);
+        final String sig = signatureOf(in);
+        wanted = sig;
+        if (sig.equals(signature) || building) return;
+        if (in.isEmpty()) { error = "no filter lists downloaded yet"; return; }
+        building = true;
+        Thread t = new Thread(() -> {
+            try { prepare(app, in, sig); }
+            catch (Throwable e) { error = "engine failed: " + e.getClass().getSimpleName(); CrashLog.note(app, "Nepal Shield: " + e); }
+            finally { building = false; }
+        }, "nepal-shield");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    private static void prepare(Context c, ArrayList<String[]> in, String sig) throws Exception {
+        long t0 = System.currentTimeMillis();
+        File dat = new File(c.getFilesDir(), DAT), key = new File(c.getFilesDir(), KEY), st = new File(c.getFilesDir(), STATS);
+        long h = 0;
+        String how = "";
+        if (dat.isFile() && key.isFile() && sig.equals(text(key))) {
+            byte[] data = bytes(dat);
+            if (data != null) h = nLoad(data, st.isFile() ? text(st) : "{}");
+            how = "saved engine";
+        }
+        if (h == 0) {
+            String[] ids = new String[in.size()], paths = new String[in.size()];
+            for (int i = 0; i < in.size(); i++) { ids[i] = in.get(i)[0]; paths[i] = in.get(i)[1]; }
+            h = nBuild(ids, paths);
+            if (h == 0) { error = "engine could not be built"; return; }
+            how = "built from lists";
+            // Saved for a fast start next time; written beside and then renamed, so a crash never leaves half a file.
+            try {
+                write(new File(c.getFilesDir(), DAT + ".new"), nSave(h), dat);
+                write(new File(c.getFilesDir(), STATS + ".new"), nStats(h).getBytes("UTF-8"), st);
+                write(new File(c.getFilesDir(), KEY + ".new"), sig.getBytes("UTF-8"), key);
+            } catch (Exception e) { CrashLog.note(c, "Nepal Shield: could not save engine"); }
+        }
+        loadMs = System.currentTimeMillis() - t0;
+        if (!sig.equals(wanted)) { nFree(h); return; }    // turned off or changed again meanwhile
+        swap(h, nStats(h), how);
+        signature = sig;
+        error = "";
+    }
+
+    private static void swap(long h, String s, String how) {
+        long old;
+        lock.writeLock().lock();
+        try { old = handle; handle = h; stats = s == null ? "{}" : s; from = how; readyAt = h != 0 ? System.currentTimeMillis() : 0; }
+        finally { lock.writeLock().unlock(); }
+        if (h == 0) signature = "";
+        if (old != 0) nFree(old);                        // no reader holds it: they all hold the read lock
+    }
+
+    /** YouTube's own hosts are never blocked wholesale by a list; only clear ad and ad-tracking addresses are. */
+    static boolean youtubeCore(String host) {
+        String h = host == null ? "" : host.toLowerCase(Locale.ROOT);
+        return h.equals("youtube.com") || h.endsWith(".youtube.com") || h.equals("googlevideo.com") || h.endsWith(".googlevideo.com")
+                || h.equals("ytimg.com") || h.endsWith(".ytimg.com") || h.equals("youtubei.googleapis.com") || h.equals("youtube-nocookie.com")
+                || h.endsWith(".youtube-nocookie.com");
+    }
+    static boolean youtubeAdPath(String url) {
+        String u = url == null ? "" : url.toLowerCase(Locale.ROOT);
+        return u.contains("/pagead/") || u.contains("/ptracking") || u.contains("/api/stats/ads") || u.contains("get_midroll")
+                || u.contains("/ad_break") || u.contains("/adview") || u.contains("ad_status");
+    }
+
+    /** The structured decision for one request, or null when the engine is off (then Shields.decide decides). */
+    static JSONObject check(String url, String source, String kind, String method, String host) {
+        String r;
+        lock.readLock().lock();
+        try {
+            if (handle == 0) return null;
+            r = nCheck(handle, url, source == null ? "" : source, kind == null ? "" : kind, method == null ? "GET" : method.toUpperCase(Locale.ROOT));
+        } catch (Throwable e) { return null; }
+        finally { lock.readLock().unlock(); }
+        try {
+            JSONObject o = new JSONObject(r == null ? "{}" : r);
+            decisions++;
+            if (youtubeCore(host) && !youtubeAdPath(url)) { o.remove("b"); o.remove("r"); o.remove("u"); }
+            if (o.optBoolean("b")) blocks++;
+            if (o.has("r")) redirects++;
+            if (o.has("u")) rewrites++;
+            if (o.optBoolean("x")) exceptions++;
+            return o;
+        } catch (Exception e) { return null; }
+    }
+
+    static String cosmetic(String url) {
+        lock.readLock().lock();
+        try { cosmeticAsks++; return handle == 0 ? "" : nCosmetic(handle, url); }
+        catch (Throwable e) { return ""; }
+        finally { lock.readLock().unlock(); }
+    }
+
+    static String hidden(JSONArray classes, JSONArray ids, JSONArray exceptions) {
+        lock.readLock().lock();
+        try { return handle == 0 ? "[]" : nHidden(handle, arr(classes, 4000), arr(ids, 4000), arr(exceptions, 4000)); }
+        catch (Throwable e) { return "[]"; }
+        finally { lock.readLock().unlock(); }
+    }
+
+    /** For Shields › Engine in the panel. */
+    static String statusJson() {
+        StringBuilder b = new StringBuilder("{\"engine\":").append(JSONObject.quote(ENGINE));
+        b.append(",\"native\":").append(ready()).append(",\"library\":").append(haveLib || !triedLib);
+        b.append(",\"building\":").append(building).append(",\"lowMemory\":").append(lowMemory);
+        b.append(",\"from\":").append(JSONObject.quote(from)).append(",\"error\":").append(JSONObject.quote(error));
+        b.append(",\"ms\":").append(loadMs).append(",\"since\":").append(readyAt);
+        b.append(",\"decisions\":").append(decisions).append(",\"blocks\":").append(blocks).append(",\"redirects\":").append(redirects)
+                .append(",\"rewrites\":").append(rewrites).append(",\"exceptions\":").append(exceptions).append(",\"cosmetic\":").append(cosmeticAsks);
+        String s = stats;
+        b.append(",\"stats\":").append(s != null && s.startsWith("{") ? s : "{}").append('}');
+        return b.toString();
+    }
+
+    private static String[] arr(JSONArray a, int max) {
+        int n = a == null ? 0 : Math.min(a.length(), max);
+        String[] out = new String[n];
+        for (int i = 0; i < n; i++) { String v = a.optString(i, ""); out[i] = v.length() > 200 ? v.substring(0, 200) : v; }
+        return out;
+    }
+    private static byte[] bytes(File f) {
+        if (f.length() > 256L * 1024 * 1024) return null;
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[(int) f.length()];
+            int off = 0, n;
+            while (off < b.length && (n = in.read(b, off, b.length - off)) > 0) off += n;
+            return off == b.length ? b : null;
+        } catch (Exception e) { return null; }
+    }
+    private static String text(File f) {
+        byte[] b = bytes(f);
+        try { return b == null ? "" : new String(b, "UTF-8"); } catch (Exception e) { return ""; }
+    }
+    private static void write(File tmp, byte[] data, File dest) throws Exception {
+        try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(data); o.getFD().sync(); }
+        if (!tmp.renameTo(dest)) { dest.delete(); if (!tmp.renameTo(dest)) throw new java.io.IOException("rename"); }
+    }
+}
+### NB-FILE browser-app/gecko-preview/app/src/main/assets/nbext/cosmetic.js
+"use strict";
+// Nepal Browser GeckoView preview: Nepal Shield element hiding (isolated world, every frame, document_start).
+// The app's adblock-rust engine gives the hiding rules for this document's address; the background page puts them
+// in as a user style sheet for exactly this frame. Then the class and id names this document uses are sent in small
+// batches so the engine can answer with the generic rules ("##.ad-banner") that apply to them. Procedural rules
+// (":has-text()", ":upward()", ":remove()", ":style()") run here on the elements they select.
+// Only names of classes and ids leave the page, and only to the app.
+(function () {
+  if (window.__nbCosmetic) return;
+  window.__nbCosmetic = true;
+  if (!/^https?:$/.test(location.protocol)) return;
+
+  const MAX_NAMES = 8000, MAX_BATCHES = 60, WATCH_MS = 90000;
+  const seenC = new Set(), seenI = new Set();
+  let pendC = [], pendI = [], exc = [], generic = false, batches = 0, timer = 0, started = Date.now();
+  let rules = [], procTimer = 0, procRuns = 0;
+
+  const ask = m => { try { return browser.runtime.sendMessage(m); } catch (e) { return Promise.reject(e); } };
+
+  ask({ op: "nb-cosmetic", url: location.href }).then(r => {
+    if (!r || typeof r !== "object") return;
+    exc = Array.isArray(r.exc) ? r.exc.slice(0, 4000) : [];
+    generic = r.generichide !== true;
+    rules = [];
+    for (const p of Array.isArray(r.proc) ? r.proc.slice(0, 400) : []) { const x = parseRule(p); if (x) rules.push(x); }
+    if (generic) {
+      if (document.documentElement) collect(document.documentElement);
+      flush();
+    }
+    if (rules.length) runProcedural();
+    watch();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { if (generic) { collect(document.documentElement); flush(); } if (rules.length) runProcedural(); }, { once: true });
+  }, () => { });
+
+  // ---------- generic class / id rules ----------
+  function names(el) {
+    if (!el || el.nodeType !== 1) return;
+    const id = el.id;
+    if (id && typeof id === "string" && id.length < 200 && !seenI.has(id) && seenI.size < MAX_NAMES) { seenI.add(id); pendI.push(id); }
+    const cl = el.classList;
+    if (cl) for (let i = 0; i < cl.length && i < 30; i++) {
+      const c = cl[i];
+      if (c.length < 200 && !seenC.has(c) && seenC.size < MAX_NAMES) { seenC.add(c); pendC.push(c); }
+    }
+  }
+  function collect(root) {
+    if (!root || root.nodeType !== 1) return;
+    names(root);
+    const all = root.querySelectorAll ? root.querySelectorAll("[id],[class]") : [];
+    for (let i = 0; i < all.length && i < 20000; i++) names(all[i]);
+  }
+  function flush() {
+    timer = 0;
+    if (!generic || (!pendC.length && !pendI.length) || batches >= MAX_BATCHES) { pendC = []; pendI = []; return; }
+    batches++;
+    const m = { op: "nb-generic", classes: pendC.slice(0, 2000), ids: pendI.slice(0, 2000), exc: exc };
+    pendC = []; pendI = [];
+    ask(m).catch(() => { });
+  }
+  function later() { if (!timer) timer = setTimeout(flush, batches < 3 ? 150 : 500); }
+
+  // ---------- procedural rules ----------
+  function needle(s) {
+    s = String(s == null ? "" : s);
+    const m = /^\/(.+)\/([imsu]*)$/.exec(s);
+    if (m) { try { const re = new RegExp(m[1], m[2]); return t => re.test(t); } catch (e) { return null; } }
+    return t => t.indexOf(s) >= 0;
+  }
+  function parseRule(json) {
+    let o;
+    try { o = JSON.parse(json); } catch (e) { return null; }
+    if (!o || !Array.isArray(o.selector) || !o.selector.length || o.selector[0].type !== "css-selector") return null;
+    const steps = [];
+    for (let i = 0; i < o.selector.length; i++) {
+      const s = o.selector[i], arg = String(s.arg == null ? "" : s.arg);
+      if (s.type === "css-selector") {
+        if (i === 0) steps.push(list => document.querySelectorAll(arg));
+        else if (/^\s*>/.test(arg) || /^\s+\S/.test(arg)) steps.push(list => { const out = []; for (const el of list) try { el.querySelectorAll(":scope" + arg).forEach(x => out.push(x)); } catch (e) { } return out; });
+        else steps.push(list => list.filter(el => { try { return el.matches(arg); } catch (e) { return false; } }));
+      } else if (s.type === "has-text") {
+        const t = needle(arg); if (!t) return null;
+        steps.push(list => list.filter(el => t(el.textContent || "")));
+      } else if (s.type === "min-text-length") {
+        const n = parseInt(arg, 10) || 0;
+        steps.push(list => list.filter(el => (el.textContent || "").length >= n));
+      } else if (s.type === "has") {
+        steps.push(list => list.filter(el => { try { return !!el.querySelector(/^\s*[>+~]/.test(arg) ? ":scope" + arg : arg); } catch (e) { return false; } }));
+      } else if (s.type === "matches-path") {
+        const t = needle(arg); if (!t) return null;
+        steps.push(list => t(location.pathname + location.search) ? list : []);
+      } else if (s.type === "upward") {
+        if (/^\d+$/.test(arg)) { const n = Math.min(+arg, 64); steps.push(list => list.map(el => { let x = el; for (let k = 0; x && k < n; k++) x = x.parentElement; return x; }).filter(Boolean)); }
+        else steps.push(list => list.map(el => { try { return el.parentElement && el.parentElement.closest(arg); } catch (e) { return null; } }).filter(Boolean));
+      } else return null;                            // matches-css, xpath and the rest are not supported yet
+    }
+    const a = o.action || null;
+    let act;
+    if (!a) act = el => el.style.setProperty("display", "none", "important");
+    else if (a.type === "remove") act = el => el.remove();
+    else if (a.type === "style") {
+      const css = String(a.arg || "");
+      if (/url\(|expression|@import|\\/i.test(css)) return null;
+      act = el => { el.style.cssText += ";" + css; };
+    } else if (a.type === "remove-attr") { const n = String(a.arg || ""); act = el => { try { el.removeAttribute(n); } catch (e) { } }; }
+    else if (a.type === "remove-class") { const n = String(a.arg || ""); act = el => el.classList.remove(n); }
+    else return null;
+    return { steps, act, done: new WeakSet() };
+  }
+  function runProcedural() {
+    procTimer = 0;
+    if (++procRuns > 200) return;
+    for (const r of rules) {
+      let list;
+      try {
+        list = Array.from(r.steps[0]());
+        for (let i = 1; i < r.steps.length && list.length; i++) list = Array.from(r.steps[i](list));
+      } catch (e) { continue; }
+      for (const el of list.slice(0, 500)) if (el && el !== document.documentElement && el !== document.body && !r.done.has(el)) { r.done.add(el); try { r.act(el); } catch (e) { } }
+    }
+  }
+
+  // ---------- changes after load ----------
+  function watch() {
+    if ((!generic && !rules.length) || typeof MutationObserver !== "function") return;
+    const mo = new MutationObserver(muts => {
+      if (Date.now() - started > WATCH_MS) { mo.disconnect(); return; }
+      if (generic) {
+        for (const m of muts) {
+          if (m.type === "attributes") names(m.target);
+          else for (const n of m.addedNodes) if (n.nodeType === 1) collect(n);
+        }
+        if (pendC.length || pendI.length) later();
+      }
+      if (rules.length && !procTimer) procTimer = setTimeout(runProcedural, 400);
+    });
+    const root = document.documentElement || document;
+    mo.observe(root, { childList: true, subtree: true, attributes: generic, attributeFilter: generic ? ["class", "id"] : undefined });
+  }
+})();
+### NB-FILE browser-app/gecko-preview/tools/shield_engine.py
+"""Nepal Shield engine status and licence notice for the GeckoView preview panel (0.3.41).
+
+Adds one row to Shields > Filter list library that says whether the native adblock-rust engine is in use, how many
+rules it understood, how many lines it could not use, and what it decided since the app started; and adds the
+MPL-2.0 notice for adblock-rust to About > Licences.
+"""
+
+ROW_OLD = '<div class="row"><span class="tx"><b>Filter list library</b><small id="listInfo"></small></span></div>'
+ROW_NEW = ROW_OLD + ('\n      <div class="row" id="nsEngine"><span class="tx"><b>Nepal Shield engine</b>'
+                     '<small id="nsInfo">Used at Maximum and higher.</small></span></div>')
+
+JS_OLD = '(L.busy ? " Downloading…" : "");'
+JS_NEW = JS_OLD + r'''
+  (function paintEngine(E) {
+    const box = $("nsInfo");
+    if (!box) return;
+    E = E || {};
+    const st = E.stats || {};
+    let t;
+    if (E.native) {
+      t = `On · Brave's adblock-rust engine, ${E.from === "saved engine" ? "loaded from its saved copy" : "built from your lists"} in ${fmt(E.ms || 0)} ms. ` +
+        `${fmt(st.network || 0)} network rules and ${fmt(st.cosmetic || 0)} element-hiding rules; ${fmt(st.unsupported || 0)} lines not supported yet. ` +
+        `Since start: ${fmt(E.decisions || 0)} requests checked, ${fmt(E.blocks || 0)} blocked, ${fmt(E.redirects || 0)} replaced with a blank file, ` +
+        `${fmt(E.rewrites || 0)} tracking parameters removed, ${fmt(E.exceptions || 0)} allowed by list exceptions.`;
+    } else if (E.building) t = "Preparing the engine from your lists…";
+    else t = "Off" + (E.error ? ` (${esc(E.error)})` : "") + ". At Maximum and higher it adds Brave's adblock-rust engine; the Java Shields engine always works on its own as well.";
+    box.innerHTML = t + " Blocking is never 100%: some ads come from the same servers as the page.";
+  })(L.engine);'''
+
+LIC_OLD = '<b>Sign-in:</b> AndroidX Browser (Custom Tabs), Apache-2.0.<br>'
+LIC_NEW = LIC_OLD + ('<b>Ad and tracker blocking engine (Nepal Shield):</b> adblock-rust 0.14.0 by Brave Software and contributors, '
+                     'Mozilla Public License 2.0, used unmodified as a native library. Source: github.com/brave/adblock-rust. '
+                     'Its Rust dependencies keep their own MIT or Apache-2.0 licences. The bridge code and the blank stand-in files '
+                     'for redirect rules are Nepal Browser\'s own.<br>')
+
+
+def shield_engine(html):
+    for old, new in ((ROW_OLD, ROW_NEW), (JS_OLD, JS_NEW), (LIC_OLD, LIC_NEW)):
+        if html.count(old) != 1:
+            raise ValueError("shield_engine anchor changed: " + old[:60])
+        html = html.replace(old, new)
+    return html
+### NB-FILE browser-app/tests/native/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+package np.com.santoshkumaradhikari.browser.gecko;
+public class NepalShield {
+    static native long nBuild(String[] ids, String[] paths);
+    static native long nLoad(byte[] data, String stats);
+    static native byte[] nSave(long h);
+    static native String nStats(long h);
+    static native String nCheck(long h, String url, String source, String kind, String method);
+    static native String nCosmetic(long h, String url);
+    static native String nHidden(long h, String[] classes, String[] ids, String[] exceptions);
+    static native void nFree(long h);
+    static void ok(boolean c, String m) { if (!c) throw new AssertionError(m); System.out.println("ok  " + m); }
+    public static void main(String[] a) throws Exception {
+        System.load(a[0]);
+        String d = a[1];
+        String[] ids = {"ubo", "easylist", "easyprivacy", "uboprivacy", "missing"};
+        String[] p = {d+"/uBlockOrigin_uAssets_master_filters_filters.txt", d+"/uBlockOrigin_uAssets_master_thirdparties_easylist_easylist.txt",
+            d+"/uBlockOrigin_uAssets_master_thirdparties_easylist_easyprivacy.txt", d+"/uBlockOrigin_uAssets_master_filters_privacy.txt", d+"/nope.txt"};
+        long t = System.currentTimeMillis();
+        long h = nBuild(ids, p);
+        System.out.println("build ms " + (System.currentTimeMillis()-t));
+        ok(h != 0, "engine built");
+        String st = nStats(h); System.out.println(st.substring(0, Math.min(400, st.length())));
+        String src = "https://www.example-news.com/article";
+        String r1 = nCheck(h, "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", src, "script", "GET"); System.out.println(r1);
+        ok(r1.contains("\"b\":true"), "adsbygoogle blocked");
+        String r2 = nCheck(h, "https://www.google-analytics.com/analytics.js", src, "script", "GET"); System.out.println(r2);
+        ok(r2.contains("\"b\":true"), "google-analytics blocked");
+        String r3 = nCheck(h, "https://code.jquery.com/jquery-3.7.1.min.js", src, "script", "GET");
+        ok(!r3.contains("\"b\""), "jquery allowed " + r3);
+        String r4 = nCheck(h, "https://www.youtube.com/s/player/abc/base.js", "https://www.youtube.com/watch?v=x", "script", "GET");
+        ok(!r4.contains("\"b\""), "youtube player allowed " + r4);
+        String r5 = nCheck(h, "https://shop.example.com/p?id=3&fbclid=abc", "https://shop.example.com/", "xmlhttprequest", "GET"); System.out.println("removeparam " + r5);
+        ok(nCheck(h, "::bad", src, "script", "GET").equals("{}"), "bad URL is harmless");
+        String c = nCosmetic(h, "https://www.example-news.com/"); ok(c.startsWith("{\"hide\""), "cosmetic json " + c.length());
+        String g = nHidden(h, new String[]{"ad-banner","adsbox","content"}, new String[]{"ad_box"}, new String[0]); System.out.println("generic " + g);
+        ok(g.startsWith("["), "generic selectors");
+        byte[] data = nSave(h); System.out.println("serialized bytes " + data.length);
+        t = System.currentTimeMillis(); long h2 = nLoad(data, st); System.out.println("load ms " + (System.currentTimeMillis()-t));
+        ok(h2 != 0 && nCheck(h2, "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", src, "script", "GET").contains("\"b\""), "reloaded engine blocks");
+        ok(nLoad(new byte[]{1,2,3}, "") == 0, "corrupt data refused");
+        ok(nCheck(0, "https://x", "", "", "").equals("{}"), "null handle safe");
+        int N = 20000; t = System.nanoTime();
+        for (int i = 0; i < N; i++) nCheck(h2, "https://cdn" + (i%50) + ".example.net/static/app" + i + ".js?x=" + i, src, "script", "GET");
+        System.out.println("avg check us " + (System.nanoTime()-t)/1000/N);
+        nFree(h); nFree(h2); nFree(0);
+        System.out.println("ALL OK");
+    }
+}
