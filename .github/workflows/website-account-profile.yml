@@ -1,0 +1,78 @@
+name: Website - Nepal Browser GeckoView 0.3.39
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/website-account-profile.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  pages:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add 0.3.39 to the browser page and privacy policy
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/edit.py" <<'PYEOF'
+          import pathlib, sys
+          R = "https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases"
+          TAG = "nepal-browser-gecko-account-profile-v0.3.39"
+          APK = f"{R}/download/{TAG}/nepal-browser-geckoview-0.3.39-account-profile.apk"
+          SHA = sys.argv[1]
+
+          def once(s, old, new):
+              if s.count(old) != 1:
+                  sys.exit(f"expected one match: {old[:70]!r} found {s.count(old)}")
+              return s.replace(old, new)
+
+          p = pathlib.Path("browser/index.html"); s = p.read_text(encoding="utf-8")
+          if TAG not in s:
+              section = f'''<section class="c" id="account-profile">
+          <h2>Account profile · GeckoView 0.3.39 Preview</h2>
+          <p>Everything in 0.3.38, with a fix for the <strong>Nepal Browser account</strong>: after you sign in, the card at the top of Settings now shows your Google photo (or initial), name and email.</p>
+          <ul>
+          <li><strong>Signed in at a glance:</strong> tap <strong>Manage</strong> on the card to see the account or sign out.</li>
+          <li><strong>Straight back to Settings:</strong> the sign-in screen closes by itself once Google confirms your account.</li>
+          <li><strong>Memory only:</strong> the name, email and photo stay in memory with the session (at most one hour, or until the app closes) and are never written to storage.</li>
+          </ul>
+          <p><a class="gdl" href="{APK}">Download signed Account profile APK · Build 54</a></p>
+          <p><a href="{R}/tag/{TAG}">GitHub release and source</a> · <a href="{R}/download/{TAG}/SHA256.txt">SHA-256 checksum</a></p>
+          <p class="muted">Manual preview · Android 8+ / ARM64 · 98 MB. Installs over 0.3.35–0.3.38 (same preview key). Physical phone tests are still pending.</p>
+          </section>
+          '''
+              s = once(s, '<section class="c" id="settings-layout">', section + '<section class="c" id="settings-layout">')
+              row = (f'<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#account-profile">v0.3.39 (build 54) — manual Account profile Preview</a></td>'
+                     f'<td style="padding:8px 6px">22 Dec 2026</td><td style="padding:8px 6px">Everything in 0.3.38. After sign-in, Settings shows your Google photo, name and email, kept in memory only.</td>'
+                     f'<td style="padding:8px 6px">98 MB</td><td style="padding:8px 6px">Preview key</td><td style="padding:8px 6px"><code>{SHA}</code></td></tr>\n')
+              first = '<tr style="border-bottom:1px solid var(--l)"><td style="padding:8px 6px"><a href="#settings-layout">v0.3.38 (build 53)'
+              s = once(s, first, row + first)
+              s = once(s, '<a href="#settings-layout">0.3.38 (build 53)</a> — newest manual preview (Settings layout);',
+                       '<a href="#account-profile">0.3.39 (build 54)</a> — newest manual preview (Account profile); <a href="#settings-layout">0.3.38 (build 53)</a> — Settings layout;')
+              s = once(s, '<li><strong>GeckoView 0.3.38 (build 53)</strong> · <a href="#settings-layout">newest manual preview</a> with the Nepal Browser account first in Settings, grouped settings and the tidier Shields panel. Installs over 0.3.35–0.3.37.</li>',
+                       '<li><strong>GeckoView 0.3.39 (build 54)</strong> · <a href="#account-profile">newest manual preview</a> with the Nepal Browser account first in Settings (showing your profile once signed in), grouped settings and the tidier Shields panel. Installs over 0.3.35–0.3.38.</li>')
+              s = once(s, '<a href="#settings-layout">0.3.38 download</a>', '<a href="#account-profile">0.3.39 download</a>')
+              p.write_text(s, encoding="utf-8")
+              print("index edited")
+
+          p = pathlib.Path("browser/privacy.html"); s = p.read_text(encoding="utf-8")
+          OLD = "The app itself stores no email, name or sign-in token on your phone. The session stays in memory for at most one hour.</li>"
+          if "Profile in Settings (0.3.39" not in s:
+              s = once(s, OLD, "The app itself stores no email, name or sign-in token on your phone. The session stays in memory for at most one hour.</li>\n"
+                       "  <li><b>Profile in Settings (0.3.39 and later).</b> To show who is signed in, the app keeps your name, email and a small copy of your Google profile picture in memory with the session. It fetches the picture once from Google's image server (<code>googleusercontent.com</code>). None of this is written to storage; it is cleared when you sign out, when the session ends or when the app closes.</li>")
+              p.write_text(s, encoding="utf-8")
+              print("privacy edited")
+          PYEOF
+          python3 "$RUNNER_TEMP/edit.py" f3455f1c3e029d129cc0b6734824b86bf5c7a3a71dba673b889d78fff0bf7def
+          for f in browser/index.html browser/privacy.html; do python3 -c "import html.parser,sys;html.parser.HTMLParser().feed(open(sys.argv[1],encoding='utf-8').read())" "$f"; done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html browser/privacy.html
+          if git diff --cached --quiet; then echo "Already up to date"; exit 0; fi
+          git commit -m "Browser page: GeckoView 0.3.39 Account profile preview"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
