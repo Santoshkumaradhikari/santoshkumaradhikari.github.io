@@ -1,0 +1,23 @@
+[package]
+name = "nepal_adblock"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+description = "Nepal Shield: JNI bridge from Nepal Browser to Brave's adblock-rust engine"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+adblock = { version = "=0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
+jni = { version = "0.21", default-features = false }
+base64 = "0.22"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

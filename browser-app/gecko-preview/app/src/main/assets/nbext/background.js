@@ -33,15 +33,39 @@ function pageOf(d) {
   return d.documentUrl || d.originUrl || "";
 }
 
+// Nepal Shield: stand-in files the app's engine may name for $redirect rules (nbext/war/).
+const WAR = new Set(["1x1.gif", "2x2.png", "3x2.png", "32x32.png", "noop.js", "noop.txt", "noop.html", "noop.css", "noop.json", "empty", "noop-0.1s.mp3", "noop-1s.mp4", "noop-vmap1.xml"]);
+// The app answers with a reason number, or JSON for a replacement file or a cleaned address.
+function verdict(r) {
+  if (typeof r === "string" && r.charAt(0) === "{") {
+    try {
+      const o = JSON.parse(r);
+      return { reason: o.reason | 0, redirect: WAR.has(o.redirect) ? o.redirect : "", url: typeof o.url === "string" ? o.url : "" };
+    } catch (e) { }
+  }
+  return { reason: r | 0, redirect: "", url: "" };
+}
+// $removeparam may only drop parameters: same scheme and host, http(s) only.
+function safeRewrite(a, b) {
+  try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && x.host === y.host; }
+  catch (e) { return false; }
+}
+
 function remember(key, reason) {
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
   cache.set(key, { reason, expires: Date.now() + CACHE_TTL_MS });
 }
 
-function report(d, page, reason) {
-  if (!reason) return {};
-  if (port) port.postMessage({ type: "blocked", tabId: d.tabId, page: page, host: hostOf(d.url), reason: reason, kind: d.type });
-  return { cancel: true };
+function report(d, page, v) {
+  if (typeof v !== "object" || !v) v = { reason: v | 0, redirect: "", url: "" };
+  if (v.reason) {
+    if (port) port.postMessage({ type: "blocked", tabId: d.tabId, page: page, host: hostOf(d.url), reason: v.reason, kind: d.type });
+    // A blank file of the same kind keeps pages that wait for the ad script working ($redirect rules).
+    if (v.redirect) return { redirectUrl: browser.runtime.getURL("war/" + v.redirect) };
+    return { cancel: true };
+  }
+  if (v.url && v.url !== d.url && safeRewrite(d.url, v.url)) return { redirectUrl: v.url };
+  return {};
 }
 
 browser.webRequest.onBeforeRequest.addListener(d => {
@@ -55,9 +79,9 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   if (hit && hit.expires > Date.now()) return report(d, page, hit.reason);
   if (hit) cache.delete(key);
   const epoch = policyEpoch;
-  return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type })
+  return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type, method: d.method || "GET" })
     .then(r => {
-      const reason = (r | 0);
+      const reason = verdict(r);
       // A setting changed or navigation started while the request was in flight.
       // Never seed the new document or policy with the old decision.
       if (epoch === policyEpoch) remember(key, reason);
@@ -278,6 +302,7 @@ if (browser.proxy && browser.proxy.onRequest) {
 browser.runtime.onMessage.addListener((m, sender) => {
   const tabId = sender && sender.tab ? sender.tab.id : -1;
   if (!m || tabId < 0) return;
+  if (m.op === "nb-cosmetic" || m.op === "nb-generic") return shieldCosmetic(m, sender, tabId);
   if (m.type === "hello") return Promise.resolve({ tabId: tabId });
   if (m.op === "scriptlets-applied") {
     if (port) port.postMessage({ type: "log", text: "scriptlets " + String(m.host).slice(0, 80) + ": " + (m.rules | 0) + " rules, " + (m.n | 0) + " actions" });
@@ -295,3 +320,37 @@ browser.runtime.onMessage.addListener((m, sender) => {
     return browser.tabs.removeCSS(tabId, { code: String(m.css), frameId: 0, cssOrigin: "user" }).then(() => true, () => false);
   }
 });
+
+// Nepal Shield element hiding (Maximum and higher): cosmetic.js runs in every frame and asks here; the app's
+// adblock-rust engine answers with selectors, and they go in as a user style sheet for exactly that frame.
+function hideCss(list) {
+  if (!Array.isArray(list)) return "";
+  const out = [];
+  for (const s of list) {
+    if (typeof s !== "string" || !s || s.length > 1000 || /[{}]/.test(s) || /^\s*@/.test(s)) continue;
+    out.push(s + "{display:none!important}");
+    if (out.length >= 6000) break;
+  }
+  return out.join("\n");
+}
+function shortNames(a, max) {
+  return Array.isArray(a) ? a.filter(x => typeof x === "string" && x.length < 200).slice(0, max) : [];
+}
+function shieldCosmetic(m, sender, tabId) {
+  if ((config.level | 0) < 3) return Promise.resolve(null);
+  const frameId = sender.frameId | 0;
+  const top = sender.tab && sender.tab.url ? sender.tab.url : "";
+  const url = String(m.url || sender.url || "").slice(0, 4096);
+  const ask = m.op === "nb-generic"
+    ? { type: "generic", tabId: tabId, page: top, url: url, classes: shortNames(m.classes, 2000), ids: shortNames(m.ids, 2000), exc: shortNames(m.exc, 4000) }
+    : { type: "cosmetic", tabId: tabId, page: frameId === 0 ? url : top, url: url };
+  const put = css => css ? browser.tabs.insertCSS(tabId, { code: css, frameId: frameId, cssOrigin: "user", runAt: "document_start" }).then(() => true, () => false) : Promise.resolve(false);
+  return browser.runtime.sendNativeMessage(APP, ask).then(r => {
+    let o = null;
+    try { o = typeof r === "string" && r ? JSON.parse(r) : null; } catch (e) { o = null; }
+    if (!o) return null;
+    if (m.op === "nb-generic") return put(hideCss(o));
+    put(hideCss(o.hide));
+    return { exc: shortNames(o.exc, 4000), proc: Array.isArray(o.proc) ? o.proc.filter(x => typeof x === "string" && x.length < 4000).slice(0, 400) : [], generichide: o.generichide === true };
+  }, () => null);
+}

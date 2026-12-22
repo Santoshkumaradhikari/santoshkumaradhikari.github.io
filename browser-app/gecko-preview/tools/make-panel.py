@@ -22,6 +22,7 @@ from cast_hub import add_cast_hub
 from shields_sheet import tidy_shields
 from settings_order import order_settings
 from settings_pages import settings_pages
+from shield_engine import shield_engine
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SRC = ROOT / "browser-app/app/assets/ui/panel.html"
@@ -194,6 +195,7 @@ def main():
     html = html.replace('function paintSettings(){', 'function paintSettings(){\n  $("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;', 1)
     html = order_settings(html)
     html = settings_pages(html)
+    html = shield_engine(html)
 
     DST.parent.mkdir(parents=True, exist_ok=True)
     DST.write_text(html, encoding="utf-8")

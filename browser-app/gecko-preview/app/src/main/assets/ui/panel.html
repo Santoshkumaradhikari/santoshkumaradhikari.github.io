@@ -780,6 +780,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
       <label class="row"><span class="tx"><b>Hide empty ad boxes</b><small>Removes leftover ad spaces from pages. Off by default in Standard (it changes how pages look); always on in Aggressive.</small></span><span class="sw"><input type="checkbox" data-set="cosmetic"><i></i></span></label>
       <label class="row"><span class="tx"><b>Block pop-ups</b><small>New windows open only when you tap something.</small></span><span class="sw"><input type="checkbox" data-set="block_popups"><i></i></span></label>
       <div class="row"><span class="tx"><b>Filter list library</b><small id="listInfo"></small></span></div>
+      <div class="row" id="nsEngine"><span class="tx"><b>Nepal Shield engine</b><small id="nsInfo">Used at Maximum and higher.</small></span></div>
       <div id="lists"></div>
     </div>
     <div class="card"><div class="privacy-category">Advanced window protection</div>
@@ -944,7 +945,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. This experimental edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages.<br><br><b>Privacy:</b> No account or app analytics. Manual update checks reveal your IP address to GitHub, which hosts the preview. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
       <div class="cred"><b>Credits and licences · धन्यवाद</b><br>
 Nepal Browser (code, design, icon, texts) © 2026 Santosh Adhikari. Free to use; provided "as is".<br><br>
-<b>Web engine:</b> Mozilla GeckoView (Gecko), © Mozilla Foundation and contributors, Mozilla Public License 2.0, bundled in this app. Source: mozilla.org.<br><b>Tracking protection lists:</b> Disconnect lists used by Mozilla Enhanced Tracking Protection, downloaded and updated by GeckoView.<br><b>App menus and settings:</b> shown with Android System WebView (part of your phone) from a page inside the app.<br><b>Sign-in:</b> AndroidX Browser (Custom Tabs), Apache-2.0.<br>
+<b>Web engine:</b> Mozilla GeckoView (Gecko), © Mozilla Foundation and contributors, Mozilla Public License 2.0, bundled in this app. Source: mozilla.org.<br><b>Tracking protection lists:</b> Disconnect lists used by Mozilla Enhanced Tracking Protection, downloaded and updated by GeckoView.<br><b>App menus and settings:</b> shown with Android System WebView (part of your phone) from a page inside the app.<br><b>Sign-in:</b> AndroidX Browser (Custom Tabs), Apache-2.0.<br><b>Ad and tracker blocking engine (Nepal Shield):</b> adblock-rust 0.14.0 by Brave Software and contributors, Mozilla Public License 2.0, used unmodified as a native library. Source: github.com/brave/adblock-rust. Its Rust dependencies keep their own MIT or Apache-2.0 licences. The bridge code and the blank stand-in files for redirect rules are Nepal Browser's own.<br>
 <b>Built-in block list:</b> our own list of well-known ad and tracking companies.<br>
 <b>Optional block lists</b> (downloaded on your phone from their makers only if you tap Download or choose Maximum; not included in the app):<br>
 · The EasyList authors (easylist.to), <i>EasyList</i> and <i>EasyPrivacy</i> – GPL-3.0 or CC BY-SA 3.0<br>
@@ -1465,6 +1466,21 @@ function paintSettings(){
   paintLevels();
   const L = S.lists || {items: []};
   $("listInfo").textContent = `Built-in list: ${L.builtin || 0} domains. Total now ${fmt(L.total || 0)} domains` + (L.rules ? `, ${fmt(L.rules)} ad address rules and ${fmt(L.hide)} ad-box rules (used at Maximum).` : ".") + (L.busy ? " Downloading…" : "");
+  (function paintEngine(E) {
+    const box = $("nsInfo");
+    if (!box) return;
+    E = E || {};
+    const st = E.stats || {};
+    let t;
+    if (E.native) {
+      t = `On · Brave's adblock-rust engine, ${E.from === "saved engine" ? "loaded from its saved copy" : "built from your lists"} in ${fmt(E.ms || 0)} ms. ` +
+        `${fmt(st.network || 0)} network rules and ${fmt(st.cosmetic || 0)} element-hiding rules; ${fmt(st.unsupported || 0)} lines not supported yet. ` +
+        `Since start: ${fmt(E.decisions || 0)} requests checked, ${fmt(E.blocks || 0)} blocked, ${fmt(E.redirects || 0)} replaced with a blank file, ` +
+        `${fmt(E.rewrites || 0)} tracking parameters removed, ${fmt(E.exceptions || 0)} allowed by list exceptions.`;
+    } else if (E.building) t = "Preparing the engine from your lists…";
+    else t = "Off" + (E.error ? ` (${esc(E.error)})` : "") + ". At Maximum and higher it adds Brave's adblock-rust engine; the Java Shields engine always works on its own as well.";
+    box.innerHTML = t + " Blocking is never 100%: some ads come from the same servers as the page.";
+  })(L.engine);
   const DESC = {easylist: "The main ad-blocking list, used by most ad blockers worldwide. About 2 MB.",
     braveregional: "Pro Max only. Regional ad and tracker filters from Brave. Only supported rules are used.",
     bravecname: "Pro Max only. Known first-party tracker aliases from Brave. List matching does not perform DNS lookups.",

@@ -344,6 +344,7 @@ public final class GeckoBrowserActivity extends Activity {
         new Thread(() -> {
             try {
                 Shields.load(this);
+                NepalShield.ensure(this, Shields.level(this), on("adblock_only", false) && Shields.level(this) > 0, lowMemoryPhone());
                 // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
                 if (!safeStart && Shields.level(this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(this, true, null);
             } catch (Throwable e) { problem("loading block lists", e); }
@@ -2998,7 +2999,7 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"trackerHits\":").append(t == null || t.home ? 0 : t.trackerHits.get());
         b.append(",\"trackerCount\":").append(Shields.trackers.length);
         b.append(",\"lists\":{\"builtin\":").append(Shields.builtIn).append(",\"total\":").append(Shields.count())
-                .append(",\"rules\":").append(fl.network).append(",\"hide\":").append(fl.cosmetic).append(",\"busy\":").append(Shields.busy)
+                .append(",\"rules\":").append(fl.network).append(",\"hide\":").append(fl.cosmetic).append(",\"busy\":").append(Shields.busy).append(",\"engine\":").append(NepalShield.statusJson())
                 .append(",\"items\":[");
         for (int i = 0; i < Shields.LISTS.length; i++) {
             String[] l = Shields.LISTS[i];
@@ -3347,6 +3348,7 @@ public final class GeckoBrowserActivity extends Activity {
                     for (Tab t : GeckoBrowserActivity.this.tabs) syncTracking(t, t.host);
                     new Thread(() -> {
                         try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
+                        NepalShield.recheck();
                         ui(() -> { pushConfig(); notifyPanel(); });
                     }, "shields").start();
                     toast(v ? "Adblock-only mode · privacy protections are off · reload pages" : "Privacy protections back on · reload pages");
@@ -3442,6 +3444,7 @@ public final class GeckoBrowserActivity extends Activity {
                 prefs.edit().putInt("level", level).apply();
                 applyRuntime();
                 pushConfig();
+                NepalShield.recheck();
                 for (Tab t : GeckoBrowserActivity.this.tabs) { syncTracking(t, t.host); youtubeTools(t); }
                 if (level >= Shields.MAXIMUM) getAllLists(old != level && Math.max(old, level) >= Shields.EXTREME);
                 else if (old >= Shields.EXTREME && old != level) new Thread(() -> {
@@ -3515,6 +3518,14 @@ public final class GeckoBrowserActivity extends Activity {
                 catch (RuntimeException closed) { r.complete(0); }
                 return r;
             }
+            if ("cosmetic".equals(m.optString("type")) || "generic".equals(m.optString("type"))) {
+                Tab t = extTabs.get(m.optInt("tabId", -1));
+                boolean paused = t != null && t.paused();
+                GeckoResult<Object> r = new GeckoResult<>();
+                try { shieldsWorker.execute(() -> r.complete(paused ? "" : cosmeticFor(m))); }
+                catch (RuntimeException closed) { r.complete(""); }
+                return r;
+            }
             if ("scriptlets".equals(m.optString("type"))) {
                 Tab t = extTabs.get(m.optInt("tabId", -1));
                 boolean paused = t != null && t.paused();
@@ -3556,8 +3567,15 @@ public final class GeckoBrowserActivity extends Activity {
         }, "browser");
     }
 
-    /** The background page asks about one request: the release's Shields.decide, as in shouldInterceptRequest. */
-    private int decide(JSONObject m) {
+    /** Reason codes the panel and reports know (Shields.reasons): "Filter rule" and the user's own "Custom host". */
+    private static final int NATIVE_BLOCK = 5, CUSTOM_HOST = 7;
+
+    /**
+     * Returns a reason number, or JSON when Nepal Shield (adblock-rust) wants a blank stand-in file ($redirect)
+     * or a cleaned address ($removeparam). Without the native engine this is exactly the release's Shields.decide,
+     * as in the release's shouldInterceptRequest.
+     */
+    private Object decide(JSONObject m) {
         try {
             if (!Shields.loaded || level == 0) return 0;
             String url = m.optString("url");
@@ -3571,8 +3589,42 @@ public final class GeckoBrowserActivity extends Activity {
             if (social > 0) return social;
             if (social == BravePrivacy.SOCIAL_ALLOWED) return 0;      // allowed social embed: not blocked by the lists
             int k = level >= Shields.MAXIMUM ? Filters.type("sub_frame".equals(kind) ? "subdocument" : kind) : 0;
+            if (level >= Shields.MAXIMUM) {
+                NepalShield.ensure(this, level, adblockOnly(), lowMemoryCached());
+                JSONObject n = NepalShield.check(url, m.optString("page"), kind, m.optString("method", "GET"), h);
+                if (n != null) {
+                    if (n.optBoolean("b")) {
+                        String r = n.optString("r", "");
+                        return r.isEmpty() ? (Object) NATIVE_BLOCK : "{\"reason\":" + NATIVE_BLOCK + ",\"redirect\":" + JSONObject.quote(r) + "}";
+                    }
+                    int j = Shields.decide(level, page, h, url, k);
+                    // A list exception (@@) keeps a site working, as in Brave. The user's own blocked hosts still apply.
+                    if (j != 0 && n.optBoolean("x") && j != CUSTOM_HOST) return 0;
+                    if (j != 0) return j;
+                    String u = n.optString("u", "");
+                    return u.isEmpty() ? (Object) 0 : "{\"reason\":0,\"url\":" + JSONObject.quote(u) + "}";
+                }
+            }
             return Shields.decide(level, page, h, url, k);
         } catch (Throwable e) { return 0; }
+    }
+
+    private volatile int lowMem = -1;
+    /** lowMemoryPhone(), asked once: decide() runs for every request. */
+    private boolean lowMemoryCached() {
+        if (lowMem < 0) lowMem = lowMemoryPhone() ? 1 : 0;
+        return lowMem == 1;
+    }
+
+    /** Nepal Shield element hiding for one document or frame (Maximum and up), as JSON, or "". */
+    private String cosmeticFor(JSONObject m) {
+        try {
+            if (!Shields.loaded || level < Shields.MAXIMUM || !NepalShield.ready()) return "";
+            String page = host(m.optString("page")), url = m.optString("url");
+            if (page == null || !url.startsWith("http") || !Shields.onFor(this, page)) return "";
+            if ("generic".equals(m.optString("type"))) return NepalShield.hidden(m.optJSONArray("classes"), m.optJSONArray("ids"), m.optJSONArray("exc"));
+            return NepalShield.cosmetic(url);
+        } catch (Throwable e) { return ""; }
     }
 
     /** Brave / uBlock Origin scriptlet rules for one page or frame (Maximum and up), as JSON, or "". */
@@ -4770,6 +4822,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxProgress(" + done + "," + total + ")", null);
             }));
             if (reload) try { Shields.reload(this); } catch (Throwable e) { problem("reloading block lists", e); }
+            NepalShield.recheck();
             ui(() -> {
                 if (panelReady) panel.evaluateJavascript("window.UI&&UI.maxDone(" + failed + ")", null);
                 pushConfig();
