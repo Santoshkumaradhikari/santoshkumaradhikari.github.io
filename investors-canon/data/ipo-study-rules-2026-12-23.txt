@@ -1,0 +1,15 @@
+The Investor's Canon - IPO listing study, rules fixed before the results were computed (23 December 2026)
+
+Replaces the 67-listing study withdrawn on 6 December 2026.
+Data: github.com/Aabishkar2/nepse-data, commit 226c4c22aedf8b4bad0714f21b52eebaba85992e (22 Dec 2026). Third-party, not NEPSE's own file.
+Returns: chained from the dataset's own "per_change" column, which is adjusted for bonus and rights issues (raw falls on book-close days are not in it). No cash dividends, costs or tax.
+Universe: every security first seen on or after 1 Jan 2022, except mutual funds (first close under Rs 30), debentures (a digit in the symbol, or a named bond) and promoter shares. To make sure the first row is the real first trading day, and not a merger or a late start of the file, the first day must have traded 1,000 shares or fewer (new listings open locked, so almost nothing trades). No company is added or removed by hand.
+Upper-circuit run: days in a row from the second trading day on which the change is within 0.7 points of the daily limit (10% before 20 Apr 2026, 15% from that day).
+Buying day: the close of the first day that is NOT such a day - the first close at which an ordinary buyer could expect to get shares.
+Holding periods: 20, 60, 120 and 250 trading days after the buying day. A listing without enough later days is left out of that period.
+Comparison: the median return, over the same dates, of all ordinary shares that had already traded for at least 250 days.
+Reported: median return, share of listings that lost money, median excess return, share that beat the comparison, and a 90% range for the median excess from resampling listing quarters (listings in the same quarter move together).
+
+Added after the run (rules above unchanged):
+- The first run failed on missing values in the price files ("nan" closes and changes). The script was corrected to skip a missing close and to count a missing change as no change, and run again. No rule was altered.
+- The split into listings with a run of 3 days or more (45) and fewer (17) was in the script before the first run. Shares traded on the buying day were looked at afterwards: median about 126,000 shares (Rs 14 crore) in the first group; under 1,000 shares in 12 of the 17 in the second, so gains there could not have been captured by ordinary buyers.
