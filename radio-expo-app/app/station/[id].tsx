@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, Easing, cancelAnimation } from "react-native-reanimated";
 import { colors, type, gradientFor, initials } from "@/constants/theme";
 import { STATIONS } from "@/data/stations";
+import { STATION_LINKS } from "@/data/links";
 import { usePlayer } from "@/context/PlayerContext";
 import { Equalizer } from "@/components/Equalizer";
 import { SourceList } from "@/components/SourceList";
@@ -175,12 +176,37 @@ export default function StationScreen() {
         <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
           <SourceList />
         </View>
+
+        {!!STATION_LINKS[target.name] && (
+          <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
+            <Text style={[type.label, { marginBottom: 10 }]}>More places to listen · {STATION_LINKS[target.name].length}</Text>
+            {STATION_LINKS[target.name].map(([name, url]) => (
+              <Pressable
+                key={url}
+                accessibilityRole="link"
+                accessibilityLabel={`${name}, opens outside the app`}
+                onPress={() => Linking.openURL(url).catch(() => {})}
+                style={({ pressed }) => [styles.linkRow, pressed && { opacity: 0.75 }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[type.body, { fontSize: 14, fontWeight: "600" }]}>{name}</Text>
+                  <Text style={[type.caption, { fontSize: 11 }]} numberOfLines={1}>{url}</Text>
+                </View>
+                <Ionicons name="open-outline" size={16} color={colors.accent} />
+              </Pressable>
+            ))}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  linkRow: {
+    flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: colors.surface,
+    borderRadius: 14, padding: 12, marginBottom: 8, minHeight: 48,
+  },
   siteBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 },
   screen: { flex: 1, backgroundColor: colors.bg },
   navRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 },
