@@ -19,7 +19,7 @@ CHAPTERS = CANON / "chapters"
 SUPPORT = [
     "index.html", "framework.html", "study-guide.html", "glossary.html",
     "first-purchase.html", "first-purchase-checklist.html", "formula-register.html",
-    "canon-score-engine.html", "how-the-canon-is-tested.html", "what-is-proven.html", "book.html",
+    "canon-score-engine.html", "how-the-canon-is-tested.html", "what-is-proven.html", "android.html", "book.html",
 ]
 
 

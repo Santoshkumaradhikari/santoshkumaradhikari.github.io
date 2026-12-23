@@ -6,7 +6,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var view = $("view"), bar = $("bar"), sheet = $("sheet"), toastBox = $("toast"), root = document.documentElement;
   var book, bySlug = {}, hash = {}, find, S;
-  var standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  var N = window.CanonApp || null;   /* the Android app (canon-android/): it carries the book and answers page requests itself */
+  var standalone = !!N || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   var installEvent = null, frameDoc = null, leave = null;
 
   /* ---------- what is remembered ---------- */
@@ -50,7 +51,15 @@
     root.style.setProperty("--fs", S.size + "px");
     document.querySelector('meta[name="theme-color"]').content = dark ? "#18203a" : t === "paper" ? "#fbf4e4" : "#ffffff";
     if (frameDoc) frameColours(frameDoc, dark);
+    edges();
   }
+  /* Android only: match the strips behind the clock and the navigation keys */
+  function edges() {
+    if (!N) return;
+    var c = getComputedStyle(root), card = c.getPropertyValue("--bg-card").trim();
+    N.look(bar.hidden ? c.getPropertyValue("--bg").trim() : card, card, root.hasAttribute("data-dark"));
+  }
+  function outside(url) { if (N) N.open(url); else window.open(url, "_blank", "noopener"); }
   /* book pages choose dark colours from the device; inside the app they follow the app */
   function frameColours(doc, dark) {
     Array.prototype.forEach.call(doc.styleSheets, function (sh) {
@@ -73,6 +82,7 @@
     for (var i = 0; i < old.length; i++) if (old[i].url !== new URL(key(path), location.href).href) await c.delete(old[i]);
   }
   async function pageText(path) {
+    if (N) { var n = await fetch(key(path)); if (!n.ok) throw new Error(n.status); return n.text(); }
     var c = await cache().catch(function () { return null; }), r = c && await c.match(key(path));
     if (r) return r.text();
     try {
@@ -91,6 +101,12 @@
   var save = { on: false, have: 0, need: 1, bytes: 0, error: "" };
   async function count() {
     save.have = 0; save.bytes = 0; save.need = book.files.length; save.missing = [];
+    if (N) {
+      var gone = {};
+      N.missing(book.files.map(function (f) { return f[1] + " " + f[0]; }).join("\n")).split("\n").forEach(function (p) { gone[p] = 1; });
+      book.files.forEach(function (f) { if (gone[f[0]]) save.missing.push(f); else { save.have++; save.bytes += f[2]; } });
+      return;
+    }
     var c = await cache().catch(function () { return null; });
     if (!c) { save.none = true; save.missing = book.files.slice(); return; }
     var got = {};
@@ -102,21 +118,21 @@
     if (save.on) return;
     save.on = true; save.error = ""; paintSave();
     try {
-      var c = await cache(); await count();
+      var c = N ? null : await cache(); await count();
       var queue = save.missing.slice(), changed = queue.length;
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
       var one = async function () {
         while (queue.length && save.on) {
           var f = queue.shift(), r = await fetch(key(f[0]));
           if (!r.ok) throw new Error("http");
-          await keep(c, f[0], r);
+          if (N) await r.arrayBuffer(); else await keep(c, f[0], r);
           save.have++; save.bytes += f[2]; paintSave();
         }
       };
       await Promise.all([1, 2, 3, 4, 5, 6].map(one));
       if (save.on) {
         var want = {}; book.files.forEach(function (f) { want[f[0]] = 1; });
-        (await c.keys()).forEach(function (r) { if (!want[new URL(r.url).pathname]) c.delete(r); });
+        if (c) (await c.keys()).forEach(function (r) { if (!want[new URL(r.url).pathname]) c.delete(r); });
         S.keep = true; store();
         if (changed) toast(quiet === "update" ? "Your saved book is up to date. " + plural(changed, "page") + " changed." : "The whole book is saved. You can read it without internet.");
       }
@@ -134,6 +150,11 @@
   }
   function saveHtml(small) {
     if (save.none) return "<b>Saving is not available here</b><p>This browser blocks saved pages, often because it is a private window. Open the app in a normal window.</p>";
+    if (N && !save.on) {
+      if (saved()) return small ? "" : "<b>The whole book is inside this app</b><p>All chapters, the calculator, the checklist and the glossary open without internet. When the author changes a page, the new version downloads by itself the next time you are online.</p>";
+      return "<b>" + plural(save.missing.length, "changed page") + " to download</b><p>" + (save.error ? "The download stopped because the internet connection failed. " : "") +
+        'The earlier version still opens without internet.</p><div class="btn-row"><button class="btn" type="button" data-act="save">Download changes</button></div>';
+    }
     var total = book.files.reduce(function (a, f) { return a + f[2]; }, 0);
     var meter = '<div class="meter" role="progressbar" aria-label="Book saved" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(100 * save.bytes / total) + '"><i style="width:' + (100 * save.bytes / total) + '%"></i></div>';
     if (save.on) return "<b>Saving the book</b>" + meter + "<p>" + mb(save.bytes) + " of " + mb(total) + '. Keep the app open.</p><div class="btn-row"><button class="btn" type="button" data-act="stop">Stop</button></div>';
@@ -152,6 +173,8 @@
   /* ---------- installing ---------- */
   function installHtml(small) {
     if (standalone) return "";
+    if (/Android/.test(navigator.userAgent)) return "<b>Get the Android app</b><p>It has the whole book inside, so it works without internet from the first time you open it.</p>" +
+      '<div class="btn-row"><a class="btn btn-main" href="' + BASE + 'android.html">See the Android app</a>' + (installEvent ? '<button class="btn" type="button" data-act="install">Install from the browser instead</button>' : "") + "</div>";
     var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     var h = "<b>Put the app on your " + (ios || /Android/.test(navigator.userAgent) ? "home screen" : "computer or phone") + "</b>";
     if (installEvent) return h + '<p>It opens in its own window and works offline.</p><div class="btn-row"><button class="btn" type="button" data-act="install">Install app</button></div>';
@@ -287,7 +310,8 @@
 
   /* ---------- search ---------- */
   function getFind() {
-    if (!getFind.p) getFind.p = fetch("find.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (f) {
+    if (!getFind.p) getFind.p = fetch("find.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(async function (f) {
+      if (N && f.version !== book.version) f = await fetch("find.json?fresh=1").then(function (r) { return r.json(); }).catch(function () { return f; });
       f.list = Object.keys(f.words); find = f; return f;
     }).catch(function (e) { getFind.p = null; throw e; });
     return getFind.p;
@@ -408,6 +432,7 @@
       };
       d.head.appendChild(l); d.documentElement.classList.add("framed");
       d.addEventListener("click", links, true);
+      if (N) androidFrame(f.contentWindow);
       ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (t) { d.addEventListener(t, function () { d.canonMoved = true; }, { passive: true }); });
       if (!d.querySelector("main")) { f.classList.add("ready"); }
     }
@@ -415,6 +440,17 @@
     f.addEventListener("load", dress);
     f.src = "../" + t.u + (anchor ? "#" + anchor : "");
     leave = function () { clearInterval(poll); frameDoc = null; };
+  }
+
+  /* an Android web view cannot print or save a file made by a page, so the app does the saving */
+  function androidFrame(w) {
+    var blobs = {}, make = w.URL.createObjectURL, click = w.HTMLAnchorElement.prototype.click;
+    w.URL.createObjectURL = function (b) { var u = make.call(w.URL, b); blobs[u] = b; return u; };
+    w.HTMLAnchorElement.prototype.click = function () {
+      var b = this.download && blobs[this.href], name = this.download; if (!b) return click.call(this);
+      var r = new FileReader(); r.onload = function () { N.save(name, b.type || "", String(r.result).split(",")[1] || ""); }; r.readAsDataURL(b);
+    };
+    w.print = function () { toast("Printing works from the website.", "Open website", function () { outside(w.location.href.split("?")[0]); }); };
   }
 
   /* links inside the book open inside the app when the app has the page */
@@ -435,7 +471,7 @@
       else { m = book.tools.find(function (t) { return t.u === p; }); if (m) { if (inFrame && u.pathname === doc.location.pathname && h) return; to = "#/tool/" + m.id + (h ? "/" + h : ""); } }
     }
     e.preventDefault();
-    if (to) location.hash = to; else window.open(u.href, "_blank", "noopener");
+    if (to) location.hash = to; else outside(u.href);
   }
   view.addEventListener("click", links);
 
@@ -469,7 +505,7 @@
       (prev ? '<a href="#/c/' + prev.s + '/top"><small>Previous, ' + name(prev) + "</small><b>" + esc(prev.t) + "</b></a>" : "") +
       (next ? '<a href="#/c/' + next.s + '/top"><small>Next, ' + name(next) + "</small><b>" + esc(next.t) + "</b></a>" : "") +
       '</div><p class="quiet">Educational material only. Nothing here is advice to buy or sell a share. <a href="' + BASE + "chapters/" + slug + '.html" data-web>Open this chapter on the website</a></p></div>');
-    var web = col.querySelector("[data-web]"); web.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); window.open(web.href, "_blank", "noopener"); });
+    var web = col.querySelector("[data-web]"); web.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); outside(web.href); });
     /* on a phone the list of connected chapters pushes the text off the first screen; it belongs at the end */
     var near = col.querySelector(".chapter-links"); if (near) col.querySelector(".nexts").after(near);
     dispatchEvent(new Event("resize"));   /* charts.js draws the charts on resize */
@@ -577,6 +613,7 @@
     }
     else if (d.act === "reset-yes") { S.read = {}; S.pos = {}; S.marks = []; S.last = ""; store(); sheet.close(); mine(); toast("Your record is cleared."); }
   });
+  window.canonBack = function () { if (!sheet.open) return false; sheet.close(); return true; };
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !sheet.open) { e.preventDefault(); location.hash = "#/search"; }
   });
@@ -601,6 +638,7 @@
     document.title = { contents: "Contents", search: "Search", tools: "Tools", mine: "My copy" }[p[0]] || "The Investor’s Canon";
     var placed = await ({ c: chapter, contents: contents, search: search, tools: tools, tool: tool, mine: mine }[p[0]] || home)(p[1], p[2]);
     if (cur !== p) return;
+    edges();
     if (!placed) scrollTo(0, wasBack ? y : 0);
     shown = location.hash;
     if (route.moved && p[0] !== "search") view.focus({ preventScroll: true });
@@ -609,7 +647,7 @@
 
   /* ---------- start ---------- */
   function worker() {
-    if (!("serviceWorker" in navigator)) return;
+    if (N || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("../sw.js", { scope: "../" }).then(function (reg) {
       var asked = false;
       function offer() { toast("A new version of the app is ready.", "Update", function () { asked = true; (reg.waiting || reg.installing).postMessage("update"); }); }
@@ -621,14 +659,28 @@
       document.addEventListener("visibilitychange", function () { if (!document.hidden && navigator.onLine) reg.update().catch(function () {}); });
     }).catch(function () {});
   }
-  load(); look(); worker();
-  fetch("book.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(async function (b) {
+  function adopt(b) {
     book = b;
     b.chapters.forEach(function (c, i) { c.i = i; bySlug[c.s] = c; });
     b.files.forEach(function (f) { hash[f[0]] = f[1]; });
+  }
+  /* Android: the book opened at once from the phone; now see whether the author has changed anything */
+  async function refresh() {
+    try {
+      var r = await fetch("book.json?fresh=1"); if (!r.ok) return;
+      var b = await r.json();
+      if (b.version !== book.version) { adopt(b); getFind.p = null; await getFind().catch(function () {}); }
+      await count(); if (!saved()) await saveBook("update");
+      if (b.android > N.version()) toast("A new version of this app is on the website.", "Get it", function () { outside(location.origin + BASE + "android.html"); });
+    } catch (e) {}
+  }
+  load(); look(); worker();
+  fetch("book.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(async function (b) {
+    adopt(b);
     await count().catch(function () {});
     addEventListener("hashchange", route);
     await route();
+    if (N) { if (navigator.onLine) refresh(); return; }
     var lean = navigator.connection && navigator.connection.saveData;
     if (navigator.onLine && !saved() && !save.none) {
       if (S.keep) saveBook("update");

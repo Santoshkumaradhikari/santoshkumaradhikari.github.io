@@ -7,7 +7,7 @@
    3. Every other page of the book comes from the internet, and from the saved book only when there is no answer.
 
    tools/build-app.py rewrites the next two lines. */
-const SHELL_VERSION = "c1511d0ead";
+const SHELL_VERSION = "0910dbc48b";
 const SHELL_FILES = ["app.css", "app.js", "base.css", "charts.js", "content.css", "manifest.webmanifest", "fonts/mukta-devanagari-400-normal.woff2", "fonts/mukta-devanagari-600-normal.woff2", "fonts/mukta-latin-400-normal.woff2", "fonts/mukta-latin-600-normal.woff2", "fonts/mukta-latin-700-normal.woff2", "fonts/source-serif-4-italic.woff2", "fonts/source-serif-4-normal.woff2", "icons/apple-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png"];
 
 const BASE = new URL("./", self.location).pathname;      // /investors-canon/

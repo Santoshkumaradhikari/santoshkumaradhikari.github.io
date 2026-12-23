@@ -48,6 +48,8 @@ TOOLS = [
 # files used by those pages that no <link> or <script> tag names relative to the page
 ROOT_ASSETS = ["site-navigation.css", "site-navigation.js"]
 SKIP_ASSETS = {"analytics.js"}
+# the newest Android app on the website (canon-android/); older copies offer the update
+ANDROID = 1
 SHELL = ["index.html", "base.css", "app.css", "app.js", "content.css", "charts.js", "manifest.webmanifest"]
 
 STOP = set("a an and are as at be been but by can do does for from had has have how if in into is it its may more most "
@@ -212,7 +214,7 @@ def main():
 
     dates = re.findall(r'"content_date": "([\d-]+)"', (ROOT / ".canon-cache.json").read_text(encoding="utf-8"))
     book = {"version": hashlib.sha256(json.dumps(files).encode()).hexdigest()[:10],
-            "updated": max(dates) if dates else "", "volumes": volumes, "chapters": chapters,
+            "updated": max(dates) if dates else "", "android": ANDROID, "volumes": volumes, "chapters": chapters,
             "tools": [{"id": i, "u": u, "t": t, "d": d, "g": g} for i, u, t, d, g in TOOLS], "files": files}
     packed = {}
     for w in sorted(posting):
@@ -221,7 +223,7 @@ def main():
             out.append(b36((n - prev) * 8 + level))
             prev = n
         packed[w] = " ".join(out)
-    find = {"docs": docs, "gloss": gloss, "words": packed}
+    find = {"version": book["version"], "docs": docs, "gloss": gloss, "words": packed}
 
     dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":")) + "\n"
     put(APP / "book.json", dump(book))
