@@ -47,6 +47,11 @@ with tempfile.TemporaryDirectory() as t:                                        
     a = run_it(t / "ready.json"); assert a.returncode and "already exists" in a.stderr
     assert sorted(p.name for p in (t / "o").iterdir() if "dry" not in p.name) == ["record-2-2027-01-15.csv", "record-2-2027-01-15.json"]
     m = json.load(open(t / "o" / "record-2-2027-01-15.json")); assert len(m["price_files_sha256"]) == 19 and m["scores"]["EBL"]["parts"]
+    ch = [sys.executable, str(DATA / "record_2_challengers.py")]                                             # amendment 3: challengers read the frozen file only
+    assert subprocess.run(ch + ["--self-test"], capture_output=True).returncode == 0
+    a = subprocess.run(ch + [str(t / "o" / "record-2-2027-01-15.json"), str(t / "ch.csv")], capture_output=True, text=True); assert a.returncode == 0, a.stderr
+    assert len((t / "ch.csv").read_text().splitlines()) == 20
+    a = subprocess.run(ch + [str(t / "o" / "record-2-2027-01-15.json"), str(t / "ch.csv")], capture_output=True, text=True); assert a.returncode and "already exists" in a.stderr
     (t / "p" / "ZZZ.csv").write_text("published_date,close,traded_amount\n2027-01-10,5,5\n")                  # F20: any company's trade makes a market day
     assert "2027-01-10" in F.trading_days(str(t / "p"))
 assert any("not the registered freeze date" in p for p in F.problems(wb, series, "2027-01-14"))              # F19
