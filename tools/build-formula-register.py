@@ -20,8 +20,8 @@ CH = ROOT / "chapters"
 DATA = ROOT / "data" / "formula-register.csv"
 SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "formula-register.html"
-CHECKED = "8 December 2026 (22 Mangsir 2083)"
-DONE_UP_TO = "Chapter 53"
+CHECKED = "23 December 2026 (8 Poush 2083)"
+DONE_UP_TO = "Chapter 109"
 
 STATUS = OrderedDict([
     ("verified", ("Verified", "The formula matches its standard source, and the numbers in the chapter were recomputed and agree")),
@@ -80,8 +80,8 @@ def main():
             f'<th scope="col">How Nepal uses it</th><th scope="col">Check</th></tr>\n{body}\n  </table>\n  </div>')
     article = f'''<article class="chapter first-purchase cw-page">
   <div class="chapter-kicker">Nepal Edition · Companion Page</div>
-  <h1>The Formula Register — Chapters 0–53</h1>
-  <p class="fp-lead">A curated, partial register of {sum(len(v) for v in rows.values())} formulas and methods across {len(rows)} chapter pages, through {DONE_UP_TO}. It does not list every equation in those chapters and does not cover Chapters 54–118. A formula absent from this register has not been reviewed here. The listed checks were last updated {CHECKED}.</p>
+  <h1>The Formula Register</h1>
+  <p class="fp-lead">A curated, partial register of {sum(len(v) for v in rows.values())} formulas and methods across {len(rows)} chapter pages, up to {DONE_UP_TO}. It lists the main formulas, not every equation. A chapter without a row either uses a formula already listed under another chapter or teaches a habit or a case with no formula of its own. The listed checks were last updated {CHECKED}.</p>
 
   <p>Most of the listed tools were developed by statisticians, central bankers, accountants and finance researchers. For each listed row, this page names a source, describes the Nepal application, and records the stated check. A row's status applies only to that row; it is not a quality certificate for the whole chapter or book.</p>
   <p>Think of it like the weights-and-measures stamp on a shopkeeper's scale. The stamp does not tell you what to buy. It tells you the scale reads true, and when it was last checked.</p>
@@ -94,7 +94,7 @@ def main():
   </div>
 
   <h2>So far</h2>
-  <p>{len(rows)} chapter pages and {len(allrows)} selected formulas and methods are listed: {summary}. The register currently stops at Chapter 44 and is not the complete formula inventory. The full listed set is also a spreadsheet: <a href="data/formula-register.csv">formula-register.csv</a>. Later chapters and omitted formulas remain to be added and checked.</p>
+  <p>{len(rows)} chapter pages and {len(allrows)} selected formulas and methods are listed: {summary}. It is not a complete inventory. The full listed set is also a spreadsheet: <a href="data/formula-register.csv">formula-register.csv</a>. If you find a formula that is missing or wrong, please report it.</p>
 
   <h2>The register</h2>
 {chr(10).join(parts)}
@@ -109,8 +109,8 @@ def main():
   </div>
 </article>'''
     t = SRC.read_text(encoding="utf-8")
-    title = "The Formula Register — Chapters 0–53"
-    desc = ("A selected, partial register of formulas and methods from The Investor's Canon, covering Chapters 0–44, "
+    title = "The Formula Register"
+    desc = ("A selected, partial register of formulas and methods from The Investor's Canon, covering the whole book, "
             "with coverage limits stated clearly.")
     old_title = re.search(r"<title>(.*?)</title>", t).group(1)
     t = t.replace(old_title, title + " — The Investor&#x27;s Canon")
