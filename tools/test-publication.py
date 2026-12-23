@@ -233,7 +233,7 @@ def main():
     app = json.loads((CANON / "app" / "book.json").read_text(encoding="utf-8"))
     if {c["s"] + ".html" for c in app["chapters"]} != chapter_files:
         errors.append("the app's chapter list does not match the chapter files")
-    for path, mark, size in app["files"]:
+    for path, mark, size in app["files"] + app["web"]:
         p = ROOT / path.lstrip("/")
         data = p.read_bytes() if p.is_file() else b""
         if hashlib.sha256(data).hexdigest()[:10] != mark or len(data) != size:

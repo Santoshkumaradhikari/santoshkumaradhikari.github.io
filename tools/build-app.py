@@ -47,6 +47,10 @@ TOOLS = [
 ]
 # files used by those pages that no <link> or <script> tag names relative to the page
 ROOT_ASSETS = ["site-navigation.css", "site-navigation.js"]
+# saved as well when a browser keeps the book: the website's own contents pages and what they load.
+# Kept apart from "files" because Android app 1.0.0 can only keep the files it was built with.
+WEB_ONLY = ["index.html", "explore.html", "css/home.css", "js/canon-charts.js", "js/offline.js",
+            "data/real-example-ebl.json", "data/real-example-chcl.json"]
 SKIP_ASSETS = {"analytics.js"}
 # the newest Android app on the website (canon-android/); older copies offer the update
 ANDROID = 1
@@ -212,10 +216,12 @@ def main():
     for p in wanted + assets:
         files.append(["/" + p.relative_to(ROOT).as_posix(), digest(p), p.stat().st_size])
 
+    web = [["/" + p.relative_to(ROOT).as_posix(), digest(p), p.stat().st_size] for p in (CANON / w for w in WEB_ONLY)]
+
     dates = re.findall(r'"content_date": "([\d-]+)"', (ROOT / ".canon-cache.json").read_text(encoding="utf-8"))
     book = {"version": hashlib.sha256(json.dumps(files).encode()).hexdigest()[:10],
             "updated": max(dates) if dates else "", "android": ANDROID, "volumes": volumes, "chapters": chapters,
-            "tools": [{"id": i, "u": u, "t": t, "d": d, "g": g} for i, u, t, d, g in TOOLS], "files": files}
+            "tools": [{"id": i, "u": u, "t": t, "d": d, "g": g} for i, u, t, d, g in TOOLS], "files": files, "web": web}
     packed = {}
     for w in sorted(posting):
         prev, out = 0, []

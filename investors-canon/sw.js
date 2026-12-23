@@ -1,19 +1,22 @@
 /* The Investor's Canon app: offline support.
-   Registered only by app/index.html, so visitors who never open the app are not affected.
+   Registered only when a reader opens the app or presses "Save the book" on the contents page,
+   so other visitors are not affected.
 
    Three rules:
    1. The app's own files (app/) come from the copy saved with this version.
    2. Book files asked for with a fingerprint (?h=...) come from the saved book; a new fingerprint is a new file.
-   3. Every other page of the book comes from the internet, and from the saved book only when there is no answer.
+   3. Every other page of the book comes from the internet, and is kept as it is read. With no internet, the newest
+      copy on the device is used.
 
    tools/build-app.py rewrites the next two lines. */
-const SHELL_VERSION = "0910dbc48b";
+const SHELL_VERSION = "e4c7e00a45";
 const SHELL_FILES = ["app.css", "app.js", "base.css", "charts.js", "content.css", "manifest.webmanifest", "fonts/mukta-devanagari-400-normal.woff2", "fonts/mukta-devanagari-600-normal.woff2", "fonts/mukta-latin-400-normal.woff2", "fonts/mukta-latin-600-normal.woff2", "fonts/mukta-latin-700-normal.woff2", "fonts/source-serif-4-italic.woff2", "fonts/source-serif-4-normal.woff2", "icons/apple-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png"];
 
 const BASE = new URL("./", self.location).pathname;      // /investors-canon/
 const APP = BASE + "app/";
 const SHELL = "canon-app-" + SHELL_VERSION;
-const BOOK = "canon-book";
+const BOOK = "canon-book";          // saved by the reader, by fingerprint
+const SEEN = "canon-seen";          // kept while reading the website
 const WAIT = 5000;
 
 self.addEventListener("install", (e) => {
@@ -50,10 +53,16 @@ async function netFirst(req, find, save) {
   }
 }
 
+async function newestCopy(p) {
+  const found = await Promise.all([BOOK, SEEN].map((n) => caches.open(n).then((c) => c.match(p, { ignoreSearch: true }))));
+  const when = (r) => Date.parse(r.headers.get("date") || "") || 0;
+  return found.filter(Boolean).sort((a, b) => when(b) - when(a))[0];
+}
+
 const NOT_SAVED = '<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
   '<title>Not saved on this device</title><body style="font:18px/1.6 system-ui;max-width:32em;margin:15vh auto;padding:0 24px">' +
   '<h1 style="font-size:1.4em">This page is not saved on this device</h1><p>You are offline. Connect to the internet to open it, ' +
-  'or go back to the app and read the saved chapters.</p><p><a href="' + APP + '">Open the app</a></p>';
+  'or go back to the saved chapters.</p><p><a href="' + BASE + 'index.html">Contents</a></p>';
 
 self.addEventListener("fetch", (e) => {
   const req = e.request, url = new URL(req.url);
@@ -77,7 +86,10 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (!p.startsWith(BASE) && !/^\/site-navigation\.(css|js)$/.test(p)) return;
-  e.respondWith(netFirst(req, () => caches.open(BOOK).then((c) => c.match(p, { ignoreSearch: true })))
+  const at = p === BASE ? BASE + "index.html" : p;
+  const keep = /\.(html|css|js|json)$/.test(at)
+    ? (r) => r.redirected ? null : caches.open(SEEN).then((c) => c.put(at, r)).catch(() => {}) : null;
+  e.respondWith(netFirst(req, () => newestCopy(at), keep)
     .catch(() => req.mode === "navigate"
       ? new Response(NOT_SAVED, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } })
       : Response.error()));

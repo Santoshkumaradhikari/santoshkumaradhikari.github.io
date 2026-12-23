@@ -660,6 +660,7 @@
     }).catch(function () {});
   }
   function adopt(b) {
+    if (!N) b.files = b.files.concat(b.web || []);   /* so the ordinary website pages open offline too */
     book = b;
     b.chapters.forEach(function (c, i) { c.i = i; bySlug[c.s] = c; });
     b.files.forEach(function (f) { hash[f[0]] = f[1]; });
