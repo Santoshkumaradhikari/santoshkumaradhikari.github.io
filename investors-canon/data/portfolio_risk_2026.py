@@ -5,6 +5,7 @@
 4. Median fall of the sectors not covered by sector-falls-2021-2022.csv, 18 Aug 2021 - 25 Sep 2022, and what that year would have done to the example portfolios of Chapters 60 and 61.
 5. Median fall by sector, 27 Jul 2016 - 1 Jul 2018, leaving out days beyond the 10% limit (rights issues, not market moves).
 6. Median change in the year after September 2022.
+7. Turnover during runs at the upper limit (upper-circuit-runs-2015-2026.csv; Chapter 65).
 Daily % changes are NEPSE's own (they allow for bonus-share book closures); moves above 40% are treated as data errors.
 Dividends are not included, and only companies that survived the whole period are in part 3.
 Usage: python3 portfolio_risk_2026.py <path to nepse-data/data/company-wise>
@@ -133,4 +134,12 @@ for g, s in {**H, **G}.items():
 out.append("6. Median share, 25 Sep 2022 - 30 Sep 2023")
 for g in ("Microfinance", "Finance companies", "Commercial banks"):
     m, k = med({**H, **G}[g], "2022-09-25", "2023-09-30", 0); out.append(f"   {g} ({k}): {m:+.0f}%")
+U = list(csv.DictReader(l for l in open(Path(__file__).with_name("upper-circuit-runs-2015-2026.csv"), encoding="utf-8") if not l.startswith("#")))
+z = []
+for x in U:
+    R = F.get(x["symbol"], []); k = [i for i, r in enumerate(R) if r[0] == x["third_circuit_day"]]
+    if k and k[0] >= 12:
+        m = st.median(r[3] for r in R[max(0, k[0]-22):k[0]-2])
+        if m > 0: z.append(R[k[0]][3] / m)
+out.append(f"7. Runs of three or more days at the upper limit: {len(U)}, of which hydropower {sum(x['symbol'] in HYDRO for x in U)}. Turnover on the third day against normal: median {st.median(z):.1f} times ({len(z)} runs); median change 20 sessions later {st.median(float(x['return_20d_pct']) for x in U if x['return_20d_pct']):.1f}%")
 print("\n".join(out))
