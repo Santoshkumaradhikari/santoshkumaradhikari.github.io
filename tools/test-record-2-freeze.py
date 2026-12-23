@@ -29,7 +29,9 @@ i3, _, _, _ = F.build_inputs(w, series, DAY); r3 = F.score(i3)["scores"]
 assert "problematic" in " ".join(r3["SCB"]["capReasons"]) and r3["SCB"]["total"] <= 54 and r3["SCB"]["provisional"]
 assert i3["SCB"]["writeback_max"] == 40 and r3["SBI"]["excluded"]
 rows = F.table(w, i3, F.score(i3)); assert next(r for r in rows if r["bank"] == "SBI")["group"] == "Excluded" and len(rows) == 19
-assert inp["ADBL"]["status"]["capital"] == "estimated" and inp["ADBL"]["status"]["div_source"] == "unverified"
+assert inp["ADBL"]["status"]["capital"] == "unverified" and inp["ADBL"]["status"]["div_source"] == "unverified"
+assert all(b["cet1"]["value"] is None and b["cet1"]["status"] == "gap" for b in wb.values())
+assert all(b["gross_npl"]["status"] == "verified" and b["class_npl"]["value"] == 5.71 for b in wb.values())
 with tempfile.TemporaryDirectory() as t:                                                    # a real freeze must stop; a dry run must not
     t = Path(t); (t / "p").mkdir()
     for b, s in series.items():

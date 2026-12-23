@@ -21,7 +21,7 @@ DATA = ROOT / "data" / "formula-register.csv"
 SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "formula-register.html"
 CHECKED = "23 December 2026 (8 Poush 2083)"
-DONE_UP_TO = "Chapter 109"
+DONE_UP_TO = "Chapter 111"
 
 STATUS = OrderedDict([
     ("verified", ("Verified", "The formula matches its standard source, and the numbers in the chapter were recomputed and agree")),
@@ -81,7 +81,7 @@ def main():
     article = f'''<article class="chapter first-purchase cw-page">
   <div class="chapter-kicker">Nepal Edition · Companion Page</div>
   <h1>The Formula Register</h1>
-  <p class="fp-lead">A curated, partial register of {sum(len(v) for v in rows.values())} formulas and methods across {len(rows)} chapter pages, up to {DONE_UP_TO}. It lists the main formulas, not every equation. A chapter without a row either uses a formula already listed under another chapter or teaches a habit or a case with no formula of its own. The listed checks were last updated {CHECKED}.</p>
+  <p class="fp-lead">A curated, partial register of {sum(len(v) for v in rows.values())} formulas and methods across {len(rows)} chapter pages, up to {DONE_UP_TO}. It lists the main formulas, not every equation. A chapter without a row has not received a standalone register entry; that does not prove it has no formula. The listed checks were last updated {CHECKED}.</p>
 
   <p>Most of the listed tools were developed by statisticians, central bankers, accountants and finance researchers. For each listed row, this page names a source, describes the Nepal application, and records the stated check. A row's status applies only to that row; it is not a quality certificate for the whole chapter or book.</p>
   <p>Think of it like the weights-and-measures stamp on a shopkeeper's scale. The stamp does not tell you what to buy. It tells you the scale reads true, and when it was last checked.</p>
@@ -96,6 +96,8 @@ def main():
   <h2>So far</h2>
   <p>{len(rows)} chapter pages and {len(allrows)} selected formulas and methods are listed: {summary}. It is not a complete inventory. The full listed set is also a spreadsheet: <a href="data/formula-register.csv">formula-register.csv</a>. If you find a formula that is missing or wrong, please report it.</p>
 
+  <h2>Coverage and unresolved extraction</h2>
+  <p>The <a href="data/formula-chapter-coverage.csv">chapter-level coverage register</a> includes all chapter files and the selected formula count for each. The <a href="data/formula-lesson-candidates.csv">lesson candidate scan</a> identifies formula-related text and percentage keywords. It is a mechanical inventory, not a completed independent verification of each expression, regulatory claim or example; zero hits do not prove a lesson contains no formula. The rows below are the curated checks.</p>
   <h2>The register</h2>
 {chr(10).join(parts)}
 
