@@ -49,7 +49,7 @@ TOOLS = [
 ROOT_ASSETS = ["site-navigation.css", "site-navigation.js"]
 # saved as well when a browser keeps the book: the website's own contents pages and what they load.
 # Kept apart from "files" because Android app 1.0.0 can only keep the files it was built with.
-WEB_ONLY = ["index.html", "explore.html", "css/home.css", "js/canon-charts.js", "js/offline.js",
+WEB_ONLY = ["index.html", "explore.html", "css/home.css", "js/canon-charts.js", "js/offline.js", "research-lab.html",
             "data/real-example-ebl.json", "data/real-example-chcl.json"]
 SKIP_ASSETS = {"analytics.js"}
 # the newest Android app on the website (canon-android/); older copies offer the update

@@ -61,6 +61,12 @@ with tempfile.TemporaryDirectory() as t:                                        
     assert len((t / "fa.csv").read_text().splitlines()) == 20
     ag = [sys.executable, str(DATA / "two_scorer_agreement.py")]                                             # two-scorer kit
     a = subprocess.run(ag + ["--self-test"], capture_output=True, text=True); assert a.returncode == 0, a.stderr
+    la = [sys.executable, str(DATA / "record_2_lab.py")]                                                     # amendment 5
+    a = subprocess.run(la + ["--self-test"], capture_output=True, text=True); assert a.returncode == 0, a.stderr
+    a = subprocess.run(la + ["models", str(t / "o" / "record-2-2027-01-15.json"), str(t / "lab.csv")], capture_output=True, text=True); assert a.returncode == 0, a.stderr
+    banks = [r["bank"] for r in csv.DictReader(open(t / "lab.csv"))]; assert len(banks) == 19
+    (t / "out.csv").write_text("bank,return_pct,no_adverse_event,worst_fall_pct\n" + "".join(f"{b},{k},{k % 2},{-k}\n" for k, b in enumerate(banks)))   # invented results
+    a = subprocess.run(la + ["results", str(t / "o" / "record-2-2027-01-15.json"), str(t / "lab.csv"), str(t / "out.csv")], capture_output=True, text=True); assert a.returncode == 0 and "Canon Score and return" in a.stdout, a.stderr
     (t / "p" / "ZZZ.csv").write_text("published_date,close,traded_amount\n2027-01-10,5,5\n")                  # F20: any company's trade makes a market day
     assert "2027-01-10" in F.trading_days(str(t / "p"))
 assert any("not the registered freeze date" in p for p in F.problems(wb, series, "2027-01-14"))              # F19
