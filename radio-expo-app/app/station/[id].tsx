@@ -13,6 +13,7 @@ import { usePlayer } from "@/context/PlayerContext";
 import { Equalizer } from "@/components/Equalizer";
 import { SourceList } from "@/components/SourceList";
 
+const ALL_LINKS_URL = "https://santoshkumaradhikari.com.np/radio/links.html";
 const SLEEP_OPTS = [15, 30, 45, 60];
 
 // For the static web build: one page per station, so a shared or reloaded
@@ -195,6 +196,15 @@ export default function StationScreen() {
                 <Ionicons name="open-outline" size={16} color={colors.accent} />
               </Pressable>
             ))}
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => Linking.openURL(ALL_LINKS_URL).catch(() => {})}
+              hitSlop={8}
+              style={styles.siteBtn}
+            >
+              <Ionicons name="list-outline" size={16} color={colors.accent} />
+              <Text style={[type.caption, { color: colors.accent }]}>Every link for every station</Text>
+            </Pressable>
           </View>
         )}
       </ScrollView>
