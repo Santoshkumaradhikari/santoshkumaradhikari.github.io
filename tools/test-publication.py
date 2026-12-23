@@ -7,6 +7,7 @@ from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+import hashlib
 import re
 import json
 import subprocess
@@ -227,6 +228,20 @@ def main():
         errors.append(f"lesson address used twice in the whole book: {twice[:5]}")
     if book.count("<!-- chapter-links:start -->") != len(chapter_files):
         errors.append("whole book connected-chapters panels do not match the chapter inventory")
+
+    # the app must know exactly the files that are published, or readers would save old pages
+    app = json.loads((CANON / "app" / "book.json").read_text(encoding="utf-8"))
+    if {c["s"] + ".html" for c in app["chapters"]} != chapter_files:
+        errors.append("the app's chapter list does not match the chapter files")
+    for path, mark, size in app["files"]:
+        p = ROOT / path.lstrip("/")
+        data = p.read_bytes() if p.is_file() else b""
+        if hashlib.sha256(data).hexdigest()[:10] != mark or len(data) != size:
+            errors.append(f"the app's record of {path} is out of date; run build.py")
+    worker = (CANON / "sw.js").read_text(encoding="utf-8")
+    for name in json.loads(re.search(r"^const SHELL_FILES = (.*);$", worker, re.M)[1]):
+        if not (CANON / "app" / name).is_file():
+            errors.append(f"sw.js lists a missing app file: {name}")
 
     if errors:
         for e in errors:

@@ -413,6 +413,8 @@ def write_sitemap(docs, data, cache):
         mod = cache["chapters"].get(c["slug"], {}).get("content_date") \
               or c.get("date_published") or today
         body += url(f"{base}/chapters/{c['slug']}", mod, "0.6")
+    if (docs / "app" / "index.html").exists():
+        body += url(f"{base}/app/", pages.setdefault("app/", today), "0.8")
     write(docs / "sitemap.xml",
           '<?xml version="1.0" encoding="UTF-8"?>\n'
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -556,6 +558,9 @@ def main():
     print("  ✓ sitemap.xml generated")
 
     write(cache_path, json.dumps(cache, indent=1))
+    # the reading app: contents, offline search and the list of files to save
+    if subprocess.run([sys.executable, str(root / "tools" / "build-app.py")]).returncode:
+        fail("build-app.py stopped; see the message above")
     extra = " (first run: adopted existing dates)" if first_run else ""
     print(f"◆ done — chapters touched: {nav_count}, dates bumped: {bump_count}{extra}")
 
