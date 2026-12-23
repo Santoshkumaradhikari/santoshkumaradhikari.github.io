@@ -10,7 +10,7 @@ outcomes.csv is the same file record_2_lab.py reads. "record_2_lab.py results" a
 """
 import csv, itertools, os, statistics as st, sys
 from record_2_challengers import rank
-from record_2_lab import frozen, num
+from record_2_lab import frozen, num, outcome_rows
 
 MEANINGFUL = 3.0      # points a year; below this an advantage would not pay for the work and the risk
 
@@ -30,8 +30,8 @@ def build(f):
     S, I = f["scores"], f["inputs"]; use = [b for b in sorted(S) if not S[b]["excluded"]]
     get = lambda fn: {b: fn(I[b]) for b in use}
     def ratio(i, key):
-        a, p = num(i.get(key)), num(i.get("price")); return None if a is None or not p else a / p
-    quality = average(place(get(lambda i: float(i["roes"][-1]) if i.get("roes") else None)), place(get(lambda i: None if num(i.get("gross_npl")) is None else -num(i["gross_npl"]))), place(get(lambda i: num(i.get("car")))))
+        a, p = num(i.get(key)), num(i.get("price")); return None if a is None or p is None or p <= 0 else a / p
+    quality = average(place(get(lambda i: num(i.get("roe_latest")) if "roe_latest" in i else num(i["roes"][-1]) if i.get("roes") else None)), place(get(lambda i: None if num(i.get("gross_npl")) is None else -num(i["gross_npl"]))), place(get(lambda i: num(i.get("car")))))
     value = average(place(get(lambda i: ratio(i, "eps_ttm"))), place(get(lambda i: ratio(i, "bvps"))))
     qv = average(quality, value); rows = []
     for b in sorted(S):
@@ -45,15 +45,16 @@ def build(f):
 
 
 def answer(f, outcomes):
-    S = f["scores"]; R = {r["bank"]: num(r["return_pct"]) for r in outcomes}
-    if any(R.get(b) is None for b in S): sys.exit("STOPPED: every bank needs a return; a merged bank is followed at its swap ratio.")
+    S = f["scores"]; R = {b: r["return_pct"] for b, r in outcome_rows(f, outcomes).items()}
+    if any(R[b] is None for b in S): sys.exit("STOPPED: every bank needs a return; a merged bank is followed at its swap ratio.")
     order = sorted((b for b in S if not S[b]["excluded"]), key=lambda b: (-S[b]["total"], -S[b]["bq"], b)); k = round(len(order) / 3)
-    top, every = order[:k], sorted(S); mean = st.mean(R.values()); gap = st.mean(R[b] for b in top) - mean
+    if k < 1: sys.exit("STOPPED: too few eligible banks to form a top third.")
+    top, every = order[:k], sorted(S); mean = st.mean(R[b] for b in every); gap = st.mean(R[b] for b in top) - mean
     ways = [st.mean(R[b] for b in c) - mean for c in itertools.combinations(every, k)]
     p = sum(w >= gap - 1e-9 for w in ways) / len(ways)
     return gap, p, "\n".join([
         f"The Canon's top {k} banks: {', '.join(top)}", f"Average return {gap + mean:+.1f}%, all {len(every)} banks {mean:+.1f}%: advantage {gap:+.1f} points",
-        f"Of all {len(ways):,} ways to choose {k} banks, {p:.1%} did as well or better",
+        f"Of all {len(ways):,} ways to choose {k} banks uniformly from the frozen universe, {p:.1%} did as well or better (conditional reference, not a causal or multi-year p-value)",
         "One record is one observation. " + ("The advantage is large enough to matter, if it repeats." if gap >= MEANINGFUL else f"It is below the {MEANINGFUL:g} points a year fixed beforehand as large enough to matter.")])
 
 

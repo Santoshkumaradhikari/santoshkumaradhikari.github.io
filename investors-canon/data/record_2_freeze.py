@@ -56,6 +56,22 @@ def full(v):
     return v if v and None not in v else None
 
 
+def reporting_cash_dps(rec, day):
+    """Optional FY 2082/83 gross cash NPR per comparable share, before the freeze.
+    This input goes to the reporting-only dividend-yield rival, not Canon scoring.
+    """
+    e = rec.get("cash_dps_fy8283") or {}
+    v, publication = e.get("value"), e.get("published_date")
+    if e.get("status") != "verified" or not e.get("source") or not publication or v is None:
+        return None
+    try:
+        import math
+        if date.fromisoformat(publication) > date.fromisoformat(day) or isinstance(v, bool): return None
+        x = float(v)
+        return x if math.isfinite(x) and x >= 0 else None
+    except (TypeError, ValueError): return None
+
+
 def payout(rec):
     """The registered interim rule: the reading that gives fewer points. Returns payouts and a note."""
     val = lambda k: (rec.get(k) or {}).get('value')
@@ -138,6 +154,10 @@ def build_inputs(wb, series, day, market=None):
         inp = {
             "sector": "commercial", "price": price, "price_date": before[-1][0],
             "roes": full(val('roes')) or "", "car": val('car'), "tier1": val('tier1'), "cet1": val('cet1'),
+            # Reporting-only: never substitute these for the three-year ROE or payout inputs used by the engine.
+            "roe_latest": (val('roes') or [None])[-1],
+            "cash_dps_fy8283": reporting_cash_dps(r, day),
+            "cash_dps_evidence": r.get("cash_dps_fy8283", {}),
             "breach_3y": bool(val('breach_3y')), "profits": full(val('profits')) or "", "writeback_max": blank('writeback_max'),
             "promoter_fall": blank('promoter_fall'), "repeated_selling": val('repeated_selling') is True,
             "pledged": blank('pledged'), "pledge_unverified": val('pledged') is None,

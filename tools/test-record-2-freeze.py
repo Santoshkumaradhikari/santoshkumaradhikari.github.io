@@ -13,6 +13,7 @@ days = [d for d in (date(2026, 7, 1) + timedelta(n) for n in range(199)) if d.we
 series = {b: [(d.isoformat(), 300.0 + 10 * k, 6e6) for j, d in enumerate(days) if b != "EBL" or j % 10 < 3] for k, b in enumerate(sorted(wb))}
 assert F.six_months_before("2027-01-15") == "2026-07-15" and F.six_months_before("2026-08-31") == "2026-02-28"
 inp, med, win, _ = F.build_inputs(wb, series, DAY)
+assert F.score(inp) == F.score({b: {k:v for k,v in i.items() if k not in ("roe_latest","cash_dps_fy8283","cash_dps_evidence")} for b,i in inp.items()})
 assert 25 < inp["EBL"]["days_traded"] < 35 and inp["NABIL"]["days_traded"] == 100          # F06: a percentage
 w = copy.deepcopy(wb); w["NABIL"]["eps_ttm"]["value"] = -4; w["NBL"]["bvps"]["value"] = -10   # F12: separate peer groups
 i2, m2, _, _ = F.build_inputs(w, series, DAY)
@@ -78,4 +79,5 @@ with tempfile.TemporaryDirectory() as t:                                        
 assert any("not the registered freeze date" in p for p in F.problems(wb, series, "2027-01-14"))              # F19
 x = {b: dict(i, car=12.001 if b == "NABIL" else 12.004 if b == "SCB" else i["car"]) for b, i in inp.items()}    # F21: ranks use unrounded figures
 q = {r["bank"]: r for r in F.table(wb, x, F.score(inp))}; assert q["NABIL"]["capital_cushion"] == q["SCB"]["capital_cushion"]
+subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "test-record-2-research.py")], check=True)
 print("Record 2 freeze script: unit, peer, payout, hard-limit, stop and no-overwrite checks passed (invented prices)")
