@@ -116,7 +116,7 @@ def implied_ke(path, price, g=.05):
 
 def riv_report():
     out = {}
-    for ke in (.095, .12, .135):
+    for ke in (.08, .095, .12, .135):     # 8% added 23 Dec 2026: 2.51% five-year auction rate plus the same 5.5 points
         e, n = riv(ke=ke, g=.05, **EBL_PATH), riv(ke=ke, g=.05, **NICA_PATH)
         out[ke] = (round(e, 1), round(n, 1))
         print(f"  ke {ke:.1%}: EBL value {e:7.1f} (price/value {713 / e:.2f}); NICA value {n:6.1f} (TERP/value {NICA_TERP / n:.2f})")
@@ -136,4 +136,5 @@ if __name__ == "__main__":
     r = riv_report()
     assert round(riv(ke=.12, g=.05, **dict(EBL_PATH, terminal_roe=.10)), 1) == 209.9
     assert r[.12] == (329.8, 130.9) and r[.135] == (265.6, 100.8) and r[.095] == (533.9, 227.9), "RIV changed - update the chapter"
+    assert r[.08] == (821.8, 366.2)
     print("checks pass")
