@@ -449,3 +449,16 @@
   window.addEventListener('beforeunload', function () { synth.cancel(); });
   updateAll();
 })();
+
+/* Wide tables scroll sideways on a phone. Let keyboard users reach and scroll them too. */
+(function () {
+  function mark() {
+    document.querySelectorAll('main div').forEach(function (d) {
+      if (d.scrollWidth <= d.clientWidth + 1 || d.hasAttribute('tabindex') || !/auto|scroll/.test(getComputedStyle(d).overflowX)) { return; }
+      d.tabIndex = 0;
+      if (!d.hasAttribute('role')) { d.setAttribute('role', 'region'); d.setAttribute('aria-label', 'Wide table: scroll sideways'); }
+    });
+  }
+  if (document.readyState === 'complete') { mark(); } else { window.addEventListener('load', mark); }
+  window.addEventListener('resize', mark);
+})();

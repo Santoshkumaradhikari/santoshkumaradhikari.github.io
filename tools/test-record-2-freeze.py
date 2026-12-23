@@ -30,7 +30,8 @@ assert "problematic" in " ".join(r3["SCB"]["capReasons"]) and r3["SCB"]["total"]
 assert i3["SCB"]["writeback_max"] == 40 and r3["SBI"]["excluded"]
 rows = F.table(w, i3, F.score(i3)); assert next(r for r in rows if r["bank"] == "SBI")["group"] == "Excluded" and len(rows) == 19
 assert inp["ADBL"]["status"]["capital"] == "unverified" and inp["ADBL"]["status"]["div_source"] == "unverified"
-assert all(b["cet1"]["value"] is None and b["cet1"]["status"] == "gap" for b in wb.values())
+assert all(b["cet1"]["value"] is None and b["cet1"]["status"] == "gap" for k, b in wb.items() if k != "EBL")   # NRB prints Tier 1 only
+assert wb["EBL"]["cet1"]["value"] == wb["EBL"]["tier1"]["value"]                                    # its own report shows no Additional Tier 1
 assert all(b["gross_npl"]["status"] == "verified" and b["class_npl"]["value"] == 5.71 for b in wb.values())
 with tempfile.TemporaryDirectory() as t:                                                    # a real freeze must stop; a dry run must not
     t = Path(t); (t / "p").mkdir()
@@ -54,6 +55,12 @@ with tempfile.TemporaryDirectory() as t:                                        
     a = subprocess.run(ch + [str(t / "o" / "record-2-2027-01-15.json"), str(t / "ch.csv")], capture_output=True, text=True); assert a.returncode == 0, a.stderr
     assert len((t / "ch.csv").read_text().splitlines()) == 20
     a = subprocess.run(ch + [str(t / "o" / "record-2-2027-01-15.json"), str(t / "ch.csv")], capture_output=True, text=True); assert a.returncode and "already exists" in a.stderr
+    fa = [sys.executable, str(DATA / "record_2_factorial.py")]                                               # amendment 4
+    a = subprocess.run(fa + ["--self-test"], capture_output=True, text=True); assert a.returncode == 0, a.stderr
+    a = subprocess.run(fa + [str(t / "o" / "record-2-2027-01-15.json"), str(t / "fa.csv")], capture_output=True, text=True); assert a.returncode == 0, a.stderr
+    assert len((t / "fa.csv").read_text().splitlines()) == 20
+    ag = [sys.executable, str(DATA / "two_scorer_agreement.py")]                                             # two-scorer kit
+    a = subprocess.run(ag + ["--self-test"], capture_output=True, text=True); assert a.returncode == 0, a.stderr
     (t / "p" / "ZZZ.csv").write_text("published_date,close,traded_amount\n2027-01-10,5,5\n")                  # F20: any company's trade makes a market day
     assert "2027-01-10" in F.trading_days(str(t / "p"))
 assert any("not the registered freeze date" in p for p in F.problems(wb, series, "2027-01-14"))              # F19

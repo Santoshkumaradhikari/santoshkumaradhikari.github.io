@@ -28,6 +28,7 @@ def write(path,head,rows):
  with path.open('w',newline='',encoding='utf-8') as f:
   w=csv.writer(f);w.writerow(head);w.writerows(rows)
 counts=Counter(x['chapter'] for x in csv.DictReader((data/'formula-register.csv').open()))
+review={x['chapter']:x['finding'] for x in csv.DictReader((data/'formula-page-review.csv').open(encoding='utf-8'))}
 chapters=[]; lessons=[]
 pattern=r'÷|×|\bdivided by\b|\bmultiplied by\b|\bformula\b|(?<![<>=])\s=\s|\bper cent\b|%|\bCAGR\b|\bXIRR\b'
 for p in sorted((root/'chapters').glob('ch-*.html')):
@@ -35,7 +36,7 @@ for p in sorted((root/'chapters').glob('ch-*.html')):
  for x in s.rows:
   hits=len(re.findall(pattern,x['body'],re.I))
   lessons.append([p.stem,x['anchor'],x['heading'].strip(),hits,'Candidate text scan only; verify actual formula and data individually' if hits else 'No keyword hit; not proof of no formula'])
- chapters.append([p.stem,len(s.rows),counts[p.stem],'Selected formulas registered; not exhaustive' if counts[p.stem] else 'No standalone register row; inspect candidate lessons and cross-references'])
+ chapters.append([p.stem,len(s.rows),counts[p.stem],'Main formulas are in the register' if counts[p.stem] else 'No row needed, page read: '+review[p.stem]])
 write(data/'formula-chapter-coverage.csv',['chapter','lesson_anchors','selected_formula_rows','scope'],chapters)
 write(data/'formula-lesson-candidates.csv',['chapter','anchor','lesson','keyword_hits','scope'],lessons)
 print(len(chapters),'chapter pages;',len(lessons),'lesson anchors; candidate scan only')

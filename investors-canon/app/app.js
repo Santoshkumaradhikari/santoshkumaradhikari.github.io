@@ -540,6 +540,9 @@
     function readPaint() { var b = view.querySelector('[data-act="read"]'); if (b) b.textContent = S.read[slug] ? "Mark as not read" : "Mark as read"; }
     chapter.here = function () { return { c: c, l: where().l, readPaint: readPaint }; };
     readPaint(); markPaint();
+    art.querySelectorAll("div").forEach(function (d) {   /* wide tables: reachable by keyboard */
+      if (d.scrollWidth > d.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(d).overflowX)) { d.tabIndex = 0; d.setAttribute("role", "region"); d.setAttribute("aria-label", "Wide table: scroll sideways"); }
+    });
     var p = S.pos[slug], el = anchor && anchor !== "top" && $(anchor);
     if (el) el.scrollIntoView();
     else if (!anchor && p && p.f > 0.02 && !S.read[slug] && kids[p.k]) { var r = kids[p.k].getBoundingClientRect(); scrollTo(0, scrollY + r.top + p.o * r.height - top()); }
