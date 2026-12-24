@@ -2,7 +2,7 @@
 """Record 2, reporting only: weights and the 54 limit tested one at a time, banks ranked by bad loans alone, and how close each bank
 is to the lines that matter. Registered in record-2-amendment-4-2026-12-23.txt. Reads the frozen file; changes no score.
 
-    python3 record_2_factorial.py record-2-2027-01-15.json factorial.csv
+    python3 record_2_factorial.py record-2-2027-01-14.json factorial.csv
     python3 record_2_factorial.py --self-test
 """
 import csv,json,sys
@@ -50,7 +50,7 @@ if __name__=='__main__':
     if sys.argv[1:]==['--self-test']: test(); sys.exit()
     if len(sys.argv)!=3: sys.exit('Usage: record_2_factorial.py FROZEN_RECORD OUTPUT.csv')
     f=json.loads(Path(sys.argv[1]).read_text())
-    if f.get('dry_run') or f.get('record')!=2 or f.get('freeze_date')!='2027-01-15':
+    if f.get('dry_run') or f.get('record')!=2 or f.get('freeze_date')!='2027-01-14':
         sys.exit('Refusing non-frozen Record 2')
     rows=build(f)
     with open(sys.argv[2],'x',encoding='utf-8',newline='') as fh:

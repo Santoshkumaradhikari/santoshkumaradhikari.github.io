@@ -2,8 +2,8 @@
 """Record 2, reporting only: more weights, each dimension left out in turn, more one-line rivals, and the reading of the results.
 Registered in record-2-amendment-5-2026-12-23.txt before any score exists. Reads the frozen file; changes no score.
 
-    python3 record_2_lab.py models  record-2-2027-01-15.json lab.csv
-    python3 record_2_lab.py results record-2-2027-01-15.json lab.csv outcomes.csv
+    python3 record_2_lab.py models  record-2-2027-01-14.json lab.csv
+    python3 record_2_lab.py results record-2-2027-01-14.json lab.csv outcomes.csv
     python3 record_2_lab.py --self-test
 
 outcomes.csv has one line per bank: bank,return_pct,no_adverse_event,worst_fall_pct   (no_adverse_event: 1 = none, 0 = at least one)
@@ -184,7 +184,7 @@ def self_test():
 
 def frozen(path):
     f = json.load(open(path, encoding="utf-8"))
-    if f.get("dry_run") or f.get("record") != 2 or f.get("freeze_date") != "2027-01-15": sys.exit("STOPPED: this is not the frozen Record 2 file of 15 January 2027.")
+    if f.get("dry_run") or f.get("record") != 2 or f.get("freeze_date") != "2027-01-14": sys.exit("STOPPED: this is not the frozen Record 2 file of 14 January 2027.")
     return f
 
 

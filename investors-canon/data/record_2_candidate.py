@@ -2,8 +2,8 @@
 """Record 2, reporting only: the quality-and-value rival, three ways to treat a red flag, the score from known facts only, and the
 main question. Registered in record-2-amendment-6-2026-12-23.txt before any score exists. Reads the frozen file; changes no score.
 
-    python3 record_2_candidate.py models  record-2-2027-01-15.json candidate.csv
-    python3 record_2_candidate.py answer  record-2-2027-01-15.json outcomes.csv
+    python3 record_2_candidate.py models  record-2-2027-01-14.json candidate.csv
+    python3 record_2_candidate.py answer  record-2-2027-01-14.json outcomes.csv
     python3 record_2_candidate.py --self-test
 
 outcomes.csv is the same file record_2_lab.py reads. "record_2_lab.py results" also accepts candidate.csv for the rank links.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Challenger models for Record 2, worked out from the frozen file only. Registered in record-2-amendment-3-2026-12-23.txt.
 
-    python3 record_2_challengers.py record-2-2027-01-15.json challengers.csv
+    python3 record_2_challengers.py record-2-2027-01-14.json challengers.csv
     python3 record_2_challengers.py --self-test
 
 Reporting only: no challenger changes a Canon Score or the pass and fail rules. Refuses a dry run and never overwrites.
@@ -80,8 +80,8 @@ if __name__ == '__main__':
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     frozen = json.load(open(sys.argv[1], encoding='utf-8'))
-    if frozen.get('dry_run') or frozen.get('record') != 2 or frozen.get('freeze_date') != '2027-01-15':
-        sys.exit("STOPPED: this is not the frozen Record 2 file of 15 January 2027.")
+    if frozen.get('dry_run') or frozen.get('record') != 2 or frozen.get('freeze_date') != '2027-01-14':
+        sys.exit("STOPPED: this is not the frozen Record 2 file of 14 January 2027.")
     if os.path.exists(sys.argv[2]):
         sys.exit("STOPPED: the output file already exists.")
     rows = build(frozen)

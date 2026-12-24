@@ -2,11 +2,11 @@
 
 Turns the evidence workbook into frozen Canon Scores on the freeze date (rubric 1.6.0, implementation candidate
 1.6.1-rc3: js/canon-engine-v1.6.1-rc3.js), and computes the protocol's simple rivals.
-Run once, after the close of the freeze date (15 January 2027, 1 Magh 2083):
+Run once, after the close of the freeze date (14 January 2027, 30 Poush 2083):
 
   python3 record_2_freeze.py <workbook.json> <nepse-data/data/company-wise> <YYYY-MM-DD> <out-folder> [--dry-run]
 
-Rules written into this script (record-2-preregistration-2026-12-02.txt and its two amendments of 23 December 2026):
+Rules written into this script (record-2-preregistration-2026-12-02.txt and its two amendments of 23 December 2026, and record-2-calendar-amendment-2026-12-24.txt):
   - price = that bank's closing price on the freeze date; if it did not trade, the last close before it.
   - turnover = 6 calendar months up to the freeze date, divided by all NEPSE trading days in that window (a trading day is
     any date on which any company in the price folder traded);
@@ -19,7 +19,7 @@ Rules written into this script (record-2-preregistration-2026-12-02.txt and its 
   - a real freeze stops if a bank has no recorded answer for a hard limit, or a figure the script cannot do without.
 """
 import calendar, csv, glob, hashlib, json, os, statistics, subprocess, sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'js', 'canon-engine-v1.6.1-rc3.js')
 # workbook field -> scored part whose evidence status it affects
@@ -34,7 +34,12 @@ STATUS_OF = {"roes": "roe", "car": "capital", "tier1": "capital", "cet1": "capit
 ENGINE_JUDGES = {"gross_npl", "class_npl", "adj_npl", "adj_npl_prev", "restructured", "writeback_max",
                  "div_payout", "div_payout_running", "div_payout_year"}
 RANK = {None: 0, "verified": 0, "estimated": 1, "unavailable": 2, "unverified": 3}
-FREEZE_DAY = '2027-01-15'            # the registered date; a real freeze runs for no other
+FREEZE_DAY = '2027-01-14'            # calendar amendment approved before scoring
+NPT = timezone(timedelta(hours=5, minutes=45))
+
+def scheduled_close(day):
+    # The normal NEPSE close is 15:00 Nepal time; verify any official schedule change before freeze.
+    return datetime.fromisoformat(day + 'T15:00:00').replace(tzinfo=NPT)
 YES_NO = ("problematic", "fraud", "disclaimer", "penalised", "repeated_selling", "restated", "breach_3y", "merger", "credit_peak")
 NEEDED = ("car", "tier1", "loan_cagr", "system_cagr", "deposit_cagr", "free_float", "eps_ttm", "bvps")
 MAX = {"fin": 20, "gov": 15, "liq": 10, "val": 15, "dur": 15, "gro": 15, "div": 10}
@@ -67,6 +72,12 @@ def reporting_cash_dps(rec, day):
     try:
         import math
         if date.fromisoformat(publication) > date.fromisoformat(day) or isinstance(v, bool): return None
+        if publication == day:
+            # Same-day evidence needs an explicit, timezone-aware publication timestamp.
+            raw_at = e.get("published_at")
+            if not isinstance(raw_at, str): return None
+            at = datetime.fromisoformat(raw_at.replace("Z", "+00:00"))
+            if at.tzinfo is None or at.astimezone(NPT).date().isoformat() != day or at > scheduled_close(day): return None
         x = float(v)
         return x if math.isfinite(x) and x >= 0 else None
     except (TypeError, ValueError): return None
@@ -132,8 +143,8 @@ def problems(wb, series, day):
             out.append(f"{b}: last price is from {before[-1][0]}")
     if day != FREEZE_DAY:
         out.append(f"{day} is not the registered freeze date, {FREEZE_DAY}")
-    if not any(d == day for s in series.values() for d, _, _ in s):
-        out.append(f"no bank has a price on {day}: the price files do not reach the freeze date")
+    if not any(d == day and amount > 0 for s in series.values() for d, _, amount in s):
+        out.append(f"no bank has positive traded amount on {day}: verify actual exchange session and complete files")
     return out
 
 
@@ -241,12 +252,15 @@ def table(wb, inputs, res):
     return rows
 
 
-def main():
+def main(now=None):
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     if len(args) != 4:
         sys.exit(__doc__)
     path, src, day, out = args
     dry = '--dry-run' in sys.argv
+    now = datetime.now(timezone.utc) if now is None else now
+    if not dry and (day != FREEZE_DAY or now < scheduled_close(FREEZE_DAY)):
+        sys.exit("FREEZE STOPPED: registered 14 January 2027 session has not reached its scheduled Nepal-time close, or date is incorrect.")
     wb = json.load(open(path))['banks']
     series = {b: prices(src, b) for b in sorted(wb)}
     todo = problems(wb, series, day)
@@ -261,7 +275,7 @@ def main():
     if not dry and any(os.path.exists(f) for f in files):
         sys.exit("FREEZE STOPPED: a frozen record already exists here and must not be overwritten.")
     sha = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest()
-    meta = dict(record=2, freeze_date=day, dry_run=dry, rubric='1.6.0', implementation=res['version'], engine_sha256=sha(ENGINE),
+    meta = dict(record=2, freeze_date=day, freeze_run_time_utc=now.astimezone(timezone.utc).isoformat(), calendar_amendment='record-2-calendar-amendment-2026-12-24.txt', outcome_readings_on_or_after=['2028-01-15','2030-01-15'], dry_run=dry, rubric='1.6.0', implementation=res['version'], engine_sha256=sha(ENGINE),
                    script_sha256=sha(os.path.abspath(__file__)), workbook_sha256=sha(path), medians=med,
                    trading_days_in_window=len(days), payout_notes=notes, unsettled=todo, inputs=inputs, scores=res['scores'],
                 price_files_sha256={b: sha(os.path.join(src, b + '.csv')) for b in sorted(wb)},

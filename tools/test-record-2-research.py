@@ -37,10 +37,12 @@ assert L.link([1,2,3],[3,2,1])==-1
 assert L.link([1,1,1],[1,2,3]) is None
 stops(lambda:L.num("nan"),"Non-finite")
 stops(lambda:L.num("inf"),"Non-finite")
-assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"verified","source":"issuer","published_date":"2027-01-14"}},"2027-01-15")==12
-assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":0,"status":"verified","source":"issuer","published_date":"2027-01-14"}},"2027-01-15")==0
-assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"verified","source":"issuer","published_date":"2027-01-16"}},"2027-01-15") is None
-assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"estimated","source":"news","published_date":"2027-01-14"}},"2027-01-15") is None
+assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"verified","source":"issuer","published_date":"2027-01-14"}},"2027-01-14") is None
+assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"verified","source":"issuer","published_date":"2027-01-14","published_at":"2027-01-14T15:00:01+05:45"}},"2027-01-14") is None
+assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"verified","source":"issuer","published_date":"2027-01-14","published_at":"2027-01-14T14:59:59+05:45"}},"2027-01-14")==12
+assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":0,"status":"verified","source":"issuer","published_date":"2027-01-14","published_at":"2027-01-14T15:00:00+05:45"}},"2027-01-14")==0
+assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"verified","source":"issuer","published_date":"2027-01-15"}},"2027-01-14") is None
+assert F.reporting_cash_dps({"cash_dps_fy8283":{"value":12,"status":"estimated","source":"news","published_date":"2027-01-14"}},"2027-01-14") is None
 rows=L.build(f)
 for fn in (lambda x:L.results(f,rows,x,100),lambda x:C.answer(f,x)):
     stops(lambda:fn(out+[out[0]]),"duplicate bank")
