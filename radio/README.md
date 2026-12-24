@@ -8,13 +8,13 @@ A link is **official** when the stream is embedded on the station's own website 
 
 Sources searched (20 Dec 2026): broadcaster websites, the earlier directory in this repo (17 Dec test record), `stream/repo/data/nepal-radio.json`, radio-browser.info, Zeno.FM's Nepal listings, OnlineRadioBox (`/np/`, all pages), NepalRadio.com station pages and Radio Artha Sarokar's partner-station list (`https://radio.arthasarokar.com/wp-json/ras/v1/stations`; its own live stream is the official link for Radio Artha Sarokar). Also checked on 20 Dec 2026: Live Online Radio (290 station pages; only links that clearly match a Nepali station were used, since many of its "Nepali" entries point to foreign stations), World's Radio (its stations are radio-browser's), TuneIn (returns only placeholder audio for Nepali stations outside Nepal), Streema and myTuner (no stream addresses in their pages).
 
-The page's "More Nepali radio websites" section links to ten other Nepali radio sites, including Hamro Patro and Radio Garden. Linking to them is fine; of their relay streams only the Hamro Patro backups described below are used in the player.
+The page's "More Nepali radio websites" section links to ten other Nepali radio sites, including Hamro Patro and Radio Garden. Linking to them is fine; their relay streams are still not used in the player.
 
 Rules for streams:
 
 - HTTPS only, so there are no mixed-content errors. HTTP-only links were retried as HTTPS and dropped if that failed.
 - Each link must return MP3, AAC or Ogg audio (HLS followed to a segment) when opened. `streams.json` records the check date, every kept link and every dropped link with its reason.
-- Relays on another radio or aggregator app's servers (Nepali Patro, Radio Garden) are not used. Exception, chosen by the site owner on 24 Dec 2026: 86 Hamro Patro links (`stationRelays`) are the last backup in the player, tried only after a station's own links. Many of them redirect to the station's own server, so they help only when Hamro Patro has a different address or route.
+- Relays on another radio or aggregator app's servers (Hamro Patro, Nepali Patro, Radio Garden) are not used. Hamro Patro was tried as a last backup on 24 Dec 2026 and taken out the same day: its server refuses audio requests that name another website, so using it needs Hamro Patro's permission.
 
 Links per station: besides the addresses found in directories, each stream's other genuine addresses are included when they play: Zeno.FM edge mirrors (stream.zeno.fm, stream.zenolive.com, surfernetwork edges) and other mount paths on the same server (iTech `/stream`, `/live`, `/;`; SoftNep `/stream`, `/;`, `/stream.mp3`). Same-server addresses help when a mount fails but not when that server is down. Stations with a single server and mount keep one link; nothing is padded. `o`, `b` (bitrate from `icy-br`) and `r` (browser can record: CORS allowed or unknown) are per link.
 
@@ -26,7 +26,7 @@ Player: search (English or Devanagari digits), group and province filters, favou
 
 `config.js`, `auth.js` and `relay/` belong to the older page and are not loaded by the current one. `radios.json` is an older metadata-only export. The Android app is separate and unchanged.
 
-Station pages (added 23 Dec 2026): the Websites dialog lists the station's own site, then its page on each directory in `stationDirectories`, then a Google search for directories with no matched page. Pages are in `stationDirectoryPages` (also `pages` in `streams.json`), matched by name and frequency. `stationRelays` holds Hamro Patro relay ids that gave audio on 23 Dec 2026; since 24 Dec 2026 they are the last backup in the player. Relays that carry Hamro Patro's shared placeholder stream (`nsxexttokuhvv`) were left out.
+Station pages (added 23 Dec 2026): the Websites dialog lists the station's own site, then its page on each directory in `stationDirectories`, then a Google search for directories with no matched page. Pages are in `stationDirectoryPages` (also `pages` in `streams.json`), matched by name and frequency. `stationRelays` holds Hamro Patro relay ids that gave audio on 23 Dec 2026; they open as links only and are still not used in the player. Relays that carry Hamro Patro's shared placeholder stream (`nsxexttokuhvv`) were left out.
 
 `links.html` lists every link for every station in one searchable page. It reads `station-links.json` (streams grouped by server, relays, website and directory pages), made 23 Dec 2026 from the same data as `streams.json`.
 

@@ -1,7 +1,6 @@
-import { STATION_LINKS } from "@/data/links";
 import { Station, LinkType } from "./stations";
 
-export type SourceTag = LinkType | "unchecked" | "relay";
+export type SourceTag = LinkType | "unchecked";
 
 // Links that were in the app before the checked catalog. They have not been
 // checked, so they are tried only after every checked link has failed.
@@ -44,11 +43,7 @@ export function sourceEntries(st: Station): { url: string; tag: SourceTag }[] {
   const unchecked = (KNOWN[st.name] ?? [])
     .filter((u) => !seen.has(u))
     .map((url) => ({ url, tag: "unchecked" as SourceTag }));
-  // Hamro Patro's address for the station, always last: tried only after the station's own links.
-  const relay = (STATION_LINKS[st.name] ?? [])
-    .filter(([name, url]) => name === "Hamro Patro live audio" && !seen.has(url))
-    .map(([, url]) => ({ url, tag: "relay" as SourceTag }));
-  return [...checked, ...unchecked, ...relay];
+  return [...checked, ...unchecked];
 }
 
 export const TAG_LABEL: Record<SourceTag, string> = {
@@ -56,5 +51,4 @@ export const TAG_LABEL: Record<SourceTag, string> = {
   directory: "Checked",
   "zeno.fm": "Zeno.fm",
   unchecked: "Not checked",
-  relay: "Hamro Patro backup",
 };
