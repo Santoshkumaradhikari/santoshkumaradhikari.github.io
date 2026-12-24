@@ -6,6 +6,7 @@ import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { colors, type, PROVINCES } from "@/constants/theme";
 import { STATIONS, DIRECTORIES, Station } from "@/data/stations";
+import { sourcesFor } from "@/data/sources";
 import { usePlayer } from "@/context/PlayerContext";
 import { StationRow } from "@/components/StationRow";
 import { HeroDial } from "@/components/HeroDial";
@@ -24,7 +25,8 @@ export default function StationsScreen() {
     const q = query.trim().toLowerCase();
     return STATIONS.filter((s) => {
       if (prov === "Online" && s.freq !== "Online") return false;
-      if (prov !== "All" && prov !== "Online" && s.prov !== prov) return false;
+      if (prov === "2+ streams" && s.links.length < 2) return false;
+      if (prov !== "All" && prov !== "Online" && prov !== "2+ streams" && s.prov !== prov) return false;
       if (!q) return true;
       return s.name.toLowerCase().includes(q) || s.city.toLowerCase().includes(q) || s.freq.includes(q);
     });
@@ -51,7 +53,7 @@ export default function StationsScreen() {
       <View style={styles.headerRow}>
         <View>
           <Text style={type.title}>Nepal FM Radio</Text>
-          <Text style={type.caption}>{STATIONS.length} stations · live</Text>
+          <Text style={type.caption}>{STATIONS.length} stations · {STATIONS.filter((s) => sourcesFor(s).length > 0).length} with registered sources</Text>
         </View>
         <Pressable hitSlop={10} onPress={() => setSearchOpen((v) => !v)} style={styles.searchIcon}>
           <Ionicons name={searchOpen ? "close" : "search"} size={22} color={colors.text} />

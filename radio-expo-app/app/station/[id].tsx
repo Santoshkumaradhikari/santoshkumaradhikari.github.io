@@ -118,7 +118,7 @@ export default function StationScreen() {
             <View style={styles.offlineBox}>
               <Ionicons name="cloud-offline-outline" size={18} color={colors.fail} />
               <Text style={[type.caption, { color: colors.fail, flex: 1 }]}>
-                This station is currently offline — all {sources.length} sources failed. Try another station.
+                This device could not connect to the attempted sources. Try another source or station.
               </Text>
             </View>
           )}
@@ -175,12 +175,12 @@ export default function StationScreen() {
         </View>
 
         <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
-          <SourceList />
+          <SourceList target={target} />
         </View>
 
         {!!STATION_LINKS[target.name] && (
           <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
-            <Text style={[type.label, { marginBottom: 10 }]}>More places to listen · {STATION_LINKS[target.name].length}</Text>
+            <Text style={[type.label, { marginBottom: 10 }]}>External station links · {STATION_LINKS[target.name].length}</Text>
             {STATION_LINKS[target.name].map(([name, url]) => (
               <Pressable
                 key={url}

@@ -4,41 +4,47 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, type } from "@/constants/theme";
 import { usePlayer, SrcStatus } from "@/context/PlayerContext";
 import { sourceEntries, TAG_LABEL } from "@/data/sources";
+import type { Station } from "@/data/stations";
 
 const DOT: Record<SrcStatus, string> = { working: colors.ok, failed: colors.fail, untried: colors.support };
 
-export function SourceList() {
-  const { station, sources, statuses, activeSrc, tryingSrc, playState, forceSource, refreshStatuses } = usePlayer();
+export function SourceList({ target }: { target?: Station } = {}) {
+  const { station, sources, statuses, activeSrc, tryingSrc, playState, play, forceSource, refreshStatuses } = usePlayer();
+  const selected = target ?? station;
+  const current = !!selected && selected.id === station?.id;
+  const entries = selected ? sourceEntries(selected) : [];
+  const listed = current ? sources : entries.map((entry) => entry.url);
 
-  if (!sources.length) {
+  if (!listed.length) {
     return (
       <View style={styles.empty}>
         <Ionicons name="list" size={36} color={colors.support} />
-        <Text style={[type.name, { marginTop: 12 }]}>No station selected</Text>
+        <Text style={[type.name, { marginTop: 12 }]}>{selected ? "No registered source" : "No station selected"}</Text>
         <Text style={[type.caption, { textAlign: "center", marginTop: 4 }]}>
-          Play a station to see and manage its stream sources.
+          Choose a station to see and manage its registered stream sources.
         </Text>
       </View>
     );
   }
 
-  const tags = station ? sourceEntries(station).map((e) => e.tag) : [];
+  const tags = entries.map((e) => e.tag);
 
   return (
     <View>
       <View style={styles.headRow}>
-        <Text style={type.label}>Stream sources · {sources.length}</Text>
-        <Pressable onPress={refreshStatuses} style={({ pressed }) => [styles.refreshBtn, pressed && { opacity: 0.7 }]}>
+        <Text style={type.label}>Stream sources · {listed.length}</Text>
+        {current && <Pressable onPress={refreshStatuses} style={({ pressed }) => [styles.refreshBtn, pressed && { opacity: 0.7 }]}>
           <Ionicons name="refresh" size={14} color={colors.text} />
           <Text style={styles.refreshTxt}>Refresh status</Text>
-        </Pressable>
+        </Pressable>}
       </View>
-      {sources.map((url, i) => {
-        const active = playState === "playing" && activeSrc === i;
-        const trying = playState === "connecting" && tryingSrc === i;
+      <Text style={[type.caption, { marginBottom: 12 }]}>Choose a source to start listening. Mirrors can share the same broadcast; historical checks do not guarantee current availability.</Text>
+      {listed.map((url, i) => {
+        const active = current && playState === "playing" && activeSrc === i;
+        const trying = current && playState === "connecting" && tryingSrc === i;
         return (
-          <Pressable key={i} onPress={() => forceSource(i)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.75 }]}>
-            <View style={[styles.dot, { backgroundColor: DOT[statuses[i] ?? "untried"] }]} />
+          <Pressable key={i} accessibilityRole="button" accessibilityLabel={`Play source ${i + 1}`} onPress={() => current ? forceSource(i) : selected && play(selected, i)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.75 }]}>
+            <View style={[styles.dot, { backgroundColor: DOT[current ? statuses[i] ?? "untried" : "untried"] }]} />
             <View style={{ flex: 1 }}>
               <Text style={[type.body, { fontSize: 14, fontWeight: "600" }]}>
                 Source {i + 1}
