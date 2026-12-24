@@ -111,6 +111,7 @@ main{max-width:1180px;margin:0 auto;padding:14px 16px 160px}
 .fav:hover{background:var(--surface2)}
 .station-web{position:relative;z-index:1;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:10px;padding:0 7px;color:var(--link);font-size:.73rem;font-weight:700;white-space:nowrap}
 .station-web:hover{background:var(--surface2)}
+.station-web .source-total{display:block;line-height:1.15;font-size:.7rem;font-weight:700}.station-web .source-direct{display:block;font-size:.65rem;color:var(--muted);font-weight:500;line-height:1.4}
 .st .fav{flex-shrink:0}
 .web-options .web-head{grid-column:1/-1;margin-top:8px;font-weight:700;color:var(--dim);font-size:.85rem}
 #stationWeb{max-width:520px;max-height:calc(100dvh - 32px);overflow:auto}
@@ -122,6 +123,16 @@ main{max-width:1180px;margin:0 auto;padding:14px 16px 160px}
 .web-options{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .web-options a{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:6px 9px;border:1px solid var(--line2);border-radius:9px;background:var(--surface2);text-decoration:none;color:var(--link);overflow-wrap:anywhere}
 .web-options a:hover{text-decoration:underline}
+.web-options .source-choice{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:3px;width:100%;min-height:82px;padding:9px 10px;border:1px solid var(--line2);border-radius:10px;background:var(--surface2);overflow-wrap:anywhere}
+.source-choice:hover,.source-choice:focus-visible{border-color:var(--link)}
+.source-choice[aria-pressed=true]{background:var(--link-soft);border-color:var(--link)}
+.source-choice .action{font-size:.79rem;color:var(--link);font-weight:700}
+.source-choice small{font-size:.74rem}
+.source-summary{font-size:.9rem;font-weight:600;margin:10px 0 0}
+.source-conflict{font-size:.82rem;color:var(--muted);border-left:3px solid var(--gold);padding:7px 10px;background:var(--surface2);margin:8px 0}
+.source-searches{grid-column:1/-1;margin-top:8px;font-size:.86rem}
+.source-searches summary{cursor:pointer;color:var(--link);font-weight:700;padding:7px 0}
+.source-searches .web-options{margin-top:4px}
 .web-options small{color:var(--muted);font-size:.74rem}
 @media(max-width:355px){.web-options{grid-template-columns:1fr}.st{gap:6px}}
 .fav[aria-pressed=true]{color:var(--accent)}
@@ -281,7 +292,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
   </div>
   <div class="hero">
     <h1>Listen live to <span id="hCount">215</span> Nepali stations</h1>
-    <p>FM from all seven provinces, plus online radio. Tap a station to play it here.</p>
+    <p>FM from all seven provinces, plus online radio. Tap a station to listen, or Sources to choose an available link.</p>
     <label class="search"><span class="sr">Search stations</span>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="q" type="search" placeholder="Station, town or frequency (e.g. Pokhara, 96.1)" autocomplete="off" enterkeyhint="search">
@@ -307,7 +318,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 
   <section class="sites" id="radio-directories" aria-labelledby="sitesH">
     <h2 id="sitesH">More Nepali radio websites</h2>
-    <p>Other good places to listen to Nepali FM and online radio. These are separate websites; links open in a new tab. Tap the links button on a station card, or All links in the player, to open its streams, that station’s own site, its page on each directory that lists it, or a search where no page was found.</p>
+    <p>Other good places to listen to Nepali FM and online radio. These are separate websites; links open in a new tab. Tap Sources on a station card or in the player to see its registered stream choices, station website, external relay references and directory pages. Searches are separate from known station links.</p>
     <ul class="sgrid">
       <li><a class="site" href="https://www.hamropatro.com/radio" target="_blank" rel="noopener noreferrer"><b><span class="rk">1</span>Hamro Patro Radio <span aria-hidden="true">↗</span></b><span>Large Nepali radio directory inside the Hamro Patro calendar app and website, with FM and community stations from all seven provinces.</span><small>www.hamropatro.com/radio</small></a></li>
       <li><a class="site" href="https://liveonlineradio.net/category/nepali" target="_blank" rel="noopener noreferrer"><b><span class="rk">2</span>Live Online Radio <span aria-hidden="true">↗</span></b><span>Hundreds of Nepali stations, sortable by popularity, A–Z or recently added, with a simple browser player.</span><small>liveonlineradio.net/category/nepali</small></a></li>
@@ -325,10 +336,10 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
   <section class="about" aria-labelledby="aboutH">
     <h2 id="aboutH">About this radio</h2>
     <ul>
-      <li>Every stream on this page was opened and its audio checked (17, 20 and <b>21 December 2026</b>): <b>215</b> stations, <b>812</b> links. Stations are run by their broadcasters, and many local FM stations go off air late at night (Nepal time) or during power cuts.</li>
-      <li>If a link fails, the player tries the station's next link by itself. When none play, it offers the next station. To pick a link yourself, tap the link button (🔗 2/6) in the player, or press <kbd>L</kbd>.</li>
+      <li>The previous station catalogue records checks on 17, 20 and <b>21 December 2026</b>: <b>215</b> station entries and <b>812</b> registered stream URLs. These are historical records, not a guarantee of current playback or source identity. Stations are run by their broadcasters, and many local FM stations go off air late at night (Nepal time) or during power cuts.</li>
+      <li>If a link fails, the player tries the station's next link by itself. When none play, it offers the next station. To pick a source before playback, tap Sources on a station card and select a stream; then press Play in the player. To switch a current stream, use its numbered link menu. Directory pages and relays are external references, not extra in-player streams.</li>
       <li><b>Recording:</b> the ● button saves the station's own audio exactly as it is broadcast (no re-encoding), from its highest-bitrate link, as an MP3 or AAC file on your device. Recording carries on if you switch stations, until you press <i>Stop and save</i>. Recordings are for personal listening; broadcasts belong to the stations.</li>
-      <li>Only secure (HTTPS) streams are listed, so they play in any modern browser. The test record is in <a href="streams.json">streams.json</a>.</li>
+      <li>The registered stream URLs use HTTPS. Browser support, availability and station identity can still vary. The test record is in <a href="streams.json">streams.json</a>.</li>
       <li><b>Where the stations come from:</b> station websites (official streams first), this site's earlier radio directory and the Nepal Stream app list, <a href="https://www.radio-browser.info/" rel="noopener">Radio Browser</a>, <a href="https://zeno.fm/" rel="noopener">Zeno.FM</a>'s Nepal listings, <a href="https://onlineradiobox.com/np/" rel="noopener">Online Radio Box</a>, <a href="https://nepalradio.com/" rel="noopener">NepalRadio.com</a>, <a href="https://liveonlineradio.net/category/nepali" rel="noopener">Live Online Radio</a> (only links that clearly match a Nepali station) and the partner-station list of <a href="https://radio.arthasarokar.com/" rel="noopener">Radio Artha Sarokar</a>. A link is kept only if it plays over HTTPS; relays on other radio apps' servers are not used.</li>
       <li><b>Link types:</b> <span class="src t1">Official stream</span> plays from the station's own website or broadcaster (✓ Official on the station card). <span class="src t2">Zeno.FM</span> is a free streaming platform. <span class="src t3">Directory link</span> was found in a radio directory but not on the station's own site. Official links are tried first.</li>
       <li>Favourites and recently played stay on this device only (browser storage). Nothing is sent anywhere.</li>
@@ -351,7 +362,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
     <div class="prow">
       <span class="av" id="pAv" aria-hidden="true"></span>
       <div class="pinfo"><b id="pName"></b><span class="pstat" id="pStat" aria-live="polite"><i class="dot"></i><span id="pMsg"></span></span></div>
-      <button class="player-web" id="playerWebBtn" type="button" aria-haspopup="dialog" aria-controls="stationWeb">All links</button>
+      <button class="player-web" id="playerWebBtn" type="button" aria-haspopup="dialog" aria-controls="stationWeb">Sources</button>
       <div class="ctl">
         <button class="cb" id="favBtn" type="button" aria-pressed="false" aria-label="Favourite"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 21s-7.5-4.6-10-9.4C.4 8.4 2.3 4.5 6 4.5c2.1 0 3.4 1.1 4.1 2.2h1.8c.7-1.1 2-2.2 4.1-2.2 3.7 0 5.6 3.9 4 7.1C19.5 16.4 12 21 12 21z"/></svg></button>
         <button class="cb hide-s" id="prevBtn" type="button" aria-label="Previous station"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
@@ -390,10 +401,12 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 </dialog>
 <dialog id="stationWeb" aria-labelledby="stationWebTitle" aria-describedby="stationWebHelp">
   <div class="web-head">
-    <h2 id="stationWebTitle">Station websites</h2>
+    <h2 id="stationWebTitle">Station sources</h2>
     <form method="dialog"><button class="btn" type="submit" autofocus>Close</button></form>
   </div>
-  <p class="web-intro" id="stationWebHelp">Live streams come first, then the station’s website and its pages on other sites. Each link opens in a new tab and leaves the built-in player alone.</p>
+  <p class="source-summary" id="stationSourceSummary"></p>
+  <p class="web-intro" id="stationWebHelp">Select a registered stream to load it into the existing player without starting audio. Selecting a different stream stops current playback; press Play when ready. Website, relay and directory links open separately.</p>
+  <p class="source-conflict" id="stationSourceConflict" hidden></p>
   <ul id="stationWebOptions" class="web-options"></ul>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
@@ -434,7 +447,7 @@ const HEART = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="curre
 /* ---------- Filters ---------- */
 function chips(){
   const n = g => ST.filter(s => s.g === g).length;
-  const items = [["all","All",ST.length],["fav","♥ Favourites",favs.length],["recent","Recent",recent.length],["official","✓ Official",ST.filter(s => s.o.includes(1)).length], ...Object.entries(GROUPS).map(([k,v]) => [k, v[0], n(k)])];
+  const items = [["all","All",ST.length],["fav","♥ Favourites",favs.length],["recent","Recent",recent.length],["official","✓ Official",ST.filter(s => s.o.includes(1)).length],["multi","2+ streams",ST.filter(s => s.s.length > 1).length], ...Object.entries(GROUPS).map(([k,v]) => [k, v[0], n(k)])];
   $("chips").innerHTML = items.map(([k,l,c]) => `<button class="chip" type="button" data-v="${k}" aria-pressed="${view===k}">${esc(l)} <span class="n">${c}</span></button>`).join("");
 }
 $("chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; view = b.dataset.v; store.set("nfm-view", view); chips(); render(); };
@@ -446,7 +459,7 @@ const DEV = "०१२३४५६७८९";
 const norm = s => s.toLowerCase().replace(/[०-९]/g, d => DEV.indexOf(d));
 
 function filtered(){
-  let list = view === "fav" ? favs.map(id => BY[id]) : view === "recent" ? recent.map(id => BY[id]) : view === "all" ? ST : view === "official" ? ST.filter(s => s.o.includes(1)) : ST.filter(s => s.g === view);
+  let list = view === "fav" ? favs.map(id => BY[id]) : view === "recent" ? recent.map(id => BY[id]) : view === "all" ? ST : view === "official" ? ST.filter(s => s.o.includes(1)) : view === "multi" ? ST.filter(s => s.s.length > 1) : ST.filter(s => s.g === view);
   if (prov !== "") list = list.filter(s => String(s.v) === prov);
   if (q) { const t = norm(q); list = list.filter(s => norm([s.n, s.p||"", PROV[s.v], s.f||"", GROUPS[s.g][0]].join(" ")).includes(t)); }
   return list;
@@ -478,42 +491,89 @@ function stationProviderLinks(s) {
     if (page) [].concat(page).forEach((href, i) => found.push({name, note: i ? "Station page (second listing)" : "Station page", href}));
     else search.push({name, note: "Search this provider via Google", href: "https://www.google.com/search?q="+encodeURIComponent("site:"+domain+" "+query)});
   }
-  if (stationRelays[s.id]) found.push({name: "Hamro Patro live audio", note: "Plays from Hamro Patro's server", href: "https://www.hamropatro.com/api/radio/stream/"+stationRelays[s.id]});
   return [...own, ...found, ...search];
 }
-/* Every link held for a station, in groups: its streams, then website, directory pages and searches. */
+/* Supplied cross-station conflict flags; don't merge distinct IDs based on shared URLs. */
+const stationSourceConflictPairs = [
+  ["capital-fm-92-4","radio-sarangi-morang"],
+  ["afno-fm-104-8","afno-fm-okhaldhunga-104-8"],
+  ["radio-bandhan-99-2","saru-online-radio"],
+  ["radio-comedy-champion","radio-upatyaka-87-6"],
+  ["radio-jana-sanchar-107-9","radio-janasanchar-107-9"],
+  ["radio-melauli-101-2","radio-tharuhat"],
+  ["radio-sanfebagar-101","radio-thaha-sanchar-fm-99-4"],
+  ["unique-fm-tansen-94-2","unique-fm-97-6-97-6"]
+];
+const sourceTypeNames = {1:"Official stream",2:"Zeno.FM stream",3:"Direct stream (directory)"};
 function stationLinkGroups(s) {
-  const host = u => { try { return new URL(u).host; } catch { return u; } };
   const rest = stationProviderLinks(s), isSearch = x => x.href.startsWith("https://www.google.com/search");
+  const registered = s.s.map((u,i) => ({
+    name: "Stream " + (i+1), note: (sourceTypeNames[s.o[i]] || "Direct stream") + (s.b[i] ? " · " + s.b[i] + " kbps" : ""), href: u, index: i
+  }));
+  const relay = stationRelays[s.id] ? [{name:"Hamro Patro relay",note:"External reference · not part of the built-in player",href:"https://www.hamropatro.com/api/radio/stream/"+stationRelays[s.id]}] : [];
+  const seen = new Set(s.s);
+  const unique = links => links.filter(x => { if (seen.has(x.href)) return false; seen.add(x.href); return true; });
   return [
-    ["Live streams", s.s.map((u, i) => ({name: "Stream " + (i + 1), note: (s.o[i] === 1 ? "Official · " : "") + host(u), href: u}))],
-    ["Websites and station pages", rest.filter(x => !isSearch(x))],
-    ["Search other websites", rest.filter(isSearch)]
-  ].filter(([, links]) => links.length);
+    ["Registered player streams", registered, "stream"],
+    ["Station website and directory pages", unique(rest.filter(x => !isSearch(x))), "page"],
+    ["External relay references", unique(relay), "relay"],
+    ["Search other websites", unique(rest.filter(isSearch)), "search"]
+  ].filter(([,links]) => links.length);
 }
-const stationLinkCount = s => stationLinkGroups(s).reduce((n, [title, links]) => n + (title.startsWith("Search") ? 0 : links.length), 0);
+const stationLinkCount = s => stationLinkGroups(s).reduce((n,[,links,kind]) => n + (kind === "search" ? 0 : links.length),0);
+function sourceLinkItem(item) {
+  const li = document.createElement("li"), a = document.createElement("a"), b = document.createElement("b"), note = document.createElement("small");
+  a.href = item.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+  b.textContent = item.name + " ↗"; note.textContent = item.note;
+  a.append(b,note); li.append(a); return li;
+}
 function showStationWeb(s) {
-  const d = $("stationWeb"), options = $("stationWebOptions");
-  $("stationWebTitle").textContent = s.n + " · " + stationLinkCount(s) + " links";
+  const d = $("stationWeb"), options = $("stationWebOptions"), groups = stationLinkGroups(s);
+  const count = stationLinkCount(s), external = count - s.s.length;
+  $("stationWebTitle").textContent = s.n + " · Sources";
+  $("stationSourceSummary").textContent = [sub(s), s.s.length + " player stream" + (s.s.length === 1 ? "" : "s"), external + " external link" + (external === 1 ? "" : "s")].filter(Boolean).join(" · ");
+  const conflicts = stationSourceConflictPairs.filter(pair => pair.includes(s.id)).map(pair => BY[pair.find(id => id !== s.id)]?.n).filter(Boolean);
+  const warning = $("stationSourceConflict");
+  warning.hidden = !conflicts.length;
+  warning.textContent = conflicts.length ? "Possible shared stream or duplicate listing with " + conflicts.join(", ") + ". Station IDs are kept separate until identity is confirmed." : "";
   options.replaceChildren();
-  for (const [title, links] of stationLinkGroups(s)) {
-  const head = document.createElement("li"); head.className = "web-head"; head.textContent = title; options.append(head);
-  for (const {name, href, note: about} of links) {
-    const li = document.createElement("li"), a = document.createElement("a");
-    const label = document.createElement("b"), note = document.createElement("small");
-    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
-    label.textContent = name + " ↗"; note.textContent = about;
-    a.append(label,note); li.append(a); options.append(li);
-  }
+  for (const [title, links, kind] of groups) {
+    if (kind === "search") {
+      const li = document.createElement("li"), details = document.createElement("details"), summary = document.createElement("summary"), list = document.createElement("ul");
+      li.className = "source-searches"; summary.textContent = title + " (" + links.length + ")"; list.className = "web-options";
+      for (const item of links) list.append(sourceLinkItem(item));
+      details.append(summary,list); li.append(details); options.append(li); continue;
+    }
+    const head = document.createElement("li"); head.className = "web-head"; head.textContent = title + " (" + links.length + ")"; options.append(head);
+    for (const item of links) {
+      if (kind !== "stream") { options.append(sourceLinkItem(item)); continue; }
+      const li = document.createElement("li"), button = document.createElement("button"), label = document.createElement("b"), note = document.createElement("small"), url = document.createElement("small"), action = document.createElement("span");
+      const selected = cur === s && src === item.index;
+      button.type = "button"; button.className = "source-choice"; button.setAttribute("aria-pressed",String(selected)); button.dataset.sourceIndex = String(item.index);
+      label.textContent = item.name; note.textContent = item.note; url.textContent = item.href; action.className = "action"; action.textContent = selected ? "Selected in player" : "Select in player";
+      button.append(label,note,url,action); li.append(button); options.append(li);
+      button.onclick = () => { d.close(); selectStationSource(s,item.index); $("ppBtn").focus(); };
+    }
   }
   d.showModal();
+}
+/* Selecting a registered source updates player state only; Play remains a separate gesture. */
+function selectStationSource(s,i) {
+  if (!s || !Number.isInteger(i) || i < 0 || i >= s.s.length) return;
+  if (cur === s && src === i && (state === "live" || state === "load")) return;
+  if (cur && (wantPlay || state !== "idle")) stop();
+  clearTimeout(retryT); clearTimeout(stallT);
+  queue = shown.includes(s) ? shown.slice() : ST;
+  cur = s; src = i; wantPlay = false;
+  $("player").hidden = false; $("perr").hidden = true;
+  meta(); setState("idle", "Stream " + (i+1) + " selected · press Play"); render(true);
 }
 function render(keepRecent){
   shown = filtered();
   $("list").innerHTML = shown.map(s => `<li class="st${cur===s?" on"+(state==="live"?" live":""):""}" data-id="${s.id}">
     <button class="play" type="button" aria-label="Play ${esc(s.n)}, ${esc(sub(s))}${s.o.includes(1)?", official stream":""}"></button>
     ${avatar(s)}<span class="tx"><b>${esc(s.n)}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></b><small>${s.o.includes(1)?'<span class="tag" title="Plays the stream from the station\'s own website">✓ Official</span> ':''}${esc(sub(s))}</small></span>
-    <button class="station-web" type="button" aria-haspopup="dialog" aria-label="All ${stationLinkCount(s)} links for ${esc(s.n)}">${stationLinkCount(s)} links</button>
+    <button class="station-web" type="button" aria-haspopup="dialog" aria-label="Sources for ${esc(s.n)}: ${s.s.length} player streams, ${stationLinkCount(s)} total links"><span class="source-total">${stationLinkCount(s)} sources</span><span class="source-direct">${s.s.length} in player</span></button>
     <button class="fav" type="button" aria-pressed="${favs.includes(s.id)}" aria-label="Favourite ${esc(s.n)}">${HEART}</button></li>`).join("");
   $("empty").hidden = shown.length > 0;
   $("count").textContent = `${shown.length} station${shown.length===1?"":"s"}`;
@@ -528,7 +588,7 @@ $("list").onclick = e => {
   const s = BY[li.dataset.id];
   if (e.target.closest(".station-web")) return showStationWeb(s);
   if (e.target.closest(".fav")) return toggleFav(s);
-  if (cur === s && state !== "bad" && state !== "idle") return toggle();
+  if (cur === s && state !== "bad") return toggle();
   play(s, shown);
 };
 $("rrow").onclick = e => { const b = e.target.closest(".rcard"); if (b) play(BY[b.dataset.id]); };
@@ -566,7 +626,7 @@ function stop(){
   audio.pause(); audio.removeAttribute("src"); audio.load();
   setState("idle", "Stopped"); $("perr").hidden = true;
 }
-function toggle(){ if (!cur) { play(shown[0] || ST[0], shown); return; } if (state === "live" || state === "load") stop(); else { src = 0; wantPlay = true; start(); } }
+function toggle(){ if (!cur) { play(shown[0] || ST[0], shown); return; } if (state === "live" || state === "load") stop(); else { if (state === "bad") src = 0; recent = [cur.id, ...recent.filter(x => x !== cur.id)].slice(0,20); store.set("nfm-recent", recent); wantPlay = true; start(); render(true); renderRecent(); } }
 function step(d){
   const list = queue.length ? queue : ST;
   let i = cur ? list.indexOf(cur) : -1;
@@ -690,7 +750,8 @@ function paintPlayer(){
   if (!cur) return;
   $("pAv").outerHTML = avatar(cur, "").replace('class="av"', 'class="av" id="pAv"');
   $("pName").textContent = cur.n;
-  $("playerWebBtn").setAttribute("aria-label", "All links for " + cur.n);
+  $("playerWebBtn").textContent = "Sources (" + stationLinkCount(cur) + ")";
+  $("playerWebBtn").setAttribute("aria-label", "Sources for " + cur.n + ": " + cur.s.length + " player streams");
   $("favBtn").setAttribute("aria-pressed", favs.includes(cur.id));
   $("favBtn").setAttribute("aria-label", (favs.includes(cur.id) ? "Remove " : "Add ") + cur.n + (favs.includes(cur.id) ? " from" : " to") + " favourites");
 }
