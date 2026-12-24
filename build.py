@@ -401,8 +401,8 @@ def write_sitemap(docs, data, cache):
     # every other top-level page of the book (framework, glossary, study-guide, book …)
     pages = cache.setdefault("pages", {})
     for p in sorted(docs.glob("*.html")):
-        if p.name == "index.html":
-            continue
+        if p.name == "index.html" or 'name="robots" content="noindex"' in read(p)[:3000]:
+            continue                      # archived pages stay out of search
         ld = get_ld(read(p))
         mod = (ld or {}).get("dateModified")
         if not mod:
