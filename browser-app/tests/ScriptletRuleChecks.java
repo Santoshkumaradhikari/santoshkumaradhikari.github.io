@@ -19,6 +19,13 @@ public final class ScriptletRuleChecks {
         f.add("www.youtube.com#@#+js(json-prune, playerResponse.adPlacements playerResponse.playerAds, playerResponse)");
         f.add("google.*##+js(set, google_ad_status, 1)");
         f.add("comma.net##+js(ra, onclick, a[href*=\"x\\,y\"])");
+        f.add("face.com##+js(jsonl-edit-xhr-response, ..node[?.*.__typename==\"SponsoredData\"], propsToMatch, /graphql)");
+        f.add("face.com##+js(json-edit, ..nodes.*[?.sponsored_data], matches, '/^.{1000,}/')");
+        f.add("face.com##+js(trusted-prevent-dom-bypass, Node.prototype.appendChild, JSON.parse)");
+        f.add("face.com##+js(trusted-json-edit, .isAdFree=true)");                   // never run
+        f.add("face.com##+js(rpnt, script, a, b)");                                  // puts text in a script: never run
+        f.add("video.tv##+js(xml-prune, 'xpath(//*[name()=\"Period\"][contains(text(),\"/ads-\")])', , .mpd)");
+        f.add("video.tv##+js(rmnt, script, 'window,\"fetch\"')");
         f.add("##+js(nowoif, /popunder/)");
         f.add("quiet.net#@#+js()");
         f.add("quiet.net##+js(set, a, true)");
@@ -38,7 +45,14 @@ public final class ScriptletRuleChecks {
                 "[[\"remove-attr\",\"onclick\",\"a[href*=\\\"x,y\\\"]\"],[\"no-window-open-if\",\"/popunder/\"]]");
         same("#@#+js() turns all off", f.scriptletsFor("quiet.net", "quiet.net"), null);
         same("generic only", f.scriptletsFor("other.com", "other.com"), "[[\"no-window-open-if\",\"/popunder/\"]]");
-        same("counted", f.scriptlets, 9);
+        same("Facebook rules", f.scriptletsFor("www.face.com", "face.com"),
+                "[[\"jsonl-edit-xhr-response\",\"..node[?.*.__typename==\\\"SponsoredData\\\"]\",\"propsToMatch\",\"/graphql\"],"
+                + "[\"json-edit\",\"..nodes.*[?.sponsored_data]\",\"matches\",\"/^.{1000,}/\"],"
+                + "[\"prevent-dom-bypass\",\"Node.prototype.appendChild\",\"JSON.parse\"],[\"no-window-open-if\",\"/popunder/\"]]");
+        same("commas inside a quoted argument", f.scriptletsFor("video.tv", "video.tv"),
+                "[[\"xml-prune\",\"xpath(//*[name()=\\\"Period\\\"][contains(text(),\\\"/ads-\\\")])\",\"\",\".mpd\"],"
+                + "[\"remove-node-text\",\"script\",\"window,\\\"fetch\\\"\"],[\"no-window-open-if\",\"/popunder/\"]]");
+        same("counted", f.scriptlets, 14);
 
         // Real lists, if given: every stored rule must be valid JSON with a known name.
         for (String path : a) {

@@ -26,7 +26,7 @@ final class NepalShield {
     private NepalShield() { }
 
     /** Changes whenever the saved engine format or the inputs it is built from change meaning. */
-    static final String ENGINE = "adblock-rust 0.14.0 · nepal_adblock 0.1.0";
+    static final String ENGINE = "adblock-rust 0.14.0 · nepal_adblock 0.1.1";
     private static final String DAT = "nepal_shield.dat", KEY = "nepal_shield.key", STATS = "nepal_shield.json";
 
     private static boolean triedLib, haveLib;

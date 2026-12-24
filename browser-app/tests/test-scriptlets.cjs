@@ -14,6 +14,7 @@ const rules = [
   ["abort-on-property-read", "adDetector"],
   ["abort-on-property-write", "adWriter"],
   ["abort-current-script", "document.title", "ADSCRIPT"],
+  ["abort-current-script", "document.createElement", "ADSCRIPT2"],
   ["json-prune", "adPlacements playerAds", "videoDetails"],
   ["json-prune", "entries.[-].ad"],
   ["json-prune-fetch-response", "adSlots", "", "propsToMatch", "url:/player"],
@@ -44,6 +45,8 @@ try { window.adWriter = 1; results.aopw = "written"; } catch (e) { results.aopw 
 </script>
 <script>/*ADSCRIPT*/ try { var t = document.title; results.acs = "ran"; } catch (e) { results.acs = "aborted"; }</script>
 <script>try { var u = document.title; results.acsOther = "ran"; } catch (e) { results.acsOther = "aborted"; }</script>
+<script>/*ADSCRIPT2*/ try { document.createElement("a"); results.acsMake = "ran"; } catch (e) { results.acsMake = "aborted"; }</script>
+<script>try { results.acsMakeOther = document.createElement("a").tagName; } catch (e) { results.acsMakeOther = String(e); }</script>
 <script>
 var p = JSON.parse('{"videoDetails":{"id":1},"adPlacements":[1],"playerAds":[2],"x":1}');
 results.prune = Object.keys(p).sort().join(",");
@@ -100,6 +103,7 @@ setTimeout(function(){
   ok("adsEnabled", false); ok("lateFlag", true); ok("badValue", 5);
   ok("aopr", "aborted"); ok("aopw", "aborted");
   ok("acs", "aborted"); ok("acsOther", "ran");
+  ok("acsMake", "aborted"); ok("acsMakeOther", "A");
   ok("prune", "videoDetails,x"); ok("pruneNeeds", "adPlacements"); ok("pruneList", "1,3");
   ok("timerRan", false); ok("otherTimer", true); ok("boosted", true); ok("polls", 0);
   ok("clicked", false); ok("otherClick", true);
@@ -127,5 +131,5 @@ setTimeout(function(){
 
   await browser.close();
   server.close();
-  console.log("scriptlets: 31 checks passed in " + (gecko ? "Firefox" : "Chromium") + " (" + (Date.now() - t0) + " ms)");
+  console.log("scriptlets: 33 checks passed in " + (gecko ? "Firefox" : "Chromium") + " (" + (Date.now() - t0) + " ms)");
 })().catch(e => { console.error(e); process.exit(1); });

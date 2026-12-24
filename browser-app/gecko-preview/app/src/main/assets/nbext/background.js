@@ -159,6 +159,13 @@ async function registerPageScripts() {
 }
 const pageScriptsReady = registerPageScripts();
 
+// Also run in the empty frames a page makes for itself (about:blank, srcdoc, blob:), where a site could otherwise find
+// untouched browser functions. Engines without this option refuse the whole request, so it is then asked for without it.
+async function registerEverywhere(script) {
+  try { await browser.scripting.registerContentScripts([Object.assign({ matchOriginAsFallback: true }, script)]); }
+  catch (e) { await browser.scripting.registerContentScripts([script]); }
+}
+
 // YouTube ad cleaner: must run before YouTube's own scripts, so it is registered for document_start.
 // On by default (as "Block YouTube ads" is); the app's config turns it off with that setting or Shields.
 const YT_PAGES = ["https://*.youtube.com/*", "https://youtube.com/*", "https://*.youtube-nocookie.com/*"];
@@ -172,10 +179,10 @@ function syncYouTubeCleaner(on) {
     try { await browser.scripting.unregisterContentScripts({ ids: ["nb-ytclean"] }); } catch (e) { }
     if (!on) return;
     try {
-      await browser.scripting.registerContentScripts([{
+      await registerEverywhere({
         id: "nb-ytclean", matches: YT_PAGES, js: ["ytclean.js"],
         runAt: "document_start", allFrames: true, world: "MAIN", persistAcrossSessions: false
-      }]);
+      });
       ytCleanerTries = 0;
       if (port) port.postMessage({ type: "log", text: "YouTube cleaner registered" });
     } catch (e) {
@@ -199,10 +206,10 @@ const scriptletAsked = new Map();  // page + " " + host -> { json, at }
 async function registerScriptletLibrary() {
   try { await browser.scripting.unregisterContentScripts({ ids: ["nb-scriptlets"] }); } catch (e) { }
   try {
-    await browser.scripting.registerContentScripts([{
+    await registerEverywhere({
       id: "nb-scriptlets", matches: ["http://*/*", "https://*/*"], js: ["scriptlets.js"],
       runAt: "document_start", allFrames: true, world: "MAIN", persistAcrossSessions: false
-    }]);
+    });
     return true;
   } catch (e) {
     if (port) port.postMessage({ type: "log", text: "scriptlets: " + e });
@@ -230,7 +237,7 @@ async function placeScriptlets(host, json) {
   try {
     const reg = await browser.contentScripts.register({
       js: [{ code: code }], matches: ["http://" + host + "/*", "https://" + host + "/*"],
-      runAt: "document_start", allFrames: true
+      runAt: "document_start", allFrames: true, matchAboutBlank: true
     });
     scriptletRegs.set(host, { json: json, reg: reg });
     while (scriptletRegs.size > SCRIPTLET_HOSTS_MAX) {
@@ -373,11 +380,16 @@ function hideCss(list) {
   if (!Array.isArray(list)) return "";
   const out = [];
   for (const s of list) {
-    if (typeof s !== "string" || !s || s.length > 1000 || /[{}]/.test(s) || /^\s*@/.test(s)) continue;
+    if (typeof s !== "string" || !s || s.length > 1000 || /[{}]/.test(s) || /^\s*@/.test(s) || NESTED_TEXT.test(s)) continue;
     out.push(s + "{display:none!important}");
     if (out.length >= 6000) break;
   }
   return out.join("\n");
+}
+// Hiding rules with a text test inside :has() or :not() are not CSS: cosmetic.js does those itself.
+const NESTED_TEXT = /:(?:has-text|contains|-abp-contains|-abp-has)\(/;
+function nestedRules(list) {
+  return Array.isArray(list) ? list.filter(s => typeof s === "string" && s.length <= 4000 && NESTED_TEXT.test(s)).slice(0, 200) : [];
 }
 function shortNames(a, max) {
   return Array.isArray(a) ? a.filter(x => typeof x === "string" && x.length < 200).slice(0, max) : [];
@@ -397,7 +409,7 @@ function shieldCosmetic(m, sender, tabId) {
     if (!o) return null;
     if (m.op === "nb-generic") return put(hideCss(o));
     put(hideCss(o.hide));
-    return { exc: shortNames(o.exc, 4000), proc: Array.isArray(o.proc) ? o.proc.filter(x => typeof x === "string" && x.length < 4000).slice(0, 400) : [], generichide: o.generichide === true };
+    return { exc: shortNames(o.exc, 4000), proc: Array.isArray(o.proc) ? o.proc.filter(x => typeof x === "string" && x.length < 4000).slice(0, 400) : [], nested: nestedRules(o.hide), generichide: o.generichide === true };
   }, () => null);
 }
 

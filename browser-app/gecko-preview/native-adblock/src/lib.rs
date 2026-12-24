@@ -62,6 +62,83 @@ fn resources() -> (Vec<Resource>, HashMap<String, String>) {
     (out, map)
 }
 
+// The engine reads a whole hiding rule as CSS text. Inside a rule such as
+// ":has-text(/^Ad \d+$/)" or ":matches-attr(href="/x=[-\w]{290,}/")" that loses every backslash ("\w" becomes "w"),
+// so the rule never matches, and a lone quote ends the rule. Before the lists go in, those characters are written as
+// a private-use letter, two hex digits and a second one; the answers get them back.
+const BACKSLASH: char = '\u{E0F1}';
+const QUOTE: char = '\u{E0F2}';
+const END: char = '\u{E0F3}';
+const TEXT_OPS: [&str; 7] = [":has-text(", ":contains(", ":-abp-contains(", ":matches-attr(", ":matches-path(", ":matches-css(", ":min-text-length("];
+
+fn protect_line(line: &str) -> Option<String> {
+    if line.starts_with('!') || !line.contains('#') { return None; }
+    let mut out = String::with_capacity(line.len() + 32);
+    let (mut rest, mut changed) = (line, false);
+    loop {
+        let next = TEXT_OPS.iter().filter_map(|op| rest.find(op).map(|i| (i, i + op.len()))).min();
+        let Some((_, from)) = next else { break };
+        out.push_str(&rest[..from]);
+        rest = &rest[from..];
+        // The end of the argument: the bracket that closes it, not counting escaped ones.
+        let (mut depth, mut escaped, mut end) = (1, false, None);
+        for (i, c) in rest.char_indices() {
+            if escaped { escaped = false; continue; }
+            match c {
+                '\\' => escaped = true,
+                '(' => depth += 1,
+                ')' => { depth -= 1; if depth == 0 { end = Some(i); break; } }
+                _ => {}
+            }
+        }
+        let Some(end) = end else { break };
+        let arg = &rest[..end];
+        let bare_regex = arg.trim_start().starts_with('/');
+        let mut it = arg.chars();
+        while let Some(c) = it.next() {
+            if c == '\\' {
+                match it.next() {
+                    Some(n) if n.is_ascii() => { out.push_str(&format!("{BACKSLASH}{:02x}{END}", n as u32)); changed = true; }
+                    Some(n) => { out.push(c); out.push(n); }
+                    None => out.push(c),
+                }
+            } else if bare_regex && (c == '"' || c == '\'') {
+                out.push_str(&format!("{QUOTE}{:02x}{END}", c as u32));
+                changed = true;
+            } else { out.push(c); }
+        }
+        rest = &rest[end..];
+    }
+    if !changed { return None; }
+    out.push_str(rest);
+    Some(out)
+}
+
+fn protect(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 4096);
+    for line in text.lines() {
+        match protect_line(line) { Some(l) => out.push_str(&l), None => out.push_str(line) }
+        out.push('\n');
+    }
+    out
+}
+
+/// json: the text is itself JSON, so what comes back must be escaped for it.
+fn restore(s: &str, json: bool) -> String {
+    if !s.contains(END) { return s.to_string(); }
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c != BACKSLASH && c != QUOTE { out.push(c); continue; }
+        let hex: String = it.by_ref().take_while(|x| *x != END).collect();
+        let Some(n) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) else { continue };
+        if c == BACKSLASH { out.push_str(if json { "\\\\" } else { "\\" }); }
+        if json && (n == '"' || n == '\\') { out.push('\\'); }
+        out.push(n);
+    }
+    out
+}
+
 impl Shield {
     fn finish(engine: Engine, stats: String) -> Shield {
         let mut engine = engine;
@@ -77,6 +154,7 @@ impl Shield {
         let (mut network, mut cosmetic, mut unsupported, mut bad_network, mut bad_cosmetic) = (0u64, 0u64, 0u64, 0u64, 0u64);
         let mut per_list = Vec::new();
         for (id, text) in lists {
+            let text = protect(text);
             let (mut n, mut c, mut u) = (0u64, 0u64, 0u64);
             for line in text.lines() {
                 match parse_filter(line, false, ParseOptions::default()) {
@@ -92,7 +170,7 @@ impl Shield {
             cosmetic += c;
             unsupported += u;
             per_list.push(format!("{{\"id\":{},\"network\":{},\"cosmetic\":{},\"unsupported\":{}}}", q(id), n, c, u));
-            set.add_filter_list(text.clone(), ParseOptions::default());
+            set.add_filter_list(text, ParseOptions::default());
         }
         let engine = Engine::new_with_filter_set(set);
         let stats = format!(
@@ -154,10 +232,12 @@ impl Shield {
         let mut exc: Vec<&String> = r.exceptions.iter().collect();
         exc.sort();
         exc.truncate(MAX_EXCEPTIONS);
+        // Exceptions stay as the engine wrote them: they come back unchanged in `hidden`.
         let list = |v: Vec<&String>| v.iter().map(|s| q(s)).collect::<Vec<_>>().join(",");
+        let back = |v: Vec<&String>, json: bool| v.iter().map(|s| q(&restore(s, json))).collect::<Vec<_>>().join(",");
         format!(
             "{{\"hide\":[{}],\"proc\":[{}],\"exc\":[{}],\"generichide\":{}}}",
-            list(hide), list(proc_), list(exc), r.generichide
+            back(hide, false), back(proc_, true), list(exc), r.generichide
         )
     }
 
@@ -384,5 +464,23 @@ mod procedural_format {
         let c = s.cosmetic("https://example.org/news");
         assert!(c.contains("has-text") && c.contains("\\\"remove\\\"") && c.contains("matches-path"), "{}", c);
         assert!(!c.contains("set-constant"), "scriptlets stay with the app's own runner: {}", c);
+    }
+
+    #[test]
+    fn regular_expressions_survive() {
+        let list = r#"example.org##a[href]:matches-attr(href="/__cft__\[0\]=[-\w]{290,}/"):upward(2)
+example.org##:matches-path(/^\/(\?[a-z]+=\w+)?$/) .ad
+example.org#?#div.post:has(> span:contains(/(Sponsored \d+|d'annonce|प्रायोजित)/)):not(:has(.ok))
+example.org##.plain:has-text(Ad)
+"#;
+        let s = super::Shield::build(&[("t".into(), list.into())]);
+        let c = s.cosmetic("https://example.org/");
+        // Twice JSON for a procedural rule, once for a hiding rule.
+        assert!(c.contains(r#"/__cft__\\\\[0\\\\]=[-\\\\w]{290,}/"#), "{}", c);
+        assert!(c.contains(r#"/^\\\\/(\\\\?[a-z]+=\\\\w+)?$/"#), "{}", c);
+        assert!(c.contains(r#"(Sponsored \\d+|d'annonce|प्रायोजित)"#), "{}", c);
+        assert!(!c.contains('\u{E0F1}') && !c.contains('\u{E0F2}') && !c.contains('\u{E0F3}'), "{}", c);
+        let again = super::Shield::load(&s.save(), String::new()).unwrap();
+        assert_eq!(again.cosmetic("https://example.org/"), c);
     }
 }

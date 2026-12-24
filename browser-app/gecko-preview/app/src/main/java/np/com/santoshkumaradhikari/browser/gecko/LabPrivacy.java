@@ -18,6 +18,22 @@ final class LabPrivacy {
         }
     }
 
+    /**
+     * Engine protections that are separate from the block lists. Bounce tracking: sites that pass you through a tracking
+     * address on the way to another page have their stored data cleared. Email trackers: also blocked in private tabs.
+     * Called by name, so an engine without one of them keeps its own behaviour.
+     */
+    static String engineTracking(Object settings, boolean on) {
+        StringBuilder done = new StringBuilder();
+        done.append(call(settings, "setBounceTrackingProtectionMode", int.class, on ? 1 : 0) ? "bounce " : "");
+        done.append(call(settings, "setEmailTrackerBlockingPrivateBrowsing", boolean.class, on) ? "email" : "");
+        return done.toString().trim();
+    }
+    private static boolean call(Object target, String name, Class<?> type, Object value) {
+        try { target.getClass().getMethod(name, type).invoke(target, value); return true; }
+        catch (ReflectiveOperationException | RuntimeException unavailable) { return false; }
+    }
+
     static long refreshMillis(String id) {
         return ("uboquick".equals(id) || "bravefp".equals(id) || "ubounbreak".equals(id) || "braveunbreak".equals(id))
                 ? 24L * 60 * 60 * 1000 : 7L * 24 * 60 * 60 * 1000;

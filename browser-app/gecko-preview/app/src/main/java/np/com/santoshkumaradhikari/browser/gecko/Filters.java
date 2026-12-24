@@ -433,6 +433,30 @@ final class Filters {
             {"abort-current-script", "acs", "abort-current-inline-script", "acis"},
             {"json-prune"},
             {"json-prune-fetch-response", "jpfr"},
+            {"json-prune-xhr-response", "jpxr"},
+            {"json-edit", "jse"},
+            {"json-edit-fetch-response", "json-edit-fr"},
+            {"json-edit-xhr-response", "json-edit-xr"},
+            {"jsonl-edit-fetch-response", "jsonl-edit-fr"},
+            {"jsonl-edit-xhr-response", "jsonl-edit-xr"},
+            {"m3u-prune"},
+            {"xml-prune"},
+            {"remove-node-text", "rmnt"},
+            {"abort-on-stack-trace", "aost"},
+            {"set-cookie"},
+            {"remove-cookie", "cookie-remover"},
+            {"nowebrtc"},
+            {"href-sanitizer", "urlskip"},
+            {"set-attr"},
+            {"prevent-element-src-loading"},
+            {"prevent-innerHTML"},
+            {"hide-in-shadow-dom"},
+            {"refresh-defuser", "prevent-refresh"},
+            {"noeval", "silent-noeval"},
+            {"nofab", "prevent-fab", "fuckadblock.js-3.2.0"},
+            {"popads-dummy"},
+            // The one "trusted" name that is accepted: it carries no code or value from the list (see scriptlets.js).
+            {"prevent-dom-bypass", "trusted-prevent-dom-bypass"},
             {"prevent-setTimeout", "nostif", "no-setTimeout-if", "setTimeout-defuser"},
             {"prevent-setInterval", "nosiif", "no-setInterval-if", "setInterval-defuser"},
             {"prevent-addEventListener", "aeld", "addEventListener-defuser"},
@@ -507,12 +531,36 @@ final class Filters {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < body.length(); i++) {
             char c = body.charAt(i);
+            // An argument that is quoted from its first character to its last may contain plain commas.
+            if ((c == '\'' || c == '"' || c == '`') && b.toString().trim().isEmpty()) {
+                int end = closingQuote(body, i);
+                if (end > 0) {
+                    out.add(body.substring(i + 1, end).replace("\\,", ","));
+                    b.setLength(0);
+                    i = end + 1;
+                    while (i < body.length() && body.charAt(i) != ',') i++;
+                    if (i >= body.length()) return out.size() > 12 ? null : out;
+                    continue;
+                }
+            }
             if (c == '\\' && i + 1 < body.length() && body.charAt(i + 1) == ',') { b.append(','); i++; continue; }
             if (c == ',') { out.add(unquote(b.toString().trim())); b.setLength(0); continue; }
             b.append(c);
         }
         out.add(unquote(b.toString().trim()));
         return out.size() > 12 ? null : out;
+    }
+
+    /** The quote that ends an argument opened at from: followed only by spaces and then a comma or the end; or -1. */
+    private static int closingQuote(String body, int from) {
+        char q = body.charAt(from);
+        for (int i = from + 1; i < body.length(); i++) {
+            if (body.charAt(i) != q || body.charAt(i - 1) == '\\') continue;
+            int j = i + 1;
+            while (j < body.length() && body.charAt(j) == ' ') j++;
+            if (j >= body.length() || body.charAt(j) == ',') return i;
+        }
+        return -1;
     }
 
     /** AdGuard syntax: 'name', 'arg', "arg" (every argument quoted). */

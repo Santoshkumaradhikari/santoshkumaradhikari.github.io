@@ -1853,6 +1853,7 @@ public final class GeckoBrowserActivity extends Activity {
         cb.setCookieBehavior(cookies);
         cb.setCookieBehaviorPrivateMode(strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
         cb.setSafeBrowsing(on("safe_browsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE);
+        if (BuildConfig.LAB) LabPrivacy.engineTracking(cb, strict || level > 0 && !adblockOnly());
         cb.setQueryParameterStrippingEnabled(on("strip_tracking", true));
         cb.setQueryParameterStrippingPrivateBrowsingEnabled(on("strip_tracking", true));
         s.setGlobalPrivacyControl(on("gpc", true));
