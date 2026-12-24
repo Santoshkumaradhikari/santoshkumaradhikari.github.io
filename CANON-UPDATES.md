@@ -122,3 +122,7 @@ file any time — the book sitemap now owns those URLs.
 ### 24 December 2026 — Chapter 64B, experimental v0.2
 
 - Specified deterministic issuer precedence, separate execution, evidence and valuation rules, and remaining exposure headroom. Aligned connected chapters and companion pages. Added synthetic reference tests and a separate protocol candidate (not registered). No official score, Record 2, or live performance changes.
+
+### 24 December 2026 — Chapter 64B, experimental v0.3
+
+- One rule change: the selling limit uses the lower of the six-month median day and the 20-session average. Results table reordered, buffer note aligned with Chapters 25 and 64, plainer wording, reading time corrected. Version 0.2 files kept as an archive. No official score or Record 2 change.
