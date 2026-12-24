@@ -10,7 +10,10 @@ const cache = new Map();          // tab, document, resource type, URL -> bounde
 const CACHE_MAX = 4000;
 const CACHE_TTL_MS = 2000;
 let policyEpoch = 0;
+const docEpochs = new Map();
 function invalidateDecisions() { policyEpoch++; cache.clear(); }
+function tabEpoch(id) { return docEpochs.get(id) || 0; }
+function advanceTab(id) { docEpochs.set(id, tabEpoch(id) + 1); }
 
 function connect() {
   try {
@@ -47,7 +50,17 @@ function verdict(r) {
 }
 // $removeparam may only drop parameters: same scheme and host, http(s) only.
 function safeRewrite(a, b) {
-  try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && x.host === y.host; }
+  try {
+    const x = new URL(a), y = new URL(b);
+    if (!/^https?:$/.test(y.protocol) || x.protocol !== y.protocol || x.host !== y.host
+        || x.pathname !== y.pathname || x.hash !== y.hash || x.username || x.password || y.username || y.password) return false;
+    const before = x.search.slice(1).split("&").filter(Boolean), after = y.search.slice(1).split("&").filter(Boolean);
+    if (before.some(v => /^(?:sig(?:nature)?|token|auth|expires|policy|x-amz-[^=]+|x-goog-[^=]+)=/i.test(v))) return false;
+    // Only drop raw parameter pairs, never change or add values or reorder a URL.
+    let i = 0;
+    for (const v of after) { while (i < before.length && before[i] !== v) i++; if (i === before.length) return false; i++; }
+    return after.length < before.length;
+  }
   catch (e) { return false; }
 }
 
@@ -64,7 +77,7 @@ function report(d, page, v) {
     if (v.redirect) return { redirectUrl: browser.runtime.getURL("war/" + v.redirect) };
     return { cancel: true };
   }
-  if (v.url && v.url !== d.url && safeRewrite(d.url, v.url)) return { redirectUrl: v.url };
+  if (v.url && v.url !== d.url && /^(GET|HEAD)$/i.test(d.method || "GET") && safeRewrite(d.url, v.url)) return { redirectUrl: v.url };
   return {};
 }
 
@@ -74,19 +87,22 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   if (!/^https?:/.test(page) || !/^(https?|wss?):/.test(d.url)) return {};
   if (config.noImages && (d.type === "image" || d.type === "imageset")) return { cancel: true };
   if (!config.level) return {};
-  const key = JSON.stringify([d.tabId, page, d.type, d.url]);
+  const method = String(d.method || "GET").toUpperCase();
+  const documentEpoch = tabEpoch(d.tabId);
+  const key = JSON.stringify([d.tabId, documentEpoch, d.incognito === true, page, d.type, method, d.url]);
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return report(d, page, hit.reason);
   if (hit) cache.delete(key);
   const epoch = policyEpoch;
-  return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type, method: d.method || "GET" })
+  return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type, method: method, incognito: d.incognito === true })
     .then(r => {
       const reason = verdict(r);
       // A setting changed or navigation started while the request was in flight.
       // Never seed the new document or policy with the old decision.
-      if (epoch === policyEpoch) remember(key, reason);
-      return report(d, page, reason);
-    }, () => ({}));
+      if (epoch === policyEpoch && documentEpoch === tabEpoch(d.tabId)) { remember(key, reason); return report(d, page, reason); }
+      // Do not apply stale rules/allow-lists after a site navigation or preference change.
+      return config.lab ? (config.level ? { cancel: true } : {}) : report(d, page, reason);
+    }, () => (config.lab && config.level >= 3 ? { cancel: true } : {}));
 }, { urls: ["<all_urls>"] }, ["blocking"]);
 
 // Video files and streams a page loads (also those a player builds from pieces in a blob: address), so the app's
@@ -103,7 +119,7 @@ function header(d, name) {
   return "";
 }
 browser.webRequest.onHeadersReceived.addListener(d => {
-  if (d.tabId < 0 || !port || (d.statusCode !== 200 && d.statusCode !== 206)) return;
+  if (d.incognito === true || d.tabId < 0 || !port || (d.statusCode !== 200 && d.statusCode !== 206)) return;
   let path = "";
   try { const u = new URL(d.url); if (!/^https?:$/.test(u.protocol)) return; path = u.pathname; } catch (e) { return; }
   const type = header(d, "content-type").split(";")[0].trim();
@@ -124,8 +140,8 @@ browser.webRequest.onHeadersReceived.addListener(d => {
   if (range) size = +range[1]; else if (d.statusCode === 200 && header(d, "content-length")) size = +header(d, "content-length");
   port.postMessage({ type: "media", tabId: d.tabId, page: pageOf(d), frame: d.documentUrl || "", url: d.url, mime: type, size: size, hls: playlist, castOnly: castOnly });
 }, { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "object"] }, ["responseHeaders"]);
-browser.tabs.onRemoved.addListener(id => { seen.delete(id); invalidateDecisions(); });
-browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) { seen.delete(d.tabId); invalidateDecisions(); } },
+browser.tabs.onRemoved.addListener(id => { seen.delete(id); docEpochs.delete(id); for (const key of cache.keys()) if (key.startsWith("[" + id + ",")) cache.delete(key); });
+browser.webRequest.onBeforeRequest.addListener(d => { if (d.tabId >= 0) { seen.delete(d.tabId); advanceTab(d.tabId); } },
   { urls: ["<all_urls>"], types: ["main_frame"] });
 
 // Page-world scripts: a tiny bridge, then the release's media.js (video, background play and YouTube tools).
@@ -247,21 +263,36 @@ browser.webRequest.onBeforeRequest.addListener(d => {
 // on this phone (127.0.0.1:9050). Until the app has said whether Tor mode is on, private requests are sent to Tor
 // too, so a private page can never load directly by mistake. If Orbot is not running, the request fails.
 let torOn = null, torPort = 9050;
+let proxyInstalled = false, torPrivacyReady = false, torWork = Promise.resolve(), torGeneration = 0;
+function reportTor() {
+  if (port) port.postMessage({ type: "tor-ready", on: torOn === true, ready: torOn !== true || (proxyInstalled && torPrivacyReady) });
+}
 function syncTor(m) {
-  const was = torOn;
-  torOn = m.tor === true;
+  const want = m.tor === true;
   if (m.torPort > 0 && m.torPort < 65536) torPort = m.torPort | 0;
-  if (was !== torOn) privacyForTor(torOn);
-  if (port) port.postMessage({ type: "tor-ready", on: torOn });
+  if (want === torOn && (!want || torPrivacyReady)) { reportTor(); return; }
+  torOn = want;
+  torPrivacyReady = false;
+  const gen = ++torGeneration;
+  // Serialize changes to avoid a late "off" clearing restrictions after Tor is switched on.
+  torWork = torWork.then(async () => {
+    if (gen !== torGeneration) return;
+    torPrivacyReady = await privacyForTor(want);
+    if (gen === torGeneration) reportTor();
+  }).catch(() => { if (gen === torGeneration) { torPrivacyReady = false; reportTor(); } });
 }
 async function privacyForTor(on) {
-  // WebRTC can reveal the real address outside the proxy, and link prediction can resolve names directly.
   const net = browser.privacy && browser.privacy.network;
-  if (!net) { if (on && port) port.postMessage({ type: "log", text: "Tor: privacy API unavailable" }); return; }
-  for (const [name, off] of [["peerConnectionEnabled", false], ["networkPredictionEnabled", false]]) {
-    try { if (on) await net[name].set({ value: off }); else await net[name].clear({}); }
-    catch (e) { if (port) port.postMessage({ type: "log", text: "Tor: " + name + " " + e }); }
+  if (!net) return !on;
+  let ok = true;
+  // WebRTC and speculative connections are not interchangeable with proxy routing; verify both restrictions.
+  for (const name of ["peerConnectionEnabled", "networkPredictionEnabled"]) {
+    try {
+      if (on) { await net[name].set({ value: false }); const actual = await net[name].get({}); if (!actual || actual.value !== false) ok = false; }
+      else await net[name].clear({});
+    } catch (e) { ok = false; if (port) port.postMessage({ type: "log", text: "Tor: protection unavailable: " + name }); }
   }
+  return ok;
 }
 // WebRTC IP handling (Brave's setting): which network addresses video calls and peer connections may use.
 const WEBRTC = ["default", "default_public_and_private_interfaces", "default_public_interface_only", "disable_non_proxied_udp"];
@@ -298,11 +329,19 @@ function syncDeAmp(on) {
   });
 }
 
+function torProxyDecision(d) {
+  if (torOn === false) return { type: "direct" };
+  // Known regular tabs remain direct. Unknown/worker requests are conservatively proxied during Tor mode.
+  if (d.incognito === false && Number.isInteger(d.tabId) && d.tabId >= 0) return { type: "direct" };
+  // MDN proxy.onRequest: the terminal null explicitly disables default/browser proxy fallback.
+  // Returning only the SOCKS object can fall back; do not silently expose the real IP.
+  return [{ type: "socks", host: "127.0.0.1", port: torPort, proxyDNS: true, failoverTimeout: 1 }, null];
+}
 if (browser.proxy && browser.proxy.onRequest) {
-  browser.proxy.onRequest.addListener(d => {
-    if (!d.incognito || torOn === false) return { type: "direct" };
-    return { type: "socks", host: "127.0.0.1", port: torPort, proxyDNS: true, failoverTimeout: 1 };
-  }, { urls: ["<all_urls>"] });
+  try {
+    browser.proxy.onRequest.addListener(torProxyDecision, { urls: ["<all_urls>"] });
+    proxyInstalled = true;
+  } catch (_) { proxyInstalled = false; }
 }
 
 // Requests from a page's content script (they arrive with the tab they come from).

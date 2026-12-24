@@ -558,16 +558,40 @@ public final class Shields {
         }
     }
     static InputStream openList(String url,boolean include,int cap) throws IOException {
+        if (BuildConfig.LAB && !LabPrivacy.safeListRedirect(url, url)) throw new IOException("Insecure filter source");
         HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
         try {
-            if(include) con.setInstanceFollowRedirects(false);
+            if(include || BuildConfig.LAB) con.setInstanceFollowRedirects(false);
+            if (BuildConfig.LAB && !include) {
+                for (int hops = 0; ; hops++) {
+                    con.setConnectTimeout(15000);
+                    con.setReadTimeout(60000);
+                    con.setRequestProperty("User-Agent","NepalBrowser/"+GeckoBrowserActivity.VERSION);
+                    int status = con.getResponseCode();
+                    if (status < 300 || status >= 400) break;
+                    String location = con.getHeaderField("Location");
+                    if (hops >= 4 || location == null) throw new IOException("Filter redirect limit");
+                    String next = new URL(con.getURL(), location).toExternalForm();
+                    if (!LabPrivacy.safeListRedirect(con.getURL().toExternalForm(), next)) throw new IOException("Untrusted filter redirect");
+                    con.disconnect();
+                    con = (HttpURLConnection)new URL(next).openConnection();
+                    con.setInstanceFollowRedirects(false);
+                }
+                // Keep the accepted connection in a final variable for the closing wrapper.
+                final HttpURLConnection verified = con;
+                if (verified.getResponseCode() != 200 || verified.getContentLength() > cap) throw new IOException("Source unavailable or too large");
+                return new java.io.FilterInputStream(verified.getInputStream()) {
+                    public void close() throws IOException { try { super.close(); } finally { verified.disconnect(); } }
+                };
+            }
             con.setConnectTimeout(15000);
             con.setReadTimeout(60000);
             con.setRequestProperty("User-Agent","NepalBrowser/"+GeckoBrowserActivity.VERSION);
             if(con.getResponseCode()!=200 || !"https".equalsIgnoreCase(con.getURL().getProtocol())
                     || con.getContentLength()>cap) throw new IOException("Source unavailable or too large");
-            return new java.io.FilterInputStream(con.getInputStream()) {
-                public void close() throws IOException {try { super.close(); } finally {con.disconnect();}}
+            final HttpURLConnection accepted = con;
+            return new java.io.FilterInputStream(accepted.getInputStream()) {
+                public void close() throws IOException {try { super.close(); } finally {accepted.disconnect();}}
             };
         } catch(IOException e){con.disconnect();throw e;}
     }
@@ -679,7 +703,7 @@ public final class Shields {
                 if (tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
                 if (!have && l.length > 6 && "manual".equals(l[6])) continue;
-                if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > week)) want.add(l[0]);
+                if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > (BuildConfig.LAB ? LabPrivacy.refreshMillis(l[0]) : week))) want.add(l[0]);
             }
             if (want.isEmpty()) return -3;
             for (String id : want) {

@@ -929,6 +929,9 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
+        if (BuildConfig.LAB && t.priv && on("tor_private", false) && !torConfirmed && (u.startsWith("http://") || u.startsWith("https://"))) {
+            pushConfig(); toast("Tor protection is not ready. Connect Orbot, wait, then retry."); return;
+        }
         invalidateStudioDocument(t);
         t.recoveryPending = false;
         t.upgradedFrom = null; t.httpAllowed = null;
@@ -1132,9 +1135,14 @@ public final class GeckoBrowserActivity extends Activity {
                 // refuses sign-in inside Android WebView; GeckoView is a full browser engine, the same as Firefox,
                 // where Google allows it. Accounts live in this app's own profile; private tabs forget them.)
                 if (savedCopy(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+                if (BuildConfig.LAB && t.priv && on("tor_private", false) && !torConfirmed && (scheme.equals("http") || scheme.equals("https"))) {
+                    ui.post(() -> toast("Tor protection is not ready. Connect Orbot and retry."));
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
                 if (!(scheme.equals("http") || scheme.equals("https") || scheme.equals("about") || scheme.equals("data")
                         || scheme.equals("blob") || scheme.equals("moz-extension") || scheme.equals("resource"))) {
                     // Another app only after a tap or an address you typed: a page cannot launch apps by itself (release rule).
+                    if (BuildConfig.LAB && t.priv && on("tor_private", false)) { ui.post(() -> toast("External app blocked in Tor private tab")); return GeckoResult.fromValue(AllowOrDeny.DENY); }
                     if (NavigationPolicy.userNavigation(true, r.hasUserGesture || r.isDirectNavigation, t == cur && !t.home)) openOutside(r.uri);
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
@@ -1709,7 +1717,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     // ================= settings → Gecko =================
 
-    boolean on(String key, boolean def) { return prefs.getBoolean(key, def); }
+    boolean on(String key, boolean def) { return prefs.getBoolean(key, BuildConfig.LAB ? LabPrivacy.defaultBoolean(key, def) : def); }
 
     // ================= Brave-style options =================
 
@@ -1808,7 +1816,7 @@ public final class GeckoBrowserActivity extends Activity {
     static final String[] WEBRTC_POLICIES = {"default", "default_public_and_private_interfaces", "default_public_interface_only", "disable_non_proxied_udp"};
 
     String webrtcPolicy() {
-        String p = prefs.getString("webrtc_policy", "default");
+        String p = prefs.getString("webrtc_policy", BuildConfig.LAB ? "disable_non_proxied_udp" : "default");
         for (String w : WEBRTC_POLICIES) if (w.equals(p)) return p;
         return "default";
     }
@@ -3572,7 +3580,8 @@ public final class GeckoBrowserActivity extends Activity {
                 // Read the tab on this (UI) thread; match the filter lists on a worker so pages never wait on the screen.
                 Tab t = extTabs.get(m.optInt("tabId", -1));
                 boolean paused = t != null && t.paused();
-                try { m.put("nbPriv", t != null && t.priv); } catch (Exception ignored) { }
+                // Background messages can arrive before the tab mapping; never use local DNS for an unknown/private Tor request.
+                try { m.put("nbPriv", t == null || t.priv || m.optBoolean("incognito")); } catch (Exception ignored) { }
                 GeckoResult<Object> r = new GeckoResult<>();
                 try { shieldsWorker.execute(() -> r.complete(paused ? 0 : decide(m))); }
                 catch (RuntimeException closed) { r.complete(0); }
@@ -3600,7 +3609,7 @@ public final class GeckoBrowserActivity extends Activity {
             bgPort = port;
             port.setDelegate(new WebExtension.PortDelegate() {
                 @Override public void onPortMessage(Object message, WebExtension.Port p) { onBackgroundMessage(message); }
-                @Override public void onDisconnect(WebExtension.Port p) { if (bgPort == p) bgPort = null; }
+                @Override public void onDisconnect(WebExtension.Port p) { if (bgPort == p) { bgPort = null; torConfirmed = false; } }
             });
             pushConfig();
         }
@@ -3645,6 +3654,7 @@ public final class GeckoBrowserActivity extends Activity {
             page = SiteDomains.canonical(page);
             if (h.isEmpty() || page.isEmpty()) return 0;
             String kind = m.optString("kind");
+            if (BuildConfig.LAB && level >= Shields.MAXIMUM && !adblockOnly() && LabPrivacy.beacon(url, kind)) return 2;
             int social = BravePrivacy.social(SiteDomains.base(page), h, url, on("allow_fb", true), on("allow_x", true), on("allow_linkedin", false));
             if (social > 0) return social;
             if (social == BravePrivacy.SOCIAL_ALLOWED) return 0;      // allowed social embed: not blocked by the lists
@@ -3725,11 +3735,19 @@ public final class GeckoBrowserActivity extends Activity {
     /** Nepal Shield element hiding for one document or frame (Maximum and up), as JSON, or "". */
     private String cosmeticFor(JSONObject m) {
         try {
-            if (!Shields.loaded || level < Shields.MAXIMUM || !NepalShield.ready()) return "";
+            if (!Shields.loaded || level < Shields.MAXIMUM) return "";
             String page = host(m.optString("page")), url = m.optString("url");
             if (page == null || !url.startsWith("http") || !Shields.onFor(this, page)) return "";
-            if ("generic".equals(m.optString("type"))) return NepalShield.hidden(m.optJSONArray("classes"), m.optJSONArray("ids"), m.optJSONArray("exc"));
-            return NepalShield.cosmetic(url);
+            boolean ready = NepalShield.ready();
+            if ("generic".equals(m.optString("type"))) return ready ? NepalShield.hidden(m.optJSONArray("classes"), m.optJSONArray("ids"), m.optJSONArray("exc")) : "";
+            String nativeResult = ready ? NepalShield.cosmetic(url) : "";
+            // Only use the local fallback when native cosmetics are unavailable; respect filter-list exceptions.
+            if (!BuildConfig.LAB || ready || (Filters.cur != null && Filters.cur.pageAllowed(page))) return nativeResult;
+            String[] local = LabPrivacy.socialSelectors(url);
+            if (local.length == 0) return "";
+            JSONArray hide = new JSONArray();
+            for (String css : local) hide.put(css);
+            return new JSONObject().put("hide", hide).put("exc", new JSONArray()).put("proc", new JSONArray()).toString();
         } catch (Throwable e) { return ""; }
     }
 
@@ -3800,7 +3818,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (!(message instanceof JSONObject)) return;
         JSONObject m = (JSONObject) message;
         String type = m.optString("type");
-        if ("tor-ready".equals(type)) { torConfirmed = m.optBoolean("on") == on("tor_private", false); return; }
+        if ("tor-ready".equals(type)) { torConfirmed = m.optBoolean("on") == on("tor_private", false) && (!on("tor_private", false) || m.optBoolean("ready")); return; }
         if ("blocked".equals(type)) {
             int tabId = m.optInt("tabId", -1);
             int reason = m.optInt("reason", 0);
@@ -3971,7 +3989,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (bgPort == null) return;
         try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
                 .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))
-                .put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)
+                .put("lab", BuildConfig.LAB).put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)
                 .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))
                 .put("farble", farbleOn()).put("farbleStrict", on("fp_farble_strict", BuildConfig.LAB) || level >= Shields.PRO)
                 .put("farbleOff", farbleOff())); }

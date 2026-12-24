@@ -31,18 +31,21 @@ final class CnameUncloak {
 
     /** The last name in host's CNAME chain, or null (no alias, not known yet, or lookups unavailable). */
     static String canonical(String host) {
-        if (host == null || host.isEmpty() || !supported()) return null;
+        if (host == null || host.isEmpty() || android.os.Build.VERSION.SDK_INT < 29) return null;
         host = host.toLowerCase(Locale.ROOT);
         synchronized (cache) {
             Object[] hit = cache.get(host);
             if (hit != null && System.currentTimeMillis() < (Long) hit[1]) return NONE.equals(hit[0]) ? null : (String) hit[0];
         }
-        String found = query(host);
+        String found = Api29.query(host);
         synchronized (cache) { cache.put(host, new Object[]{found == null ? NONE : found, System.currentTimeMillis() + TTL_MS}); }
         if (found != null) uncloaked++;
         return found;
     }
 
+    // Isolate API-29-only types so Android 8/9 never load them.
+    @androidx.annotation.RequiresApi(29)
+    private static final class Api29 {
     private static String query(String host) {
         lookups++;
         final CountDownLatch done = new CountDownLatch(1);
@@ -57,6 +60,7 @@ final class CnameUncloak {
             if (!done.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { cancel.cancel(); timeouts++; return null; }
         } catch (Throwable e) { return null; }
         return out.get();
+    }
     }
 
     static String statusJson() {
