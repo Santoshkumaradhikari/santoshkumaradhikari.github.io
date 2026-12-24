@@ -29,3 +29,5 @@ Player: search (English or Devanagari digits), group and province filters, favou
 Station pages (added 23 Dec 2026): the Websites dialog lists the station's own site, then its page on each directory in `stationDirectories`, then a Google search for directories with no matched page. Pages are in `stationDirectoryPages` (also `pages` in `streams.json`), matched by name and frequency. `stationRelays` holds Hamro Patro relay ids that gave audio on 23 Dec 2026; they open as links only and are still not used in the player. Relays that carry Hamro Patro's shared placeholder stream (`nsxexttokuhvv`) were left out.
 
 `links.html` lists every link for every station in one searchable page. It reads `station-links.json` (streams grouped by server, relays, website and directory pages), made 23 Dec 2026 from the same data as `streams.json`.
+
+The links button on each station (24 Dec 2026, earlier called Websites) lists every link held for it: all its streams, its website, directory pages, the Hamro Patro reference link, then searches.

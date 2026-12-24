@@ -112,6 +112,7 @@ main{max-width:1180px;margin:0 auto;padding:14px 16px 160px}
 .station-web{position:relative;z-index:1;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:10px;padding:0 7px;color:var(--link);font-size:.73rem;font-weight:700;white-space:nowrap}
 .station-web:hover{background:var(--surface2)}
 .st .fav{flex-shrink:0}
+.web-options .web-head{grid-column:1/-1;margin-top:8px;font-weight:700;color:var(--dim);font-size:.85rem}
 #stationWeb{max-width:520px;max-height:calc(100dvh - 32px);overflow:auto}
 .web-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .web-head h2{margin:0}
@@ -306,7 +307,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 
   <section class="sites" id="radio-directories" aria-labelledby="sitesH">
     <h2 id="sitesH">More Nepali radio websites</h2>
-    <p>Other good places to listen to Nepali FM and online radio. These are separate websites; links open in a new tab. Tap Websites on a station card or in the player to open that station’s own site, its page on each directory that lists it, or a search where no page was found.</p>
+    <p>Other good places to listen to Nepali FM and online radio. These are separate websites; links open in a new tab. Tap the links button on a station card, or All links in the player, to open its streams, that station’s own site, its page on each directory that lists it, or a search where no page was found.</p>
     <ul class="sgrid">
       <li><a class="site" href="https://www.hamropatro.com/radio" target="_blank" rel="noopener noreferrer"><b><span class="rk">1</span>Hamro Patro Radio <span aria-hidden="true">↗</span></b><span>Large Nepali radio directory inside the Hamro Patro calendar app and website, with FM and community stations from all seven provinces.</span><small>www.hamropatro.com/radio</small></a></li>
       <li><a class="site" href="https://liveonlineradio.net/category/nepali" target="_blank" rel="noopener noreferrer"><b><span class="rk">2</span>Live Online Radio <span aria-hidden="true">↗</span></b><span>Hundreds of Nepali stations, sortable by popularity, A–Z or recently added, with a simple browser player.</span><small>liveonlineradio.net/category/nepali</small></a></li>
@@ -350,7 +351,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
     <div class="prow">
       <span class="av" id="pAv" aria-hidden="true"></span>
       <div class="pinfo"><b id="pName"></b><span class="pstat" id="pStat" aria-live="polite"><i class="dot"></i><span id="pMsg"></span></span></div>
-      <button class="player-web" id="playerWebBtn" type="button" aria-haspopup="dialog" aria-controls="stationWeb">Websites</button>
+      <button class="player-web" id="playerWebBtn" type="button" aria-haspopup="dialog" aria-controls="stationWeb">All links</button>
       <div class="ctl">
         <button class="cb" id="favBtn" type="button" aria-pressed="false" aria-label="Favourite"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 21s-7.5-4.6-10-9.4C.4 8.4 2.3 4.5 6 4.5c2.1 0 3.4 1.1 4.1 2.2h1.8c.7-1.1 2-2.2 4.1-2.2 3.7 0 5.6 3.9 4 7.1C19.5 16.4 12 21 12 21z"/></svg></button>
         <button class="cb hide-s" id="prevBtn" type="button" aria-label="Previous station"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
@@ -392,7 +393,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
     <h2 id="stationWebTitle">Station websites</h2>
     <form method="dialog"><button class="btn" type="submit" autofocus>Close</button></form>
   </div>
-  <p class="web-intro" id="stationWebHelp">Station pages come first; the rest search one provider for this station. Each link opens in a new tab and leaves the built-in player alone.</p>
+  <p class="web-intro" id="stationWebHelp">Live streams come first, then the station’s website and its pages on other sites. Each link opens in a new tab and leaves the built-in player alone.</p>
   <ul id="stationWebOptions" class="web-options"></ul>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
@@ -480,16 +481,30 @@ function stationProviderLinks(s) {
   if (stationRelays[s.id]) found.push({name: "Hamro Patro live audio", note: "Plays from Hamro Patro's server", href: "https://www.hamropatro.com/api/radio/stream/"+stationRelays[s.id]});
   return [...own, ...found, ...search];
 }
+/* Every link held for a station, in groups: its streams, then website, directory pages and searches. */
+function stationLinkGroups(s) {
+  const host = u => { try { return new URL(u).host; } catch { return u; } };
+  const rest = stationProviderLinks(s), isSearch = x => x.href.startsWith("https://www.google.com/search");
+  return [
+    ["Live streams", s.s.map((u, i) => ({name: "Stream " + (i + 1), note: (s.o[i] === 1 ? "Official · " : "") + host(u), href: u}))],
+    ["Websites and station pages", rest.filter(x => !isSearch(x))],
+    ["Search other websites", rest.filter(isSearch)]
+  ].filter(([, links]) => links.length);
+}
+const stationLinkCount = s => stationLinkGroups(s).reduce((n, [title, links]) => n + (title.startsWith("Search") ? 0 : links.length), 0);
 function showStationWeb(s) {
   const d = $("stationWeb"), options = $("stationWebOptions");
-  $("stationWebTitle").textContent = s.n + " · Websites";
+  $("stationWebTitle").textContent = s.n + " · " + stationLinkCount(s) + " links";
   options.replaceChildren();
-  for (const {name, href, note: about} of stationProviderLinks(s)) {
+  for (const [title, links] of stationLinkGroups(s)) {
+  const head = document.createElement("li"); head.className = "web-head"; head.textContent = title; options.append(head);
+  for (const {name, href, note: about} of links) {
     const li = document.createElement("li"), a = document.createElement("a");
     const label = document.createElement("b"), note = document.createElement("small");
     a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
     label.textContent = name + " ↗"; note.textContent = about;
     a.append(label,note); li.append(a); options.append(li);
+  }
   }
   d.showModal();
 }
@@ -498,7 +513,7 @@ function render(keepRecent){
   $("list").innerHTML = shown.map(s => `<li class="st${cur===s?" on"+(state==="live"?" live":""):""}" data-id="${s.id}">
     <button class="play" type="button" aria-label="Play ${esc(s.n)}, ${esc(sub(s))}${s.o.includes(1)?", official stream":""}"></button>
     ${avatar(s)}<span class="tx"><b>${esc(s.n)}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></b><small>${s.o.includes(1)?'<span class="tag" title="Plays the stream from the station\'s own website">✓ Official</span> ':''}${esc(sub(s))}</small></span>
-    <button class="station-web" type="button" aria-haspopup="dialog" aria-label="Websites for ${esc(s.n)}">Websites</button>
+    <button class="station-web" type="button" aria-haspopup="dialog" aria-label="All ${stationLinkCount(s)} links for ${esc(s.n)}">${stationLinkCount(s)} links</button>
     <button class="fav" type="button" aria-pressed="${favs.includes(s.id)}" aria-label="Favourite ${esc(s.n)}">${HEART}</button></li>`).join("");
   $("empty").hidden = shown.length > 0;
   $("count").textContent = `${shown.length} station${shown.length===1?"":"s"}`;
@@ -675,7 +690,7 @@ function paintPlayer(){
   if (!cur) return;
   $("pAv").outerHTML = avatar(cur, "").replace('class="av"', 'class="av" id="pAv"');
   $("pName").textContent = cur.n;
-  $("playerWebBtn").setAttribute("aria-label", "Websites for " + cur.n);
+  $("playerWebBtn").setAttribute("aria-label", "All links for " + cur.n);
   $("favBtn").setAttribute("aria-pressed", favs.includes(cur.id));
   $("favBtn").setAttribute("aria-label", (favs.includes(cur.id) ? "Remove " : "Add ") + cur.n + (favs.includes(cur.id) ? " from" : " to") + " favourites");
 }
