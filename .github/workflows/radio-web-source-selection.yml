@@ -1,0 +1,198 @@
+name: Radio web app source selection
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/radio-web-source-selection.yml'
+permissions:
+  contents: write
+concurrency:
+  group: radio-web-source-selection
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply reviewed source-only patch
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/radio-source.patch" <<'PATCHEND'
+          --- a/radio-expo-app/components/SourceList.tsx
+          +++ b/radio-expo-app/components/SourceList.tsx
+          @@ -4,41 +4,47 @@
+           import { colors, type } from "@/constants/theme";
+           import { usePlayer, SrcStatus } from "@/context/PlayerContext";
+           import { sourceEntries, TAG_LABEL } from "@/data/sources";
+          +import type { Station } from "@/data/stations";
+           
+           const DOT: Record<SrcStatus, string> = { working: colors.ok, failed: colors.fail, untried: colors.support };
+           
+          -export function SourceList() {
+          -  const { station, sources, statuses, activeSrc, tryingSrc, playState, forceSource, refreshStatuses } = usePlayer();
+          +export function SourceList({ target }: { target?: Station } = {}) {
+          +  const { station, sources, statuses, activeSrc, tryingSrc, playState, play, forceSource, refreshStatuses } = usePlayer();
+          +  const selected = target ?? station;
+          +  const current = !!selected && selected.id === station?.id;
+          +  const entries = selected ? sourceEntries(selected) : [];
+          +  const listed = current ? sources : entries.map((entry) => entry.url);
+           
+          -  if (!sources.length) {
+          +  if (!listed.length) {
+               return (
+                 <View style={styles.empty}>
+                   <Ionicons name="list" size={36} color={colors.support} />
+          -        <Text style={[type.name, { marginTop: 12 }]}>No station selected</Text>
+          +        <Text style={[type.name, { marginTop: 12 }]}>{selected ? "No registered source" : "No station selected"}</Text>
+                   <Text style={[type.caption, { textAlign: "center", marginTop: 4 }]}>
+          -          Play a station to see and manage its stream sources.
+          +          Choose a station to see and manage its registered stream sources.
+                   </Text>
+                 </View>
+               );
+             }
+           
+          -  const tags = station ? sourceEntries(station).map((e) => e.tag) : [];
+          +  const tags = entries.map((e) => e.tag);
+           
+             return (
+               <View>
+                 <View style={styles.headRow}>
+          -        <Text style={type.label}>Stream sources · {sources.length}</Text>
+          -        <Pressable onPress={refreshStatuses} style={({ pressed }) => [styles.refreshBtn, pressed && { opacity: 0.7 }]}>
+          +        <Text style={type.label}>Stream sources · {listed.length}</Text>
+          +        {current && <Pressable onPress={refreshStatuses} style={({ pressed }) => [styles.refreshBtn, pressed && { opacity: 0.7 }]}>
+                     <Ionicons name="refresh" size={14} color={colors.text} />
+                     <Text style={styles.refreshTxt}>Refresh status</Text>
+          -        </Pressable>
+          +        </Pressable>}
+                 </View>
+          -      {sources.map((url, i) => {
+          -        const active = playState === "playing" && activeSrc === i;
+          -        const trying = playState === "connecting" && tryingSrc === i;
+          +      <Text style={[type.caption, { marginBottom: 12 }]}>Choose a source to start listening. Mirrors can share the same broadcast; historical checks do not guarantee current availability.</Text>
+          +      {listed.map((url, i) => {
+          +        const active = current && playState === "playing" && activeSrc === i;
+          +        const trying = current && playState === "connecting" && tryingSrc === i;
+                   return (
+          -          <Pressable key={i} onPress={() => forceSource(i)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.75 }]}>
+          -            <View style={[styles.dot, { backgroundColor: DOT[statuses[i] ?? "untried"] }]} />
+          +          <Pressable key={i} accessibilityRole="button" accessibilityLabel={`Play source ${i + 1}`} onPress={() => current ? forceSource(i) : selected && play(selected, i)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.75 }]}>
+          +            <View style={[styles.dot, { backgroundColor: DOT[current ? statuses[i] ?? "untried" : "untried"] }]} />
+                       <View style={{ flex: 1 }}>
+                         <Text style={[type.body, { fontSize: 14, fontWeight: "600" }]}>
+                           Source {i + 1}
+          --- a/radio-expo-app/app/station/[id].tsx
+          +++ b/radio-expo-app/app/station/[id].tsx
+          @@ -118,7 +118,7 @@
+                       <View style={styles.offlineBox}>
+                         <Ionicons name="cloud-offline-outline" size={18} color={colors.fail} />
+                         <Text style={[type.caption, { color: colors.fail, flex: 1 }]}>
+          -                This station is currently offline — all {sources.length} sources failed. Try another station.
+          +                This device could not connect to the attempted sources. Try another source or station.
+                         </Text>
+                       </View>
+                     )}
+          @@ -175,12 +175,12 @@
+                   </View>
+           
+                   <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
+          -          <SourceList />
+          +          <SourceList target={target} />
+                   </View>
+           
+                   {!!STATION_LINKS[target.name] && (
+                     <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
+          -            <Text style={[type.label, { marginBottom: 10 }]}>More places to listen · {STATION_LINKS[target.name].length}</Text>
+          +            <Text style={[type.label, { marginBottom: 10 }]}>External station links · {STATION_LINKS[target.name].length}</Text>
+                       {STATION_LINKS[target.name].map(([name, url]) => (
+                         <Pressable
+                           key={url}
+          --- a/radio-expo-app/app/(tabs)/index.tsx
+          +++ b/radio-expo-app/app/(tabs)/index.tsx
+          @@ -6,6 +6,7 @@
+           import { LinearGradient } from "expo-linear-gradient";
+           import { colors, type, PROVINCES } from "@/constants/theme";
+           import { STATIONS, DIRECTORIES, Station } from "@/data/stations";
+          +import { sourcesFor } from "@/data/sources";
+           import { usePlayer } from "@/context/PlayerContext";
+           import { StationRow } from "@/components/StationRow";
+           import { HeroDial } from "@/components/HeroDial";
+          @@ -24,7 +25,8 @@
+               const q = query.trim().toLowerCase();
+               return STATIONS.filter((s) => {
+                 if (prov === "Online" && s.freq !== "Online") return false;
+          -      if (prov !== "All" && prov !== "Online" && s.prov !== prov) return false;
+          +      if (prov === "2+ streams" && s.links.length < 2) return false;
+          +      if (prov !== "All" && prov !== "Online" && prov !== "2+ streams" && s.prov !== prov) return false;
+                 if (!q) return true;
+                 return s.name.toLowerCase().includes(q) || s.city.toLowerCase().includes(q) || s.freq.includes(q);
+               });
+          @@ -51,7 +53,7 @@
+                 <View style={styles.headerRow}>
+                   <View>
+                     <Text style={type.title}>Nepal FM Radio</Text>
+          -          <Text style={type.caption}>{STATIONS.length} stations · live</Text>
+          +          <Text style={type.caption}>{STATIONS.length} stations · {STATIONS.filter((s) => sourcesFor(s).length > 0).length} with registered sources</Text>
+                   </View>
+                   <Pressable hitSlop={10} onPress={() => setSearchOpen((v) => !v)} style={styles.searchIcon}>
+                     <Ionicons name={searchOpen ? "close" : "search"} size={22} color={colors.text} />
+          --- a/radio-expo-app/constants/theme.ts
+          +++ b/radio-expo-app/constants/theme.ts
+          @@ -22,7 +22,7 @@
+           export const radius = { card: 18, row: 16, pill: 999 };
+           
+           export const PROVINCES = [
+          -  "All", "Bagmati", "Koshi", "Madhesh", "Gandaki", "Lumbini", "Karnali", "Sudurpashchim", "Online",
+          +  "All", "2+ streams", "Bagmati", "Koshi", "Madhesh", "Gandaki", "Lumbini", "Karnali", "Sudurpashchim", "Online",
+           ] as const;
+           
+           export const PROVINCE_COLORS: Record<string, string> = {
+          PATCHEND
+          if git apply --check "$RUNNER_TEMP/radio-source.patch"; then
+            git apply "$RUNNER_TEMP/radio-source.patch"
+          elif git apply --reverse --check "$RUNNER_TEMP/radio-source.patch"; then
+            echo 'Patch already applied'
+          else
+            echo 'Repository changed; refusing to overwrite conflicting files'
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: radio-expo-app/package-lock.json
+      - name: Validate and export Expo web app
+        working-directory: radio-expo-app
+        env:
+          CI: '1'
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run lint
+          npx --no-install tsc --noEmit
+          npx --no-install expo export --platform web --output-dir "$RUNNER_TEMP/radio-web-output"
+          test -s "$RUNNER_TEMP/radio-web-output/index.html"
+          find "$RUNNER_TEMP/radio-web-output" -path '*/station/3.html' -o -path '*/station/3/index.html' | grep -q .
+          grep -q '/radio-web/_expo/' "$RUNNER_TEMP/radio-web-output/index.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio-web-source-selection
+          path: ${{ runner.temp }}/radio-web-output/
+          if-no-files-found: error
+      - name: Commit validated static output and matching source
+        run: |
+          set -euo pipefail
+          # Preserve older hashed assets for already-open tabs and any site-specific files.
+          cp -a "$RUNNER_TEMP/radio-web-output/." radio-web/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- radio-expo-app/components/SourceList.tsx 'radio-expo-app/app/station/[id].tsx' 'radio-expo-app/app/(tabs)/index.tsx' radio-expo-app/constants/theme.ts radio-web
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Publish radio web app pre-play source list and multiple-source filter'
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main
