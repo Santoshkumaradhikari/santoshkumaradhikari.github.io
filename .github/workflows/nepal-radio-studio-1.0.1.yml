@@ -1,0 +1,137 @@
+name: Nepal FM Radio Studio 1.0.1 preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nepal-radio-studio-1.0.1.yml'
+      - 'radio/Nepal-Radio-Studio-1.0.1-Source.zip'
+permissions:
+  contents: read
+concurrency:
+  group: nepal-radio-studio-1-0-1
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract reviewed Expo project
+        run: |
+          set -euo pipefail
+          echo '8cc38ba7ee82f89d66ec215ef7f0cc297d3d5840fb76258e5819b9bde0444c90  radio/Nepal-Radio-Studio-1.0.1-Source.zip' | sha256sum -c -
+          unzip -q radio/Nepal-Radio-Studio-1.0.1-Source.zip -d candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: candidate/app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK 36 and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Install, validate and generate Android project
+        working-directory: candidate/app
+        env:
+          CI: '1'
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run lint
+          npx --no-install tsc --noEmit
+          node tests/catalogue.test.cjs
+          npx --no-install expo prebuild --platform android --no-install
+      - name: Fix generated splash theme for Android 7 through 12
+        working-directory: candidate/app/android
+        run: |
+          set -euo pipefail
+          # Expo's optional API 33 splash behavior is not available on all minSdk 24 devices.
+          # Keep the default system splash behavior rather than suppressing Android lint.
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          import re
+          p = Path("app/src/main/res/values/styles.xml")
+          text = p.read_text()
+          text, count = re.subn(r'^\s*<item name="android:windowSplashScreenBehavior">[^<]*</item>\s*\n', '\n', text, flags=re.MULTILINE)
+          if count != 1:
+              raise SystemExit("Expected one generated API 33 splash preference; review Expo theme")
+          p.write_text(text)
+          assert "android:windowSplashScreenBehavior" not in text
+          PYFIX
+      - name: Build ARM64 non-debuggable APK and lint
+        working-directory: candidate/app/android
+        env:
+          CI: '1'
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleRelease :app:lintRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-radio-studio-1.0.1-build-candidate
+          path: candidate/app/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - name: Sign only with the existing release certificate
+        id: sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NFM_KEYSTORE_B64: ${{ secrets.NFM_KEYSTORE_B64 }}
+          NFM_KEYSTORE_PASSWORD: ${{ secrets.NFM_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/radio-studio-key.XXXXXX")
+          trap 'rm -f "$key" "$key.2"' EXIT
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          apk=candidate/app/android/app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          mkdir -p output
+          out=output/nepal-radio-studio-1.0.1-preview.apk
+          alias=nepalfm
+          valid=false
+          if [ -n "${NFM_KEYSTORE_B64:-}" ] && [ -n "${NFM_KEYSTORE_PASSWORD:-}" ] && printf '%s' "$NFM_KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > "$key" 2>/dev/null; then
+            case "$(head -c 3 "$key")" in
+              MII|MIA|/u3|zs7) if tr -d ' \t\r\n' < "$key" | base64 -d > "$key.2" 2>/dev/null; then mv "$key.2" "$key"; fi ;;
+            esac
+            magic=$(head -c 4 "$key" | od -An -tx1 | tr -d ' \n')
+            case "$magic" in feedfeed) type=JKS ;; cececece) type=JCEKS ;; 30*) type=PKCS12 ;; *) type=unknown ;; esac
+            if [ "$type" != unknown ] && "$bt/apksigner" sign --ks "$key" --ks-type "$type" --ks-key-alias "$alias" --ks-pass env:NFM_KEYSTORE_PASSWORD --key-pass env:NFM_KEYSTORE_PASSWORD --out "$out" "$apk" 2>/dev/null; then valid=true; fi
+          fi
+          if [ "$valid" != true ]; then
+            echo "::error::Existing radio key unavailable; download build candidate and sign with original Studio key. No public APK replaced."
+            exit 1
+          fi
+          "$bt/apksigner" verify --verbose --print-certs "$out" | tee output/signer.txt
+          # Validate against the published 1.0.0 signer, not just the presence of a key.
+          gh release download nepal-radio-studio-v1.0.0-preview --repo "$GITHUB_REPOSITORY" --pattern signer.txt --dir "$RUNNER_TEMP/previous-studio"
+          oldcert=$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2);exit}' "$RUNNER_TEMP/previous-studio/signer.txt")
+          newcert=$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2);exit}' output/signer.txt)
+          [[ "$oldcert" =~ ^[a-f0-9]{64}$ && "$newcert" == "$oldcert" ]] || { echo "::error::Studio signing certificate mismatch; public release blocked."; exit 1; }
+          echo "mode=Existing Studio release certificate verified" >> "$GITHUB_OUTPUT"
+          "$bt/aapt2" dump badging "$out" > output/package.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.radio.studiopreview' versionCode='2' versionName='1.0.1'" output/package.txt
+          grep -Fx "native-code: 'arm64-v8a'" output/package.txt
+          ! grep -q 'application-debuggable' output/package.txt
+          ! grep -Eq "android.permission.(RECORD_AUDIO|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|READ_MEDIA_(AUDIO|VIDEO|IMAGES))" output/package.txt
+          (cd output && sha256sum *.apk > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-radio-studio-1.0.1-preview
+          path: output/
+          if-no-files-found: error
+      - name: Publish manual signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_MODE: ${{ steps.sign.outputs.mode }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-radio-studio-v1.0.1-preview output/nepal-radio-studio-1.0.1-preview.apk output/SHA256.txt output/signer.txt output/package.txt radio/Nepal-Radio-Studio-1.0.1-Source.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal FM Radio Studio 1.0.1 — Android preview" --notes "Separate ARM64 Android app, 333 station entries, 217 with documented streams, 815 per-station source references. The 215 master entries include 812 stream references, 173 with multiple sources, and 1,000 external references. Eight station identity conflicts are flagged. No fabricated URLs. Source dates and runtime connection status are distinct. Build, catalogue checks, TypeScript, lint and APK signing verification completed. Actual playback and physical-device testing pending; prior catalogue checks are not a current availability guarantee. Signing: $SIGNING_MODE. Existing Nepal Radio app and default download unchanged."
