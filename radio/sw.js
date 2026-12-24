@@ -1,6 +1,6 @@
 /* Nepal FM Radio: cache the page shell only, so the station list opens offline.
    Audio streams, other sites and other parts of this website are never cached. */
-const CACHE = "nfm-app-v7";
+const CACHE = "nfm-app-v8";
 const SHELL = ["./", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-180.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
