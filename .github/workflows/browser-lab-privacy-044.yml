@@ -1,0 +1,328 @@
+name: Nepal Browser Lab 0.3.44 privacy hardening (build 59)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-lab-privacy-044.yml']
+permissions:
+  contents: write
+concurrency:
+  group: nepal-browser-lab-privacy-044
+  cancel-in-progress: false
+jobs:
+  lab:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NEPAL_LAB: "1"
+      NEPAL_ACCOUNT_PILOT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0fb2fd2d0b9c94fcdf1ce850aba1bb0903030607
+      - name: Apply reviewed Lab-only patch
+        run: |
+          set -euo pipefail
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/lab.patch"
+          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
+          KptT/mCudbkH/w8Qpmn4qp0AAA==
+          PATCH
+          echo 'fcb6ade759c2a339d9acac9d56be8697bb9e244029cefbdda11f74758876a884  '"$RUNNER_TEMP/lab.patch" | sha256sum -c -
+          git apply --check "$RUNNER_TEMP/lab.patch"
+          git apply "$RUNNER_TEMP/lab.patch"
+          git diff --check
+          grep -F "versionCode 59" browser-app/gecko-preview/app/build.gradle
+          grep -F "162.0.20261218144139" browser-app/gecko-preview/app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Test Lab, engine-agnostic privacy and existing regressions
+        run: |
+          set -euo pipefail
+          p=browser-app/gecko-preview
+          j="$p/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+          mkdir -p "$RUNNER_TEMP/tests"
+          javac -d "$RUNNER_TEMP/tests" "$j/LabPrivacy.java" "$p/tools/LabPrivacyChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabPrivacyChecks
+          node "$p/tools/test-lab-privacy.cjs"
+          node browser-app/tests/test-gecko-stability.cjs
+          node browser-app/tests/test-ad-controls.cjs
+          node browser-app/tests/test-ytclean.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-nepal-shield test-audit42 test-brave-settings; do node browser-app/tests/$t.cjs; done
+      - name: Test and compile Rust ad-blocking engine
+        run: |
+          set -euo pipefail
+          cd browser-app/gecko-preview/native-adblock
+          cargo test --release --locked
+          cargo build --release --locked
+          mkdir -p "$RUNNER_TEMP/lists" "$RUNNER_TEMP/jh"
+          for u in filters/filters.txt thirdparties/easylist/easylist.txt thirdparties/easylist/easyprivacy.txt filters/privacy.txt; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/lists/uBlockOrigin_uAssets_master_$(echo "$u" | tr / _)" "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/$u"
+          done
+          javac -d "$RUNNER_TEMP/jh" ../../tests/native/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+          java -cp "$RUNNER_TEMP/jh" np.com.santoshkumaradhikari.browser.gecko.NepalShield "$PWD/target/release/libnepal_adblock.so" "$RUNNER_TEMP/lists" | tee "$RUNNER_TEMP/harness.txt"
+          grep -q 'ALL OK' "$RUNNER_TEMP/harness.txt"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version "^3"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -d "$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a --platform 26 -o ../app/src/main/jniLibs build --release --locked
+          file ../app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so | grep -q 'ARM aarch64'
+      - name: Lint and build signed Lab only
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon lintRelease assembleRelease
+          mkdir -p "$RUNNER_TEMP/out"
+          cp browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/nepal-browser-lab-0.3.44.apk"
+      - name: Verify Lab package, engine, signature and checksum
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          out="$RUNNER_TEMP/out"
+          apk="$out/nepal-browser-lab-0.3.44.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$out/signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$out/signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko.lab' versionCode='59' versionName='0.3.44-gecko-lab-privacy'" "$out/badging.txt"
+          grep -F "application-label:'Nepal Browser Lab'" "$out/badging.txt"
+          ! grep -q 'application-debuggable' "$out/badging.txt"
+          unzip -l "$apk" > "$out/files.txt"
+          grep -F 'lib/arm64-v8a/libnepal_adblock.so' "$out/files.txt"
+          mkdir -p "$RUNNER_TEMP/vdex"
+          unzip -q -o "$apk" 'classes*.dex' -d "$RUNNER_TEMP/vdex"
+          grep -qaF '162.0.20261218144139' "$RUNNER_TEMP"/vdex/classes*.dex
+          grep -qaF 'LabPrivacy' "$RUNNER_TEMP"/vdex/classes*.dex
+          ! grep -qaE 'sb_publishable_[A-Za-z0-9_-]{16,}' "$RUNNER_TEMP"/vdex/classes*.dex
+          (cd "$out" && sha256sum nepal-browser-lab-0.3.44.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-lab-0.3.44-verified
+          path: ${{ runner.temp }}/out/*
+      - name: Publish isolated Lab release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=nepal-browser-lab-privacy-v0.3.44
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite"; exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b codex/nepal-browser-lab-privacy-044
+          git add browser-app/gecko-preview/app/build.gradle browser-app/gecko-preview/app/src/main/assets/nbext/background.js browser-app/gecko-preview/app/src/main/assets/ui/panel.html browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/{GeckoBrowserActivity,Shields,LabPrivacy}.java browser-app/gecko-preview/tools/{LabPrivacyChecks.java,test-lab-privacy.cjs,LAB-PRIVACY-044.md}
+          git commit -m 'Nepal Browser Lab 0.3.44: privacy-first network and filter safeguards'
+          git push origin HEAD:refs/heads/codex/nepal-browser-lab-privacy-044
+          src=$(git rev-parse HEAD)
+          out="$RUNNER_TEMP/out"
+          gh release create "$tag" "$out/nepal-browser-lab-0.3.44.apk" "$out/SHA256.txt" "$out/signer.txt" "$out/badging.txt" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$src" --title 'Nepal Browser Lab 0.3.44 — Privacy Hardening' --notes-file browser-app/gecko-preview/tools/LAB-PRIVACY-044.md
+      - name: Add verified Lab-only download to website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/site" FETCH_HEAD
+          cd "$RUNNER_TEMP/site"
+          tag=nepal-browser-lab-privacy-v0.3.44
+          mkdir -p "$RUNNER_TEMP/public"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'nepal-browser-lab-0.3.44.apk' --pattern SHA256.txt --dir "$RUNNER_TEMP/public"
+          (cd "$RUNNER_TEMP/public" && sha256sum -c SHA256.txt)
+          python3 - "$RUNNER_TEMP/public" <<'PYEOF'
+          import sys, pathlib, hashlib, html.parser
+          d=pathlib.Path(sys.argv[1]); apk=d/'nepal-browser-lab-0.3.44.apk'
+          sha=hashlib.file_digest(apk.open('rb'),'sha256').hexdigest()
+          size=round(apk.stat().st_size/1_000_000)
+          p=pathlib.Path('browser/index.html')
+          s=p.read_text(encoding='utf-8')
+          key='<section class="c" id="cast-everywhere">'
+          assert s.count(key)==1 and 'id="lab-privacy-044"' not in s
+          R='https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases'
+          tag='nepal-browser-lab-privacy-v0.3.44'
+          card=f'''<section class="c" id="lab-privacy-044"><h2>Nepal Browser Lab 0.3.44 · Privacy Hardening</h2>
+          <p><strong>Separate experimental Android app</strong> · build 59 · Android 8+ ARM64 · {size} MB. Updates Lab 0.3.43 with the same signer; back up bookmarks first. Regular GeckoView 0.3.43 and WebView Beta 35 are unchanged.</p>
+          <ul><li>HTTPS-only, denied camera/microphone/location and social embeds, restricted WebRTC, screenshot protection by default; explicit prior preferences kept.</li><li>Exact tracking beacons and conservative social cosmetic fallback, safer query cleanup, daily quick-fix lists on unmetered connection, validated HTTPS redirects and existing rollback.</li><li>Tor proxy no-fallback sentinel; private navigation waits for verified browser protection settings, requires Orbot. IP/DNS/WebRTC leak tests on a physical phone remain necessary.</li><li>GeckoView 162.0.2 stability update. No browser guarantees anonymity or zero ads, and signed-in platforms can recognise accounts. Lab has no account or sync.</li></ul>
+          <p><a class="gdl" href="{R}/download/{tag}/nepal-browser-lab-0.3.44.apk">Download signed Nepal Browser Lab 0.3.44 APK</a></p>
+          <p class="muted">SHA-256 <code>{sha}</code> · <a href="{R}/tag/{tag}">Source and release notes</a> · <a href="{R}/download/{tag}/SHA256.txt">Checksum</a>. CI checks passed; physical phone, social ad and Tor network testing pending.</p></section>
+          '''
+          s=s.replace(key,card+key)
+          old='<li><strong>Nepal Browser Lab 0.3.43</strong> · <a href="#cast-everywhere">experimental separate app</a>'
+          assert s.count(old)==1
+          s=s.replace(old,'<li><strong>Nepal Browser Lab 0.3.44</strong> · <a href="#lab-privacy-044">experimental separate privacy app</a>')
+          old='<a href="#cast-everywhere">0.3.43 + Lab download</a>'
+          assert s.count(old)==1
+          s=s.replace(old,'<a href="#lab-privacy-044">Lab 0.3.44 download</a><a href="#cast-everywhere">0.3.43 download and Lab archive</a>')
+          assert s.count('id="lab-privacy-044"')==1 and s.count('nepal-browser-geckoview-0.3.43-cast.apk')>=1
+          html.parser.HTMLParser().feed(s)
+          p.write_text(s,encoding='utf-8')
+          PYEOF
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html
+          git commit -m 'Website: verified Nepal Browser Lab 0.3.44 download'
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
