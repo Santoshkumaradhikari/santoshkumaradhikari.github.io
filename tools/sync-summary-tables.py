@@ -92,10 +92,10 @@ for key, page_name, csv_name, tag, first_col in SETS:
                 f'{count["added"]} added, {count["limits"]} kept with stated limits, {count["unproven"]} not proven yet{extra}.')
         page, n = re.subn(r"\d+ chapter pages checked, \d+ tools in all: .*?\.(?= The full list)", lambda m: line, page, flags=re.S)
     else:
-        line = (f'{len(old)} of 122 chapter pages compared, {total} methods in all: {count["world"]} where the international way is better (and the text now uses it), '
+        line = (f'{len(old)} of {len(list((C / "chapters").glob("*.html")))} chapter pages compared, {total} methods in all: {count["world"]} where the international way is better (and the text now uses it), '
                 f'{count["both"]} where the two work best together, {count["canon"]} where the Canon\'s way suits Nepal better, '
                 f'{count["same"]} where the Canon already uses the international method{extra}.')
-        page, n = re.subn(r"\d+ of 122 chapter pages compared, \d+ methods in all: .*?\.(?= The full list)", lambda m: line, page, flags=re.S)
+        page, n = re.subn(r"\d+ of \d+ chapter pages compared, \d+ methods in all: .*?\.(?= The full list)", lambda m: line, page, flags=re.S)
     if n != 1:
         sys.exit(f"STOP {page_name}: the totals sentence was not found")
     buf = io.StringIO()

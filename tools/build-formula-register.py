@@ -20,7 +20,7 @@ CH = ROOT / "chapters"
 DATA = ROOT / "data" / "formula-register.csv"
 SRC = ROOT / "first-purchase.html"
 OUT = ROOT / "formula-register.html"
-CHECKED = "23 December 2026 (8 Poush 2083)"
+CHECKED = "24 December 2026 (9 Poush 2083)"
 
 STATUS = OrderedDict([
     ("verified", ("Verified", "The formula matches its standard source, and the numbers in the chapter were recomputed and agree")),
@@ -41,7 +41,7 @@ def tag(s):
 
 
 def chap_no(stem):
-    m = re.match(r"ch-(\d+)(?:-(\d+))?(a?)", stem)
+    m = re.match(r"ch-(\d+)(?:-(\d+))?([ab]?)", stem)
     if stem.startswith("ch-0-"):
         return f"0.{int(m.group(2))}"
     return f"{int(m.group(1))}{m.group(3).upper()}"
@@ -80,7 +80,7 @@ def main():
     article = f'''<article class="chapter first-purchase cw-page">
   <div class="chapter-kicker">Nepal Edition · Companion Page</div>
   <h1>The Formula Register</h1>
-  <p class="fp-lead">This register lists {sum(len(v) for v in rows.values())} formulas and methods from {len(rows)} chapter pages, with their sources and how each was checked. It lists the main formulas, not every sum in every example. The other {122 - len(rows)} chapter pages were read one by one and need no row: each uses a formula already listed under another chapter, or has no calculation. The checks were last updated {CHECKED}.</p>
+  <p class="fp-lead">This register lists {sum(len(v) for v in rows.values())} formulas and methods from {len(rows)} chapter pages, with their sources and how each was checked. It lists the main formulas, not every sum in every example. The other {len(list(CH.glob("*.html"))) - len(rows)} chapter pages were read one by one and need no row: each uses a formula already listed under another chapter, or has no calculation. The register was updated {CHECKED} for Chapter 64B; earlier checks retain their original evidence scope.</p>
 
   <p>Most of the listed tools were developed by statisticians, central bankers, accountants and finance researchers. For each listed row, this page names a source, describes the Nepal application, and records the stated check. A row's status applies only to that row; it is not a quality certificate for the whole chapter or book.</p>
   <p>Think of it like the weights-and-measures stamp on a shopkeeper's scale. The stamp does not tell you what to buy. It tells you the scale reads true, and when it was last checked.</p>

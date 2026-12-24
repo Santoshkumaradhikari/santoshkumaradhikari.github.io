@@ -118,3 +118,7 @@ file any time — the book sitemap now owns those URLs.
 - **Reset everything:** `rm .canon-cache.json chapters.yml && python3 build.py --extract && python3 build.py`.
 - **Local preview:** `python3 -m http.server 8000` from the repo root, then
   open `http://localhost:8000/investors-canon/`.
+
+### 24 December 2026 — Chapter 64B, experimental v0.2
+
+- Specified deterministic issuer precedence, separate execution, evidence and valuation rules, and remaining exposure headroom. Aligned connected chapters and companion pages. Added synthetic reference tests and a separate protocol candidate (not registered). No official score, Record 2, or live performance changes.
