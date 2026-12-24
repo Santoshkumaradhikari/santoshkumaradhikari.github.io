@@ -160,7 +160,7 @@
     if (save.on) return "<b>Saving the book</b>" + meter + "<p>" + mb(save.bytes) + " of " + mb(total) + '. Keep the app open.</p><div class="btn-row"><button class="btn" type="button" data-act="stop">Stop</button></div>';
     if (saved()) return small ? "" : "<b>The whole book is saved on this device</b><p>" + mb(total) + ". All chapters, the calculator, the checklist and the glossary open without internet. Changed pages download by themselves when you are online.</p>" +
       '<div class="btn-row"><button class="btn" type="button" data-act="drop">Remove saved book</button></div>';
-    return "<b>Read without internet</b><p>" + (save.have ? "Part of the book is saved. " : "") + "Save all 122 chapters and the tools on this device. The download is about 3 MB and takes " + mb(total) + " of space.</p>" +
+    return "<b>Read without internet</b><p>" + (save.have ? "Part of the book is saved. " : "") + "Save all 123 chapters and the tools on this device. The download is about 3 MB and takes " + mb(total) + " of space.</p>" +
       (save.error ? '<p role="alert"><strong>' + save.error + "</strong></p>" : "") +
       '<div class="btn-row"><button class="btn btn-main" type="button" data-act="save">' + (save.have > 20 ? "Finish saving the book" : "Save whole book") + "</button></div>";
   }
@@ -225,7 +225,7 @@
         '<div class="btn-row"><a class="btn btn-main" href="#/c/' + c.s + '">Start with Chapter ' + c.n + '</a><a class="btn" href="#/tool/framework">See the framework</a></div></section>';
     }
     h += '<section class="map" aria-label="Map of the book"><div class="map-read" id="map-read"></div>' + bars() + '<p class="quiet map-note">' +
-      (done ? plural(done, "chapter") + " of 122 read. " : "") + "Each bar is a chapter. Taller bars take longer to read, and a bar fills as you read it.</p></section>";
+      (done ? plural(done, "chapter") + " of 123 read. " : "") + "Each bar is a chapter. Taller bars take longer to read, and a bar fills as you read it.</p></section>";
     h += '<div class="strip" data-save="small" hidden></div><div class="strip" data-install="small" hidden></div>';
     h += '<div class="two"><section><h2>Before you buy a share</h2>' + toolRows(book.tools.filter(function (t) { return /^(first-purchase|checklist|score)$/.test(t.id); })) + "</section>";
     h += '<section><h2>Get your bearings</h2>' + toolRows(book.tools.filter(function (t) { return /^(study-guide|glossary|proven)$/.test(t.id); })) + "</section></div>";
@@ -575,7 +575,7 @@
       var q = m.id.split("/"), c = bySlug[q[0]], l = c.l.find(function (x) { return x[0] === q[1]; });
       return '<li style="display:flex;align-items:center"><a class="row" href="#/c/' + m.id + '"><span><b>' + esc(l ? lessonName(l[1]) : c.t) + "</b><small>" + name(c) + (l ? ", " + esc(c.t) : "") + '</small></span></a><button class="ib" type="button" data-unmark="' + esc(m.id) + '" aria-label="Remove bookmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>';
     }).join("") + "</ul>" : '<p class="quiet">No bookmarks yet. While you read, tap the ribbon at the top to keep that lesson here.</p>') +
-      "<h2>Reading record</h2><p>" + (done.length ? plural(done.length, "chapter") + " of 122 read, about " + (mins < 90 ? mins + " minutes" : Math.round(mins / 60) + " hours") + " of reading." : "No chapter finished yet.") + '</p><p class="quiet">Bookmarks and your record stay on this device. Nobody else can see them, and they do not move to another phone.</p>' +
+      "<h2>Reading record</h2><p>" + (done.length ? plural(done.length, "chapter") + " of 123 read, about " + (mins < 90 ? mins + " minutes" : Math.round(mins / 60) + " hours") + " of reading." : "No chapter finished yet.") + '</p><p class="quiet">Bookmarks and your record stay on this device. Nobody else can see them, and they do not move to another phone.</p>' +
       (done.length || marks.length || S.last ? '<div class="btn-row"><button class="btn" type="button" data-act="reset">Clear my record</button></div>' : "") +
       '</section><section><h2 style="margin-top:10px">Offline</h2><div class="strip" style="margin-top:0" data-save="full"></div><div class="strip" data-install="full"></div><h2>Reading</h2>' + lookHtml() +
       '<h2>About</h2><p class="quiet">The Investor’s Canon, Nepal Edition, by Santosh Kumar Adhikari. Book text last changed ' + esc(new Date(book.updated + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })) +

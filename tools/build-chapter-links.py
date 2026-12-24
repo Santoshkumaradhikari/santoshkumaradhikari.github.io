@@ -33,7 +33,7 @@ order = {c["slug"]: i for i, c in enumerate(chapters)}
 bynum = {str(c["num"]).upper(): c["slug"] for c in chapters}
 title = {c["slug"]: c["title"] for c in chapters}
 num = {c["slug"]: str(c["num"]) for c in chapters}
-NUM = r"0\.[123]|64A|1[01]\d|[1-9]\d?"
+NUM = r"0\.[123]|64[AB]|1[01]\d|[1-9]\d?"
 
 
 def refs(slug):
@@ -55,7 +55,7 @@ def refs(slug):
                     if str(n) in bynum: c[bynum[str(n)]] += 1
         for n in re.findall(NUM, t):
             if n in bynum: c[bynum[n]] += 1
-    for n in re.findall(r"\bLesson (0\.[123]|64A|\d+)\.\d+", x):
+    for n in re.findall(r"\bLesson (0\.[123]|64[AB]|\d+)\.\d+", x):
         if n in bynum: c[bynum[n]] += 1
     c.pop(slug, None)
     return c

@@ -180,11 +180,11 @@ TEMPLATE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Investor's Canon &mdash; Complete Book (Print Edition)</title>
-<meta name="description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including supplementary case study 64A, formatted for printing or saving as one PDF.">
+<meta name="description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including case study 64A and checklist 64B, formatted for printing or saving as one PDF.">
 <link rel="canonical" href="{domain}/investors-canon/book.html">
 <meta property="og:type" content="book">
 <meta property="og:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta property="og:description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including supplementary case study 64A, formatted for printing or saving as one PDF.">
+<meta property="og:description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including case study 64A and checklist 64B, formatted for printing or saving as one PDF.">
 <meta property="og:url" content="{domain}/investors-canon/book.html">
 <meta property="og:image" content="{domain}/og-image.png?v=2">
 <meta property="og:image:width" content="1200">
@@ -195,7 +195,7 @@ TEMPLATE = """<!DOCTYPE html>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{domain}/og-image.png?v=2">
 <meta name="twitter:title" content="The Investor's Canon &mdash; Complete Book (Print Edition)">
-<meta name="twitter:description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including supplementary case study 64A, formatted for printing or saving as one PDF.">
+<meta name="twitter:description" content="The complete Investor's Canon on a single page: all {n_ch} chapter pages across four volumes, including case study 64A and checklist 64B, formatted for printing or saving as one PDF.">
 <meta name="author" content="Santosh Kumar Adhikari">
 <meta name="robots" content="noindex, follow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -331,7 +331,7 @@ TEMPLATE = """<!DOCTYPE html>
   <div class="bk-hero">
     <h1>The Investor's Canon</h1>
     <p class="bk-note">
-      The complete book on one page &mdash; all 121 chapters plus Case Study 64A ({n_ch} chapter pages) across four volumes,
+      The complete book on one page &mdash; all 121 chapters plus Case Study 64A and Checklist 64B ({n_ch} chapter pages) across four volumes,
       in reading order. Use your browser's Print command and choose
       <strong>Save as PDF</strong> to get the whole Canon as a single file.
     </p>

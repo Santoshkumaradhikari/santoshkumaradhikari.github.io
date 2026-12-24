@@ -73,8 +73,8 @@ def main():
     chapter_files = {p.name for p in CHAPTERS.glob("*.html")}
     index_text = (CANON / "index.html").read_text(encoding="utf-8")
     toc_files = set(re.findall(r'href="chapters/([^"]+\.html)"', index_text))
-    if len(chapter_files) != 122:
-        errors.append(f"expected 122 chapter HTML files; found {len(chapter_files)}")
+    if len(chapter_files) != 123:
+        errors.append(f"expected 123 chapter HTML files; found {len(chapter_files)}")
     if toc_files != chapter_files:
         missing = sorted(chapter_files - toc_files)
         extra = sorted(toc_files - chapter_files)
@@ -154,8 +154,8 @@ def main():
 
     book = (CANON / "book.html").read_text(encoding="utf-8")
     book_count = len(re.findall(r'<article class="chapter bk-chapter"', book))
-    if book_count != 122:
-        errors.append(f"whole book has {book_count} chapter articles; expected 122")
+    if book_count != 123:
+        errors.append(f"whole book has {book_count} chapter articles; expected 123")
 
     sys.path.insert(0, str(ROOT))
     from build import parse_chapters_yaml
@@ -186,7 +186,7 @@ def main():
         for part in v["parts"]:
             for chapter in part["chapters"]:
                 slug_to_id[chapter["slug"]] = "ch-" + str(chapter["num"]).replace(".", "-")
-    # The generator uses the displayed number, including case 64A.
+    # The generator uses the displayed number, including case 64A and checklist 64B.
     if set(slug_to_id.values()) != set(merged):
         errors.append("combined book article IDs diverge from inventory")
     deep_count = 0
@@ -248,7 +248,7 @@ def main():
             fail(e)
         print(f"Publication checks failed: {len(errors)} issue(s)")
         return 1
-    print(f"Publication checks passed: 122 chapters, {len(SUPPORT)} companion pages, local links/fragments, IDs, headings, tables, and the 75/25 score split.")
+    print(f"Publication checks passed: 123 chapters, {len(SUPPORT)} companion pages, local links/fragments, IDs, headings, tables, and the 75/25 score split.")
     return 0
 
 

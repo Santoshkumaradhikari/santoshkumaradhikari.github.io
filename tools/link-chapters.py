@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from build import parse_chapters_yaml, strip_generated  # noqa: E402
 CH = ROOT / "investors-canon" / "chapters"
-N = r"(?:0\.[123]|64A|1[01]\d|[1-9]\d?)"
+N = r"(?:0\.[123]|64[AB]|1[01]\d|[1-9]\d?)"
 SEP = r"(?:, and |, | and | to | through | or |–|-)"
 CHAP = rf"\bChapters? (?P<c>{N}(?:{SEP}{N})*)(?![\d.]\d|\w)"
 LESS = rf"\bLessons? (?P<l>{N}\.\d+(?:{SEP}{N}\.\d+)*)(?!\w|\.\d)"
@@ -34,7 +34,7 @@ legacy = json.loads((ROOT / "investors-canon/data/legacy-lesson-anchors.json").r
 def lesson_ids(page):
     out = {}
     for i in re.findall(r'<h2 id="([^"]+)"', page):
-        m = re.match(r"lesson-(\d+|64a)-(\d+)(?:-|$)", i) or re.match(r"(0-\d)-(\d+)(?:-|$)", i)
+        m = re.match(r"lesson-(\d+|64[ab])-(\d+)(?:-|$)", i) or re.match(r"(0-\d)-(\d+)(?:-|$)", i)
         if m:
             out[m[1].replace("-", ".").upper() + "." + m[2]] = i
     return out
