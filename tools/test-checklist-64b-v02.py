@@ -14,12 +14,12 @@ def test(got, expected):
 def result(x): return m.classify(x)["issuer_result"]
 def update(d, **kw): return dict(d,**kw)
 f=dict(scope=m.NF,nrb_problematic=False,final_management_or_controller_fraud=False,
-       price=240,ttm_eps=10,verified_peer_pes=[17,22,35,40,60],
+       price=240,ttm_eps=10,verified_peer_pes=[17,24,35,40,60],
        ebit=40,gross_interest=10,audit_opinion="unmodified",material_going_concern_uncertainty=False,
        rpt_reviewer_1=m.PASS,rpt_reviewer_2=m.PASS,rpt_verified_adverse_finding=False,
        promoter_scope="applicable",pledged_promoter_shares=5,total_promoter_shares=100,
        annual_net_profit=[8,10,12],annual_cfo=[8,9,10])
-a=update(f,scope=m.A,price=390,ttm_eps=30,verified_peer_pes=[11,13,16,19,21],
+a=update(f,scope=m.A,price=390,ttm_eps=30,verified_peer_pes=[11,13,15,17,19,21],
          bvps=325,roe_pct=14,ke_pct=12,g_pct=5,gross_npl_pct="2.8",class_npl_pct=4,
          npl_prior={"npl":"27.104","loans":968,"writeoffs":4},npl_now={"npl":"27.16","loans":970,"writeoffs":2},
          capital_requirements_verified=True,capital_regime="CAF2015",
