@@ -38,7 +38,7 @@ public final class Widgets {
 
     static BatteryReader.Snap snap(Context c) {
         BatteryReader.Snap s = MonitorService.last;
-        return s != null ? s : BatteryReader.read(c, Calibrator.load(new Prefs(c).s(Prefs.CAL, null)));
+        return s != null && android.os.SystemClock.elapsedRealtime()>=s.elapsed && android.os.SystemClock.elapsedRealtime()-s.elapsed<=75_000 ? s : BatteryReader.read(c, Calibrator.load(new Prefs(c).s(Prefs.CAL, null)));
     }
 
     private static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
@@ -54,7 +54,7 @@ public final class Widgets {
 
     /** "Full in 52m" / "About 4h 10m left" — the same estimate as the notification. */
     static String timeLine(Context c, BatteryReader.Snap s) {
-        if (MonitorService.lastLine2 != null) return MonitorService.lastLine2;
+        if (MonitorService.last == s && android.os.SystemClock.elapsedRealtime()-s.elapsed<=75_000 && MonitorService.lastLine2 != null) return MonitorService.lastLine2;
         Prefs p = new Prefs(c);
         CapacityModel.Result r = Stats.capacity(c);
         double cap = !Double.isNaN(r.capacityMah) ? r.capacityMah : p.designMah(c);

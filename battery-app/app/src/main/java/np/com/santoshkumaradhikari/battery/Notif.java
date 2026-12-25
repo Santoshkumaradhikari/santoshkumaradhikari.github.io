@@ -29,7 +29,7 @@ public final class Notif {
         q.setSound(null, null);
         nm.createNotificationChannel(q);
         nm.createNotificationChannel(new NotificationChannel(CH_REPORT, "Reports and summaries", NotificationManager.IMPORTANCE_DEFAULT));
-        nm.createNotificationChannel(new NotificationChannel(CH_CHARGE_SCREEN, "Charging screen", NotificationManager.IMPORTANCE_HIGH));
+        nm.deleteNotificationChannel(CH_CHARGE_SCREEN);
     }
 
     static PendingIntent openApp(Context c, int tab) {
@@ -133,10 +133,10 @@ public final class Notif {
         String[][] t = {
                 {cur, "Net current"},
                 {Double.isNaN(w) ? "—" : Stats.f1(w) + " W", "Net battery power"},
-                {time != null ? time : s.isFull() ? "Full" : "—", plugged ? "Time to full" : "Time left"},
+                {time != null ? time : s.isFull() ? "Full" : "—", plugged ? "Est. to full" : "Est. left"},
                 {volt, "Voltage"},
                 {temp, "Temperature"},
-                {plugged ? plugShort(s) : healthTxt, plugged ? "Charger" : "Health"}};
+                {plugged ? plugShort(s) : healthTxt, plugged ? "Source (device)" : !Double.isNaN(health) ? "Capacity ratio (est.)" : "Android condition"}};
         int[] cols = {plugged ? Views.GREEN : Views.CORAL, Views.AMBER, Views.BLUE, Views.PURPLE, tempCol, plugged ? Views.CYAN : Views.PINK};
         int[] vid = {R.id.n_v1, R.id.n_v2, R.id.n_v3, R.id.n_v4, R.id.n_v5, R.id.n_v6};
         int[] tid = {R.id.n_t1, R.id.n_t2, R.id.n_t3, R.id.n_t4, R.id.n_t5, R.id.n_t6};
@@ -148,14 +148,14 @@ public final class Notif {
                 big.setColorStateList(tid[k], "setBackgroundTintList", android.content.res.ColorStateList.valueOf(Views.alpha(cols[k], 0x42)));
         }
         StringBuilder foot = new StringBuilder();
-        if (plugged) foot.append("Health ").append(healthTxt);
+        if (plugged) foot.append(!Double.isNaN(health)?"Capacity ratio estimate ":"Android condition ").append(healthTxt);
         if (s.cycleCount >= 0) foot.append(foot.length() > 0 ? " · " : "").append(s.cycleCount).append(" cycles");
         if (!Double.isNaN(cap.capacityMah)) foot.append(foot.length() > 0 ? " · " : "").append(Stats.f0(cap.capacityMah)).append(" mAh estimate (").append(cap.confidence).append(")");
         else if (design > 0) foot.append(foot.length() > 0 ? " · " : "").append(design).append(" mAh design");
         if (!s.technology.isEmpty()) foot.append(" · ").append(s.technology);
         big.setTextViewText(R.id.n_foot, foot.toString());
 
-        boolean cs = p.b(Prefs.CHARGE_SCREEN, false);
+        boolean cs = p.b(Prefs.CHARGE_SCREEN, true);
         PendingIntent toggle = PendingIntent.getBroadcast(c, 9, new Intent(A_TOGGLE_CS).setPackage(c.getPackageName()),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(c, CH_LIVE)
@@ -172,7 +172,7 @@ public final class Notif {
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setContentIntent(openApp(c, 0))
                 .addAction(new Notification.Action.Builder(null, "Open", openApp(c, 0)).build())
-                .addAction(new Notification.Action.Builder(null, cs ? "Charging screen: On" : "Charging screen: Off", toggle).build());
+                .addAction(new Notification.Action.Builder(null, cs ? "Charging saver: On" : "Charging saver: Off", toggle).build());
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
@@ -181,7 +181,7 @@ public final class Notif {
     public static final class Toggle extends android.content.BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             Prefs p = new Prefs(c);
-            boolean on = !p.b(Prefs.CHARGE_SCREEN, false);
+            boolean on = !p.b(Prefs.CHARGE_SCREEN, true);
             p.put(Prefs.CHARGE_SCREEN, on);
             ChargeTile.refresh(c);
             BatteryReader.Snap s = MonitorService.last != null ? MonitorService.last : Widgets.snap(c);

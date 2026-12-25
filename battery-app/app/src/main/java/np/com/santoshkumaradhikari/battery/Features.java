@@ -44,12 +44,12 @@ public final class Features {
         l.add(new F(5, "Battery diagnostics", LIMITED, "The capacity estimate and Android's battery flag are separate. This is not a safety or failure test."));
         l.add(new F(6, "Confidence label", WORKS, "Learning → Estimated → Repeated estimate (at least 3 paired comparisons and low relative spread). No laboratory verification."));
         l.add(new F(7, "Live current (mA)", cur ? WORKS : NO, cur ? "Unit: " + cal.unitLabel() + ". Sign: " + cal.signLabel() + "." : noCur));
-        l.add(new F(8, "Live power (W)", cur ? WORKS : NO, "Battery-side current × battery voltage (power into the battery, not from the wall)."));
+        l.add(new F(8, "Live power (W)", cur && Double.isFinite(s.voltageMv) ? WORKS : NO, "Battery-side current × battery voltage (power into the battery, not from the wall)."));
         l.add(new F(9, "Live voltage (mV)", Double.isNaN(s.voltageMv) ? NO : WORKS, "From the battery broadcast."));
-        l.add(new F(10, "Charging speed label + charger type", cur ? WORKS : LIMITED, "Label from measured watts; type from Android (AC/USB/Wireless/Dock). Android does not say PD/QC protocol."));
+        l.add(new F(10, "Charging speed label + charger type", cur ? WORKS : LIMITED, "Battery-side power calculated from current and voltage; type reported by Android. PD/QC protocol and USB input watts are not measured."));
         l.add(new F(11, "Time to full", Build.VERSION.SDK_INT >= 28 ? WORKS : EST, "Android's own estimate when available; otherwise a constant-current projection, not a promise."));
-        l.add(new F(12, "Charge session score 0–100", WORKS, "50 speed vs your best on this charger type + 30 temperature + 20 steadiness."));
-        l.add(new F(13, "Unplug summary", WORKS, "Notification when you unplug: % gained, mAh, peak/avg W, peak °C, score."));
+        l.add(new F(12, "Charge session data quality", WORKS, "Coverage and observations, not a composite score or safety diagnosis."));
+        l.add(new F(13, "Unplug summary", WORKS, "Notification when you unplug: % gained, mAh, peak/avg W, observed Wh, peak °C, coverage."));
         l.add(new F(14, "Charger/cable comparison + benchmark", cur ? WORKS : NO, "Name the charger on the Now tab; sessions and 60-second benchmarks are grouped by name."));
         l.add(new F(15, "Wireless charging speed check", cur ? WORKS : NO, "Benchmark on a wireless pad; battery-side power cannot identify the charger or Qi power class."));
         l.add(new F(16, "Charging source (USB/AC/wireless)", WORKS, "EXTRA_PLUGGED."));
@@ -72,8 +72,8 @@ public final class Features {
         l.add(new F(33, "Low battery alarm", WORKS, ""));
         l.add(new F(34, "High temperature alarm", WORKS, ""));
         l.add(new F(35, "Low temperature alarm", WORKS, ""));
-        l.add(new F(36, "Health failure alarm", WORKS, "Android's health flag, plus measured health under your threshold."));
-        l.add(new F(37, "Quiet hours", WORKS, "Non-critical alarms go silent; critical (≤5 %, ≥48 °C, ≤0 °C, health failure) still sound."));
+        l.add(new F(36, "Health failure alarm", WORKS, "Android condition flag and a repeated estimated capacity ratio under your threshold."));
+        l.add(new F(37, "Quiet hours", WORKS, "Non-critical alarms respect quiet hours; Android condition warnings and critical low battery may still sound. Not a safety control."));
         l.add(new F(38, "Weekly summary notification", WORKS, "Sundays 19:00 (inexact, Android may shift it)."));
         l.add(new F(39, "Home-screen widgets", WORKS, "Five styles: ring, live strip, dashboard, health and 24-hour history."));
         l.add(new F(40, "Status-bar icon with % or temp", WORKS, "Number drawn into the notification icon."));

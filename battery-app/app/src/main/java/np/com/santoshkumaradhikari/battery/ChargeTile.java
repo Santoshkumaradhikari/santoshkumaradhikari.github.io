@@ -15,16 +15,16 @@ public final class ChargeTile extends TileService {
 
     @Override public void onClick() {
         Prefs p = new Prefs(this);
-        p.put(Prefs.CHARGE_SCREEN, !p.b(Prefs.CHARGE_SCREEN, false));
+        p.put(Prefs.CHARGE_SCREEN, !p.b(Prefs.CHARGE_SCREEN, true));
         update();
     }
 
     private void update() {
         Tile t = getQsTile();
         if (t == null) return;
-        boolean on = new Prefs(this).b(Prefs.CHARGE_SCREEN, false);
+        boolean on = new Prefs(this).b(Prefs.CHARGE_SCREEN, true);
         t.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
-        t.setLabel("Charging screen");
+        t.setLabel("Charging saver");
         if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(on ? "On" : "Off");
         t.updateTile();
     }
@@ -36,7 +36,7 @@ public final class ChargeTile extends TileService {
     static void requestAdd(Context c) {
         if (Build.VERSION.SDK_INT < 33) return;
         StatusBarManager sb = c.getSystemService(StatusBarManager.class);
-        sb.requestAddTileService(new ComponentName(c, ChargeTile.class), "Charging screen",
+        sb.requestAddTileService(new ComponentName(c, ChargeTile.class), "Charging saver",
                 Icon.createWithResource(c, R.drawable.ic_stat_battery), c.getMainExecutor(), r -> {
                     if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
                         Toast.makeText(c, "Already in Quick Settings", Toast.LENGTH_SHORT).show();

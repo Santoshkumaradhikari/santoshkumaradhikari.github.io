@@ -336,9 +336,9 @@ public final class MainActivity extends Activity {
     }
 
     void liveBar() {
-        BatteryReader.Snap s = MonitorService.last != null ? MonitorService.last : snap();
+        BatteryReader.Snap s = snap();
         double w = s.powerW();
-        barLive.setText(s.level + "%  " + Stats.f0(s.currentMa) + " mA  " + (Double.isNaN(w) ? "" : Stats.f1(w) + " W  ") + Stats.f1(s.tempC) + "°C");
+        barLive.setText((s.level>=0?s.level+"%":"—") + "  " + Stats.f0(s.currentMa) + " mA  " + (Double.isNaN(w) ? "" : ChargeDisplayValues.watts(w) + "  ") + Stats.f1(s.tempC) + "°C");
     }
 
     void bar(String title, boolean back) {
@@ -404,20 +404,20 @@ public final class MainActivity extends Activity {
             long ttf = !s.isCharging() ? -1 : s.chargeTimeRemainingMs >= 60_000 ? s.chargeTimeRemainingMs : cal.confident() ? CapacityModel.timeToFullMs(s.level, c, s.currentMa) : -1;
             under = s.isFull() ? "Fully charged" : ttf > 0 ? "Est. full in " + Stats.dur(ttf) : "";
         } else {
-            double hh = cur && s.currentMa < -5 && c > 0 ? s.level / 100.0 * c / -s.currentMa : Stats.hoursLeftFromHistory(Stats.rates(this), s.level);
+            double hh = cur && cal.confident() && s.level>=0 && s.currentMa < -5 && c > 0 ? s.level / 100.0 * c / -s.currentMa : Stats.hoursLeftFromHistory(Stats.rates(this), s.level);
             under = Double.isNaN(hh) ? "" : "About " + Stats.dur((long) (hh * Stats.HOUR)) + " left";
         }
         int marker = plugged && prefs.b(Prefs.A_CUSTOM, true) ? prefs.i(Prefs.A_CUSTOM_LVL, 80) : -1;
         Views.Ring ring = new Views.Ring(this).style(track, fg, sub, false, 230)
-                .set(s.level, plugged, marker, s.level + "%", plugged ? (s.isFull() ? "FULL" : s.isCharging() ? "CHARGING" : "NOT CHARGING") : "ON BATTERY", under);
+                .set(s.level, plugged, marker, s.level>=0?s.level+"%":"—", plugged ? (s.isFull() ? "FULL" : s.isCharging() ? "CHARGING" : "NOT CHARGING") : "ON BATTERY", under);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; rl.topMargin = dp(4);
         hd.addView(ring, rl);
         if (!plugged) {
             Stats.Rates r = Stats.rates(this);
-            TextView lt = text("Battery at " + s.level + "% lasts for", 14, fg); lt.setTypeface(Typeface.DEFAULT_BOLD); lt.setGravity(Gravity.CENTER); lt.setPadding(0, dp(6), 0, dp(4));
+            TextView lt = text("Estimated time remaining", 14, fg); lt.setTypeface(Typeface.DEFAULT_BOLD); lt.setGravity(Gravity.CENTER); lt.setPadding(0, dp(6), 0, dp(4));
             hd.addView(lt);
             LinearLayout lr = new LinearLayout(this); lr.setGravity(Gravity.CENTER);
-            double on = r.onPctH > 0 ? s.level / r.onPctH : Double.NaN, off = r.offPctH > 0 ? s.level / r.offPctH : Double.NaN, mix = Stats.hoursLeftFromHistory(r, s.level);
+            double on = s.level>=0 && r.onPctH > 0 ? s.level / r.onPctH : Double.NaN, off = s.level>=0 && r.offPctH > 0 ? s.level / r.offPctH : Double.NaN, mix = Stats.hoursLeftFromHistory(r, s.level);
             chip(lr, "☀ " + (Double.isNaN(on) ? "—" : Stats.dur((long) (on * Stats.HOUR))), Views.ORANGE);
             chip(lr, "🌙 " + (Double.isNaN(off) ? "—" : Stats.dur((long) (off * Stats.HOUR))), Views.PURPLE);
             chip(lr, "◐ " + (Double.isNaN(mix) ? "—" : Stats.dur((long) (mix * Stats.HOUR))), Views.BLUE);
@@ -428,28 +428,60 @@ public final class MainActivity extends Activity {
 
         if (plugged) {
             LinearLayout cs = card(null);
-            toggle(cs, "🕗  Charging screen on the lock screen", Prefs.CHARGE_SCREEN, false, () -> { ChargeTile.refresh(this); show(0); });
+            button(cs, "Configure automatic charging display", v -> { show(4); open("aod"); });
         }
         section(plugged ? "Charge status" : "Battery now");
         LinearLayout g = grid();
-        String curBadge = cur ? (cal.confident() ? "Measured" : "Learning the unit") : "Not reported";
-        tile(g, plugged ? "Charge current" : "Discharge current", cur ? Stats.f0(Math.abs(s.currentMa)) : "—", "mA", curBadge, plugged ? Views.GREEN : Views.CORAL);
-        tile(g, "Net battery power", Double.isNaN(w) ? "—" : Stats.f2(w), "W", "Current × voltage", Views.AMBER);
-        tile(g, "Temperature", Stats.f1(s.tempC), "°C", s.tempC >= 40 ? "Hot" : s.tempC >= 35 ? "Warm" : s.tempC < 10 ? "Cold" : "Normal", s.tempC >= 40 ? Views.CORAL : s.tempC >= 35 ? Views.ORANGE : Views.TEAL);
-        tile(g, "Voltage", Stats.f0(s.voltageMv), "mV", "Measured", Views.BLUE);
+        String curBadge = cur ? (cal.confident() ? "Device-reported, normalized" : "Provisional · documented unit") : "Unavailable";
+        tile(g, "Net battery current", cur ? ChargeDisplayValues.current(s.currentMa) : "—", "", curBadge, plugged ? Views.GREEN : Views.CORAL);
+        tile(g, "Net battery power", ChargeDisplayValues.watts(w), "", "Calculated · current × voltage", Views.AMBER);
+        tile(g, "Temperature", Stats.f1(s.tempC), "°C", Double.isFinite(s.tempC) ? "Device-reported" : "Unavailable", s.tempC >= 40 ? Views.CORAL : s.tempC >= 35 ? Views.ORANGE : Views.TEAL);
+        tile(g, "Voltage", Stats.f0(s.voltageMv), "mV", Double.isFinite(s.voltageMv) ? "Device-reported" : "Unavailable", Views.BLUE);
         if (s.counterUah != BatteryReader.NONE) tile(g, "Charge in battery", Stats.f0(s.counterUah / 1000.0), "mAh", "Fuel gauge", Views.PURPLE);
+        if(s.energyNwh!=BatteryReader.NONE)tile(g,"Remaining battery energy",Stats.f2(s.energyNwh/1e9),"Wh","Device-reported gauge",Views.PURPLE);
+        if(s.rawCurrentAvg!=BatteryReader.NONE)
+            tile(g,"System average current",ChargeDisplayValues.current(ChargeDisplayValues.avgMa(s.rawCurrentAvg,cal,s.isPlugged(),s.isCharging())),"",cal.confident()?"Device average · window varies":"Provisional device average",Views.CYAN);
         if (s.maxChargeCurrentUa != BatteryReader.NONE && plugged)
             tile(g, "Charger limit reported", Stats.f1(s.maxChargeCurrentUa / 1e6), "A", s.maxChargeVoltageUv != BatteryReader.NONE ? "at " + Stats.f1(s.maxChargeVoltageUv / 1e6) + " V (reported)" : "reported", Views.CYAN);
 
+        LinearLayout quality=card("Data quality & calibration");
+        row(quality,"Sample received",Stats.dur(Math.max(0,android.os.SystemClock.elapsedRealtime()-s.elapsed))+" ago","Poll age; hardware update age unknown");
+        row(quality,"Units",cal.unitLabel());
+        row(quality,"Direction",cal.signLabel());
+        row(quality,"Capacity inputs",cap.sessions+" usable · "+cap.pairedSessions+" paired","Repeatability only");
+        if(Double.isFinite(cap.roundingLow))row(quality,"1-point SOC sensitivity",Stats.f0(cap.roundingLow)+"–"+Stats.f0(cap.roundingHigh)+" mAh","Illustration; not total error bounds");
+        float usbW=prefs.f("usb_meter_w",-1), usbMin=prefs.f("usb_meter_minutes",0);
+        row(quality,"USB input watts",usbW>=0?Stats.f2(usbW)+" W":"Unavailable","Manual external-meter reading; not from Android");
+        if(usbW>=0&&usbMin>0)row(quality,"External input energy",Stats.f2(usbW*usbMin/60.0)+" Wh","Manual average × duration; recorded "+new Date(prefs.l("usb_meter_recorded",0)).toString());
+        button(quality,"Record external USB meter",v->ask("USB meter average input watts","",false,wText->{
+            try {
+                double inputW=Double.parseDouble(wText.trim());if(!Double.isFinite(inputW)||inputW<0||inputW>300)throw new NumberFormatException();
+                ask("Measured interval in minutes","",false,mText->{try{double minutes=Double.parseDouble(mText.trim());if(!Double.isFinite(minutes)||minutes<=0||minutes>1440)throw new NumberFormatException();
+                    prefs.put("usb_meter_w",(float)inputW);prefs.put("usb_meter_minutes",(float)minutes);prefs.put("usb_meter_recorded",System.currentTimeMillis());show(0);
+                }catch(NumberFormatException ex){Toast.makeText(this,"Enter a duration above zero, up to 1440 minutes.",Toast.LENGTH_LONG).show();}});
+            }catch(NumberFormatException ex){Toast.makeText(this,"Enter a measured value between 0 and 300 watts.",Toast.LENGTH_LONG).show();}
+        }));
+        if(usbW>=0)button(quality,"Clear external meter record",v->{prefs.put("usb_meter_w",null);prefs.put("usb_meter_minutes",null);prefs.put("usb_meter_recorded",null);show(0);});
+        if(s.isCharging()&&s.isPlugged()){
+            List<ScientificMetrics.Edge> edges=new ArrayList<>();
+            for(Db.Sample x:samples(now-3*Stats.DAY))edges.add(new ScientificMetrics.Edge(x.ts,x.level,x.plugged,x.status==android.os.BatteryManager.BATTERY_STATUS_CHARGING,x.screen,x.temp));
+            int target=Math.max(1,Math.min(100,prefs.i(Prefs.A_CUSTOM_LVL,80)));
+            ScientificMetrics.Estimate fc=ScientificMetrics.curve(edges,s.level,target,s.plugged,s.screenOn,s.tempC);
+            row(quality,"Selected target "+target+"%",fc.median>0?Stats.dur(fc.median):"Learning / target reached","History projection, not enforced charge limit");
+            if(fc.median>0)row(quality,"Observed range",Stats.dur(fc.low)+"–"+Stats.dur(fc.high),fc.observations+" observed SOC edges · not confidence interval");
+            ScientificMetrics.Estimate full=ScientificMetrics.curve(edges,s.level,100,s.plugged,s.screenOn,s.tempC);
+            if(full.median>0)row(quality,"History projection to 100%",Stats.dur(full.median),"Assumes charging continues, no limit");
+            note(quality,"Forecast uses comparable charger source, screen state and temperature; gaps and pauses are excluded. The target is the app’s alert setting, not Android’s charging cap.");
+        }
         // the current run, split by screen state
         long from = plugged ? prefs.l("plug_ts", now - 12 * Stats.HOUR) : prefs.l(Prefs.LAST_UNPLUG_TS, now - Stats.DAY);
         Stats.Run run = Stats.run(samples(from - 60_000), plugged, from - 60_000, c);
-        if (run.startLevel >= 0 && run.ms() > 0) {
+        if (run.startLevel >= 0 && run.ms() > 0 && run.onMs+run.offMs>=run.ms()*0.9) {
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
             if (plugged) {
                 section("Since plugged in");
                 LinearLayout g2 = grid();
-                tile(g2, "Charged", (run.pct() >= 0 ? "+" : "") + run.pct(), "%", Stats.f0(run.mah()) + " mAh in " + Stats.dur(run.ms()), Views.GREEN);
+                tile(g2, "Charged", (run.pct() >= 0 ? "+" : "") + run.pct(), "%", Stats.f0(run.mah()) + " mAh (covered intervals) in " + Stats.dur(run.ms()), Views.GREEN);
                 tile(g2, "Plugged in since", hm.format(new Date(run.startTs)), "", "from " + run.startLevel + "%", Views.TEAL);
                 tile(g2, "Average speed", Stats.f1(Stats.Run.perH(run.pct(), run.ms())), "%/h", Stats.f0(Stats.Run.perH(run.mah(), run.ms())) + " mA average", Views.AMBER);
                 long ttfA = s.isCharging() ? s.chargeTimeRemainingMs : -1;
@@ -458,7 +490,7 @@ public final class MainActivity extends Activity {
                         "", ttfA >= 60_000 ? "Android estimate" : ttfO > 0 ? "At current rate only" : "Not reported", Views.BLUE);
                 tile(g2, "Screen on", Stats.f1(Stats.Run.perH(run.onPct, run.onMs)), "%/h", Stats.f0(Stats.Run.perH(run.onMah, run.onMs)) + " mA · " + Stats.dur(run.onMs), Views.ORANGE);
                 tile(g2, "Screen off", Stats.f1(Stats.Run.perH(run.offPct, run.offMs)), "%/h", Stats.f0(Stats.Run.perH(run.offMah, run.offMs)) + " mA · " + Stats.dur(run.offMs), Views.PURPLE);
-                noteOut("Screen-off speed is the fair way to compare chargers: the phone uses less power itself. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
+                noteOut("Compare the same level, temperature, workload and cable. Screen-off is not a guarantee of equal workload. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
             } else {
                 section("Since unplug");
                 Stats.Window win = Stats.sinceUnplug(this, s, c);
@@ -471,7 +503,7 @@ public final class MainActivity extends Activity {
                 tile(g2, "Screen-on speed", Stats.f1(Stats.Run.perH(run.onPct, run.onMs)), "%/h", Stats.f0(Stats.Run.perH(run.onMah, run.onMs)) + " mA", Views.ORANGE);
                 tile(g2, "Screen-off speed", Stats.f1(Stats.Run.perH(run.offPct, run.offMs)), "%/h", Stats.f0(Stats.Run.perH(run.offMah, run.offMs)) + " mA", Views.PURPLE);
                 tile(g2, "Combined", Stats.f1(Stats.Run.perH(run.onPct + run.offPct, run.onMs + run.offMs)), "%/h", Stats.f0(Stats.Run.perH(run.mah(), run.onMs + run.offMs)) + " mA", Views.TEAL);
-                noteOut("Measured from this app's samples since you unplugged. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
+                noteOut("Based on covered sample intervals since you unplugged. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
             }
         }
 
@@ -571,7 +603,7 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < 60; i++) {
                 BatteryReader.Snap s = BatteryReader.read(this, cal);
                 if (!s.isPlugged()) { unplugged = true; break; }
-                if (!Double.isNaN(s.currentMa)) {
+                if (s.isCharging() && cal.confident() && Double.isFinite(s.currentMa) && s.currentMa>0 && Double.isFinite(s.voltageMv) && Double.isFinite(s.tempC)) {
                     sumMa += s.currentMa; double mw = s.currentMa * s.voltageMv / 1000; sumMw += mw; peak = Math.max(peak, mw); sumT += s.tempC; n++;
                 }
                 final int left = 59 - i;
@@ -580,14 +612,14 @@ public final class MainActivity extends Activity {
             }
             final String msg;
             if (unplugged) msg = "Unplugged during the test — nothing saved.";
-            else if (n < 30) msg = "This phone did not report current often enough to benchmark.";
+            else if (n < 54) msg = "Insufficient valid, calibrated charging samples (need at least 54 of 60). Nothing saved.";
             else {
                 double am = sumMa / n, aw = sumMw / n;
                 Db.get(this).addBenchmark(label, s0.plugged, s0.level, am, aw, peak, sumT / n, 60);
                 String verdict = "";
                 if (s0.plugged == android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS)
                     verdict = "\nNet battery-side power does not identify the Qi charging profile or wall power.";
-                msg = label + " at " + s0.level + " %:\n" + Stats.f0(am) + " mA average, " + Stats.f2(aw / 1000) + " W average, " + Stats.f2(peak / 1000) + " W peak, " + Stats.f1(sumT / n) + " °C" + verdict;
+                msg = label + " at " + s0.level + " %:\n" + Stats.f0(am) + " mA average, " + Stats.f2(aw / 1000) + " W battery-side average ("+n+"/60 samples), " + Stats.f2(peak / 1000) + " W peak, " + Stats.f1(sumT / n) + " °C" + verdict;
             }
             runOnUiThread(() -> { status.setText(msg); d.setCancelable(true); d.setButton(AlertDialog.BUTTON_POSITIVE, "OK", (x, y) -> { }); d.dismiss();
                 new AlertDialog.Builder(this).setTitle("Benchmark result").setMessage(msg).setPositiveButton("OK", null).show(); });
@@ -605,7 +637,7 @@ public final class MainActivity extends Activity {
         boolean has = !Double.isNaN(hh.healthPct);
         int hp = has ? (int) Math.round(Math.min(100, hh.healthPct)) : 0;
         Views.Ring ring = new Views.Ring(this).style(track, fg, sub, false, 200).colors(Views.CORAL, Views.ORANGE, Views.AMBER, Views.LIME, Views.GREEN)
-                .set(hp, false, -1, has ? hp + "%" : "—", "HEALTH", has ? hh.cap.confidence : "Learning from normal charging");
+                .set(hp, false, -1, has ? Stats.f0(hh.healthPct) + "%" : "—", "CAPACITY RATIO", has ? hh.cap.confidence : "Learning from normal charging");
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL;
         hd.addView(ring, rl);
         int n = 0, pct = 0; double mah = 0;
@@ -631,6 +663,7 @@ public final class MainActivity extends Activity {
             row(m, "Capacity ratio (estimate ÷ design)", Stats.f0(hh.healthPct) + " %", hh.cap.confidence);
             m.addView(new Views.Meter(this, hh.healthPct / 100, Views.levelColor(hp)));
             if (!Double.isNaN(hh.cap.spreadPct)) row(m, "Spread between charges", Stats.f1(hh.cap.spreadPct) + " %");
+            if(Double.isFinite(hh.cap.roundingLow))row(m,"SOC-step sensitivity",Stats.f0(hh.cap.roundingLow)+"–"+Stats.f0(hh.cap.roundingHigh)+" mAh","Illustration only; no calibrated accuracy range");
             note(m, hh.cap.why);
         }
         if (hh.designFromSystem && hh.design > 0) noteOut("Design capacity comes from the phone's power profile, which some makers leave at a placeholder. Check it against the spec sheet; you can change it in Settings.");
@@ -666,7 +699,7 @@ public final class MainActivity extends Activity {
         if (w == null) noteOut(s.isPlugged() ? "Charging now. Figures start when you unplug." : "Waiting for the first unplug.");
         else {
             LinearLayout g = grid();
-            tile(g, "Used", "" + (w.startLevel - w.endLevel), "%", Double.isNaN(w.mahUsed) ? "in " + Stats.dur(w.durationMs) : Stats.f0(w.mahUsed) + " mAh · " + (w.mahSource.startsWith("fuel") ? "measured" : "estimated"), Views.CORAL);
+            tile(g, "Used", "" + (w.startLevel - w.endLevel), "%", Double.isNaN(w.mahUsed) ? "in " + Stats.dur(w.durationMs) : Stats.f0(w.mahUsed) + " mAh · " + (w.mahSource.startsWith("fuel") ? "gauge-reported change" : "estimated"), Views.CORAL);
             tile(g, "Average drain", Stats.f2(w.pctPerHour()), "%/h", Double.isNaN(w.avgMa()) ? "" : Stats.f0(w.avgMa()) + " mA", Views.ORANGE);
             tile(g, "Screen on", Stats.dur(w.screenOnMs), "", w.durationMs > 0 ? Stats.f0(100.0 * w.screenOnMs / w.durationMs) + "% of the time" : "", Views.BLUE);
             tile(g, "Screen off", Stats.dur(w.screenOffMs), "", "Measured", Views.PURPLE);
@@ -805,8 +838,9 @@ public final class MainActivity extends Activity {
             c.addView(new Views.Range(this, x.startLevel, x.endLevel, col), lp);
             double capx = Double.isNaN(x.capCoulomb) ? x.capCounter : x.capCoulomb;
             if (chg) {
-                String det = (x.charger == null ? BatteryReader.plugName(x.plug) : x.charger) + " · " + Stats.f1(x.peakTemp) + " °C max" + (Double.isNaN(capx) ? "" : " · measured " + Stats.f0(capx) + " mAh");
+                String det = (x.charger == null ? BatteryReader.plugName(x.plug) : x.charger) + " · " + Stats.f1(x.peakTemp) + " °C max" + (Double.isNaN(capx) ? "" : " · estimated " + Stats.f0(capx) + " mAh");
                 LinearLayout dr = new LinearLayout(this); dr.setPadding(0, dp(6), 0, 0); dr.setGravity(Gravity.CENTER_VERTICAL);
+                if(Double.isFinite(x.energyWh))det+=" · "+Stats.f2(x.energyWh)+" Wh observed ("+Stats.f0(x.powerCoverage*100)+"% power coverage)";
                 dr.addView(text(det, 12, sub), new LinearLayout.LayoutParams(0, -2, 1));
                 c.addView(dr);
             }
@@ -814,22 +848,23 @@ public final class MainActivity extends Activity {
 
         // charger comparison
         Map<String, double[]> by = new LinkedHashMap<>(); // name -> [n, sumAvgMw, best peak, sumTemp]
-        for (Db.Session x : ss) if (x.charge() && x.endLevel - x.startLevel >= 5) {
+        for (Db.Session x : ss) if (x.charge() && x.startTs>=prefs.l(Stats.METHOD_START,Long.MAX_VALUE) && x.endLevel - x.startLevel >= 5 && x.powerCoverage>=.9 && x.tempCoverage>=.9 && Double.isFinite(x.avgPowerMw)&&Double.isFinite(x.peakPowerMw)&&Double.isFinite(x.peakTemp)) {
             String k = (x.charger == null ? BatteryReader.plugName(x.plug) : x.charger);
             double[] a = by.computeIfAbsent(k, z -> new double[4]);
             a[0]++; a[1] += x.avgPowerMw; a[2] = Math.max(a[2], x.peakPowerMw); a[3] += x.peakTemp;
         }
-        LinearLayout cc = card("⚡ Chargers compared");
+        LinearLayout cc = card("⚡ Charger observations");
+        note(cc,"Only recent method sessions with ≥90% valid power and temperature coverage. Averages are not controlled adapter ratings; compare matched SOC, temperature, screen and cable.");
         if (by.isEmpty()) note(cc, "Charge a few times (name the charger on the Now tab) to compare.");
         double best = 1; for (double[] a : by.values()) best = Math.max(best, a[1] / a[0]);
         for (Map.Entry<String, double[]> e : by.entrySet()) {
             double[] a = e.getValue();
-            row(cc, e.getKey() + " (" + (int) a[0] + ")", Stats.f1(a[1] / a[0] / 1000) + " W avg · " + Stats.f1(a[2] / 1000) + " W peak · " + Stats.f0(a[3] / a[0]) + " °C");
+            row(cc, e.getKey() + " (" + (int) a[0] + ")", Stats.f1(a[1] / a[0] / 1000) + " W net avg · " + Stats.f1(a[2] / 1000) + " W peak · " + Stats.f0(a[3] / a[0]) + " °C");
             cc.addView(new Views.Meter(this, a[1] / a[0] / best, Views.AMBER));
         }
         try (Cursor b = Db.get(this).benchmarks()) {
             if (b.getCount() > 0) {
-                LinearLayout bc = card("Benchmarks (60 s)");
+                LinearLayout bc = card("60-second battery-side benchmarks (includes earlier method)");
                 SimpleDateFormat bf = new SimpleDateFormat("d MMM", Locale.US);
                 while (b.moveToNext())
                     row(bc, b.getString(1) + " · " + bf.format(new Date(b.getLong(0))) + " · " + b.getInt(3) + " %", Stats.f2(b.getDouble(5) / 1000) + " W · " + Stats.f0(b.getDouble(4)) + " mA");
@@ -1212,26 +1247,13 @@ public final class MainActivity extends Activity {
         p.addView(clk);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; p.addView(ring, rl);
         LinearLayout c = card("Charging screen");
-        toggle(c, "Show on the lock screen while charging", Prefs.CHARGE_SCREEN, false, () -> {
-            ChargeTile.refresh(this);
-            if (prefs.b(Prefs.CHARGE_SCREEN, false) && !Settings.canDrawOverlays(this) && !fsiAllowed())
-                startActivity(new Intent(Build.VERSION.SDK_INT >= 34 ? Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT : Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-            open("aod");
+        note(c, "Android can start a charging screensaver automatically when the plugged-in phone becomes idle. It does not replace the secure lock screen, and pressing the power button may stop it on some phones.");
+        toggle(c, "Enable charging screensaver", Prefs.CHARGE_SCREEN, true, () -> { ChargeTile.refresh(this); open("aod"); });
+        button(c, "Set up automatic display in Android", v -> {
+            try { startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS)); }
+            catch (RuntimeException e) { Toast.makeText(this,"Open Settings → Display → Screen saver manually",Toast.LENGTH_LONG).show(); }
         });
-        if (prefs.b(Prefs.CHARGE_SCREEN, false)) {
-            toggle(c, "Also when the screen turns off during a charge", Prefs.CHARGE_SCREEN_ON_OFF, true, null);
-            toggle(c, "Keep the screen on until unplugged (off: normal screen timeout)", Prefs.CHARGE_SCREEN_KEEP, true, null);
-            note(c, "It appears when you plug in with the phone locked or the screen off" + (prefs.b(Prefs.CHARGE_SCREEN_ON_OFF, true) ? ", and each time the screen turns off while charging" : "")
-                    + ". Press the power button while it is showing to turn the screen fully off; it comes back after you unlock or plug in again.");
-            boolean ov = Settings.canDrawOverlays(this), fs = fsiAllowed();
-            row(c, "Display over other apps", ov ? "allowed" : "not allowed", ov ? "Works" : null);
-            if (!ov) button(c, "Allow display over other apps", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-            if (Build.VERSION.SDK_INT >= 34) {
-                row(c, "Full-screen notifications", fs ? "allowed" : "not allowed", fs ? "Works" : null);
-                if (!fs) button(c, "Allow full-screen notifications", v -> startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))));
-            }
-            if (!ov && !fs) note(c, "Allow one of these, or Android will only show a notification instead of the charging screen.");
-        }
+        note(c, "Select Battery Monitor charging display, then choose While charging. Allow the normal display timeout instead of pressing the power button. No charging pop-up or full-screen notification is used. Android retains the normal ongoing monitoring notification and your battery alarms.");
         button(c, "Preview now", v -> startActivity(new Intent(this, ChargingActivity.class).putExtra("preview", true)));
         if (Build.VERSION.SDK_INT >= 33) button(c, "Add an on/off switch to Quick Settings", v -> ChargeTile.requestAdd(this));
         else note(c, "Tip: add the \"Charging screen\" tile from the Quick Settings edit menu for a one-tap on/off switch.");
@@ -1253,13 +1275,7 @@ public final class MainActivity extends Activity {
         toggle(lf, "24-hour clock", "aod_24", true, () -> open("aod"));
         toggle(lf, "Dotted ring", "aod_ticks", true, null);
         toggle(lf, "OLED pixel shift (moves slightly every minute)", "aod_shift", true, null);
-        toggle(lf, "Double tap to exit (off: single tap)", "aod_double", true, null);
-        toggle(lf, "Torch and camera buttons (long-press)", "aod_buttons", true, null);
-        noteOut("Android does not let apps replace the real always-on display. This screen appears over the lock screen while charging, closes when you unplug or double-tap, and uses a black background to save power on OLED screens.");
-    }
-
-    boolean fsiAllowed() {
-        return Build.VERSION.SDK_INT < 34 || getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent();
+        noteOut("The system screensaver is dimmed, pure black, and read-only. Touch exits it. It stops when unplugged. Some manufacturers will not start it on manual lock. No overlay or full-screen alert permission is needed.");
     }
 
     void syncCard() {

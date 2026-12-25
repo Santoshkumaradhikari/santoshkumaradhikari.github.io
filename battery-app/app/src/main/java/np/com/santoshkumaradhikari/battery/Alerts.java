@@ -12,7 +12,7 @@ public final class Alerts {
 
     public static void check(Context c, BatteryReader.Snap s) {
         Prefs p = new Prefs(c);
-        if (s.level < 0) return;
+        if (s.level < 0 || !s.present) return;
         // 31 full charge
         latch(c, p, "l_full", p.b(Prefs.A_FULL, true) && s.isPlugged() && (s.isFull() || s.level >= 100),
                 !s.isPlugged() || s.level < 97, ID_FULL, "Battery full", "Android reports full or 100 %.", false);

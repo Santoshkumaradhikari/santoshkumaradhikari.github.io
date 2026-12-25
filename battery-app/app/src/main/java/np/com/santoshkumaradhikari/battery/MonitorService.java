@@ -46,7 +46,7 @@ public final class MonitorService extends Service {
     private TextView overlay;
     private volatile boolean syncing;
     // window for the charge-counter cross-check of the current unit
-    private long cwStartTs = -1, cwStartCounter; private double cwSumAbsRaw; private int cwN;
+    private long cwStartTs = -1, cwStartCounter, cwLastElapsed; private double cwIntegral, cwLastRaw; private int cwN;
     // 30-min screen-off drain window for the anomaly alert
     private final ArrayDeque<long[]> offWin = new ArrayDeque<>(); // [ts, counterUah, level]
 
@@ -65,15 +65,10 @@ public final class MonitorService extends Service {
                 Db.get(c).addScreen(System.currentTimeMillis(), on);
                 ev(on ? Db.E_SCREEN_ON : Db.E_SCREEN_OFF, null);
                 if (meter != null && !meter.charging) screenToggle(on);
-                if (!on) onScreenOffCharging();
             } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
-                csSuppressed = false;
                 return;
             } else if (Intent.ACTION_POWER_CONNECTED.equals(a)) {
-                csSuppressed = false;
-                maybeChargingScreen();
             } else if (Intent.ACTION_POWER_DISCONNECTED.equals(a)) {
-                csSuppressed = false;
                 getSystemService(NotificationManager.class).cancel(Notif.ID_CHARGE_SCREEN);
             } else if (PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED.equals(a)) {
                 ev(((PowerManager) getSystemService(POWER_SERVICE)).isDeviceIdleMode() ? Db.E_DOZE_ON : Db.E_DOZE_OFF, null);
@@ -102,8 +97,10 @@ public final class MonitorService extends Service {
             cal = new Calibrator();
             Stats.sessionsVersion++;
         }
-        meter = SessionMeter.load(prefs.s(Prefs.METER, null));
+        // Avoid combining samples across service or boot boundaries without a trusted monotonic anchor.
+        meter = null;
         Notif.channels(this);
+        getSystemService(NotificationManager.class).cancel(Notif.ID_CHARGE_SCREEN);
         worker = new android.os.HandlerThread("battery-sampler");
         worker.start();
         h = new Handler(worker.getLooper());
@@ -164,7 +161,8 @@ public final class MonitorService extends Service {
         BatteryReader.Snap s = BatteryReader.read(this, cal);
         BatteryReader.Snap prev = last;
         last = s;
-        boolean charging = s.isPlugged();
+        boolean charging = s.isCharging() && s.isPlugged();
+        boolean paused = s.isPlugged() && !charging;
         boolean clockJump = prev != null && Math.abs((s.ts - prev.ts) - (s.elapsed - prev.elapsed)) > 2_000;
         if (clockJump || (meter != null && meter.lastTs > s.ts)) {
             meter = null; // never integrate across a wall-clock jump
@@ -172,8 +170,9 @@ public final class MonitorService extends Service {
             offWin.clear(); cwStartTs = -1;
         }
 
-        // --- session boundaries ---
-        if (meter == null || meter.charging != charging) {
+        // Pause/full is not a charge or an unplugged discharge.
+        if (paused && meter != null) { finishSession(meter,s,prev); meter=null; prefs.put(Prefs.METER,""); }
+        if (!paused && (meter == null || meter.charging != charging || prev != null && prev.plugged != s.plugged)) {
             boolean first = meter == null;
             if (meter != null) finishSession(meter, s, prev);
             meter = new SessionMeter(charging);
@@ -189,10 +188,10 @@ public final class MonitorService extends Service {
             offWin.clear(); cwStartTs = -1;
         }
         // Warm-up current, full/paused charging and disconnected batteries do not inform capacity.
-        boolean validFlow = s.present && (!charging || s.isCharging());
+        boolean validFlow = s.present && !paused && (charging || !s.isPlugged());
         boolean compatible = cal.confident() && previousUnit == cal.unit && previousSign == cal.sign()
                 && cal.unitBy != Calibrator.BY_HEURISTIC;
-        meter.add(s.ts, validFlow ? s.level : -1, validFlow && compatible ? s.currentMa : Double.NaN,
+        if (meter != null) meter.add(s.ts, validFlow ? s.level : -1, validFlow && compatible ? s.currentMa : Double.NaN,
                 s.counterUah, s.voltageMv, s.tempC);
         if (prev != null && prev.level != s.level) ev(Db.E_LEVEL, null);
         if (prev != null && !prev.isFull() && s.isFull()) ev(Db.E_FULL, null);
@@ -205,7 +204,8 @@ public final class MonitorService extends Service {
 
         // Never mix a calibration change into a single integrated result.
         crossCheck(s);
-        if (cal.unit != previousUnit || cal.sign() != previousSign) {
+        if (meter != null && (cal.unit != previousUnit || cal.sign() != previousSign)) {
+            prefs.put(Prefs.METER_START_ELAPSED,s.elapsed);prefs.put(Prefs.METER_START_UPTIME,s.uptime);prefs.put(Prefs.METER_SCREEN_ON,0L);prefs.put(Prefs.METER_SCREEN_OFF,0L);prefs.put("meter_screen_since",s.ts);
             meter = new SessionMeter(charging);
             meter.add(s.ts, s.level, Double.NaN, s.counterUah, s.voltageMv, s.tempC);
         }
@@ -213,16 +213,16 @@ public final class MonitorService extends Service {
         // --- store ---
         long storeEvery = s.isCharging() ? 5_000 : s.screenOn ? 15_000 : 55_000;
         if (s.ts - lastStored >= storeEvery - 500) {
-            Db.get(this).addSample(s);
+            Db.get(this).addSample(s,cal.confident()&&cal.unitBy!=Calibrator.BY_HEURISTIC);
             lastStored = s.ts;
-            prefs.put(Prefs.METER, meter.save());
+            prefs.put(Prefs.METER, meter == null ? "" : meter.save());
         }
         if (s.ts - lastCalSave > 60_000) { prefs.put(Prefs.CAL, cal.save()); lastCalSave = s.ts; }
         if (s.ts - lastPrune > Stats.DAY) { Db.get(this).prune(s.ts - 35 * Stats.DAY); lastPrune = s.ts; }
 
         // --- alarms, anomaly, overnight ---
         Alerts.check(this, s);
-        if (!charging && !s.screenOn) anomaly(s); else offWin.clear();
+        if (!s.isPlugged() && !s.screenOn && s.level>=0 && s.present) anomaly(s); else offWin.clear();
         Reports.maybeOvernight(this, s);
         if (CloudSync.enabled(this) && !syncing) {
             syncing = true;
@@ -236,7 +236,6 @@ public final class MonitorService extends Service {
             Widgets.updateAll(this, s); lastWidget = s.ts;
         }
         ui.post(() -> updateOverlay(s));
-        if (ChargingActivity.visible != null) ChargingActivity.visible.render(s);
 
         return s.isCharging() ? 5_000 : s.screenOn ? 15_000 : 60_000;
     }
@@ -251,7 +250,7 @@ public final class MonitorService extends Service {
             }
             return s.isFull() ? "Full" : s.isCharging() && ttf > 0 ? "Est. full in " + Stats.dur(ttf) : null;
         }
-        if (!Double.isNaN(s.currentMa) && s.currentMa < -5) {
+        if (cal.confident() && s.level>=0 && Double.isFinite(s.currentMa) && s.currentMa < -5) {
             CapacityModel.Result r = Stats.capacity(this);
             double cap = !Double.isNaN(r.capacityMah) ? r.capacityMah : prefs.designMah(this);
             if (cap > 0) return "About " + Stats.dur((long) (s.level / 100.0 * cap / -s.currentMa * Stats.HOUR)) + " left at this rate";
@@ -269,15 +268,18 @@ public final class MonitorService extends Service {
     }
 
     private void crossCheck(BatteryReader.Snap s) {
-        if (s.counterUah == BatteryReader.NONE || s.rawCurrent == BatteryReader.NONE || s.rawCurrent == 0 || (s.isPlugged() && !s.isCharging())) { cwStartTs = -1; return; }
-        if (cwStartTs < 0 || last == null) { cwStartTs = s.elapsed; cwStartCounter = s.counterUah; cwSumAbsRaw = 0; cwN = 0; return; }
-        cwSumAbsRaw += Math.abs(s.rawCurrent); cwN++;
+        if (s.counterUah == BatteryReader.NONE || s.rawCurrent == BatteryReader.NONE || s.rawCurrent == 0 || !s.present || (s.isPlugged() && !s.isCharging())) { cwStartTs = -1; return; }
+        if (cwStartTs < 0 || s.elapsed-cwLastElapsed>SessionMeter.MAX_GAP_MS || s.elapsed<=cwLastElapsed) {
+            cwStartTs=s.elapsed;cwStartCounter=s.counterUah;cwLastElapsed=s.elapsed;cwLastRaw=Math.abs(s.rawCurrent);cwIntegral=0;cwN=0;return;
+        }
+        cwIntegral+=(cwLastRaw+Math.abs(s.rawCurrent))/2*(s.elapsed-cwLastElapsed);
+        cwLastElapsed=s.elapsed;cwLastRaw=Math.abs(s.rawCurrent);cwN++;
         long dt = s.elapsed - cwStartTs;
         long dc = s.isCharging() ? s.counterUah - cwStartCounter : cwStartCounter - s.counterUah;
         if (dt > 30 * 60_000) { cwStartTs = -1; return; } // too slow to be useful, restart
         if (dt >= 3 * 60_000 && dc >= 2_000 && cwN >= 10) {
             double rateUa = dc / (dt / 3_600_000.0);
-            cal.observeCounterRate(cwSumAbsRaw / cwN, rateUa);
+            cal.observeCounterRate(cwIntegral / dt, rateUa);
             cwStartTs = -1;
         }
     }
@@ -306,12 +308,17 @@ public final class MonitorService extends Service {
         d.plug = prefs.i(Prefs.METER_PLUG, 0);
         d.charger = m.charging ? prefs.s(Prefs.CHARGER, BatteryReader.plugName(d.plug)) : null;
         d.mah = m.totalMah; d.capCoulomb = m.capacityCoulomb(); d.capCounter = m.capacityCounter();
-        d.span = Math.max(m.span(), m.counterSpanPct());
-        d.avgPowerMw = m.avgPowerMw(); d.peakPowerMw = m.peakPowerMw; d.peakTemp = m.peakTempC; d.avgTemp = m.avgTempC();
+        d.span = SessionMeter.plausible(d.capCoulomb)?m.span():m.counterSpanPct();
+        d.avgPowerMw = m.avgPowerMw(); d.peakPowerMw = m.powerMs>0?m.peakPowerMw:Double.NaN; d.peakTemp = m.peakTempC > -100 ? m.peakTempC : Double.NaN; d.avgTemp = m.avgTempC();
+        d.energyWh=m.powerMs>0?m.energyWh:Double.NaN; d.powerCoverage=m.durationMs()>0?(double)m.powerMs/m.durationMs():0; d.tempCoverage=m.durationMs()>0?(double)m.tempMs/m.durationMs():0;
         d.avgCurrent = m.avgCurrentMa(); d.coverage = m.coverage();
         // Coulomb count is only trusted when samples covered most of the session.
-        if (m.coverage() < 0.9) { d.capCoulomb = Double.NaN; d.capCounter = Double.NaN; }
+        if (m.coverage() < 0.9) d.capCoulomb = Double.NaN;
+        if (m.durationMs()<=0 || (double)m.counterCoveredMs/m.durationMs()<.9) d.capCounter=Double.NaN;
+        if(m.coveredMs==0)d.mah=Double.NaN;
         if (!cal.confident()) d.capCoulomb = Double.NaN; // unit/sign not settled yet
+        if(!Double.isFinite(d.capCoulomb))d.span=m.counterSpanPct();
+        if(Double.isFinite(d.capCoulomb)&&Double.isFinite(d.capCounter)&&(m.span()!=m.counterSpanPct() || m.gapMs>0 || m.counterCoveredMs!=m.coveredMs))d.capCounter=Double.NaN;
         if (!m.charging) {
             screenToggle(now.screenOn); // close the open screen interval
             d.screenOnMs = prefs.l(Prefs.METER_SCREEN_ON, 0); d.screenOffMs = prefs.l(Prefs.METER_SCREEN_OFF, 0);
@@ -326,61 +333,8 @@ public final class MonitorService extends Service {
         }
         Db.get(this).addSession(d);
         CloudSync.markDirty(this);
-        if (m.charging && prefs.b(Prefs.UNPLUG_SUMMARY, true)) Reports.unplugSummary(this, d);
+        if (m.charging && !now.isPlugged() && prefs.b(Prefs.UNPLUG_SUMMARY, true)) Reports.unplugSummary(this, d);
         if (!Double.isNaN(d.capCoulomb) || !Double.isNaN(d.capCounter)) Alerts.checkMeasuredHealth(this, Stats.health(this, now));
-    }
-
-    // ---------- charging screen (44) ----------
-    // Shown over the lock screen while charging: when the charger is plugged in with the phone locked or the screen
-    // off, and (option) whenever the screen turns off during a charge. If the screen goes off while the charging
-    // screen itself is showing, the person turned it off on purpose: stay off until they unlock or replug.
-    private volatile boolean csSuppressed;
-
-    private void maybeChargingScreen() {
-        if (!prefs.b(Prefs.CHARGE_SCREEN, false)) return;
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
-        boolean locked = km != null && km.isKeyguardLocked();
-        android.util.Log.i("battery", "power connected: interactive=" + pm.isInteractive() + " locked=" + locked);
-        if (pm.isInteractive() && !locked) return; // in use and unlocked: don't get in the way
-        h.postDelayed(this::launchChargingScreen, 700);
-    }
-
-    private void onScreenOffCharging() {
-        if (!prefs.b(Prefs.CHARGE_SCREEN, false) || !prefs.b(Prefs.CHARGE_SCREEN_ON_OFF, true)) return;
-        BatteryReader.Snap s = BatteryReader.read(this, cal);
-        if (!s.isPlugged()) return;
-        boolean wasShowing = ChargingActivity.visible != null || System.currentTimeMillis() - ChargingActivity.pausedTs < 2500;
-        if (wasShowing) { csSuppressed = true; return; }
-        if (csSuppressed) return;
-        h.postDelayed(() -> {
-            if (((PowerManager) getSystemService(POWER_SERVICE)).isInteractive() && ChargingActivity.visible != null) return;
-            launchChargingScreen();
-        }, 500);
-    }
-
-    private void launchChargingScreen() {
-        Intent i = new Intent(this, ChargingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        long t0 = System.currentTimeMillis();
-        if (Settings.canDrawOverlays(this)) {
-            try { startActivity(i); } catch (RuntimeException e) { android.util.Log.w("battery", "direct start failed: " + e); }
-        }
-        // If Android blocked the direct start (or there is no overlay permission), use a full-screen notification.
-        h.postDelayed(() -> {
-            if (ChargingActivity.createdTs >= t0 || ChargingActivity.visible != null) return;
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            boolean fsi = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent();
-            android.util.Log.i("battery", "charging screen via notification, fullScreenAllowed=" + fsi);
-            PendingIntent pi = PendingIntent.getActivity(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification.Builder nb = new Notification.Builder(this, Notif.CH_CHARGE_SCREEN)
-                    .setSmallIcon(R.drawable.ic_stat_battery).setColor(Notif.BRAND).setContentTitle("Charging " + (last != null ? last.level + "%" : ""))
-                    .setContentText("Tap to open the charging screen")
-                    .setCategory(Notification.CATEGORY_STATUS).setContentIntent(pi)
-                    .setAutoCancel(true).setTimeoutAfter(60_000);
-            if (fsi) nb.setFullScreenIntent(pi, true);
-            nm.cancel(Notif.ID_CHARGE_SCREEN);
-            nm.notify(Notif.ID_CHARGE_SCREEN, nb.build());
-        }, 1500);
     }
 
     // ---------- floating overlay (42) ----------

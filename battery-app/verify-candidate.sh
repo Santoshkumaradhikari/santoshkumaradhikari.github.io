@@ -8,7 +8,7 @@ live=battery/battery-monitor.apk
 old=battery/versions/battery-monitor-0.2.6.apk
 meta=$(mktemp); trap 'rm -f "$meta"' EXIT
 "$bt/aapt2" dump badging "$apk" > "$meta"
-grep -F "package: name='np.com.santoshkumaradhikari.battery' versionCode='8' versionName='0.2.6'" "$meta"
+grep -F "package: name='np.com.santoshkumaradhikari.battery' versionCode='10' versionName='0.2.8'" "$meta"
 grep -Fx "minSdkVersion:'26'" "$meta"
 if grep -Eq 'application-debuggable|android.permission.INTERNET' "$meta"; then exit 1; fi
 if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Expected an unsigned CI candidate.' >&2; exit 1; fi
@@ -23,7 +23,7 @@ class Page(HTMLParser):
     links=set()
     def handle_starttag(self, tag, attrs):
         a=dict(attrs)
-        if tag=='a' and a.get('href','').endswith('.apk'): self.links.add(a['href'])
+        if tag=='a' and a.get('href','').startswith('/battery/') and a.get('href','').endswith('.apk'): self.links.add(a['href'])
 folder=Path('battery')
 p=Page(); p.feed((folder/'index.html').read_text())
 required={'/battery/'+f.relative_to(folder).as_posix() for f in folder.rglob('*.apk')}
