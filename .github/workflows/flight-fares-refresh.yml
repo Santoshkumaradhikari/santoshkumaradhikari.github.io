@@ -1,0 +1,41 @@
+name: Flight Finder free fares
+# Once a day: recently seen fares from the free Travelpayouts Data API, written only to
+# the flight-fares-data branch. Needs the repository secret TRAVELPAYOUTS_TOKEN.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: flight-fares-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Collect and publish fares
+        env:
+          TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TRAVELPAYOUTS_TOKEN" ]; then
+            echo "::notice::Not connected yet. Add the repository secret TRAVELPAYOUTS_TOKEN, then run this again."
+            exit 0
+          fi
+          python3 scripts/flight_fares_refresh.py --output "$RUNNER_TEMP/latest.json"
+          blob=$(git hash-object -w "$RUNNER_TEMP/latest.json")
+          tree=$(printf '100644 blob %s\tlatest.json\n' "$blob" | git mktree)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git fetch --no-tags --depth=1 origin refs/heads/flight-fares-data 2>/dev/null; then
+            new=$(printf 'Flight fares snapshot\n' | git commit-tree "$tree" -p "$(git rev-parse FETCH_HEAD)")
+          else
+            new=$(printf 'Flight fares snapshot\n' | git commit-tree "$tree")
+          fi
+          git push origin "$new:refs/heads/flight-fares-data"

@@ -27,9 +27,9 @@ $('reverse').onclick=()=>{const x=$('origin').value;$('origin').value=$('dest').
 function applySearch(){let s=readForm();if(!C.validSearch(s,A,today())){$('searchError').textContent='Choose different valid IATA airports and today or future dates; return cannot precede departure.';return null}active=s;data.search=s;persist();$('searchError').textContent='';loadForm(s);updateRoute();return s}
 const nativeLive=!!(window.NepalFlightAndroid&&typeof NepalFlightAndroid.openLiveSearch==='function');
 function openLive(s){const url=C.liveLink(s,$('liveProvider').value);if(!url)return;if(nativeLive)NepalFlightAndroid.openLiveSearch(url);else window.open(url,'_blank','noopener,noreferrer')}
-const cards=nativeLive||new URLSearchParams(location.search).get('cards')==='1',resultsId=cards?'flightCards':'fareResults';
-$('liveHint').textContent=cards?'Find flights shows test cards inside the app. Open current provider prices shows real prices on the site chosen above.':'Find flights shows saved observations. Open current provider prices to search online. Install the Android preview to browse provider results inside the app.';
-$('searchForm').onsubmit=e=>{e.preventDefault();if(applySearch())$(resultsId).scrollIntoView({block:'start',behavior:'smooth'})};
+const cards=nativeLive||new URLSearchParams(location.search).get('cards')==='1';
+$('liveHint').textContent=cards?'Find flights shows result cards inside the app. Open current provider prices shows real prices on the site chosen above.':'Find flights shows saved observations. Open current provider prices to search online. Install the Android preview to browse provider results inside the app.';
+$('searchForm').onsubmit=e=>{e.preventDefault();if(applySearch())$(window.NFFCards?'flightCards':'fareResults').scrollIntoView({block:'start',behavior:'smooth'})};
 $('liveSearchBtn').onclick=()=>{const s=applySearch();if(s)openLive(s)};
 window.NFFOpenLive=()=>openLive(active);
 const leads=[
