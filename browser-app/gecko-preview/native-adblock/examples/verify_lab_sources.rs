@@ -14,5 +14,5 @@ fn main() {
   println!("{id}: {} network, {} cosmetic, {} unsupported",stats["network"],stats["cosmetic"],stats["unsupported"]);
   checked+=1;
  }
- assert!(checked>20); println!("{checked} ABP subscriptions compiled individually");
+ assert_eq!(checked,25); println!("{checked} ABP subscriptions compiled individually");
 }

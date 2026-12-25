@@ -7,8 +7,8 @@ final class LabFilterCatalogueChecks {
     if(!ids.add(l[0])||!urls.add(l[2])||!l[2].startsWith("https://")||!l[6].equals("manual")
       ||!LabFilterCatalogue.extra(l)||LabFilterCatalogue.minRules(l)<1) throw new AssertionError(l[0]);
   }
-  if(ids.size()!=129||LabFilterCatalogue.append(new String[][]{{"base"}}).length!=130) throw new AssertionError("catalogue");
+  if(ids.size()!=128||LabFilterCatalogue.append(new String[][]{{"base"}}).length!=129) throw new AssertionError("catalogue");
   if(!LabFilterCatalogue.withinBudget(0,48L*1024*1024)||LabFilterCatalogue.withinBudget(1,48L*1024*1024)) throw new AssertionError("storage budget");
-  System.out.println("129 optional list definitions, manual activation, uniqueness and storage cap passed");
+  System.out.println("128 optional list definitions, manual activation, uniqueness and storage cap passed");
  }
 }

@@ -12,7 +12,7 @@ public final class LabSourceValidation {
    if(!abp){int count=Shields.read(new FileInputStream(f),new Shields.Fp(),null);if(count<25)throw new AssertionError(id+" too few accepted domains");}
    n++;
   }
-  if(n!=41)throw new AssertionError("expected 41 sources: "+n);
+  if(n!=40)throw new AssertionError("expected 40 sources: "+n);
   System.out.println("Production Java list validator passed for "+n+" freshly downloaded sources");
  }
 }

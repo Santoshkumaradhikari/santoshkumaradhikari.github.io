@@ -26,5 +26,5 @@ def fetch(r):
   except Exception as e: err=e
  raise RuntimeError(r["id"]+": "+str(err))
 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:list(pool.map(fetch,reg))
-assert sum(r["status"]=="candidate_pass" for r in reg)==41
-print("41 selected sources re-downloaded with safe HTTPS and size/format limits")
+assert sum(r["status"]=="candidate_pass" for r in reg)==40
+print("40 selected sources re-downloaded with safe HTTPS and size/format limits")
