@@ -31,7 +31,7 @@ import java.util.Set;
  */
 public final class Shields {
     /** id, name, URL, licence, format ("hosts" = domain list, "abp" = Adblock Plus filter rules) */
-    public static final String[][] LISTS = {
+    private static final String[][] CORE_LISTS = {
             {"easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", "GPL-3.0 / CC BY-SA 3.0", "abp"},
             {"easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", "GPL-3.0 / CC BY-SA 3.0", "abp"},
             {"adguard", "AdGuard Base filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt", "GPL-3.0", "abp"},
@@ -70,6 +70,7 @@ public final class Shields {
             {"ag_es", "AdGuard Spanish filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_9_Spanish/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
             {"ag_fr", "AdGuard French filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_16_French/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
     };
+    public static final String[][] LISTS = BuildConfig.LAB ? LabFilterCatalogue.append(CORE_LISTS) : CORE_LISTS;
     public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5, PRO = 6;
     static volatile long[] unsafePaths=new long[0];
     static volatile long[] trackers = new long[0];
@@ -210,6 +211,23 @@ public final class Shields {
         return MAXIMUM;
     }
 
+    static boolean chosen(Context c, String[] l) {
+        String family=LabFilterCatalogue.family(l);
+        if (family.isEmpty()) return true;
+        String choice=prefs(c).getString("list_family_"+family,family);
+        return l[0].equals(choice);
+    }
+    static boolean eligible(Context c, String[] l, int level, boolean adsOnly) {
+        if (!chosen(c,l)) return false;
+        if (adsOnly && (PRIVACY_ONLY.contains(l[0]) || LabFilterCatalogue.privacy(l))) return false;
+        return !(LabFilterCatalogue.extra(l) || tier(l)>=EXTREME) || tier(l)<=level;
+    }
+    static long extraBytes(Context c,String except) {
+        long n=0;
+        for(String[] l:LISTS) if(LabFilterCatalogue.extra(l)&&!l[0].equals(except)) n+=file(c,l[0]).length();
+        return n;
+    }
+
     static boolean extremeOnly(String[] l) { return tier(l) >= EXTREME; }
 
     /** Extreme level: also blocks other companies' servers whose name starts with a clear ad or tracking word
@@ -312,8 +330,7 @@ public final class Shields {
         for (String[] l : LISTS) {
             File fi = file(c, l[0]);
             if (!fi.exists()) continue;
-            if (adblockOnly && PRIVACY_ONLY.contains(l[0])) continue;     // Adblock-only mode: ad rules only
-            if (tier(l) >= EXTREME && tier(l) > lv) continue;            // Extreme and Extreme+ lists only at their own level
+            if (!eligible(c,l,lv,adblockOnly)) continue;
             if ("trackerdb".equals(l[0])) {
                 try {
                     extra = parseTrackers(new FileInputStream(fi));
@@ -497,6 +514,8 @@ public final class Shields {
         if (!beginUpdate()) return -2;
         try {
             if (fetch(c,id) < 0) return -1;
+            String family=LabFilterCatalogue.family(list(id));
+            if(!family.isEmpty()) prefs(c).edit().putString("list_family_"+family,id).apply();
             prefs(c).edit().remove("removed_" + id).apply();
             reload(c);
             return count();
@@ -514,7 +533,7 @@ public final class Shields {
 
     static final int MAX_BYTES = 16 * 1024 * 1024;
     static int limit(String id) {
-        return "agtrack".equals(id) || "urlhaus".equals(id) ? 32*1024*1024 : MAX_BYTES;
+        return "agtrack".equals(id) || "urlhaus".equals(id) || "hz_tif".equals(id) || "hz_nrd".equals(id) ? 32*1024*1024 : MAX_BYTES;
     }
     // Keep only complete lines. An oversized rule must never turn into a shorter, broader rule.
     interface Source { InputStream open(String name) throws IOException; }
@@ -595,7 +614,8 @@ public final class Shields {
             };
         } catch(IOException e){con.disconnect();throw e;}
     }
-    static boolean validList(InputStream source, boolean abp) throws IOException {
+    static boolean validList(InputStream source, boolean abp) throws IOException { return validList(source,abp,25); }
+    static boolean validList(InputStream source, boolean abp,int minimum) throws IOException {
         java.util.Set<String> seen = new java.util.HashSet<>();
         Filters sample = new Filters();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(source, "UTF-8"))) {
@@ -604,16 +624,20 @@ public final class Shields {
                 if (s.length() > 16384 || s.indexOf(0) >= 0) return false;
                 s = s.trim();
                 if (s.startsWith("<") || s.startsWith("{")) return false;
-                if (seen.size() >= 25 || s.isEmpty() || s.startsWith("!") || seen.contains(s)) continue;
+                if (seen.size() >= minimum || s.isEmpty() || s.startsWith("!") || seen.contains(s)) continue;
                 if (domainOf(s) != null) seen.add(s);
-                else if (abp && (s.startsWith("||") || s.startsWith("@@") || s.contains("##") || s.startsWith("/"))) {
+                else if (abp && minimum==1 && (s.startsWith("||") || s.startsWith("@@||") || s.contains("##") || s.contains("#@#") || s.contains("#%#//scriptlet(")) && s.length()>=4) {
+                    // Small trusted catalogue subscriptions (e.g. a single cosmetic rule) can be legitimate.
+                    // This is syntax validation, not proof that the engine can apply the rule.
+                    seen.add(s);
+                } else if (abp && (s.startsWith("||") || s.startsWith("@@") || s.contains("##") || s.startsWith("/"))) {
                     int n = sample.network + sample.cosmetic;
                     sample.add(s);
                     if (sample.network + sample.cosmetic > n) seen.add(s);
                 }
             }
         }
-        return seen.size() >= 25;
+        return seen.size() >= minimum;
     }
 
     static File previous(Context c,String id) {
@@ -663,10 +687,15 @@ public final class Shields {
                 out.flush(); file.getFD().sync();
             }
             reason="Validation failed";
-            if(tmp.length()<2000 || tmp.length()>limit(id)) return -1;
+            int minimum=LabFilterCatalogue.minRules(l);
+            if(tmp.length()<(minimum==1?1:2000) || tmp.length()>limit(id)) return -1;
+            if(LabFilterCatalogue.extra(l)&&!LabFilterCatalogue.withinBudget(extraBytes(c,id),tmp.length())) {
+                reason="Optional list storage limit reached (48 MiB). Remove an unused list first.";
+                return -1;
+            }
             if("trackerdb".equals(id)) {
                 if(parseTrackers(new FileInputStream(tmp)).length<100) return -1;
-            } else if (!validList(new FileInputStream(tmp),"abp".equals(l[4]))) return -1;
+            } else if (!validList(new FileInputStream(tmp),"abp".equals(l[4]),minimum)) return -1;
             reason="Could not save";
             File current=file(c,id);
             if(current.exists()) {
@@ -700,7 +729,7 @@ public final class Shields {
             java.util.List<String> want = new java.util.ArrayList<String>();
             long week = 7L * 24 * 3600 * 1000;
             for (String[] l : LISTS) {
-                if (tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
+                if (!chosen(c,l) || tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
                 if (!have && l.length > 6 && "manual".equals(l[6])) continue;
                 if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > (BuildConfig.LAB ? LabPrivacy.refreshMillis(l[0]) : week))) want.add(l[0]);
@@ -724,6 +753,8 @@ public final class Shields {
             File current = file(c, id);
             if(previous(c,id).exists() && !previous(c,id).delete()) return false;
             if (current.exists() && !current.delete()) return false;
+            String family=LabFilterCatalogue.family(list(id));
+            if(!family.isEmpty()&&chosen(c,list(id))) prefs(c).edit().remove("list_family_"+family).apply();
             prefs(c).edit().putBoolean("removed_" + id, true).remove("at_" + id).remove("err_"+id).remove("hold_"+id).remove("long_"+id).apply();
             reload(c);
             return true;

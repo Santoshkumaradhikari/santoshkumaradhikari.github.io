@@ -3048,6 +3048,11 @@ public final class GeckoBrowserActivity extends Activity {
         for (int i = 0; i < Shields.LISTS.length; i++) {
             String[] l = Shields.LISTS[i];
             b.append(i > 0 ? "," : "").append("{\"id\":").append(q(l[0])).append(",\"name\":").append(q(l[1])).append(",\"lic\":").append(q(l[3]))
+                    .append(",\"group\":").append(q(LabFilterCatalogue.group(l)))
+                    .append(",\"tier\":").append(Shields.tier(l))
+                    .append(",\"selected\":").append(Shields.chosen(this,l))
+                    .append(",\"eligible\":").append(Shields.eligible(this,l,level,on("adblock_only",false)))
+                    .append(",\"source\":").append(q(l[2]))
                     .append(",\"has\":").append(Shields.has(this, l[0])).append(",\"previous\":").append(Shields.previous(this, l[0]).exists())
                     .append(",\"held\":").append(prefs.getBoolean("hold_" + l[0], false)).append(",\"size\":").append(Shields.size(l[0]))
                     .append(",\"err\":").append(q(prefs.getString("err_" + l[0], ""))).append(",\"longLines\":").append(prefs.getInt("long_" + l[0], 0))

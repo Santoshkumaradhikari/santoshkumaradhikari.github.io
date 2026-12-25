@@ -65,8 +65,7 @@ final class NepalShield {
         ArrayList<String[]> out = new ArrayList<>();
         for (String[] l : Shields.LISTS) {
             if (!"abp".equals(l[4])) continue;
-            if (adblockOnly && Shields.PRIVACY_ONLY.contains(l[0])) continue;
-            if (Shields.tier(l) >= Shields.EXTREME && Shields.tier(l) > level) continue;
+            if (!Shields.eligible(c,l,level,adblockOnly)) continue;
             File f = Shields.file(c, l[0]);
             if (f.isFile() && f.length() > 0) out.add(new String[]{l[0], f.getAbsolutePath(), f.length() + ":" + f.lastModified()});
         }
