@@ -61,9 +61,12 @@ ok(java.indexOf('",\\"historyDays\\":"') > java.indexOf("speedName())).append('}
       ok((await page.evaluate(() => window.calls)).some(c => c[0] === 'siteForget' && c[1] === false));
       eq(await page.evaluate(() => document.getElementById('nbSiteProfile').textContent), 'Strict configured');
       await page.evaluate(() => { testState.set.adblock_only = true; UI.refresh(); });
-      eq(await page.evaluate(() => document.getElementById('nbSiteProfile').textContent), 'Adblock-only mode (privacy protections off)');
+      eq(await page.evaluate(() => document.getElementById('nbSiteProfile').textContent), 'Adblock-only mode (reduced privacy protections)');
       eq(await page.evaluate(() => document.getElementById('nbSiteCookie').textContent), 'All cookies allowed (Adblock-only mode)');
+      eq(await page.locator('#tabCookies').textContent(), 'Cookie protection off (Adblock-only)');
+      eq(await page.locator('#tabCookies').isDisabled(), true);
       await page.evaluate(() => { testState.priv = true; UI.refresh(); });
+      eq(await page.locator('#nbSiteCookie').textContent(), 'Private-tab isolation (configured)');
       eq(await page.locator('#shForget').isDisabled(), true);
       eq(errors, []);
       await page.close();

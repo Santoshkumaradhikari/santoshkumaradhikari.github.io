@@ -544,7 +544,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="list menu-group">
     <label class="row" id="mPopups" style="border-top:0;padding:11px 8px"><span class="tx"><b>Block pop-ups</b><small>Blocks automatic pop-ups. Strict blocking of user-opened windows is a separate setting.</small></span><span class="sw"><input type="checkbox" data-set="block_popups" aria-label="Block pop-ups"><i></i></span></label>
     <button data-act="siteperms" id="mSitePerms">Site permissions</button>
-    <button data-act="extensions">Site styles and Firefox add-ons</button>
+    <button data-act="extensions">Firefox extensions &amp; site styles</button>
   </div>
   <h2 class="menu-heading">Browser</h2>
   <div class="list menu-group">
@@ -813,14 +813,14 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 </div>
 <div class="sp-page" data-page="privacy" hidden>
 <button type="button" class="sp-back" data-sp-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Settings</button>
-<div class="privacy-dashboard"><h2>Privacy centre</h2><p>Review actual configuration and protection limitations. No privacy score or anonymity claim.</p>
+<div class="privacy-dashboard"><h2>Privacy centre</h2><p>Gecko Enhanced Tracking Protection, cookie isolation, identity signals and local data. Review actual configuration and protection limitations. No privacy score or anonymity claim.</p>
 <div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
 <p>Settings shown here are not proof that a particular website or the network cannot track you.</p></div>
     <h2 tabindex="-1" id="settings-privacy">Privacy &amp; local data</h2>
     <div class="card">
       <div class="privacy-category">Tracking &amp; identity signals</div>
       <label class="row"><span class="tx"><b>Remove tracking tags from links</b><small>Removes known tracking tags locally, including YouTube share IDs. Keeps video timestamps and skips recognised signed links.</small></span><span class="sw"><input type="checkbox" data-set="strip_tracking"><i></i></span></label>
-      <label class="row"><span class="tx"><b>Isolate cross-site cookies (compatibility)</b><small>Only applies when Strict privacy profile is off. Partitions cross-site cookies; accounts still recognise you.</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
+      <label class="row"><span class="tx"><b>Isolate cross-site cookies (compatibility)</b><small>Applies when Strict privacy and Adblock-only mode are off. Partitions cross-site cookies; accounts still recognise you.</small></span><span class="sw"><input type="checkbox" data-set="block_3p"><i></i></span></label>
       <label class="row"><span class="tx"><b>Ask sites not to sell or share my data</b><small>Sends the Global Privacy Control preference. Sites may not comply; this is not a technical block.</small></span><span class="sw"><input type="checkbox" data-set="gpc"><i></i></span></label>
       <div class="privacy-category">On-device history &amp; sessions</div>
       <label class="row"><span class="tx"><b>Save history</b><small>Turning this off also disables both tab lists below. Existing history stays until cleared.</small></span><span class="sw"><input type="checkbox" data-set="save_history"><i></i></span></label>
@@ -1184,8 +1184,9 @@ function paintShields(){
   if(!S.set) S.set={};
   $("tabScripts").disabled=!S.set.js;
   $("tabScripts").textContent=!S.set.js?"Scripts off globally":S.scriptsOff?"Enable scripts in tab":"Disable scripts in tab";
-  $("tabCookies").disabled=!!S.set.block_3p;
-  $("tabCookies").textContent=S.set.block_3p?"Cross-site cookies blocked globally":S.extraCookieBlock?"Use global cookie setting":"Block cross-site cookies in tab";
+  const adOnlyCookie=S.set.adblock_only===true && (S.level|0)>0;
+  $("tabCookies").disabled=adOnlyCookie || !!S.set.strict_privacy || !!S.set.block_3p;
+  $("tabCookies").textContent=adOnlyCookie?"Cookie protection off (Adblock-only)":S.set.strict_privacy?"First-party cookies only (Strict)":S.set.block_3p?"Cross-site cookies isolated globally":S.extraCookieBlock?"Use global cookie setting":"Isolate cross-site cookies while tab active";
   $("editHosts").hidden=!!S.priv;
   $("shReasons").textContent=S.why || "No blocked requests recorded.";
   $("pauseHere").disabled=!S.host || (!S.pausedHere && !(allOn && S.siteOn));
@@ -1429,10 +1430,10 @@ function paintPrivacyCentre(){
   const status = (id,value) => { const e=$(id); if(e) e.textContent=value; };
   const setting = k => k in s ? (s[k] ? "On (configured)" : "Off (configured)") : "Unknown";
   status("privacyLevelStatus", LVNAME[S.level] || "Unknown");
-  status("privacyCookieStatus",s.strict_privacy ? "First-party only (configured)" : setting("block_3p"));
-  status("strictReadback",S.strictStatus || "Engine configuration unknown");
+  status("privacyCookieStatus",s.adblock_only===true && (S.level|0)>0 ? "Adblock-only overrides regular cookie policy" : s.strict_privacy ? "First-party only (configured)" : s.block_3p ? "Cross-site isolation (configured)" : "Default cookie policy");
+  status("strictReadback",s.adblock_only===true && (S.level|0)>0 ? "Adblock-only overrides Strict privacy" : S.strictStatus || "Engine configuration unknown");
   const extreme=document.querySelector('[data-set="extreme_fingerprint"]');
-  if(extreme) extreme.disabled=!s.strict_privacy;
+  if(extreme) extreme.disabled=!s.strict_privacy || (s.adblock_only===true && (S.level|0)>0);
   status("extremeHint",!s.strict_privacy ? "Enable Strict privacy to make this option available." :
     s.extreme_fingerprint ? "Extreme requested. Check engine readback above; this is not a fingerprint test." : "Extreme is off. Existing Strict protections still apply.");
   status("hardwareReadback",S.hardwareStatus || "Engine configuration unknown");
@@ -1713,7 +1714,7 @@ function paintSitePrivacy(st){
   put("nbSiteFilter",filtering);
   put("nbSiteConnection",!known ? "No website selected" :
     protocol.startsWith("https:") ? "HTTPS address" : protocol.startsWith("http:") ? "HTTP · not encrypted" : "Unknown");
-  put("nbSiteCookie",!known ? "No website selected" : adOnly ? "All cookies allowed (Adblock-only mode)" : strict===true ? "First-party only requested (Strict)" :
+  put("nbSiteCookie",!known ? "No website selected" : adOnly ? (st.priv===true ? "Private-tab isolation (configured)" : "All cookies allowed (Adblock-only mode)") : strict===true ? "First-party only requested (Strict)" :
     st.extraCookieBlock===true ? "Extra tab restriction requested" :
     set.block_3p===true ? "Cross-site isolation configured" :
     strict===false && set.block_3p===false ? "Default cookie policy" : "Unknown");
@@ -1721,7 +1722,7 @@ function paintSitePrivacy(st){
     set.js===false ? "Off globally" : st.scriptsOff===true ? "Off for this tab" :
     set.js===true && st.scriptsOff===false ? "Allowed by browser setting" : "Unknown");
   put("nbSiteProfile",strict===true ? (set.extreme_fingerprint===true ? "Strict + Extreme requested" : "Strict configured") :
-    adOnly ? "Adblock-only mode (privacy protections off)" : strict===false ? "Compatibility configured" : "Unknown");
+    adOnly ? "Adblock-only mode (reduced privacy protections)" : strict===false ? "Compatibility configured" : "Unknown");
   put("nbSiteTab",!known ? "No website selected" : st.priv===true ? "Private tab" : st.priv===false ? "Regular tab" : "Unknown");
 }
 

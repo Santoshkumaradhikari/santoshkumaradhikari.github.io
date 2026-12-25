@@ -17,7 +17,7 @@ const document={body:el('body'),getElementById:el,querySelector(selector){return
 const window={addEventListener(){},NB:{state:()=>JSON.stringify(status),set(k,v){calls.push([k,v]);status.set[k]=v},setPrivacyDns(k){calls.push(['dns',k]);status.privacyDns=k;status.dnsStatus='Engine reports encrypted DNS only; leak test required'}}};
 const context=vm.createContext({window,document,setTimeout(){},setInterval(){}});
 vm.runInContext(panel.match(/<script>([\s\S]*?)<\/script>/)[1],context);
-window.UI.show('settings');eq(el('privacyLevelStatus').textContent,'Maximum');eq(el('privacyCookieStatus').textContent,'On (configured)');eq(el('privacyHttpsStatus').textContent,'HTTPS-first');
+window.UI.show('settings');eq(el('privacyLevelStatus').textContent,'Maximum');eq(el('privacyCookieStatus').textContent,'Cross-site isolation (configured)');eq(el('privacyHttpsStatus').textContent,'HTTPS-first');
 eq(extreme.disabled,true);ok(el('extremeHint').textContent.includes('Enable Strict'));
 ok(entries.filter(e=>e.dataset.protection==='planned').every(e=>e.textContent.includes('Not implemented')));
 ok(entries.filter(e=>e.dataset.protection==='verify').every(e=>e.textContent==='Needs verification'));
@@ -25,6 +25,7 @@ for(const i of inputs){i.checked=true;listeners.change.forEach(f=>f({target:i}))
 eq(extreme.disabled,false);ok(el('extremeHint').textContent.includes('not a fingerprint test'));
 eq(el('privacyHttpsStatus').textContent,'HTTPS-only requested');
 eq(el('privacyCookieStatus').textContent,'First-party only (configured)');
+status.set.adblock_only=true;window.UI.refresh();eq(el('privacyCookieStatus').textContent,'Adblock-only overrides regular cookie policy');eq(extreme.disabled,true);status.set.adblock_only=false;window.UI.refresh();
 status.strictStatus='Native target readback matches'; status.hardwareStatus='Hardware API disable readback 3/3';
 window.UI.refresh(); eq(el('strictReadback').textContent,status.strictStatus); eq(el('hardwareReadback').textContent,status.hardwareStatus);
 ok(java.includes('strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY'));

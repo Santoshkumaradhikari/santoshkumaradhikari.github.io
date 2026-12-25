@@ -329,7 +329,7 @@ public final class GeckoBrowserActivity extends Activity {
                 .build());
         runtime = sharedRuntime;
         if (enginePrivacy == null) enginePrivacy = new PrivacyEngineOptions(runtime.getSettings());
-        userAddons = new UserAddons(this, runtime.getWebExtensionController());
+        userAddons = new UserAddons(this, runtime.getWebExtensionController(), () -> on("tor_private", false), address -> { if (cur != null && !cur.priv && !inPip && !on("tor_private", false)) newTab(address, false); });
         applyRuntime();
         buildChrome();
         makePanel();
@@ -2796,7 +2796,8 @@ public final class GeckoBrowserActivity extends Activity {
                 hidePanel(); t.session.reload(); break;
             case "tabcookies":
                 if (t == null || t.home) return;
-                if (on("strict_privacy", true) || on("block_3p", true)) { toast("Global cookie policy already applies"); return; }
+                if (adblockOnly()) { toast("Turn off Adblock-only mode to restrict cookies"); return; }
+                if (strictOn() || on("block_3p", true)) { toast("Global cookie policy already applies"); return; }
                 // Gecko has one cookie rule per browser: this tab's choice is applied while it is the current tab.
                 t.extraCookieBlock = !t.extraCookieBlock;
                 applyRuntime();
