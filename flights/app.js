@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
-const C=window.FlightCore,A=window.AIRPORTS,$=id=>document.getElementById(id);
+const C=window.FlightCore,A=window.AIRPORTS,S=window.FLIGHT_SOURCES,$=id=>document.getElementById(id);
 const KEY='nepal-flight-finder-01',today=()=>new Date().toISOString().slice(0,10),days=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
 const dflt={origin:'MAN',dest:'KTM',trip:'return',depart:days(60),back:days(81),adults:1,cabin:'economy',stops:'1',flex:'flex'};
 let data={search:dflt,quotes:[],targets:[],notified:[]},active=dflt;
@@ -9,7 +9,7 @@ function persist(){try{localStorage.setItem(KEY,JSON.stringify(data));return tru
 function make(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function link(p){const a=make('a',undefined,'link');a.href=p.url;a.rel='noreferrer noopener';a.target='_blank';const i=make('div');i.append(make('b',p.name),make('small',p.note));a.append(i,make('em','Open'));return a}
 function renderLinks(container,links){container.replaceChildren(...links.map(link))}
-function goto(v){for(const el of document.querySelectorAll('.view'))el.hidden=el.id!==v;for(const b of document.querySelectorAll('.tabs button')){const on=b.dataset.view===v;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')}if(v==='compare')renderQuotes();if(v==='alerts')renderWatch();window.scrollTo(0,0)}
+function goto(v){for(const el of document.querySelectorAll('.view'))el.hidden=el.id!==v;for(const b of document.querySelectorAll('.tabs button')){const on=b.dataset.view===v;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')}if(v==='compare')renderQuotes();if(v==='alerts')renderWatch();if(v==='sources')renderSources();window.scrollTo(0,0)}
 for(const b of document.querySelectorAll('.tabs button'))b.addEventListener('click',()=>goto(b.dataset.view));
 document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();goto('search')});
 let manualTheme;try{manualTheme=localStorage.getItem('nff-theme')}catch{}if(manualTheme)document.documentElement.dataset.theme=manualTheme;
@@ -22,7 +22,7 @@ for(const e of document.querySelectorAll('input[name=trip]'))e.addEventListener(
 function loadForm(s){for(const key of ['origin','dest','depart','back','adults','cabin','stops','flex'])$(key).value=s[key]??'';document.querySelector('input[name=trip][value="'+s.trip+'"]').checked=true;tripChange();names()}
 function readForm(){return {origin:C.code($('origin').value,A),dest:C.code($('dest').value,A),trip:document.querySelector('input[name=trip]:checked').value,depart:$('depart').value,back:$('back').value,adults:Number($('adults').value),cabin:$('cabin').value,stops:$('stops').value,flex:$('flex').value}}
 function journey(s){return s.origin+' '+A[s.origin][0]+' → '+s.dest+' '+A[s.dest][0]+' · '+(s.trip==='return'?'Return':'One way')+' · '+s.depart+(s.trip==='return'?' to '+s.back:'')+' · '+s.adults+' adult'+(s.adults===1?'':'s')+' · '+s.cabin}
-function updateRoute(){const links=C.providerLinks(active);$('direct').textContent=Math.round(C.distance(A[active.origin],A[active.dest])).toLocaleString('en-GB')+' km';$('airportCount').textContent=Object.keys(A).length.toLocaleString('en-GB');$('routeText').textContent=journey(active);renderLinks($('providerLinks'),links);renderLinks($('alertLinks'),links.slice(0,3).map(p=>({...p,note:p.name==='Google Flights'?'Open and choose Track prices / Any dates':p.name==='Skyscanner'?'Open and choose Track prices':'Open and choose Price alert'})));$('flexText').textContent=active.flex==='flex'?'Flexible: use Any dates, date grid or whole-month calendar inside your chosen provider. Links start from the example dates you entered.':'Search starts on the dates entered; verify itinerary and filters.';$('compareRoute').textContent=journey(active);$('watchRoute').textContent=journey(active);$('returnMinutesLabel').hidden=active.trip!=='return';$('viaBackLabel').hidden=active.trip!=='return';renderQuotes();renderWatch()}
+function updateRoute(){const links=C.providerLinks(active);$('direct').textContent=Math.round(C.distance(A[active.origin],A[active.dest])).toLocaleString('en-GB')+' km';$('airportCount').textContent=Object.keys(A).length.toLocaleString('en-GB');$('routeText').textContent=journey(active);renderLinks($('providerLinks'),links);renderLinks($('alertLinks'),links.slice(0,3).map(p=>({...p,note:p.name==='Google Flights'?'Open and choose Track prices / Any dates':p.name==='Skyscanner'?'Open and choose Track prices':'Open and choose Price alert'})));$('flexText').textContent=active.flex==='flex'?'Flexible: use Any dates, date grid or whole-month calendar inside your chosen provider. Links start from the example dates you entered.':'Search starts on the dates entered; verify itinerary and filters.';$('compareRoute').textContent=journey(active);$('watchRoute').textContent=journey(active);$('returnMinutesLabel').hidden=active.trip!=='return';$('viaBackLabel').hidden=active.trip!=='return';renderQuotes();renderWatch();renderGateways()}
 $('reverse').onclick=()=>{const x=$('origin').value;$('origin').value=$('dest').value;$('dest').value=x;names()};
 $('searchForm').onsubmit=e=>{e.preventDefault();let s=readForm();if(!C.validSearch(s,A,today())){$('searchError').textContent='Choose different valid IATA airports and today or future dates; return cannot precede departure.';return}active=s;data.search=s;persist();$('searchError').textContent='';loadForm(s);updateRoute();$('providerPanel').scrollIntoView({block:'start',behavior:'smooth'})};
 const leads=[
@@ -44,7 +44,32 @@ $('notify').onclick=async()=>{if(window.NepalFlightAndroid){NepalFlightAndroid.r
 function notify(q){if(data.notified.includes(q.id))return;const title='Flight quote matches your target',message=q.origin+' → '+q.dest+' · '+C.money(C.total(q))+' · '+q.airline;try{if(window.NepalFlightAndroid){NepalFlightAndroid.notifyMatch(title,message)}else if('Notification'in window&&Notification.permission==='granted'){new Notification(title,{body:message,tag:q.id})}data.notified.push(q.id);data.notified=data.notified.slice(-200);persist()}catch{}}
 $('export').onclick=()=>{const json=JSON.stringify(data,null,2);if(window.NepalFlightAndroid){NepalFlightAndroid.exportRecords(json);return}const url=URL.createObjectURL(new Blob([json],{type:'application/json'})),a=make('a');a.href=url;a.download='flight-finder-records.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('clear').onclick=()=>{if(!confirm('Delete saved quotes and alert targets from this device?'))return;active=dflt;data={search:dflt,quotes:[],targets:[],notified:[]};persist();loadForm(active);updateRoute();$('watchStatus').textContent='Local records deleted.'};
+
+const kindTitles={airline:'Official airlines',compare:'Flight comparison engines',agency:'Third-party booking agencies',check:'Schedules and protection'};
+const levels={1:'1 · Start here',2:'2 · Compare next',3:'3 · Extra checks'};
+function renderSources(){
+ const q=$('sourceQuery').value.trim().toLowerCase(),kind=$('sourceType').value,level=$('sourceLevel').value,scope=$('sourceScope').value;
+ const rows=S.filter(x=>(kind==='all'||kind===x.kind)&&(level==='all'||Number(level)===x.priority)&&(scope==='all'||scope===x.scope)&&(!q||[x.name,x.region,x.scope,x.note].join(' ').toLowerCase().includes(q)))
+ .sort((a,b)=>a.priority-b.priority||a.name.localeCompare(b.name));
+ $('sourceTotal').textContent=S.length;$('sourceCount').textContent=rows.length+' of '+S.length+' sources · direct websites, not scraped prices';
+ const parent=$('sourceGroups');parent.replaceChildren();if(!rows.length){parent.append(make('p','No sources match your filters.','empty'));return;}
+ const links=C.providerLinks(active);
+ for(const key of ['airline','compare','agency','check']){
+  const group=rows.filter(x=>x.kind===key);if(!group.length)continue;
+  const sec=make('section',undefined,'source-section');sec.append(make('h4',kindTitles[key]+' · '+group.length));
+  for(const r of group){const card=make('article',undefined,'src-card');const badge=make('span',levels[r.priority],r.priority===3?'badge warn':'badge');card.append(badge,make('span',r.scope,'badge'),make('h5',r.name),make('small',r.region),make('p',r.note));const actions=make('div',undefined,'src-actions');const dynamic=links.find(p=>p.name===r.name);const go=make('a',dynamic?'Search active route':'Open official website','small');go.href=dynamic?dynamic.url:r.url;go.target='_blank';go.rel='noopener noreferrer';actions.append(go);
+   if(r.evidence&&r.evidence!==r.url){const source=make('a','Schedule / source','hint');source.href=r.evidence;source.target='_blank';source.rel='noopener noreferrer';actions.append(source)}
+   card.append(actions);sec.append(card);
+  }parent.append(sec);
+ }
+}
+function renderGateways(){const root=$('alternateLinks');root.replaceChildren();const uk=['MAN','LPL','BHX','LHR','LGW','STN','LTN','EDI','GLA','NCL','BRS'];if(A[active.origin][2]!=='GB'){root.append(make('p','This quick picker is for UK departures; use any airport in Search.','hint'));return}for(const c of uk.filter(c=>A[c]&&c!==active.origin)){const b=make('button',undefined,'alt');b.type='button';b.append(make('b',c),make('small',A[c][0]));b.onclick=()=>{const next={...active,origin:c};if(c===next.dest)return;active=next;data.search=next;persist();loadForm(next);updateRoute();$('providerPanel').scrollIntoView({block:'start',behavior:'smooth'})};root.append(b)}}
+$('allSources').onclick=()=>goto('sources');
+for(const id of ['sourceQuery','sourceType','sourceLevel','sourceScope'])$(id).addEventListener(id==='sourceQuery'?'input':'change',renderSources);
+$('copySearch').onclick=async()=>{const value=journey(active)+' | Maximum stops: '+active.stops+' | Flexibility: '+active.flex+' | GBP party total';if(window.NepalFlightAndroid&&typeof NepalFlightAndroid.copySearch==='function'){NepalFlightAndroid.copySearch(value);$('copied').textContent='Copied.';return}try{await navigator.clipboard.writeText(value);$('copied').textContent='Copied.'}catch{$('copied').textContent=value}};
+const oldOptions=new Set([...$('provider').options].map(x=>x.value));for(const row of S.filter(x=>x.kind!=='check')){if(!oldOptions.has(row.name)){$('provider').append(make('option',row.name));oldOptions.add(row.name)}}
+
 document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(a&&window.NepalFlightAndroid){const url=C.safeLink(a.href);if(url){e.preventDefault();NepalFlightAndroid.openProvider(url)}}});
-loadForm(active);fillAirports('MAN');updateRoute();
+loadForm(active);fillAirports('MAN');updateRoute();renderSources();renderGateways();
 if(location.protocol==='https:'&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
