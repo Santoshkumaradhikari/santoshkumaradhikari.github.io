@@ -18,7 +18,7 @@ final class FirefoxCatalogue {
     }
     static final Entry[] ENTRIES = {
         new Entry("ublock-origin", "uBlock0@raymondhill.net", "uBlock Origin", "Ads & trackers", "Wide-spectrum ad and tracker filtering. Overlaps with Nepal Shields.", true),
-        new Entry("adguard-adblocker", "adguardadblocker@adguard.com", "AdGuard AdBlocker", "Ads & trackers", "Alternative full ad blocker. Avoid stacking with uBlock Origin.", true),
+        new Entry("adguard-adblocker", "adguardadblocker@adguard.com", "AdGuard AdBlocker", "Ads & trackers", "Alternative full ad blocker. Avoid stacking with other full blockers.", true),
         new Entry("ghostery", "firefox@ghostery.com", "Ghostery \u2013 Privacy Ad Blocker", "Ads & trackers", "Alternative tracker and advertisement filtering.", true),
         new Entry("adblock-plus", "{d10d0bf8-f5b5-c8b4-a8b2-2b9879e08c5d}", "Adblock Plus", "Ads & trackers", "Alternative ad blocker; review acceptable-ads settings.", true),
         new Entry("adblocker-ultimate", "adblockultimate@adblockultimate.net", "AdBlocker Ultimate", "Ads & trackers", "Alternative ad blocker. May overlap with Shields.", true),
