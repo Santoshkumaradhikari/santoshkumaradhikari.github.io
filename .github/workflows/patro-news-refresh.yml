@@ -1,10 +1,15 @@
 name: Nepali Patro news refresh
+# GitHub's timed runs are best effort and can start hours late, but alerts need a
+# feed under 45 minutes old. So each run books the next one: the "next" job waits on
+# the patro-news-timer environment (wait timer: 14 minutes, no runner used while
+# waiting) and then starts this workflow again. The schedule restarts a broken chain.
+# To stop it: disable this workflow in the Actions tab, then cancel the waiting run.
 on:
   workflow_dispatch:
   schedule:
     - cron: '7,22,37,52 * * * *'
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: patro-news-refresh
   cancel-in-progress: false
@@ -13,10 +18,45 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      started: ${{ steps.clock.outputs.started }}
     steps:
+      - name: Note the start time
+        id: clock
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - name: Update public headline-only data branch
         if: hashFiles('scripts/publish_patro_news_data.sh') != ''
         run: bash scripts/publish_patro_news_data.sh
+  next:
+    needs: refresh
+    # Also after a failed refresh, so one bad run does not end the chain.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    environment:
+      name: patro-news-timer
+      deployment: false
+    steps:
+      - name: Start the next refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTED: ${{ needs.refresh.outputs.started }}
+        run: |
+          set -euo pipefail
+          waited=$(( $(date +%s) - ${STARTED:-$(date +%s)} ))
+          # Without the wait timer this would loop non-stop, so stop here instead.
+          if [ "$waited" -lt 480 ]; then
+            echo "::warning::Next refresh not booked: only ${waited}s passed. Set a 14-minute wait timer on the patro-news-timer environment (Settings > Environments)."
+            exit 0
+          fi
+          newer=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow patro-news-refresh.yml --limit 20 --json databaseId,status \
+            --jq "[.[] | select(.databaseId > $GITHUB_RUN_ID and .status != \"completed\")] | length")
+          if [ "$newer" -gt 0 ]; then echo "A newer run is already queued; it continues the chain."; exit 0; fi
+          gh workflow run patro-news-refresh.yml --repo "$GITHUB_REPOSITORY" --ref main
