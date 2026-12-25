@@ -1,0 +1,7 @@
+const assert=require('node:assert/strict'),S=require('../flights/studio-core.js');
+let n=0;function eq(a,b){assert.deepEqual(a,b);n++}
+let s={origin:'MAN',dest:'KTM',trip:'return',depart:'2027-02-23',back:'2027-03-16',cabin:'economy'};
+eq(S.shift('2028-02-28',1),'2028-02-29');eq(S.shift('2027-02-28',1),'2027-03-01');eq(S.shift('2027-01-01',-1),'2026-12-31');eq(S.shift('bad',1),null);
+let rows=S.dateRows(s,3,false,'2026-12-25',null);eq(rows.length,7);eq(rows[0].depart,'2027-02-20');eq(rows[0].back,'2027-03-13');eq(rows[3].price,null);eq(S.dateRows(s,7,true,'2027-02-23',null).length,8);eq(S.dateRows(s,3,true,'2027-02-23',null)[1].back,s.back);
+let q={kind:'cached',price:500,slices:[{from:'MAN',to:'KTM',dep:{date:s.depart}},{from:'KTM',to:'MAN',dep:{date:s.back}}]};let f={updatedAt:Date.now(),offers:[q,{...q,price:450},{...q,price:1,kind:'test'}]};eq(S.dateRows(s,3,false,'2026-12-25',f)[3].price,450);eq(S.dateRows({...s,cabin:'business'},3,false,'2026-12-25',f)[3].price,null);eq(S.dateRows(s,3,false,'2026-12-25',{...f,updatedAt:Date.now()-5*86400000})[3].price,null);
+eq(S.cost(['700','30','10','50','0','0']),790);eq(S.cost(['700','','10','50','0','0']),null);eq(S.cost(['700','0','-2','50','0','0']),null);eq(S.cost(['0','0','0','0','0','0']),null);eq(S.compare([700,30,10,50,0,0],[720,0,10,0,0,0]),{a:790,b:730,delta:60,cheaper:'b'});eq(S.compare([700,0,0,0,0,0],[700,0,0,0,0,0]).cheaper,'equal');console.log(n+' studio logic checks passed');

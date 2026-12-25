@@ -26,8 +26,12 @@ function updateRoute(){const links=C.providerLinks(active);$('direct').textConte
 $('reverse').onclick=()=>{const x=$('origin').value;$('origin').value=$('dest').value;$('dest').value=x;names()};
 function applySearch(){let s=readForm();if(!C.validSearch(s,A,today())){$('searchError').textContent='Choose different valid IATA airports and today or future dates; return cannot precede departure.';return null}active=s;data.search=s;persist();$('searchError').textContent='';loadForm(s);updateRoute();return s}
 const nativeLive=!!(window.NepalFlightAndroid&&typeof NepalFlightAndroid.openLiveSearch==='function');
-function openLive(s){const url=C.liveLink(s,$('liveProvider').value);if(!url)return;if(nativeLive)NepalFlightAndroid.openLiveSearch(url);else window.open(url,'_blank','noopener,noreferrer')}
-function directLive(s){const url=C.widgetLink(s,today())||C.liveLink(s,'booking');if(!url)return;if(nativeLive)NepalFlightAndroid.openLiveSearch(url);else location.assign(url)}
+function openLive(s){const slot=['booking','google','sky','kayak','momondo','trip','expedia'].indexOf($('liveProvider').value)+1;if(slot>0)openComparison(s,slot)}
+function comparisonUrls(s){return [C.widgetLink(s,today())||C.liveLink(s,'booking'),...['booking','google','sky','kayak','momondo','trip','expedia'].map(id=>C.liveLink(s,id))]}
+function openComparison(s,slot=0){const urls=comparisonUrls(s),url=urls[slot];if(!url)return;if(nativeLive){if(typeof NepalFlightAndroid.openLiveComparison==='function')NepalFlightAndroid.openLiveComparison(JSON.stringify(urls),slot);else NepalFlightAndroid.openLiveSearch(url)}else if(slot===0)location.assign(url);else window.open(url,'_blank','noopener,noreferrer')}
+function directLive(s){openComparison(s)}
+window.NFFStudioSearch=(dates,slot=0)=>{const current=applySearch();if(!current)return false;const next={...current,...dates};if(!C.validSearch(next,A,today()))return false;active=next;data.search=next;persist();loadForm(next);updateRoute();openComparison(next,slot);return true};
+window.NFFStudioPreview=()=>readForm();
 $('liveHint').textContent='Use Find flights for current results. Saved prices are a separate option. For other providers, select a site above.';
 $('searchForm').onsubmit=e=>{e.preventDefault();const s=applySearch();if(s)directLive(s)};
 $('cachedSearch').onclick=()=>{if(applySearch())$(window.NFFCards?'flightCards':'fareResults').scrollIntoView({block:'start',behavior:'smooth'})};
@@ -81,3 +85,4 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(a&&
 window.NFFGetSearch=()=>({...active});loadForm(active);fillAirports('MAN');updateRoute();renderSources();renderGateways();
 if(location.protocol==='https:'&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
+
