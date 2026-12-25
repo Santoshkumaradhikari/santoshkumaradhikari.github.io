@@ -1,0 +1,24 @@
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('./core.js'));else root.FareCore=factory(root.FlightCore)})(typeof globalThis!=='undefined'?globalThis:this,function(C){
+'use strict';const F={};
+const text=(x,max)=>typeof x==='string'?x.trim().slice(0,max):'';
+const optInt=(x,max)=>Number.isInteger(x)&&x>=0&&x<=max?x:null;
+const time=x=>typeof x==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(x)?x:null;
+F.parse=(x,A)=>{if(!x||typeof x!=='object'||x.currency!=='GBP'||!Number.isFinite(x.price)||x.price<=0||x.price>1000000||C.code(x.origin,A)!==x.origin||C.code(x.dest,A)!==x.dest||x.origin===x.dest||!['return','oneway'].includes(x.trip)||!C.dateOK(x.depart)||(x.trip==='return'&&(!C.dateOK(x.back)||x.back<x.depart))||!Number.isInteger(x.adults)||x.adults<1||x.adults>9||!['economy','premiumeconomy','business','first'].includes(x.cabin)||!C.safeLink(x.sourceUrl)||!text(x.source,80)||!Number.isFinite(Date.parse(x.observedAt))||Date.parse(x.observedAt)>Date.now()+300000)return null;
+ const a=Array.isArray(x.airlines)?x.airlines.map(a=>text(a,80)).filter(Boolean).slice(0,12):[];if(!a.length)return null;
+ const evidence=['published-indicative','provider-search','licensed-live'].includes(x.evidence)?x.evidence:'imported';
+ let stopsMax=optInt(x.stopsMax,12),stopsTotal=optInt(x.stopsTotal,24);if(x.trip==='oneway'&&stopsMax===null&&stopsTotal!==null)stopsMax=stopsTotal;
+ if(stopsMax!==null&&stopsTotal!==null&&(stopsTotal<stopsMax||stopsTotal>stopsMax*(x.trip==='return'?2:1)))return null;
+ const out=optInt(x.durationOut,99999),back=optInt(x.durationBack,99999);
+ return {id:text(x.id,100)||'imported',origin:x.origin,dest:x.dest,trip:x.trip,depart:x.depart,back:x.trip==='return'?x.back:'',adults:x.adults,cabin:x.cabin,currency:'GBP',price:Math.round(x.price*100)/100,airlines:a,source:text(x.source,80),sourceUrl:C.safeLink(x.sourceUrl),observedAt:new Date(x.observedAt).toISOString(),evidence,stopsMax,stopsTotal,durationOut:out>0?out:null,durationBack:back>0?back:null,timeDepart:time(x.timeDepart),timeArrival:time(x.timeArrival),connection:['protected','self','unknown'].includes(x.connection)?x.connection:'unknown',fees:x.fees==='confirmed'?'confirmed':'unknown',rankings:Array.isArray(x.rankings)?[...new Set(x.rankings.filter(r=>['cheapest','best','fastest'].includes(r)))]:[],returnedCount:optInt(x.returnedCount,500)||1,note:text(x.note,300)}
+};
+F.key=q=>[q.origin,q.dest,q.trip,q.depart,q.back,q.adults,q.cabin,q.source,q.price,q.airlines.join(','),q.stopsMax,q.stopsTotal,q.durationOut,q.durationBack,q.timeDepart,q.timeArrival,q.connection].join('|');
+F.importPack=(raw,A)=>{if(typeof raw!=='string'||raw.length>1000000)throw Error('Choose a JSON fare pack smaller than 1 MB.');const p=JSON.parse(raw);if(!p||p.schema!=='nff-fare-pack-v1'||!Array.isArray(p.offers)||p.offers.length<1||p.offers.length>500)throw Error('This is not a supported fare pack (1–500 quotes).');const r=p.offers.map(x=>F.parse(x,A));if(r.some(x=>!x))throw Error('Fare pack contains invalid or unsupported data.');const m=new Map();for(const q of r){const k=F.key(q),old=m.get(k);if(!old||q.observedAt>old.observedAt)m.set(k,q);else if(q.observedAt===old.observedAt){old.rankings=[...new Set([...old.rankings,...q.rankings])];old.returnedCount=Math.max(old.returnedCount,q.returnedCount)}}return [...m.values()]};
+F.dateDelta=(a,b)=>Math.abs(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000;
+F.matches=(q,s,scope,today)=>q.origin===s.origin&&q.dest===s.dest&&q.trip===s.trip&&q.adults===s.adults&&q.cabin===s.cabin&&q.depart>=today&&(scope==='all'||(F.dateDelta(q.depart,s.depart)<=(scope==='exact'?0:7)&&(q.trip==='oneway'||F.dateDelta(q.back,s.back)<=(scope==='exact'?0:7))));
+F.stopState=(q,max)=>{if(max==='any')return 'allowed';let m=Number(max);if(q.stopsMax!==null)return q.stopsMax<=m?'allowed':'excluded';if(q.stopsTotal!==null){if(q.stopsTotal>m*(q.trip==='return'?2:1))return 'excluded';if(q.stopsTotal<=m)return 'allowed'}return 'unverified'};
+F.duration=q=>q.durationOut!==null&&(q.trip==='oneway'||q.durationBack!==null)?q.durationOut+(q.trip==='return'?q.durationBack:0):null;
+F.stale=(q,now=Date.now())=>now-Date.parse(q.observedAt)>(q.evidence==='provider-search'||q.evidence==='licensed-live'?30*60000:24*3600000);
+F.rank=(rows,sort)=>[...rows].sort((a,b)=>{switch(sort){case'high':return b.price-a.price;case'time':return (F.duration(a)??Infinity)-(F.duration(b)??Infinity)||a.price-b.price;case'stops':return (a.stopsMax??Infinity)-(b.stopsMax??Infinity)||a.price-b.price;default:return a.price-b.price}});
+F.summary=rows=>{if(!rows.length)return null;const p=rows.map(q=>q.price).sort((a,b)=>a-b),i=Math.floor(p.length/2);return {count:p.length,min:p[0],max:p.at(-1),median:p.length%2?p[i]:(p[i-1]+p[i])/2}};
+return F;
+});

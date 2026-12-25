@@ -22,6 +22,9 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import java.io.OutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 
 public final class MainActivity extends Activity {
@@ -46,6 +49,7 @@ public final class MainActivity extends Activity {
  private static boolean safe(String s){try{Uri u=Uri.parse(s);return "https".equalsIgnoreCase(u.getScheme())&&u.getHost()!=null&&u.getUserInfo()==null&&s.length()<4096;}catch(RuntimeException e){return false;}}
  private void open(String link){if(!safe(link))return;try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));}catch(ActivityNotFoundException e){Toast.makeText(this,"No web browser available",Toast.LENGTH_SHORT).show();}}
  private final class LocalBridge {
+  @JavascriptInterface public void importFares(){runOnUiThread(()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(intent,33);}catch(ActivityNotFoundException e){importError("No document picker available.");}});}
   @JavascriptInterface public void copySearch(String value){if(value==null||value.length()>500)return;runOnUiThread(()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(android.content.ClipData.newPlainText("Flight search",value));Toast.makeText(MainActivity.this,"Search copied",Toast.LENGTH_SHORT).show();}});}
   @JavascriptInterface public void openProvider(String url){if(url!=null&&safe(url))runOnUiThread(()->open(url));}
   @JavascriptInterface public void requestAlerts(){runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},31);else Toast.makeText(MainActivity.this,"Local quote match notifications enabled if permitted by Android",Toast.LENGTH_LONG).show();});}
@@ -54,7 +58,11 @@ public final class MainActivity extends Activity {
  }
  @android.annotation.SuppressLint("MissingPermission")
  private void postAlert(String title,String body){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;NotificationManager mgr=getSystemService(NotificationManager.class);long now=android.os.SystemClock.elapsedRealtime();if(mgr==null||!mgr.areNotificationsEnabled()||(lastAlert>0&&now-lastAlert<1500))return;lastAlert=now;PendingIntent tap=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);mgr.notify((int)(System.currentTimeMillis()&0x7fffffff),new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build());}
- @Override protected void onActivityResult(int request,int result,Intent intent){super.onActivityResult(request,result,intent);if(request!=32)return;String payload=exportPayload;exportPayload=null;if(result!=RESULT_OK||intent==null||intent.getData()==null||payload==null)return;try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"w")){if(out==null)throw new java.io.IOException("No output");out.write(payload.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Records exported",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Export failed",Toast.LENGTH_SHORT).show();}}
+ @Override protected void onActivityResult(int request,int result,Intent intent){super.onActivityResult(request,result,intent);if(request==33){if(result==RESULT_OK&&intent!=null&&intent.getData()!=null)readFarePack(intent.getData());return;}if(request!=32)return;String payload=exportPayload;exportPayload=null;if(result!=RESULT_OK||intent==null||intent.getData()==null||payload==null)return;try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"w")){if(out==null)throw new java.io.IOException("No output");out.write(payload.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Records exported",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Export failed",Toast.LENGTH_SHORT).show();}}
+ private void importError(String message){if(web!=null)web.evaluateJavascript("window.NepalFlightImportError("+JSONObject.quote(message)+")",null);}
+ private void readFarePack(Uri uri){new Thread(()->{try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+ if(in==null)throw new java.io.IOException("No input");byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(out.size()+n>1000000)throw new java.io.IOException("File too big");out.write(buf,0,n);}String text=new String(out.toByteArray(),StandardCharsets.UTF_8);runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.NepalFlightImport("+JSONObject.quote(text)+")",null);});
+ }catch(Exception e){runOnUiThread(()->importError("Could not read JSON fare pack (maximum 1 MB)."));}}).start();}
  @Override public void onBackPressed(){finish();}
  @Override protected void onDestroy(){if(web!=null){web.removeJavascriptInterface("NepalFlightAndroid");web.destroy();web=null;}super.onDestroy();}
 }
