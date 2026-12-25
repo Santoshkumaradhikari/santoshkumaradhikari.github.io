@@ -1,0 +1,138 @@
+name: Nepal Flight Finder 0.1.6 Live Metasearch Preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-flight-metasearch-release.yml']
+permissions:
+  contents: write
+concurrency:
+  group: nepal-flight-metasearch-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Add opt-in live metasearch entry point
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          def edit(path,old,new):
+              p=Path(path);s=p.read_text();assert s.count(old)==1,(path,old);p.write_text(s.replace(old,new))
+          p='flights/index.html'
+          edit(p,'<button type="button" class="secondary" id="liveSearchBtn">','<button type="button" class="primary" id="liveWidget">Live metasearch · compare current prices</button><p class="hint">Travelpayouts/Aviasales live search opens inside the app. Enter exact route and dates there. Optional affiliate search; no connection until you choose Load live search.</p><button type="button" class="secondary" id="liveSearchBtn">')
+          edit(p,'Nepal Flight Finder · 0.1.5 Free Fares Preview','Nepal Flight Finder · 0.1.6 Live Metasearch Preview')
+          edit(p,'<div id="faresAndroid">','<div id="widgetAndroid"></div><div id="faresAndroid">')
+          edit('flights/app.js',"window.NFFOpenLive=()=>openLive(active);","window.NFFOpenLive=()=>openLive(active);\\n$('liveWidget').onclick=()=>{const url='https://santoshkumaradhikari.com.np/flights/live-search.html';if(nativeLive)NepalFlightAndroid.openLiveSearch(url);else location.assign(url)};".replace('\\n','\n'))
+          j='flight-finder-app/app/src/main/java/np/com/santoshkumaradhikari/flights/LiveUrls.java'
+          edit(j,'"www.expedia.co.uk")))','"www.expedia.co.uk","santoshkumaradhikari.com.np")))')
+          edit(j,'if(host.equalsIgnoreCase("www.google.com")','if(host.equalsIgnoreCase("santoshkumaradhikari.com.np"))return "/flights/live-search.html".equals(u.getPath());if(host.equalsIgnoreCase("www.google.com")')
+          j='scripts/LiveUrlsTest.java'
+          edit(j,'"https://www.expedia.co.uk/Flights"','"https://www.expedia.co.uk/Flights","https://santoshkumaradhikari.com.np/flights/live-search.html"')
+          edit(j,'"https://127.0.0.1/",null','"https://127.0.0.1/","https://santoshkumaradhikari.com.np/","https://santoshkumaradhikari.com.np/investors-canon/","https://santoshkumaradhikari.com.np/flights/live-search.html/../index.html","https://santoshkumaradhikari.com.np.evil.test/flights/live-search.html",null')
+          g='flight-finder-app/app/build.gradle'
+          edit(g,'applicationId "np.com.santoshkumaradhikari.flights.fares"','applicationId "np.com.santoshkumaradhikari.flights.metasearch"')
+          edit(g,'versionCode 6; versionName "0.1.5-free-fares-preview"','versionCode 7; versionName "0.1.6-live-metasearch-preview"')
+          edit('flight-finder-app/app/src/main/AndroidManifest.xml','android:label="Nepal Flight Finder Fares"','android:label="Nepal Flight Finder Live Search"')
+          edit('flights/sw.js',"nepal-flight-finder-v7","nepal-flight-finder-v8")
+          j='scripts/test_flight_live_ui.cjs'
+          edit(j,"console.log(n+' native bridge entrypoint checks passed');","await p.locator('#liveWidget').click();eq((await p.evaluate(()=>calls)).at(-1),'https://santoshkumaradhikari.com.np/flights/live-search.html');console.log(n+' native bridge entrypoint checks passed');")
+          p=Path('flights/live-search.html');s=p.read_text()
+          assert s.count('https://tpwidg.com/wl_web/main.js?wl_id=26397')==1 and 'tpwl-tickets' in s and 'Load live search' in s
+          PYEOF
+          node --check flights/app.js
+      - name: Test fare board, airport and source logic, mobile import UI
+        run: |
+          set -euo pipefail
+          node scripts/test_flight_core.cjs
+          node scripts/test_flight_sources.cjs
+          node scripts/test_fare_board.cjs
+          node scripts/test_flight_live.cjs
+          node scripts/test_flight_offers.cjs
+          node scripts/test_flight_feed.cjs
+          python3 scripts/test_flight_fares.py
+          mkdir -p "$RUNNER_TEMP/flight-java"
+          javac -d "$RUNNER_TEMP/flight-java" flight-finder-app/app/src/main/java/np/com/santoshkumaradhikari/flights/LiveUrls.java scripts/LiveUrlsTest.java
+          java -cp "$RUNNER_TEMP/flight-java" np.com.santoshkumaradhikari.flights.LiveUrlsTest
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          node scripts/test_fare_board_ui.cjs
+          node scripts/test_flight_live_ui.cjs
+          node scripts/test_flight_offers_ui.cjs
+      - name: Compile and lint separate Live Metasearch Preview
+        run: gradle -p flight-finder-app --no-daemon assembleRelease lintVitalRelease
+      - name: Verify signed network-enabled Android app
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          export FLIGHT_TEST_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/flight-test.p12" -storetype PKCS12 -storepass:env FLIGHT_TEST_PASS -alias flightlab -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=Nepal Flight Finder 0.1.6 Live Metasearch Preview'
+          trap 'rm -f "$RUNNER_TEMP/flight-test.p12"' EXIT
+          "$bt/zipalign" -f 4 flight-finder-app/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/flight-aligned.apk"
+          apk="$out/nepal-flight-finder-0.1.6-live-metasearch-preview.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/flight-test.p12" --ks-pass env:FLIGHT_TEST_PASS --out "$apk" "$RUNNER_TEMP/flight-aligned.apk"
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" > "$out/signature.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/package.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.flights.metasearch' versionCode='7' versionName='0.1.6-live-metasearch-preview'" "$out/package.txt"
+          grep -Fx "minSdkVersion:'26'" "$out/package.txt"
+          grep -F "android.permission.INTERNET" "$out/package.txt"
+          ! grep -Eq 'application-debuggable|android.permission.ACCESS_FINE_LOCATION|android.permission.CAMERA|android.permission.RECORD_AUDIO' "$out/package.txt"
+          unzip -p "$apk" assets/public-fares.js | cmp flights/public-fares.js -
+          unzip -p "$apk" assets/fare-ui.js | cmp flights/fare-ui.js -
+          unzip -p "$apk" assets/offers-ui.js | cmp flights/offers-ui.js -
+          ! unzip -l "$apk" | grep -F 'MAN-KTM-2027-02-23-to-03-16-fares.json'
+          (cd "$out" && sha256sum nepal-flight-finder-0.1.6-live-metasearch-preview.apk > SHA256.txt)
+      - name: Push verified source and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          out="$RUNNER_TEMP/out"
+          git add flights/index.html flights/app.js flights/sw.js flight-finder-app/app/build.gradle flight-finder-app/app/src/main/AndroidManifest.xml flight-finder-app/app/src/main/java/np/com/santoshkumaradhikari/flights/LiveUrls.java scripts/LiveUrlsTest.java scripts/test_flight_live_ui.cjs
+          git commit -m 'Integrate opt-in metasearch into Flight Finder 0.1.6'
+          git push origin HEAD:main
+          git rev-parse HEAD > "$out/source-commit.txt"
+          cp flights/README.md "$out/README.md"
+          tag=nepal-flight-finder-v0.1.6-live-metasearch-preview
+          ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1
+          gh release create "$tag" "$out/nepal-flight-finder-0.1.6-live-metasearch-preview.apk" "$out/SHA256.txt" "$out/signature.txt" "$out/package.txt" "$out/source-commit.txt" "$out/README.md" --repo "$GITHUB_REPOSITORY" --target "$(cat "$out/source-commit.txt")" --title "Nepal Flight Finder 0.1.6 Live Metasearch Preview" --notes "Includes an opt-in Travelpayouts live metasearch page inside an isolated browser activity, alongside the cached fare board and existing providers. Affiliate links may earn commission. Cached fares are not current inventory. Separate Android 8+ install; previous builds preserved." --prerelease
+      - name: Publish verified download while preserving older previews
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/out" <<'PYEOF'
+          from pathlib import Path
+          import sys
+          out=Path(sys.argv[1]);sha=(out/'SHA256.txt').read_text().split()[0]
+          p=Path('flights/index.html');s=p.read_text()
+          k='<div id="widgetAndroid"></div>';assert s.count(k)==1
+          url='https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-flight-finder-v0.1.6-live-metasearch-preview/nepal-flight-finder-0.1.6-live-metasearch-preview.apk'
+          card='<div id="widgetAndroid"><a class="primary" style="text-align:center;text-decoration:none" href="'+url+'">Download signed Live Metasearch Preview 0.1.6</a><p>Android 8+ · SHA-256: '+sha+' · live opt-in metasearch plus separately labelled recently seen fares · separate app; earlier previews retained. Handset test pending.</p></div>'
+          p.write_text(s.replace(k,card))
+          PYEOF
+          git add flights/index.html
+          git commit -m 'Website: publish verified Flight Finder Live Metasearch 0.1.6'
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
+
