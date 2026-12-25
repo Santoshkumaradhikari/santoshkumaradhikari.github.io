@@ -32,6 +32,7 @@ $('liveHint').textContent=cards?'Find flights shows result cards inside the app.
 $('searchForm').onsubmit=e=>{e.preventDefault();if(applySearch())$(window.NFFCards?'flightCards':'fareResults').scrollIntoView({block:'start',behavior:'smooth'})};
 $('liveSearchBtn').onclick=()=>{const s=applySearch();if(s)openLive(s)};
 window.NFFOpenLive=()=>openLive(active);
+$('liveWidget').onclick=()=>{const url='https://santoshkumaradhikari.com.np/flights/live-search.html';if(nativeLive)NepalFlightAndroid.openLiveSearch(url);else location.assign(url)};
 const leads=[
 {price:'£248',trip:'One way · 8 Mar 2027',title:'KAYAK · recent lowest reported fare',tail:'Duration, carrier and transfer not verified.',url:'https://www.kayak.co.uk/flight-routes/Manchester-MAN/Kathmandu-Tribhuvan-KTM'},
 {price:'£464',trip:'Return · 24 Jan – 8 Feb 2027',title:'Skyscanner · Ryanair / Kuwait Airways',tail:'Connection protection, total duration and extras unverified.',url:'https://www.skyscanner.net/flights-to/np/cheap-flights-to-nepal.html'},
