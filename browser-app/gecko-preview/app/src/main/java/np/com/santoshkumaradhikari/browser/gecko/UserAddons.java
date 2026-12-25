@@ -4,6 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.text.InputType;
 import android.widget.EditText;
+import android.widget.Spinner;
+import android.widget.AdapterView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.graphics.Typeface;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -84,16 +89,15 @@ final class UserAddons implements WebExtensionController.PromptDelegate {
     void show(Runnable styles, java.util.function.Consumer<String> open) {
         if (installing) { tell("Finish the current add-on installation first."); return; }
         boolean enabled = optedIn();
-        ArrayList<String> actions = new ArrayList<>(Arrays.asList("Manage CSS site styles", "Manage installed Firefox add-ons",
-                enabled ? "Disable experimental installs" : "Enable experimental installs"));
-        actions.add("Browse Firefox extensions · 21 curated");
+        ArrayList<String> actions = new ArrayList<>(Arrays.asList("Browse ranked Firefox extensions · 21 curated", "Manage installed Firefox add-ons",
+                enabled ? "Disable experimental installs" : "Enable experimental installs", "Manage CSS site styles"));
         actions.add("Find more on Mozilla Add-ons");
         if (enabled) actions.add("Install signed Firefox add-on");
-        new AlertDialog.Builder(activity).setTitle("Site styles and add-ons")
+        new AlertDialog.Builder(activity).setTitle("Extension centre")
                 .setItems(actions.toArray(new String[0]), (d, i) -> {
-                    if (i == 0) styles.run();
+                    if (i == 0) recommended(open);
                     else if (i == 1) list();
-                    else if (i == 3) recommended(open);
+                    else if (i == 3) styles.run();
                     else if (i == 4) open.accept("https://addons.mozilla.org/en-US/android/");
                     else if (i == 5 && optedIn()) choosePackage();
                     else if (i == 2 && enabled) { setOptIn(false); show(styles, open); }
@@ -111,34 +115,69 @@ final class UserAddons implements WebExtensionController.PromptDelegate {
         int padding=(int)(16*activity.getResources().getDisplayMetrics().density);
         box.setPadding(padding,0,padding,0);
         TextView intro=new TextView(activity);
-        intro.setText("Official Mozilla listings · 21 optional extensions. Installation and permissions are reviewed separately. Choose one full ad blocker; not every Firefox feature is supported.");
-        box.addView(intro);
+        intro.setText("21 optional Mozilla listings. Levels describe review priority, not effectiveness. Nepal Shields already blocks ads; choose at most one additional full blocker.");
+        intro.setPadding(0,padding/2,0,padding/2);box.addView(intro);
         EditText query=new EditText(activity); query.setSingleLine(true); query.setHint("Search extensions");
         box.addView(query);
+        TextView catLabel=new TextView(activity);catLabel.setText("Purpose");
+        box.addView(catLabel);
+        Spinner category=new Spinner(activity);
+        ArrayAdapter<String> categories=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,FirefoxCatalogue.GROUPS);
+        categories.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);category.setAdapter(categories);
+        category.setContentDescription("Extension category");box.addView(category);
+        TextView levelLabel=new TextView(activity);levelLabel.setText("Recommendation level");
+        box.addView(levelLabel);
+        Spinner levels=new Spinner(activity);
+        ArrayAdapter<String> ranks=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,FirefoxCatalogue.LEVELS);
+        ranks.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);levels.setAdapter(ranks);
+        levels.setContentDescription("Extension recommendation level");box.addView(levels);
+        TextView count=new TextView(activity);box.addView(count);
         ListView list=new ListView(activity);
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_list_item_1,new ArrayList<>());
-        list.setAdapter(adapter);
         List<FirefoxCatalogue.Entry> visible=new ArrayList<>();
-        Runnable refresh=()->{
-            visible.clear(); visible.addAll(FirefoxCatalogue.search(query.getText().toString()));
-            adapter.clear(); for(FirefoxCatalogue.Entry e:visible) adapter.add(e.label());
-            adapter.notifyDataSetChanged();
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(activity,android.R.layout.simple_list_item_1,new ArrayList<>()){
+            @Override public boolean areAllItemsEnabled(){return false;}
+            @Override public boolean isEnabled(int position){return position>=0&&position<visible.size()&&visible.get(position)!=null;}
+            @Override public View getView(int position,View convertView,ViewGroup parent){
+                TextView text=(TextView)super.getView(position,convertView,parent);
+                boolean header=!isEnabled(position);
+                text.setTypeface(Typeface.DEFAULT,header?Typeface.BOLD:Typeface.NORMAL);
+                text.setTextSize(header?13:15);text.setAlpha(header?.78f:1f);
+                text.setPadding(padding/2,padding/2,padding/2,padding/2);text.setSingleLine(false);
+                return text;
+            }
         };
+        list.setAdapter(adapter);
+        Runnable refresh=()->{
+            List<FirefoxCatalogue.Entry> found=FirefoxCatalogue.ranked(query.getText().toString(),
+                FirefoxCatalogue.GROUPS[Math.max(0,category.getSelectedItemPosition())],Math.max(0,levels.getSelectedItemPosition()));
+            adapter.setNotifyOnChange(false);adapter.clear();visible.clear();String previous="";
+            for(FirefoxCatalogue.Entry e:found){
+                if(!e.group.equals(previous)){visible.add(null);adapter.add(e.group);previous=e.group;}
+                visible.add(e);adapter.add(e.label());
+            }
+            adapter.notifyDataSetChanged();
+            count.setText(found.size()+" of "+FirefoxCatalogue.ENTRIES.length+" extensions · tap to review");
+        };
+        AdapterView.OnItemSelectedListener listener=new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> p,View v,int position,long id){refresh.run();}
+            public void onNothingSelected(AdapterView<?> p){}
+        };
+        category.setOnItemSelectedListener(listener);levels.setOnItemSelectedListener(listener);
         query.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){refresh.run();}
             public void afterTextChanged(Editable e){}
         });
-        box.addView(list,new LinearLayout.LayoutParams(-1,(int)(activity.getResources().getDisplayMetrics().heightPixels*0.40)));
+        box.addView(list,new LinearLayout.LayoutParams(-1,(int)(activity.getResources().getDisplayMetrics().heightPixels*0.32)));
         refresh.run();
         catalogueDialog=new AlertDialog.Builder(activity).setTitle("Firefox extension catalogue").setView(box)
             .setNegativeButton("Close",null).setNeutralButton("More extensions",(d,i)->open.accept("https://addons.mozilla.org/en-US/android/")).create();
         list.setOnItemClickListener((parent,view,pos,id)->{
-            if(pos<0 || pos>=visible.size()) return;
+            if(pos<0 || pos>=visible.size() || visible.get(pos)==null) return;
             FirefoxCatalogue.Entry e=visible.get(pos);
             catalogueDialog.dismiss();
             AlertDialog.Builder detail=new AlertDialog.Builder(activity).setTitle(e.name)
-                .setMessage(e.description+"\n\nListed for Firefox for Android. Nepal Browser compatibility is experimental. Mozilla receives the request when you check its package. No private tab access. Extensions may conflict with built-in controls.")
+                .setMessage(e.group+" · "+FirefoxCatalogue.rankLabel(e.rank)+"\n\n"+e.description+"\n"+FirefoxCatalogue.advice(e)+"\n\nListed for Firefox for Android. Nepal Browser compatibility is experimental. Mozilla receives the request when you check its package. No private tab access. Extensions may conflict with built-in controls.")
                 .setNegativeButton("Back",(d,i)->recommended(open))
                 .setNeutralButton("Official listing",(d,i)->open.accept(e.listing()));
             if(e.installable) detail.setPositiveButton("Review & install",(d,i)->{

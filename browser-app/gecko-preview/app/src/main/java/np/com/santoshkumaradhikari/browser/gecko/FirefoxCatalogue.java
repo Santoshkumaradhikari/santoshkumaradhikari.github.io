@@ -9,12 +9,34 @@ final class FirefoxCatalogue {
     static final class Entry {
         final String slug, guid, name, group, description;
         final boolean installable;
+        final int rank;
         Entry(String slug, String guid, String name, String group, String description, boolean installable) {
-            this.slug=slug; this.guid=guid; this.name=name; this.group=group; this.description=description; this.installable=installable;
+            this.slug=slug; this.guid=guid; this.name=name; this.group=group; this.description=description; this.installable=installable; this.rank=rankFor(slug);
         }
         String listing() { return "https://addons.mozilla.org/en-US/android/addon/" + slug + "/"; }
         String api() { return "https://addons.mozilla.org/api/v5/addons/addon/" + slug + "/?app=android&appversion=162.0&lang=en-US"; }
-        String label() { return name + "\n" + group + " · " + description; }
+        String label() { return name + "\n" + rankLabel(rank) + " · " + description; }
+    }
+    static final String[] GROUPS = {"All categories", "Ads & trackers", "Privacy & security", "Video", "Reading & tools"};
+    static final String[] LEVELS = {"All levels", "1 · Primary alternative", "2 · Targeted protection", "3 · Convenience", "4 · Advanced / external service", "5 · Review only"};
+    static String rankLabel(int rank) {return rank>=1&&rank<=5?LEVELS[rank]:"Unranked";}
+    // Review priority, not a security score. All installs remain optional.
+    static int rankFor(String slug) {
+        switch(slug){
+            case "ublock-origin": case "adguard-adblocker": return 1;
+            case "ghostery": case "adblock-plus": case "adblocker-ultimate": case "privacy-badger17": case "clearurls": case "decentraleyes": return 2;
+            case "video-background-play-fix": case "youtube-high-definition": case "darkreader": case "tomato-clock": return 3;
+            case "noscript": case "private-relay": case "dearrow": case "sponsorblock": case "search_by_image": case "read-aloud": case "view-page-archive": case "google-search-fixer": return 4;
+            case "foxyproxy-standard": return 5;
+            default: return 0;
+        }
+    }
+    static String advice(Entry e) {
+        if(e.rank==1) return "Optional alternative to built-in Shields. Use one full blocker, not several.";
+        if(e.rank==2) return "Targeted or alternative protection. Check overlap with Shields, existing extensions and privacy settings.";
+        if(e.rank==3) return "Optional usability tool, not an anonymity or security improvement.";
+        if(e.rank==4) return "Use only when needed; consider permissions, website breakage and external data sharing.";
+        return "Review only. Proxy permissions can conflict with Tor; installation is disabled.";
     }
     static final Entry[] ENTRIES = {
         new Entry("ublock-origin", "uBlock0@raymondhill.net", "uBlock Origin", "Ads & trackers", "Wide-spectrum ad and tracker filtering. Overlaps with Nepal Shields.", true),
@@ -42,8 +64,14 @@ final class FirefoxCatalogue {
     static List<Entry> search(String query) {
         String q=query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<Entry> result = new ArrayList<>();
-        for (Entry e : ENTRIES) if ((e.label()+" "+e.slug).toLowerCase(Locale.ROOT).contains(q)) result.add(e);
+        for (Entry e : ENTRIES) if ((e.label()+" "+e.group+" "+e.slug).toLowerCase(Locale.ROOT).contains(q)) result.add(e);
         return result;
+    }
+    static List<Entry> ranked(String query, String category, int level) {
+        List<Entry> out = search(query);
+        out.removeIf(e -> (category!=null&&!GROUPS[0].equals(category)&&!e.group.equals(category)) || (level!=0&&e.rank!=level));
+        out.sort(java.util.Comparator.comparingInt((Entry e)->java.util.Arrays.asList(GROUPS).indexOf(e.group)).thenComparingInt(e->e.rank));
+        return out;
     }
     static boolean packageUrl(String url) {
         return url != null && url.length() <= 2048 && url.matches(

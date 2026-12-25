@@ -27,6 +27,18 @@ final class FirefoxCatalogueChecks {
     check(!FirefoxCatalogue.optionsUrl("moz-extension://abcd-1234/","https://example.com/options.html"));
     check(!FirefoxCatalogue.optionsUrl("moz-extension://abcd-1234/","moz-extension://abcd-5678/options.html"));
     check(!FirefoxCatalogue.optionsUrl("https://example.com/","https://example.com/options.html"));
+    for(FirefoxCatalogue.Entry e:FirefoxCatalogue.ENTRIES){check(e.rank>=1&&e.rank<=5);check(e.label().contains(FirefoxCatalogue.rankLabel(e.rank)));check(!FirefoxCatalogue.advice(e).isEmpty());}
+    check(FirefoxCatalogue.ranked("",FirefoxCatalogue.GROUPS[0],0).size()==21);
+    check(FirefoxCatalogue.ranked("","Ads & trackers",0).size()==5);
+    check(FirefoxCatalogue.ranked("","Ads & trackers",1).size()==2);
+    check(FirefoxCatalogue.ranked("ublock","Ads & trackers",1).size()==1);
+    check(FirefoxCatalogue.ranked("ublock","Video",0).isEmpty());
+    check(FirefoxCatalogue.ranked("","Privacy & security",5).size()==1);
+    check(!FirefoxCatalogue.ranked("","Privacy & security",5).get(0).installable);
+    for(String group:FirefoxCatalogue.GROUPS) {
+      if(group.equals(FirefoxCatalogue.GROUPS[0])) continue;
+      int last=0;for(FirefoxCatalogue.Entry e:FirefoxCatalogue.ranked("",group,0)){check(e.rank>=last);last=e.rank;}
+    }
     System.out.println("PASS "+n+" Firefox catalogue and safety checks");
   }
 }
