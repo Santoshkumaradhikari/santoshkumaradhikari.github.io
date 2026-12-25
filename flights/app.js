@@ -27,9 +27,11 @@ $('reverse').onclick=()=>{const x=$('origin').value;$('origin').value=$('dest').
 function applySearch(){let s=readForm();if(!C.validSearch(s,A,today())){$('searchError').textContent='Choose different valid IATA airports and today or future dates; return cannot precede departure.';return null}active=s;data.search=s;persist();$('searchError').textContent='';loadForm(s);updateRoute();return s}
 const nativeLive=!!(window.NepalFlightAndroid&&typeof NepalFlightAndroid.openLiveSearch==='function');
 function openLive(s){const url=C.liveLink(s,$('liveProvider').value);if(!url)return;if(nativeLive)NepalFlightAndroid.openLiveSearch(url);else window.open(url,'_blank','noopener,noreferrer')}
-if(nativeLive){$('liveHint').textContent='Find flights opens live prices inside a separate, network-enabled flight browser. Return to your local Fare Board to compare saved quotes. Provider availability and results depend on its site.';$('liveSearchBtn').textContent='Show saved fares instead'}else{$('liveHint').textContent='Find flights shows saved observations. Open current provider prices to search online. Install the Android Live Search Preview to browse provider results inside the app.'}
-$('searchForm').onsubmit=e=>{e.preventDefault();const s=applySearch();if(!s)return;if(nativeLive)openLive(s);else $('fareResults').scrollIntoView({block:'start',behavior:'smooth'})};
-$('liveSearchBtn').onclick=()=>{const s=applySearch();if(!s)return;if(nativeLive)$('fareResults').scrollIntoView({block:'start',behavior:'smooth'});else openLive(s)};
+const cards=nativeLive||new URLSearchParams(location.search).get('cards')==='1',resultsId=cards?'flightCards':'fareResults';
+$('liveHint').textContent=cards?'Find flights shows test cards inside the app. Open current provider prices shows real prices on the site chosen above.':'Find flights shows saved observations. Open current provider prices to search online. Install the Android preview to browse provider results inside the app.';
+$('searchForm').onsubmit=e=>{e.preventDefault();if(applySearch())$(resultsId).scrollIntoView({block:'start',behavior:'smooth'})};
+$('liveSearchBtn').onclick=()=>{const s=applySearch();if(s)openLive(s)};
+window.NFFOpenLive=()=>openLive(active);
 const leads=[
 {price:'£248',trip:'One way · 8 Mar 2027',title:'KAYAK · recent lowest reported fare',tail:'Duration, carrier and transfer not verified.',url:'https://www.kayak.co.uk/flight-routes/Manchester-MAN/Kathmandu-Tribhuvan-KTM'},
 {price:'£464',trip:'Return · 24 Jan – 8 Feb 2027',title:'Skyscanner · Ryanair / Kuwait Airways',tail:'Connection protection, total duration and extras unverified.',url:'https://www.skyscanner.net/flights-to/np/cheap-flights-to-nepal.html'},
