@@ -1,0 +1,1 @@
+package np.com.santoshkumaradhikari.browser.gecko; final class Store { static void quote(StringBuilder b,String s) {throw new UnsupportedOperationException("JSON rendering outside source parser test");} }
