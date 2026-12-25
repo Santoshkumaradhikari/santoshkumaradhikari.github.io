@@ -22,7 +22,7 @@ for(const width of [320,390,768]){
  await page.locator('#settings [data-act="extensions"]').click();
  ok((await page.evaluate(()=>calls)).some(c=>c[0]==='action'&&c[1]==='extensions'),'extension opens same native bridge');
  await page.locator('#spFind').fill('');
- await page.locator('#settings [data-sp="privacy"]').click();
+ await page.locator('#spHome [data-sp="privacy"]').click();
  ok(await page.locator('label.row',{has:page.locator('[data-set="strict_privacy"]')}).locator('.rankTag').isVisible(),'ranked detail');
  eq(await page.locator('[data-set="strict_privacy"]').isChecked(),true,'preference preserved');
  await page.locator('#settings .sp-page[data-page="privacy"] [data-sp-back]').click();
