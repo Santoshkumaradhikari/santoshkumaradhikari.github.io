@@ -39,7 +39,7 @@ function draw(){const s=window.NFFGetSearch(),f=filters(),rows=O.filter(all,f);
  $('fcMore').hidden=rows.length<=shown}
 function reset(){hide.clear();$('fcStops').value='any';$('fcDepart').value='any';$('fcBag').checked=false;$('fcPrice').value=$('fcPrice').max;$('fcHours').value=$('fcHours').max;airlines();draw()}
 function airlines(){const box=$('fcAirlines');box.replaceChildren();const names=[...new Set(all.flatMap(q=>q.airlines.map(a=>a.name)))].sort();for(const n of names){const l=el('label',undefined,'check'),i=el('input');i.type='checkbox';i.checked=!hide.has(n);i.onchange=()=>{i.checked?hide.delete(n):hide.add(n);draw()};l.append(i,el('span',n));box.append(l)}}
-function note(scope){const n=$('fcNote');n.replaceChildren();if(!feed){n.append(el('b','Test flights only.'),' These airlines, times and prices are invented to preview the design. Do not plan a trip from them.');return}
+function note(scope){const n=$('fcNote');n.replaceChildren();if(!feed){n.append(el('b','Test flights only.'),' These airlines, times and prices are invented to preview the design. Do not plan a trip from them.'+(native?' Real fares replace them once the free price list is connected.':''));return}
  n.append(el('b',scope==='other'?'No price seen for your dates. These are the closest other dates.':scope==='near'?'Prices within 7 days of your dates.':'Recently seen prices, not live.'),' Other travellers saw these within about a week; the price and seats may have changed. Bags are not stated. List updated '+new Date(feed.updatedAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'.')}
 function load(){const s=window.NFFGetSearch(),k=C.key(s)+s.flex+(feed?feed.updatedAt:'');$('fcRoute').textContent=A[s.origin][0].split(',')[0]+' → '+A[s.dest][0].split(',')[0];$('fcDates').textContent=day(s.depart)+(s.trip==='return'?' – '+day(s.back):' · one way')+' · '+s.adults+' adult'+(s.adults===1?'':'s')+' · '+$('cabin').selectedOptions[0].textContent;
  if(k!==key){key=k;let scope='';if(feed){const hit=s.cabin==='economy'?O.nearby(feed.offers,s,new Date().toISOString().slice(0,10)):{scope:'none',rows:[]};all=hit.rows;scope=hit.scope}else all=O.parseAll(O.testResponse(s,A),s);note(scope);shown=8;hide.clear();
@@ -51,5 +51,11 @@ $('fcMore').onclick=()=>{shown+=8;draw()};$('fcReset').onclick=reset;$('fcReal')
 for(const e of ['nff-search-change','nff-clear-all'])window.addEventListener(e,()=>{if(window.NFFCards)load()});
 function show(){window.NFFCards=true;$('flightCards').hidden=false;load()}
 if(allowTest)show();
-if(typeof fetch==='function'){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),12000);fetch(DATA_URL,{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(x=>{const f=O.parseFeed(x,A);if(f.offers.length){feed=f;show()}}).catch(()=>{}).finally(()=>clearTimeout(t))}
+function useFeed(x){try{const f=O.parseFeed(x,A);if(f.offers.length){feed=f;show();return true}}catch{}return false}
+// The app fetches through Android (its page has no network access) and keeps the last list for offline use.
+const SAVED='nff-fares-v1',viaApp=native&&typeof NepalFlightAndroid.loadFares==='function';
+if(viaApp){try{useFeed(JSON.parse(localStorage.getItem(SAVED)||'null'))}catch{}
+ window.NFFFares=text=>{if(typeof text!=='string')return;try{if(useFeed(JSON.parse(text)))localStorage.setItem(SAVED,text)}catch{}};
+ const ask=()=>NepalFlightAndroid.loadFares();let last=Date.now();ask();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-last>1800000){last=Date.now();ask()}})}
+else if(!native&&typeof fetch==='function'){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),12000);fetch(DATA_URL,{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(useFeed).catch(()=>{}).finally(()=>clearTimeout(t))}
 })();
