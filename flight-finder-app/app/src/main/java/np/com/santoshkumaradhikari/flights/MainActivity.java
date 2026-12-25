@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
   root.setOnApplyWindowInsetsListener((view,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets p=insets.getInsets(WindowInsets.Type.systemBars());view.setPadding(p.left,p.top,p.right,p.bottom);}else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;});
   web=new WebView(this);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
   android.webkit.WebSettings settings=web.getSettings();
-  settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setJavaScriptCanOpenWindowsAutomatically(false);
+  settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setBlockNetworkLoads(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setAllowFileAccessFromFileURLs(false);settings.setAllowUniversalAccessFromFileURLs(false);settings.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setJavaScriptCanOpenWindowsAutomatically(false);
   WebView.setWebContentsDebuggingEnabled(false);
   web.setWebChromeClient(new WebChromeClient());
   web.setWebViewClient(new WebViewClient(){
@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
  private final class LocalBridge {
   @JavascriptInterface public void importFares(){runOnUiThread(()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(intent,33);}catch(ActivityNotFoundException e){importError("No document picker available.");}});}
   @JavascriptInterface public void copySearch(String value){if(value==null||value.length()>500)return;runOnUiThread(()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(android.content.ClipData.newPlainText("Flight search",value));Toast.makeText(MainActivity.this,"Search copied",Toast.LENGTH_SHORT).show();}});}
+  @JavascriptInterface public void openLiveSearch(String url){if(LiveUrls.allowed(url))runOnUiThread(()->{if(!isFinishing())startActivity(new Intent(MainActivity.this,LiveActivity.class).putExtra("url",url));});}
   @JavascriptInterface public void openProvider(String url){if(url!=null&&safe(url))runOnUiThread(()->open(url));}
   @JavascriptInterface public void requestAlerts(){runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},31);else Toast.makeText(MainActivity.this,"Local quote match notifications enabled if permitted by Android",Toast.LENGTH_LONG).show();});}
   @JavascriptInterface public void notifyMatch(String title,String body){if(title==null||body==null||title.length()>100||body.length()>260)return;runOnUiThread(()->postAlert(title,body));}
