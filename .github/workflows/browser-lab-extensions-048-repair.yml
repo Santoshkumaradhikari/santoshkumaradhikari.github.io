@@ -1,0 +1,200 @@
+name: Nepal Browser Lab 0.3.48 Firefox Extension Centre (build 63)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-lab-extensions-048-repair.yml']
+permissions:
+  contents: write
+concurrency:
+  group: nepal-browser-lab-extensions-048
+  cancel-in-progress: false
+jobs:
+  lab:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEPAL_LAB: "1"
+      NEPAL_ACCOUNT_PILOT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f906e6b45e48d498a7c2c10a55caa199f87982c7
+          fetch-depth: 1
+      - name: Repair exact extension search result
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f906e6b45e48d498a7c2c10a55caa199f87982c7"
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          f=Path("browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/FirefoxCatalogue.java")
+          s=f.read_text()
+          old="Avoid stacking with uBlock Origin."
+          assert s.count(old)==1
+          f.write_text(s.replace(old,"Avoid stacking with other full blockers."))
+          PYEOF
+          git diff --check
+          git diff --exit-code -- browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/LabFilterCatalogue.java
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser-app/gecko-preview
+          git commit -m 'Lab 0.3.48: remove misleading duplicate uBlock search match'
+          git push origin HEAD:refs/heads/codex/nepal-browser-lab-extensions-048
+          grep -F "versionCode 63" browser-app/gecko-preview/app/build.gradle
+          grep -F "162.0.20261218144139" browser-app/gecko-preview/app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Test Lab, engine-agnostic privacy and existing regressions
+        run: |
+          set -euo pipefail
+          p=browser-app/gecko-preview
+          j="$p/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+          mkdir -p "$RUNNER_TEMP/tests"
+          javac -d "$RUNNER_TEMP/tests" "$j/LabPrivacy.java" "$p/tools/LabPrivacyChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabPrivacyChecks
+          javac -d "$RUNNER_TEMP/tests" "$j/LabFilterCatalogue.java" "$p/tools/LabFilterCatalogueChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabFilterCatalogueChecks
+          javac -d "$RUNNER_TEMP/tests" "$j/FirefoxCatalogue.java" "$p/tools/FirefoxCatalogueChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.FirefoxCatalogueChecks
+          node browser-app/tests/test-privacy-centre.cjs
+          node "$p/tools/test-lab-privacy.cjs"
+          node browser-app/tests/test-gecko-stability.cjs
+          node browser-app/tests/test-ad-controls.cjs
+          node browser-app/tests/test-ytclean.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-nepal-shield test-audit42 test-brave-settings test-scriptlets test-social-feeds; do node browser-app/tests/$t.cjs; done
+          # GeckoView is Firefox's engine, so the page scripts are also run in Firefox.
+          npx playwright-core install --with-deps firefox
+          for t in test-scriptlets test-social-feeds; do GECKO=1 node browser-app/tests/$t.cjs; done
+      - name: Test and compile Rust ad-blocking engine
+        run: |
+          set -euo pipefail
+          cd browser-app/gecko-preview/native-adblock
+          cargo test --release --locked
+          cargo build --release --locked
+          mkdir -p "$RUNNER_TEMP/lists" "$RUNNER_TEMP/jh"
+          for u in filters/filters.txt thirdparties/easylist/easylist.txt thirdparties/easylist/easyprivacy.txt filters/privacy.txt; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/lists/uBlockOrigin_uAssets_master_$(echo "$u" | tr / _)" "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/$u"
+          done
+          javac -d "$RUNNER_TEMP/jh" ../../tests/native/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+          java -cp "$RUNNER_TEMP/jh" np.com.santoshkumaradhikari.browser.gecko.NepalShield "$PWD/target/release/libnepal_adblock.so" "$RUNNER_TEMP/lists" | tee "$RUNNER_TEMP/harness.txt"
+          grep -q 'ALL OK' "$RUNNER_TEMP/harness.txt"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version "^3"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -d "$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a --platform 26 -o ../app/src/main/jniLibs build --release --locked
+          file ../app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so | grep -q 'ARM aarch64'
+      - name: Lint and build signed Lab only
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          gradle -p browser-app/gecko-preview --no-daemon lintRelease assembleRelease || { find browser-app/gecko-preview/app/build -name lint-results-release.txt -exec grep -B 1 -A 5 "Error:" {} \; ; exit 1; }
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/harness.txt" "$RUNNER_TEMP/out/native-harness.txt"
+          cp browser-app/gecko-preview/tools/firefox-catalogue-048.json "$RUNNER_TEMP/out/firefox-catalogue-048.json"
+          cp browser-app/gecko-preview/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/nepal-browser-lab-0.3.48.apk"
+      - name: Verify Lab package, engine, signature and checksum
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          out="$RUNNER_TEMP/out"
+          apk="$out/nepal-browser-lab-0.3.48.apk"
+          "$bt/apksigner" verify --print-certs "$apk" | tee "$out/signer.txt"
+          grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "$out/signer.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.browser.gecko.lab' versionCode='63' versionName='0.3.48-gecko-lab-extensions'" "$out/badging.txt"
+          grep -F "application-label:'Nepal Browser Lab'" "$out/badging.txt"
+          ! grep -q 'application-debuggable' "$out/badging.txt"
+          unzip -l "$apk" > "$out/files.txt"
+          grep -F 'lib/arm64-v8a/libnepal_adblock.so' "$out/files.txt"
+          mkdir -p "$RUNNER_TEMP/vdex"
+          unzip -q -o "$apk" 'classes*.dex' -d "$RUNNER_TEMP/vdex"
+          grep -qaF '162.0.20261218144139' "$RUNNER_TEMP"/vdex/classes*.dex
+          grep -qaF 'FirefoxCatalogue' "$RUNNER_TEMP"/vdex/classes*.dex
+          ! grep -qaE 'sb_publishable_[A-Za-z0-9_-]{16,}' "$RUNNER_TEMP"/vdex/classes*.dex
+          (cd "$out" && sha256sum nepal-browser-lab-0.3.48.apk > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-lab-0.3.48-verified
+          path: ${{ runner.temp }}/out/*
+      - name: Publish isolated Lab release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=nepal-browser-lab-extensions-v0.3.48
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite"; exit 1
+          fi
+          src=$(git rev-parse HEAD)
+          out="$RUNNER_TEMP/out"
+          gh release create "$tag" "$out/nepal-browser-lab-0.3.48.apk" "$out/SHA256.txt" "$out/signer.txt" "$out/badging.txt" "$out/native-harness.txt" "$out/firefox-catalogue-048.json" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$src" --title 'Nepal Browser Lab 0.3.48 — Firefox Extension Centre' --notes-file browser-app/gecko-preview/tools/LAB-EXTENSIONS-048.md
+      - name: Add verified Lab-only download to website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/site" FETCH_HEAD
+          cd "$RUNNER_TEMP/site"
+          tag=nepal-browser-lab-extensions-v0.3.48
+          mkdir -p "$RUNNER_TEMP/public"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'nepal-browser-lab-0.3.48.apk' --pattern SHA256.txt --dir "$RUNNER_TEMP/public"
+          (cd "$RUNNER_TEMP/public" && sha256sum -c SHA256.txt)
+          python3 - "$RUNNER_TEMP/public" <<'PYEOF'
+          import sys, pathlib, hashlib, html.parser, os
+          d=pathlib.Path(sys.argv[1]); apk=d/'nepal-browser-lab-0.3.48.apk'
+          sha=hashlib.file_digest(apk.open('rb'),'sha256').hexdigest()
+          size=round(apk.stat().st_size/1_000_000)
+          p=pathlib.Path('browser/index.html')
+          s=p.read_text(encoding='utf-8')
+          key='<section class="c" id="lab-verified-lists-047">'
+          assert s.count(key)==1 and 'id="lab-extensions-048"' not in s
+          R='https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases'
+          tag='nepal-browser-lab-extensions-v0.3.48'
+          card=f'''<section class="c" id="lab-extensions-048"><h2>Nepal Browser Lab 0.3.48 · Firefox Extension Centre</h2>
+          <p><strong>Separate experimental Android app</strong> · build 63 · Android 8+ ARM64 · {size} MB. Updates Lab 0.3.47 with the same signer; back up bookmarks first. Regular GeckoView 0.3.43 and WebView Beta 35 remain unchanged.</p>
+          <ul><li>21 curated official Firefox for Android listings across ads, privacy, media and reading; 20 are candidates for user-approved installation. FoxyProxy is link-only because proxy extensions can interfere with Tor.</li><li>Search, official Mozilla listing, fresh Android-compatible signed package check, permission review, manage installed add-ons and declared local settings pages. More extensions available through Mozilla; not every extension works.</li><li>All 162 filter subscriptions and privacy controls retained. Corrected Adblock-only cookie reporting in Shields and Privacy Centre. Avoid stacking full ad blockers and disable add-ons before Tor or sensitive browsing.</li><li>No add-ons automatically installed. No guarantee of full compatibility, zero ads or anonymity; physical phone tests remain pending.</li></ul>
+          <p><a class="gdl" href="{R}/download/{tag}/nepal-browser-lab-0.3.48.apk">Download signed Nepal Browser Lab 0.3.48 APK</a></p>
+          <p class="muted">SHA-256 <code>{sha}</code> · <a href="{R}/tag/{tag}">Source and release notes</a> · <a href="{R}/download/{tag}/SHA256.txt">Checksum</a>. Automated build and regression checks passed; device testing still needed.</p></section>
+          '''
+          s=s.replace(key,card+key)
+          old='<li><strong>Nepal Browser Lab 0.3.47</strong> · <a href="#lab-verified-lists-047">experimental separate privacy app</a>'
+          assert s.count(old)==1
+          s=s.replace(old,'<li><strong>Nepal Browser Lab 0.3.48</strong> · <a href="#lab-extensions-048">experimental separate privacy app</a>')
+          old='<a href="#lab-verified-lists-047">Lab 0.3.47 download</a>'
+          assert s.count(old)==1
+          s=s.replace(old,'<a href="#lab-extensions-048">Lab 0.3.48 download</a>')
+          assert s.count('id="lab-extensions-048"')==1 and s.count('nepal-browser-geckoview-0.3.43-cast.apk')>=1
+          html.parser.HTMLParser().feed(s)
+          p.write_text(s,encoding='utf-8')
+          PYEOF
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html
+          git commit -m 'Website: verified Nepal Browser Lab 0.3.48 download'
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
