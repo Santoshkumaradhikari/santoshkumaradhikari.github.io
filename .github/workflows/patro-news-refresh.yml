@@ -1,0 +1,22 @@
+name: Nepali Patro news refresh
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: patro-news-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Update public headline-only data branch
+        if: hashFiles('scripts/publish_patro_news_data.sh') != ''
+        run: bash scripts/publish_patro_news_data.sh
