@@ -21,6 +21,9 @@ public final class CapacityModel {
         public double counterMah = Double.NaN;   // fuel-gauge (counter) mean
         public double agreementPct = Double.NaN; // |coulomb - counter| / coulomb
         public int sessions;
+        public int counterSessions, pairedSessions;
+        public double observedMin=Double.NaN, observedMax=Double.NaN;
+        public double roundingLow=Double.NaN, roundingHigh=Double.NaN;
         public String confidence = LEARNING;
         public String why = "Keep using and charging normally. A sufficiently long monitored change can produce a capacity estimate.";
     }
@@ -35,6 +38,14 @@ public final class CapacityModel {
         for (int i = start; i < pts.size(); i++) {
             Point p = pts.get(i);
             if (p.span < SessionMeter.MIN_SPAN_PCT || p.span > 100) continue;
+            double primary=SessionMeter.plausible(p.coulomb)?p.coulomb:p.counter;
+            if(SessionMeter.plausible(primary)){
+                r.observedMin=Double.isNaN(r.observedMin)?primary:Math.min(r.observedMin,primary);
+                r.observedMax=Double.isNaN(r.observedMax)?primary:Math.max(r.observedMax,primary);
+                double lo=primary*p.span/(p.span+1.0), hi=primary*p.span/(p.span-1.0);
+                r.roundingLow=Double.isNaN(r.roundingLow)?lo:Math.min(r.roundingLow,lo);
+                r.roundingHigh=Double.isNaN(r.roundingHigh)?hi:Math.max(r.roundingHigh,hi);
+            }
             if (SessionMeter.plausible(p.coulomb)) {
                 double w = p.span; sw += w; s += w * p.coulomb; s2 += w * p.coulomb * p.coulomb; n++;
             }
@@ -46,11 +57,11 @@ public final class CapacityModel {
                 }
             }
         }
-        r.sessions = n;
+        r.sessions = n; r.counterSessions=nc; r.pairedSessions=paired;
         if (nc > 0) r.counterMah = cs / cw;
         if (n == 0) {
             if (nc > 0) {
-                r.capacityMah = r.counterMah; r.confidence = ESTIMATED;
+                r.capacityMah = r.counterMah; r.confidence = ESTIMATED; r.sessions=nc;
                 r.why = "From the phone's fuel gauge only (" + nc + " session" + (nc > 1 ? "s" : "") + "); current readings were not usable for a cross-check.";
             }
             return r;

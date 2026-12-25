@@ -133,10 +133,10 @@ public final class Notif {
         String[][] t = {
                 {cur, "Net current"},
                 {Double.isNaN(w) ? "—" : Stats.f1(w) + " W", "Net battery power"},
-                {time != null ? time : s.isFull() ? "Full" : "—", plugged ? "Time to full" : "Time left"},
+                {time != null ? time : s.isFull() ? "Full" : "—", plugged ? "Est. to full" : "Est. left"},
                 {volt, "Voltage"},
                 {temp, "Temperature"},
-                {plugged ? plugShort(s) : healthTxt, plugged ? "Charger" : "Health"}};
+                {plugged ? plugShort(s) : healthTxt, plugged ? "Source (device)" : !Double.isNaN(health) ? "Capacity ratio (est.)" : "Android condition"}};
         int[] cols = {plugged ? Views.GREEN : Views.CORAL, Views.AMBER, Views.BLUE, Views.PURPLE, tempCol, plugged ? Views.CYAN : Views.PINK};
         int[] vid = {R.id.n_v1, R.id.n_v2, R.id.n_v3, R.id.n_v4, R.id.n_v5, R.id.n_v6};
         int[] tid = {R.id.n_t1, R.id.n_t2, R.id.n_t3, R.id.n_t4, R.id.n_t5, R.id.n_t6};
@@ -148,7 +148,7 @@ public final class Notif {
                 big.setColorStateList(tid[k], "setBackgroundTintList", android.content.res.ColorStateList.valueOf(Views.alpha(cols[k], 0x42)));
         }
         StringBuilder foot = new StringBuilder();
-        if (plugged) foot.append("Health ").append(healthTxt);
+        if (plugged) foot.append(!Double.isNaN(health)?"Capacity ratio estimate ":"Android condition ").append(healthTxt);
         if (s.cycleCount >= 0) foot.append(foot.length() > 0 ? " · " : "").append(s.cycleCount).append(" cycles");
         if (!Double.isNaN(cap.capacityMah)) foot.append(foot.length() > 0 ? " · " : "").append(Stats.f0(cap.capacityMah)).append(" mAh estimate (").append(cap.confidence).append(")");
         else if (design > 0) foot.append(foot.length() > 0 ? " · " : "").append(design).append(" mAh design");

@@ -42,17 +42,17 @@ public final class Exporter {
             Prefs.ANOMALY, Prefs.OVERNIGHT, Prefs.NIGHT_FROM, Prefs.NIGHT_TO, Prefs.UNPLUG_SUMMARY, Prefs.ICON_MODE));
     static final String[] SESSION_COLS = {"kind", "start_ts", "end_ts", "start_level", "end_level", "plug", "charger", "mah",
             "cap_coulomb", "cap_counter", "span", "avg_power_mw", "peak_power_mw", "peak_temp", "avg_temp", "avg_current",
-            "screen_on_ms", "screen_off_ms", "deep_sleep_ms", "score", "wear", "coverage"};
+            "screen_on_ms", "screen_off_ms", "deep_sleep_ms", "score", "wear", "coverage", "energy_wh", "power_coverage", "temp_coverage"};
 
     // ---------- CSV ----------
     public static void csv(Context c, Uri uri) throws Exception {
         try (OutputStream os = c.getContentResolver().openOutputStream(uri, "wt"); Writer w = new OutputStreamWriter(os, StandardCharsets.UTF_8)) {
-            w.write("# Sessions\nkind,start,end,start_%,end_%,source,charger,mAh,capacity_coulomb_mAh,capacity_counter_mAh,span_%,avg_W,peak_W,peak_C,avg_C,avg_mA,screen_on_min,screen_off_min,deep_sleep_min\n");
+            w.write("# Sessions\nkind,start,end,start_%,end_%,source,charger,mAh,capacity_coulomb_mAh,capacity_counter_mAh,span_%,avg_W,peak_W,peak_C,avg_C,avg_mA,screen_on_min,screen_off_min,deep_sleep_min,observed_net_Wh,power_coverage_fraction,temp_coverage_fraction\n");
             for (Db.Session s : Db.get(c).sessions(null, 0)) {
                 w.write(q(s.kind) + "," + DF.get().format(new Date(s.startTs)) + "," + DF.get().format(new Date(s.endTs)) + "," + s.startLevel + "," + s.endLevel + ","
                         + BatteryReader.plugName(s.plug) + "," + q(s.charger) + "," + Stats.f1(s.mah) + "," + n(s.capCoulomb) + "," + n(s.capCounter) + ","
                         + s.span + "," + Stats.f2(s.avgPowerMw / 1000) + "," + Stats.f2(s.peakPowerMw / 1000) + "," + Stats.f1(s.peakTemp) + "," + Stats.f1(s.avgTemp) + ","
-                        + Stats.f0(s.avgCurrent) + "," + s.screenOnMs / 60000 + "," + s.screenOffMs / 60000 + "," + (s.deepSleepMs < 0 ? "" : s.deepSleepMs / 60000) + "\n");
+                        + Stats.f0(s.avgCurrent) + "," + s.screenOnMs / 60000 + "," + s.screenOffMs / 60000 + "," + (s.deepSleepMs < 0 ? "" : s.deepSleepMs / 60000) + "," + n(s.energyWh) + "," + n(s.powerCoverage) + "," + n(s.tempCoverage) + "\n");
             }
             w.write("\n# Samples (last 35 days)\ntime,level_%,current_mA,voltage_mV,temp_C,plugged,status,screen_on,charge_counter_uAh\n");
             for (Db.Sample s : Db.get(c).samples(0, Long.MAX_VALUE)) {

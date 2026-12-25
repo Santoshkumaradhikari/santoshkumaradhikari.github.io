@@ -8,7 +8,7 @@ live=battery/battery-monitor.apk
 old=battery/versions/battery-monitor-0.2.6.apk
 meta=$(mktemp); trap 'rm -f "$meta"' EXIT
 "$bt/aapt2" dump badging "$apk" > "$meta"
-grep -F "package: name='np.com.santoshkumaradhikari.battery' versionCode='8' versionName='0.2.6'" "$meta"
+grep -F "package: name='np.com.santoshkumaradhikari.battery' versionCode='9' versionName='0.2.7'" "$meta"
 grep -Fx "minSdkVersion:'26'" "$meta"
 if grep -Eq 'application-debuggable|android.permission.INTERNET' "$meta"; then exit 1; fi
 if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Expected an unsigned CI candidate.' >&2; exit 1; fi

@@ -30,6 +30,11 @@ public final class SessionMeter {
     public double peakPowerMw, sumPowerMwMs, peakTempC = -100, sumTempMs, sumCurMs, sumCur2Ms;
     public long coveredMs;            // time between samples that were integrated
     public long gapMs;
+    public long powerMs, tempMs, counterCoveredMs;
+    public double energyWh, peakChargeMw, peakDischargeMw;
+    private double lastMw = Double.NaN, lastTemp = Double.NaN;
+    private int counterFirstLevel = -1, counterOpenSpan, counterClosedSpan;
+    private long counterFirst = Long.MIN_VALUE, counterOpen, counterClosed;
 
     // edge-to-edge accumulation
     double segMahAtEdge = Double.NaN; // integral at the segment's first edge
@@ -56,16 +61,34 @@ public final class SessionMeter {
         if (level < 0 || level > 100) {
             if (lastTs >= 0 && ts > lastTs) {
                 gapMs += ts - lastTs; lastTs = ts; lastCur = Double.NaN;
-                closeSegment();
+                closeSegment(); closeCounter(); lastCounter = Long.MIN_VALUE; lastMw = lastTemp = Double.NaN;
             }
             return;
         }
         if (startTs < 0) { startTs = ts; startLevel = level; }
-        double flow = Double.isNaN(ma) ? Double.NaN : (charging ? ma : -ma); // positive in session direction
+        double flow = Double.isFinite(ma) ? (charging ? ma : -ma) : Double.NaN; // positive in session direction
         boolean gap = false;
+        double mw = Double.isFinite(ma) && Double.isFinite(voltageMv) ? ma * voltageMv / 1000.0 : Double.NaN;
         if (lastTs >= 0) {
             long dt = ts - lastTs;
             if (dt <= 0) return;
+            if (dt > MAX_GAP_MS || counterUah == Long.MIN_VALUE || lastCounter == Long.MIN_VALUE || (charging?counterUah-lastCounter:lastCounter-counterUah)<0) closeCounter();
+            else {
+                counterCoveredMs += dt;
+                if (level != lastLevel) {
+                    boolean rightWay = charging ? level > lastLevel : level < lastLevel;
+                    if (rightWay && Math.abs(level-lastLevel)==1 && level<100 && lastLevel<100) counterEdge(level,counterUah);
+                    else closeCounter();
+                }
+            }
+            if (dt <= MAX_GAP_MS && Double.isFinite(lastMw) && Double.isFinite(mw)) {
+                double avg = (lastMw+mw)/2;
+                sumPowerMwMs += (charging ? avg : -avg)*dt;
+                powerMs += dt; energyWh += avg*dt/3_600_000_000.0;
+            }
+            if (dt <= MAX_GAP_MS && Double.isFinite(lastTemp) && Double.isFinite(tempC)) {
+                tempMs += dt; sumTempMs += (lastTemp+tempC)/2*dt;
+            }
             if (dt > MAX_GAP_MS || Double.isNaN(flow) || Double.isNaN(lastCur)) {
                 gapMs += dt;
                 gap = true;
@@ -75,15 +98,16 @@ public final class SessionMeter {
                 segMah += mah;
                 totalMah += mah;
                 coveredMs += dt;
-                double p = flow * voltageMv / 1000.0; // net battery-side mW in session direction
-                sumPowerMwMs += p * dt;
-                sumTempMs += tempC * dt;
+
                 sumCurMs += flow * dt;
                 sumCur2Ms += flow * flow * dt;
             }
         }
-        if (!Double.isNaN(ma)) peakPowerMw = Math.max(peakPowerMw, Math.abs(ma) * voltageMv / 1000.0);
-        peakTempC = Math.max(peakTempC, tempC);
+        if (Double.isFinite(mw)) {
+            peakChargeMw = Math.max(peakChargeMw,mw); peakDischargeMw = Math.max(peakDischargeMw,-mw);
+            peakPowerMw = charging ? peakChargeMw : peakDischargeMw;
+        }
+        if (Double.isFinite(tempC)) peakTempC = Math.max(peakTempC, tempC);
 
         // level edge? (not across a gap: we would not know when it happened)
         if (!gap && lastLevel >= 0 && level != lastLevel && level < 100 && lastLevel < 100) {
@@ -91,9 +115,18 @@ public final class SessionMeter {
             if (rightWay && Math.abs(level - lastLevel) == 1) onEdge(level, counterUah);
             else closeSegment(); // ambiguous jump/reversal: do not interpolate a missing edge
         }
-        lastTs = ts; lastLevel = level; lastCur = flow; lastCounter = counterUah;
+        lastTs = ts; lastLevel = level; lastCur = flow; lastCounter = counterUah; lastMw = mw; lastTemp = tempC;
     }
 
+    private void counterEdge(int level,long counter) {
+        if(counterFirstLevel<0){counterFirstLevel=level;counterFirst=counter;return;}
+        long delta=charging?counter-counterFirst:counterFirst-counter;
+        counterOpen=delta>0?delta:0;counterOpenSpan=delta>0?Math.abs(level-counterFirstLevel):0;
+    }
+    private void closeCounter(){
+        counterClosed+=counterOpen;counterClosedSpan+=counterOpenSpan;
+        counterOpen=0;counterOpenSpan=0;counterFirstLevel=-1;counterFirst=Long.MIN_VALUE;
+    }
     private void onEdge(int level, long counterUah) {
         if (segFirstEdgeLevel < 0) {
             segFirstEdgeLevel = level;
@@ -123,7 +156,7 @@ public final class SessionMeter {
         Object[] v = { charging ? 1 : 0, totalMah, startTs, lastTs, startLevel, lastLevel, peakPowerMw, sumPowerMwMs,
                 peakTempC, sumTempMs, sumCurMs, sumCur2Ms, coveredMs, gapMs, segMahAtEdge, segCounterAtEdge,
                 segFirstEdgeLevel, segMah, lastCur, lastCounter, edgeMah, edgeSpan, counterDeltaUah, counterSpan,
-                openEdgeMah, openEdgeSpan, openCounterUah, openCounterSpan };
+                openEdgeMah, openEdgeSpan, openCounterUah, openCounterSpan, powerMs,tempMs,counterCoveredMs,energyWh,peakChargeMw,peakDischargeMw,lastMw,lastTemp,counterFirstLevel,counterFirst,counterOpen,counterOpenSpan,counterClosed,counterClosedSpan };
         StringBuilder b = new StringBuilder();
         for (Object o : v) { if (b.length() > 0) b.append(';'); b.append(o); }
         return b.toString();
@@ -144,6 +177,7 @@ public final class SessionMeter {
             m.edgeMah = d(p[i++]); m.edgeSpan = Integer.parseInt(p[i++]); m.counterDeltaUah = Long.parseLong(p[i++]);
             m.counterSpan = Integer.parseInt(p[i++]); m.openEdgeMah = d(p[i++]); m.openEdgeSpan = Integer.parseInt(p[i++]);
             m.openCounterUah = Long.parseLong(p[i++]); m.openCounterSpan = Integer.parseInt(p[i++]);
+            if(p.length>i){m.powerMs=Long.parseLong(p[i++]);m.tempMs=Long.parseLong(p[i++]);m.counterCoveredMs=Long.parseLong(p[i++]);m.energyWh=d(p[i++]);m.peakChargeMw=d(p[i++]);m.peakDischargeMw=d(p[i++]);m.lastMw=d(p[i++]);m.lastTemp=d(p[i++]);m.counterFirstLevel=Integer.parseInt(p[i++]);m.counterFirst=Long.parseLong(p[i++]);m.counterOpen=Long.parseLong(p[i++]);m.counterOpenSpan=Integer.parseInt(p[i++]);m.counterClosed=Long.parseLong(p[i++]);m.counterClosedSpan=Integer.parseInt(p[i++]);}
             return m;
         } catch (RuntimeException e) { return null; }
     }
@@ -152,13 +186,13 @@ public final class SessionMeter {
 
     public double spanMah() { return edgeMah + openEdgeMah; }
     public int span() { return edgeSpan + openEdgeSpan; }
-    public long counterUah() { return counterDeltaUah + openCounterUah; }
-    public int counterSpanPct() { return counterSpan + openCounterSpan; }
+    public long counterUah() { return counterClosed + counterOpen; }
+    public int counterSpanPct() { return counterClosedSpan + counterOpenSpan; }
 
     /** Full capacity from the coulomb count, or NaN when the span is too short or implausible. */
     public double capacityCoulomb() {
         int s = span();
-        if (s < MIN_SPAN_PCT) return Double.NaN;
+        if (s < MIN_SPAN_PCT || s > 100) return Double.NaN;
         double c = spanMah() * 100.0 / s;
         return plausible(c) ? c : Double.NaN;
     }
@@ -166,7 +200,7 @@ public final class SessionMeter {
     /** Full capacity from CHARGE_COUNTER deltas, or NaN. */
     public double capacityCounter() {
         int s = counterSpanPct();
-        if (s < MIN_SPAN_PCT) return Double.NaN;
+        if (s < MIN_SPAN_PCT || s > 100) return Double.NaN;
         double c = counterUah() / 1000.0 * 100.0 / s;
         return plausible(c) ? c : Double.NaN;
     }
@@ -174,9 +208,9 @@ public final class SessionMeter {
     static boolean plausible(double c) { return c >= MIN_PLAUSIBLE_MAH && c <= MAX_PLAUSIBLE_MAH; }
 
     public long durationMs() { return startTs < 0 ? 0 : lastTs - startTs; }
-    public double avgPowerMw() { return coveredMs > 0 ? sumPowerMwMs / coveredMs : 0; }
-    public double avgTempC() { return coveredMs > 0 ? sumTempMs / coveredMs : peakTempC; }
-    public double avgCurrentMa() { return coveredMs > 0 ? sumCurMs / coveredMs : 0; }
+    public double avgPowerMw() { return powerMs > 0 ? sumPowerMwMs / powerMs : Double.NaN; }
+    public double avgTempC() { return tempMs > 0 ? sumTempMs / tempMs : peakTempC > -100 ? peakTempC : Double.NaN; }
+    public double avgCurrentMa() { return coveredMs > 0 ? sumCurMs / coveredMs : Double.NaN; }
     /** Coefficient of variation of the current (0 = perfectly steady). */
     public double currentCv() {
         if (coveredMs <= 0) return 0;

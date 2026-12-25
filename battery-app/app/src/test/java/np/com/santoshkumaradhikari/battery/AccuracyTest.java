@@ -64,18 +64,19 @@ public class AccuracyTest {
 
     @Test public void detectsMilliampPhone() {
         Calibrator cal = new Calibrator();
-        // Long charge in mA; magnitude never exceeds 30 000 → probable mA after enough samples.
-        SessionMeter m = simulateCharge(4000, 10, 95, 10_000, cal, true, false, 0.03, 3, 0);
-        assertEquals(Calibrator.UNIT_MILLI, cal.unit);
-        // first samples were read with the µA guess; fresh session after learning is exact:
-        SessionMeter m2 = simulateCharge(4000, 10, 95, 10_000, cal, true, false, 0.03, 4, 0);
-        assertEquals(4000, m2.capacityCoulomb(), 40);
-        assertNotNull(m);
+        // Small readings alone never justify assuming a different unit.
+        for(int i=0;i<200;i++)cal.observe(10000,true,false);
+        assertEquals(Calibrator.UNIT_MICRO,cal.unitOr(10000));
+        assertEquals(10,cal.toMilliAmps(10000,true,true),.001);
+        for(int i=0;i<3;i++)cal.observeCounterRate(1500,1500000);
+        assertEquals(Calibrator.UNIT_MILLI,cal.unit);
+        SessionMeter m2=simulateCharge(4000,10,95,10000,cal,true,false,.03,4,0);
+        assertEquals(4000,m2.capacityCoulomb(),40);
     }
 
     @Test public void counterRateConfirmsUnit() {
         Calibrator cal = new Calibrator();
-        cal.observeCounterRate(1500, 1_500_000); // raw 1500 while counter says 1.5 A → mA phone
+        for(int i=0;i<3;i++)cal.observeCounterRate(1500, 1_500_000); // raw 1500 while counter says 1.5 A → mA phone
         assertEquals(Calibrator.UNIT_MILLI, cal.unit);
         assertEquals(Calibrator.BY_COUNTER, cal.unitBy);
         cal.observe(2_000_000, true, false); // a big reading must not overrule counter evidence
@@ -119,7 +120,7 @@ public class AccuracyTest {
         for (int i = 0; i < 20; i++) cal.observe(900_000, false, true);
         assertFalse(cal.confident());
         assertEquals(900, cal.toMilliAmps(900_000, true, true), 0.01);
-        assertEquals(-900, cal.toMilliAmps(900_000, false, false), 0.01);
+        assertTrue(Double.isNaN(cal.toMilliAmps(900_000, false, false)));
         for (int i = 0; i < 20; i++) cal.observe(900_000, true, false);
         assertEquals(Calibrator.SIGN_ABS_POS, cal.sign());
         assertTrue(cal.confident());
@@ -171,7 +172,8 @@ public class AccuracyTest {
     @Test public void missingCounterDoesNotLeaveLastMeasurementAttachedToNewEdge() {
         SessionMeter m = new SessionMeter(true);
         for (int i=0;i<25;i++) m.add(10000L*i,30+i,1800,i<24?1500000+45000L*i:Long.MIN_VALUE,3900,25);
-        assertTrue(Double.isNaN(m.capacityCounter()));
+        assertEquals(22,m.counterSpanPct());
+        assertEquals(4500,m.capacityCounter(),.01);
     }
 
     @Test public void signedCurrentDoesNotEraseReverseFlow() {
@@ -188,4 +190,64 @@ public class AccuracyTest {
         assertEquals(-1,CapacityModel.timeToFullMs(-1,5000,1000));
     }
 
+
+    @Test public void validCounterOnlyIndependentOfCurrent() {
+        SessionMeter m=new SessionMeter(true);
+        for(int i=0;i<=21;i++)m.add(i*72000L,30+i,Double.NaN,1500000+i*50000,4000,30);
+        assertEquals(5000,m.capacityCounter(),.01);
+        assertTrue(Double.isNaN(m.capacityCoulomb()));
+    }
+    @Test public void missingVoltageOrTemperatureDoesNotPoisonSession(){
+        SessionMeter m=new SessionMeter(true);
+        m.add(0,50,1000,2500000,4000,30);
+        m.add(60000,50,1000,2516667,4000,30);
+        m.add(120000,50,1000,2533333,Double.NaN,Double.NaN);
+        assertEquals(4000,m.avgPowerMw(),.01);assertEquals(30,m.avgTempC(),.01);
+        assertEquals(60000,m.powerMs);assertEquals(60000,m.tempMs);
+        assertEquals(4.0/60,m.energyWh,1e-8);assertEquals(1000.0/30,m.totalMah,1e-8);
+    }
+    @Test public void reverseFlowNotReportedAsChargingPeak(){
+        SessionMeter m=new SessionMeter(true);
+        m.add(0,50,-2000,2500000,4000,30);m.add(60000,50,-2000,2466667,4000,30);
+        assertEquals(-8000,m.avgPowerMw(),.01);assertEquals(0,m.peakPowerMw,.01);
+        assertEquals(8000,m.peakDischargeMw,.01);assertEquals(-8.0/60,m.energyWh,1e-8);
+    }
+    @Test public void unitOverrideNeedsMultipleMatchingWindows(){
+        Calibrator c=new Calibrator();c.observeCounterRate(1500,1500000);assertEquals(Calibrator.UNIT_MICRO,c.unitOr(1500));
+        c.observeCounterRate(1500,1500000);assertEquals(Calibrator.UNIT_MICRO,c.unitOr(1500));c.observeCounterRate(1500,1500000);
+        assertEquals(Calibrator.UNIT_MILLI,c.unitOr(1500));
+        assertTrue(Double.isNaN(c.toMilliAmps(2000000,true,true)));
+    }
+    @Test public void gaugeBiasNotBoundedByRepeatability(){
+        List<CapacityModel.Point> p=java.util.Arrays.asList(new CapacityModel.Point(4000,4000,40),new CapacityModel.Point(4000,4000,40),new CapacityModel.Point(4000,4000,40));
+        CapacityModel.Result r=CapacityModel.combine(p);assertEquals(4000,r.capacityMah,.01);assertEquals(3,r.pairedSessions);assertTrue(r.roundingLow<4000&&r.roundingHigh>4000);
+        assertTrue(r.why.contains("not lab validation"));
+    }
+
+    @Test public void curveLearnsOnlyCompleteComparablyChargedEdges(){
+        List<ScientificMetrics.Edge> e=new ArrayList<>();
+        for(int i=0;i<11;i++)e.add(new ScientificMetrics.Edge(i*60000L,30+i,1,true,false,30));
+        ScientificMetrics.Estimate p=ScientificMetrics.curve(e,34,39,1,false,30);
+        assertEquals(300000L,p.median);assertEquals(300000L,p.low);assertEquals(300000L,p.high);
+        assertEquals(-1L,ScientificMetrics.curve(e,34,50,1,false,30).median);
+        assertEquals(-1L,ScientificMetrics.curve(e,34,39,2,false,30).median);
+        assertEquals(-1L,ScientificMetrics.curve(e,34,39,1,true,30).median);
+        assertEquals(-1L,ScientificMetrics.curve(e,34,39,1,false,45).median);
+    }
+    @Test public void forecastRefusesMissingIntervals(){
+        List<ScientificMetrics.Edge> e=new ArrayList<>();
+        for(int i=0;i<10;i++)e.add(new ScientificMetrics.Edge(i*200000L,30+i,1,true,false,30));
+        assertEquals(-1L,ScientificMetrics.curve(e,34,39,1,false,30).median);
+    }
+    @Test public void energyAndUnitsAreExplicit(){
+        assertEquals(5.4,ScientificMetrics.watts(1350,4000),1e-9);
+        assertEquals(2.7,ScientificMetrics.wh(5.4,1800000),1e-9);
+        assertTrue(Double.isNaN(ScientificMetrics.watts(1350,Double.NaN)));
+        assertTrue(Double.isNaN(ScientificMetrics.wh(5.4,-100)));
+    }
+    @Test public void invalidCounterDirectionNotAccepted(){
+        SessionMeter m=new SessionMeter(true);
+        for(int i=0;i<25;i++)m.add(i*60000L,30+i,Double.NaN,2000000-i*30000,4000,30);
+        assertTrue(Double.isNaN(m.capacityCounter()));
+    }
 }

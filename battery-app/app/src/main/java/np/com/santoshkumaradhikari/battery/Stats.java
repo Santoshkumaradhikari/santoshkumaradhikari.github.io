@@ -29,7 +29,7 @@ public final class Stats {
         return capCache;
     }
 
-    static final String METHOD_START = "capacity_method_20261217_start";
+    static final String METHOD_START = "capacity_method_20261225_start";
 
     static CapacityModel.Result computeCapacity(Context c) {
         List<CapacityModel.Point> pts = new ArrayList<>();
@@ -68,10 +68,11 @@ public final class Stats {
     // ---------- since last charge ----------
     public static final class Window {
         public long from, to, durationMs, screenOnMs, screenOffMs, deepSleepMs = -1;
+        public double coverage;
         public int startLevel = -1, endLevel = -1;
         public double mahUsed = Double.NaN; public String mahSource = "";
         public double avgMa() { return durationMs > 0 && !Double.isNaN(mahUsed) ? mahUsed / (durationMs / (double) HOUR) : Double.NaN; }
-        public double pctPerHour() { return durationMs > 0 && startLevel >= 0 ? (startLevel - endLevel) / (durationMs / (double) HOUR) : Double.NaN; }
+        public double pctPerHour() { return durationMs > 0 && startLevel >= 0 && endLevel>=0 ? (startLevel - endLevel) / (durationMs / (double) HOUR) : Double.NaN; }
     }
 
     /** Discharge facts over [from, to] from samples and screen events. */
@@ -82,6 +83,10 @@ public final class Stats {
         if (ss.isEmpty()) return w;
         Db.Sample a = ss.get(0), z = ss.get(ss.size() - 1);
         w.startLevel = a.level; w.endLevel = z.level;
+        long covered=0;
+        for(int k=1;k<ss.size();k++){Db.Sample p=ss.get(k-1),q=ss.get(k);long dt=q.ts-p.ts;if(dt>0&&dt<=SessionMeter.MAX_GAP_MS&&p.plugged==0&&q.plugged==0&&p.level>=0&&q.level>=0&&Math.abs(q.elapsed-p.elapsed-dt)<=2000)covered+=dt;}
+        w.coverage=w.durationMs>0?Math.min(1,(double)covered/w.durationMs):0;
+        if(w.coverage<.9||a.level<0||z.level<0){w.startLevel=-1;w.endLevel=-1;return w;}
         // deep sleep: elapsed (counts sleep) minus uptime (does not); same boot only
         long dEl = z.elapsed - a.elapsed, dUp = z.uptime - a.uptime, dTs = z.ts - a.ts;
         if (dEl > 0 && dUp >= 0 && Math.abs(dEl - dTs) < 120_000) w.deepSleepMs = Math.max(0, dEl - dUp);
@@ -108,9 +113,8 @@ public final class Stats {
         long from = p.l(Prefs.LAST_UNPLUG_TS, 0);
         if (from <= 0 || snap.isPlugged()) return null;
         Window w = window(c, from, snap.ts, capacityMah);
-        if (w.startLevel < 0) w.startLevel = p.i(Prefs.LAST_UNPLUG_LEVEL, snap.level);
-        w.endLevel = snap.level;
-        return w;
+        if (w.startLevel < 0) return null;
+        return w; // preserve sampled endpoints; do not mix a fresh level with old counter delta
     }
 
     // ---------- history averages (item 30) ----------
@@ -133,7 +137,7 @@ public final class Stats {
             Db.Sample a = ss.get(i - 1), b = ss.get(i);
             if (a.plugged != 0 || b.plugged != 0) continue;
             long dt = b.ts - a.ts;
-            if (dt <= 0 || dt > 6 * HOUR) continue;
+            if (dt <= 0 || dt > SessionMeter.MAX_GAP_MS || a.level<0 || b.level<0 || a.screen!=b.screen || Math.abs((b.elapsed-a.elapsed)-dt)>2000) continue;
             int drop = a.level - b.level;
             if (drop < 0) continue;
             if (a.screen) { r.onMs += dt; onDrop += drop; } else { r.offMs += dt; offDrop += drop; }
@@ -146,7 +150,7 @@ public final class Stats {
 
     /** Hours left from history at the user's usual on/off mix, or NaN. */
     public static double hoursLeftFromHistory(Rates r, int level) {
-        if (Double.isNaN(r.onPctH) || Double.isNaN(r.offPctH)) return Double.NaN;
+        if (level<0 || level>100 || !Double.isFinite(r.onPctH) || !Double.isFinite(r.offPctH)) return Double.NaN;
         double rate = r.onShare * r.onPctH + (1 - r.onShare) * r.offPctH;
         return rate > 0.05 ? level / rate : Double.NaN;
     }
@@ -260,6 +264,7 @@ public final class Stats {
         for (Map.Entry<String, Long> o : openAt.entrySet())
             iv.computeIfAbsent(o.getKey(), k -> new ArrayList<>()).add(new long[]{o.getValue(), to});
         List<Db.Sample> ss = Db.get(c).samples(from, to);
+        long methodStart=new Prefs(c).l(METHOD_START,Long.MAX_VALUE);
         PackageManager pm = c.getPackageManager();
         for (Map.Entry<String, List<long[]>> en : iv.entrySet()) {
             AppUse u = new AppUse();
@@ -273,16 +278,17 @@ public final class Stats {
                 u.fgMs += x[1] - x[0];
                 for (int i = 1; i < ss.size(); i++) {
                     Db.Sample a = ss.get(i - 1), b = ss.get(i);
-                    if (a.plugged != 0 || Double.isNaN(a.ma) || Double.isNaN(b.ma)) continue;
+                    if (a.plugged != 0 || b.plugged != 0 || !Double.isFinite(a.ma) || !Double.isFinite(b.ma)) continue;
                     long dt = b.ts - a.ts;
-                    if (dt > SessionMeter.MAX_GAP_MS) continue;
+                    if (a.ts<methodStart) continue;
+                    if (dt <= 0 || dt > SessionMeter.MAX_GAP_MS || Math.abs((b.elapsed-a.elapsed)-dt)>2000) continue;
                     long o = Math.min(b.ts, x[1]) - Math.max(a.ts, x[0]);
                     if (o <= 0) continue;
                     mah += Math.max(0, -(a.ma + b.ma) / 2) * o / (double) HOUR;
                     covered += o;
                 }
             }
-            if (covered > u.fgMs / 2 && covered > 60_000) u.mah = mah;
+            if (covered >= u.fgMs*.9 && covered > 60_000) u.mah = mah;
             if (u.fgMs >= 30_000) list.add(u);
         }
         Collections.sort(list, (x, y) -> Long.compare(y.fgMs, x.fgMs));
@@ -297,9 +303,9 @@ public final class Stats {
         if (h > 0) return h + "h " + (m % 60) + "m";
         return m + "m";
     }
-    public static String f0(double v) { return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.0f", v); }
-    public static String f1(double v) { return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.1f", v); }
-    public static String f2(double v) { return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.2f", v); }
+    public static String f0(double v) { return !Double.isFinite(v) ? "—" : String.format(Locale.US, "%.0f", v); }
+    public static String f1(double v) { return !Double.isFinite(v) ? "—" : String.format(Locale.US, "%.1f", v); }
+    public static String f2(double v) { return !Double.isFinite(v) ? "—" : String.format(Locale.US, "%.2f", v); }
 
     // ---------- one charge or discharge run, split by screen state ----------
     public static final class Run {
@@ -328,7 +334,7 @@ public final class Stats {
         for (int i = start + 1; i < all.size(); i++) {
             Db.Sample p = all.get(i - 1), q = all.get(i);
             long dt = q.ts - p.ts;
-            if (dt <= 0 || dt > 6 * HOUR) continue;
+            if (dt <= 0 || dt > SessionMeter.MAX_GAP_MS || p.level<0 || q.level<0 || p.screen!=q.screen || Math.abs((q.elapsed-p.elapsed)-dt)>2000) continue;
             double dl = (q.level - p.level) * (charging ? 1 : -1);
             double dp = capacityMah > 0 ? dl / 100.0 * capacityMah : Double.NaN, dc = Double.NaN;
             if (p.counterUah != BatteryReader.NONE && q.counterUah != BatteryReader.NONE) dc = (q.counterUah - p.counterUah) / 1000.0 * (charging ? 1 : -1);
