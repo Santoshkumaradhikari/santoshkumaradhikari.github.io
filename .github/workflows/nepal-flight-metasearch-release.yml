@@ -55,6 +55,8 @@ jobs:
           edit('flights/sw.js',"nepal-flight-finder-v7","nepal-flight-finder-v8")
           j='scripts/test_flight_live_ui.cjs'
           edit(j,"console.log(n+' native bridge entrypoint checks passed');","await p.locator('#liveWidget').click();eq((await p.evaluate(()=>calls)).at(-1),'https://santoshkumaradhikari.com.np/flights/live-search.html');console.log(n+' native bridge entrypoint checks passed');")
+          j='scripts/test_flight_offers_ui.cjs'
+          edit(j,"await p.goto('https://flights.test/');eq(await p.locator('#flightCards').isVisible(),false","await p.route('https://raw.githubusercontent.com/**',r=>r.fulfill({status:404,body:''}));await p.goto('https://flights.test/');eq(await p.locator('#flightCards').isVisible(),false")
           p=Path('flights/live-search.html');s=p.read_text()
           assert s.count('https://tpwidg.com/wl_web/main.js?wl_id=26397')==1 and 'tpwl-tickets' in s and 'Load live search' in s
           PYEOF
@@ -110,7 +112,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           out="$RUNNER_TEMP/out"
-          git add flights/index.html flights/app.js flights/sw.js flight-finder-app/app/build.gradle flight-finder-app/app/src/main/AndroidManifest.xml flight-finder-app/app/src/main/java/np/com/santoshkumaradhikari/flights/LiveUrls.java scripts/LiveUrlsTest.java scripts/test_flight_live_ui.cjs
+          git add flights/index.html flights/app.js flights/sw.js flight-finder-app/app/build.gradle flight-finder-app/app/src/main/AndroidManifest.xml flight-finder-app/app/src/main/java/np/com/santoshkumaradhikari/flights/LiveUrls.java scripts/LiveUrlsTest.java scripts/test_flight_live_ui.cjs scripts/test_flight_offers_ui.cjs
           git commit -m 'Integrate opt-in metasearch into Flight Finder 0.1.6'
           git push origin HEAD:main
           git rev-parse HEAD > "$out/source-commit.txt"
