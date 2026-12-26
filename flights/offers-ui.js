@@ -23,7 +23,7 @@ function card(q,tags,s){const c=el('article',undefined,'fc-card'),head=el('div',
  const badges=el('div',undefined,'fc-tags');for(const t of tags)badges.append(el('span',t,'badge'));if(q.kind==='test')badges.append(el('span','TEST','badge warn'));head.append(badges);
  c.append(head,...q.slices.map((x,i)=>row(x,q.slices.length>1?(i?'Return':'Outbound'):'Outbound')));
  const foot=el('div',undefined,'fc-foot'),left=el('div'),right=el('div',undefined,'fc-price');
- left.append(el('small',q.checked===null?'Bags: not stated':q.checked>0?'✓ Checked bag included':'No checked bag'));
+ if(q.kind==='cached')left.append(el('small',q.market==='us'?'US English market · recheck UK price':'Provider default market'));left.append(el('small',q.checked===null?'Bags: not stated':q.checked>0?'✓ Checked bag included':'No checked bag'));
  right.append(el('strong',money(q.price)),el('small',q.kind==='cached'?'recently seen, per adult':(q.live?'':'test price · ')+(s.adults===1?'1 adult':s.adults+' adults, total')));
  foot.append(left,right);c.append(foot);if(q.kind==='cached'){const a=el('button','Search these dates live','small fc-check');a.type='button';a.onclick=()=>window.NFFStudioSearch?window.NFFStudioSearch({depart:q.slices[0].dep.date,...(q.slices[1]?{back:q.slices[1].dep.date}:{})}):window.NFFOpenLive();c.append(a)}else c.append(details(q));return c}
 function filters(){return {stops:$('fcStops').value,price:Number($('fcPrice').value)>=Number($('fcPrice').max)?0:Number($('fcPrice').value),hours:Number($('fcHours').value)>=Number($('fcHours').max)?0:Number($('fcHours').value),depart:$('fcDepart').value,bag:$('fcBag').checked,hide}}
@@ -41,17 +41,17 @@ function reset(){hide.clear();$('fcStops').value='any';$('fcDepart').value='any'
 function airlines(){const box=$('fcAirlines');box.replaceChildren();const names=[...new Set(all.flatMap(q=>q.airlines.map(a=>a.name)))].sort();for(const n of names){const l=el('label',undefined,'check'),i=el('input');i.type='checkbox';i.checked=!hide.has(n);i.onchange=()=>{i.checked?hide.delete(n):hide.add(n);draw()};l.append(i,el('span',n));box.append(l)}}
 function note(scope){const n=$('fcNote');n.replaceChildren();if(!feed){n.append(el('b','Test flights only.'),' These airlines, times and prices are invented to preview the design. Do not plan a trip from them.'+(native?' Real fares replace them once the free price list is connected.':''));return}
  n.append(el('b',scope==='other'?'No price seen for your dates. These are the closest other dates.':scope==='near'?'Prices within 7 days of your dates.':'Recently seen prices, not live.'),' Other travellers saw these recently; the price and seats may have changed. Bags are not stated. List updated '+new Date(feed.updatedAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'.')}
-function load(){const s=window.NFFGetSearch(),k=C.key(s)+s.flex+(feed?feed.updatedAt:'');$('fcRoute').textContent=A[s.origin][0].split(',')[0]+' → '+A[s.dest][0].split(',')[0];$('fcDates').textContent=day(s.depart)+(s.trip==='return'?' – '+day(s.back):' · one way')+' · '+s.adults+' adult'+(s.adults===1?'':'s')+' · '+$('cabin').selectedOptions[0].textContent;
- if(k!==key){key=k;let scope='';if(feed){const hit=s.cabin==='economy'?O.nearby(feed.offers,s,new Date().toISOString().slice(0,10)):{scope:'none',rows:[]};all=hit.rows;scope=hit.scope}else all=O.parseAll(O.testResponse(s,A),s);note(scope);shown=8;hide.clear();
+function load(){const s=window.NFFGetSearch(),mk=$('fcMarket').value,k=C.key(s)+s.flex+mk+(feed?feed.updatedAt:'');$('fcRoute').textContent=A[s.origin][0].split(',')[0]+' → '+A[s.dest][0].split(',')[0];$('fcDates').textContent=day(s.depart)+(s.trip==='return'?' – '+day(s.back):' · one way')+' · '+s.adults+' adult'+(s.adults===1?'':'s')+' · '+$('cabin').selectedOptions[0].textContent;
+ if(k!==key){key=k;let scope='';if(feed){const hit=s.cabin==='economy'?O.nearby(feed.offers.filter(q=>mk==='all'||q.market===mk),s,new Date().toISOString().slice(0,10)):{scope:'none',rows:[]};all=hit.rows;scope=hit.scope}else all=O.parseAll(O.testResponse(s,A),s);note(scope);shown=8;hide.clear();
   const p=all.length?all.map(q=>q.price):[0,10],h=all.some(q=>q.longest)?all.filter(q=>q.longest).map(q=>Math.ceil(q.longest/60)):[0,1];$('fcPrice').min=Math.floor(Math.min(...p)/10)*10;$('fcPrice').max=Math.ceil(Math.max(...p)/10)*10;$('fcPrice').value=$('fcPrice').max;$('fcHours').min=Math.min(...h);$('fcHours').max=Math.max(...h);$('fcHours').value=$('fcHours').max;$('fcDepart').value='any';$('fcBag').checked=false;airlines()}
  $('fcStops').value=s.stops;draw()}
 for(const [m,id] of [['best','fcBest'],['cheap','fcCheap'],['fast','fcFast']])$(id).onclick=()=>{mode=m;shown=8;draw()};
 for(const id of ['fcStops','fcDepart','fcBag'])$(id).addEventListener('change',draw);for(const id of ['fcPrice','fcHours'])$(id).addEventListener('input',draw);
-$('fcMore').onclick=()=>{shown+=8;draw()};$('fcReset').onclick=reset;$('fcReal').onclick=()=>window.NFFOpenLive();
+$('fcMarket').onchange=()=>load();$('fcMore').onclick=()=>{shown+=8;draw()};$('fcReset').onclick=reset;$('fcReal').onclick=()=>window.NFFOpenLive();
 for(const e of ['nff-search-change','nff-clear-all'])window.addEventListener(e,()=>{if(window.NFFCards)load()});
 function show(){window.NFFCards=true;$('flightCards').hidden=false;load()}
 if(allowTest)show();
-function useFeed(x){try{const f=O.parseFeed(x,A);if(f.offers.length){feed=f;window.NFFCachedFeed=f;window.dispatchEvent(new Event('nff-cache-loaded'));show();return true}}catch{}return false}
+function useFeed(x){try{const f=O.parseFeed(x,A);if(f.offers.length){feed=f;window.NFFCachedFeed=f;window.NFFRawIntelligence=x;window.dispatchEvent(new Event('nff-cache-loaded'));show();return true}}catch{}return false}
 // The app fetches through Android (its page has no network access) and keeps the last list for offline use.
 const SAVED='nff-fares-v1',viaApp=native&&typeof NepalFlightAndroid.loadFares==='function';
 if(viaApp){try{useFeed(JSON.parse(localStorage.getItem(SAVED)||'null'))}catch{}
@@ -59,4 +59,5 @@ if(viaApp){try{useFeed(JSON.parse(localStorage.getItem(SAVED)||'null'))}catch{}
  const ask=()=>NepalFlightAndroid.loadFares();let last=Date.now();ask();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-last>1800000){last=Date.now();ask()}})}
 else if(!native&&typeof fetch==='function'){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),12000);fetch(DATA_URL,{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(useFeed).catch(()=>{}).finally(()=>clearTimeout(t))}
 })();
+
 

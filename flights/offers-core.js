@@ -34,7 +34,7 @@ O.parseFeed=(body,A,now=Date.now())=>{const at=Date.parse(body?.updatedAt);if(bo
  for(const [i,r] of body.offers.slice(0,3000).entries()){if(!r||!(r.p>0&&r.p<1e5)||C.code(r.o,A)!==r.o||C.code(r.d,A)!==r.d||!/^[A-Z0-9]{2}$/.test(r.a)||!/^\/[A-Za-z0-9]/.test(r.l||''))continue;const link=C.safeLink('https://www.aviasales.com'+r.l),ok=link.startsWith('https://www.aviasales.com/');
   const make=(from,to,dep,m,stops)=>{const d=local(dep);if(!d)return null;const minutes=num(m,6000)||null,a=arrival(dep,minutes,A[to][2]);return {from,to,dep:d,arr:a,days:a?Math.round((Date.parse(a.date)-Date.parse(d.date))/86400000):0,minutes,stops:num(stops,6),segments:[],layovers:[]}};
   const slices=[make(r.o,r.d,r.dep,r.t,r.s)];if(r.ret)slices.push(make(r.d,r.o,r.ret,r.tb,r.sb));if(!ok||slices.some(x=>!x))continue;
-  const known=slices.every(x=>x.minutes!==null);out.push({id:'seen_'+i,kind:'cached',live:false,price:r.p,slices,airlines:[{name:NAMES[r.a]||'Airline '+r.a,code:r.a,logo:''}],minutes:known?slices.reduce((n,x)=>n+x.minutes,0):null,longest:known?Math.max(...slices.map(x=>x.minutes)):null,stops:slices.every(x=>x.stops!==null)?Math.max(...slices.map(x=>x.stops)):null,checked:null,cabinBag:null,link})}
+  const known=slices.every(x=>x.minutes!==null);out.push({id:'seen_'+i,kind:'cached',live:false,price:r.p,slices,airlines:[{name:NAMES[r.a]||'Airline '+r.a,code:r.a,logo:''}],minutes:known?slices.reduce((n,x)=>n+x.minutes,0):null,longest:known?Math.max(...slices.map(x=>x.minutes)):null,stops:slices.every(x=>x.stops!==null)?Math.max(...slices.map(x=>x.stops)):null,checked:null,cabinBag:null,market:r.market==='us'?'us':'default',link})}
  return {updatedAt:at,offers:out}};
 O.nearby=(rows,s,today)=>{const route=rows.filter(q=>q.slices[0].from===s.origin&&q.slices[0].to===s.dest&&(q.slices.length===2)===(s.trip==='return')&&q.slices[0].dep.date>=today),gap=q=>Math.max(...q.slices.map((x,i)=>Math.abs(Date.parse(x.dep.date)-Date.parse(i?s.back:s.depart))/86400000));
  const exact=route.filter(q=>gap(q)===0);if(s.flex==='exact'&&exact.length)return {scope:'exact',rows:exact};const near=route.filter(q=>gap(q)<=7);if(s.flex==='flex'&&near.length)return {scope:'near',rows:near};
@@ -63,3 +63,4 @@ O.testResponse=(s,A)=>{
 };
 return O;
 });
+
