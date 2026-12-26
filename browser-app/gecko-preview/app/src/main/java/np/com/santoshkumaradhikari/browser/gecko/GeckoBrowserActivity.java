@@ -344,7 +344,12 @@ public final class GeckoBrowserActivity extends Activity {
         boolean isShare = incoming != null && Intent.ACTION_SEND.equals(incoming.getAction());
         if (isShare) setIntent(new Intent(Intent.ACTION_MAIN)); // Never leave shared input on the Activity intent.
         String launch = state != null || incoming == null || !Intent.ACTION_VIEW.equals(incoming.getAction()) ? null : webLink(incoming.getDataString());
-        if (!restoreSession() || launch != null) newTab(launch, false);
+        // Rebuilt before that link had begun to load: open it now, unless the kept tabs already have it.
+        if (state != null) launch = webLink(state.getString("nb_launch"));
+        boolean kept = restoreSession();
+        if (state != null && launch != null) for (Tab t : tabs) if (launch.equals(t.url)) { select(t); launch = null; break; }
+        launchLink = launch;
+        if (!kept || launch != null) newTab(launch, false);
         offerCrashReport();
         if (state == null && isShare) confirmSharedText(incoming);
         pruneHistory();
@@ -361,6 +366,13 @@ public final class GeckoBrowserActivity extends Activity {
             ui(() -> { pushConfig(); notifyPanel(); });
         }, "shields").start();
         ui.postDelayed(() -> CrashLog.started(this), 2000);
+    }
+
+    private String launchLink;      // the link this screen was opened with, until its page begins to load
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (launchLink != null) out.putString("nb_launch", launchLink);
     }
 
     /** 0.2.0 kept settings in its own file; the release's Shields engine reads "nb". Copy them once. */
@@ -1163,6 +1175,7 @@ public final class GeckoBrowserActivity extends Activity {
                 t.pageReady = false;
                 t.errorPage = false;
                 t.loading = u;
+                if (launchLink != null && u != null && !u.startsWith("about:")) launchLink = null;
                 if (t == mediaTab) mediaGone(t);
                 if (t == cur) { progress.setVisibility(immersivePage == null && !inPip ? View.VISIBLE : View.GONE); progress.setProgress(5); updateBar(); }
             }

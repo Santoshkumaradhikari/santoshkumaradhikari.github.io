@@ -8,6 +8,7 @@ One source for two apps: **Nepal Browser (Gecko)** updates the GeckoView app 0.3
 - After a restart, tabs were listed by address only. They keep their names, and the browser opens the tab you used last even if you were on an empty or private tab.
 - A page that stopped is reloaded with its back list, scroll place and form text.
 - A counter in the privacy report also went up for links cleaned in private tabs. Private tabs no longer count.
+- A link opened from another app could be lost when Android rebuilt the screen during the very first start.
 - "Check for signed update" looked only at the 40 newest releases of the whole site, so releases of other apps pushed the browser's own out of sight and it found nothing. It now asks for the browser's versions only.
 
 ## New: sleeping tabs

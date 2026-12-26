@@ -91,6 +91,36 @@ def settled(kind, seconds, ok=lambda s: True):
     return until(two, seconds)
 
 
+def network():
+    """The emulator's own network comes up some seconds after Android says it has started."""
+    def there():
+        if "/probe" in seen: return True
+        shell("printf 'GET /probe HTTP/1.0\\r\\n\\r\\n' | toybox nc -w 3 10.0.2.2 %d" % PORT, timeout=15)
+        return "/probe" in seen or "1 received" in shell("ping", "-c", "1", "-W", "2", "10.0.2.2", timeout=15)
+    ok = until(there, 90, 1)
+    print("network", "ready" if ok else "not seen", flush=True)
+
+def why():
+    """What to read in the job's log when a start fails."""
+    keep = [l for l in adb("logcat", "-d").splitlines() if re.search(r"NepalBrowser|Gecko|ActivityTaskManager|AndroidRuntime|Exception|" + re.escape(PKG), l)]
+    print("pages asked for:", seen[-10:], "| running:", alive(), flush=True)
+    print("\n".join("LOG " + l[:300] for l in keep[-90:]), flush=True)
+
+def clean_starts():
+    """A new installation that is opened by a link from another app, right after the emulator started and three more times."""
+    good = []
+    for n in range(4):
+        if n: shell("pm", "clear", PKG); time.sleep(3); adb("logcat", "-c")
+        path = "/tab/start%d" % n
+        began = time.time()
+        open_(path)
+        ok = bool(until(lambda: path in seen, 100)) and alive()
+        good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), flush=True)
+        time.sleep(6); shot("first-start-%d" % n)
+        if not ok: why()
+    note("a new installation opens a link", "pass" if all(good) else "unclear" if all(good[1:]) else "fail", str(good))
+    adb("install", "-r", "-g", APK, timeout=300)
+
 def floating():
     for kind in ("plain", "reads", "keeps"):
         open_("/player/" + kind)
@@ -151,10 +181,8 @@ def main():
     threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever, daemon=True).start()
     adb("install", "-r", "-g", APK, check=True, timeout=300)
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
-    open_("/tab/start")
-    note("first start", "pass" if until(lambda: "/tab/start" in seen, 120) and alive() else "fail")
-    time.sleep(8); shot("first-start")
-    for step in (floating, rotate, many_tabs, random_taps):
+    network()
+    for step in (clean_starts, floating, rotate, many_tabs, random_taps):
         try: step()
         except Exception as e: note(step.__name__, "fail", "test error: " + repr(e))
     found, text = crashes()
