@@ -31,6 +31,10 @@ const c=document.createElement("canvas");c.width=180;c.height=320;const g=c.getC
 v.srcObject=c.captureStream(25);v.onloadedmetadata=()=>{size();v.play()};
 </script></body></html>`;
 
+// The player lives in a frame, and the frame changes size. Changing the browser window itself does not work here: while
+// a video floats, media.js keeps the window's "resize" event to itself, and Playwright's Firefox waits for that event.
+const HOST = `<!doctype html><style>html,body{margin:0}iframe{border:0;display:block;width:${FULL.width}px;height:${FULL.height}px}</style><iframe id="w" allow="autoplay" src="/shorts/abcdefghijk"></iframe>`;
+
 (async () => {
   const gecko = process.env.GECKO === "1";
   const browser = await (gecko ? pw.firefox : pw.chromium).launch({ ...(!gecko && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: gecko ? [] : ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"] });
@@ -38,14 +42,16 @@ v.srcObject=c.captureStream(25);v.onloadedmetadata=()=>{size();v.play()};
   const say = (ok, what, more) => { n++; if (!ok) { bad++; console.log("FAIL " + what + " " + JSON.stringify(more)); } };
   try {
     for (const kind of ["plain", "slow", "reads", "shrinks-only"]) for (const order of ["window-first", "app-first", "together"]) for (const auto of [false, true]) {
-      const p = await browser.newPage({ viewport: FULL });
-      const errors = []; p.on("pageerror", e => errors.push(String(e)));
-      await p.route("**/*", r => r.fulfill({ contentType: "text/html", body: page(kind) }));
-      await p.addInitScript("window.NBMedia={state(){}, message(){}};");
-      await p.goto("https://m.youtube.com/shorts/abcdefghijk");
+      const top = await browser.newPage({ viewport: { width: 500, height: 900 } });
+      const errors = []; top.on("pageerror", e => errors.push(String(e)));
+      await top.route("**/*", r => r.fulfill({ contentType: "text/html", body: r.request().url().endsWith("/host") ? HOST : page(kind) }));
+      await top.addInitScript("window.NBMedia={state(){}, message(){}};");
+      await top.goto("https://m.youtube.com/host");
+      const p = await (await top.$("#w")).contentFrame();
+      const resize = s => top.evaluate(s => { const w = document.getElementById("w"); w.style.width = s.width + "px"; w.style.height = s.height + "px"; }, s);
       await p.waitForFunction(() => { const v = document.querySelector("video"); return v.videoWidth > 0 && !v.paused; });
       await p.evaluate(media);
-      await p.waitForTimeout(600);
+      await top.waitForTimeout(600);
       const look = () => p.evaluate(() => {
         const r = document.querySelector("video").getBoundingClientRect(), b = document.getElementById("shorts-player").getBoundingClientRect(), v = document.querySelector("video");
         const seen = Math.max(0, Math.min(r.bottom, b.bottom, innerHeight) - Math.max(r.top, b.top, 0));
@@ -53,19 +59,19 @@ v.srcObject=c.captureStream(25);v.onloadedmetadata=()=>{size();v.play()};
       });
       const before = await look();
       if (!auto) await p.evaluate(() => window.__nbMedia.preparePip());
-      await p.setViewportSize(SMALL);
+      await resize(SMALL);
       await p.evaluate(() => { window.__nbMedia.enterPip(); window.__nbMedia.pip(true); });
-      await p.waitForTimeout(300);
+      await top.waitForTimeout(300);
       const inside = await look();
       say(inside.video.join() === "0,0,150,266", kind + " " + order + " fills the floating window", inside);
-      if (order === "window-first") { await p.setViewportSize(FULL); await p.waitForTimeout(150); await p.evaluate(() => window.__nbMedia.pip(false)); }
-      else if (order === "app-first") { await p.evaluate(() => window.__nbMedia.pip(false)); await p.waitForTimeout(150); await p.setViewportSize({ width: 412, height: 520 }); await p.waitForTimeout(80); await p.setViewportSize(FULL); }
-      else await Promise.all([p.setViewportSize(FULL), p.evaluate(() => window.__nbMedia.pip(false))]);
-      await p.waitForTimeout(1500);
+      if (order === "window-first") { await resize(FULL); await top.waitForTimeout(150); await p.evaluate(() => window.__nbMedia.pip(false)); }
+      else if (order === "app-first") { await p.evaluate(() => window.__nbMedia.pip(false)); await top.waitForTimeout(150); await resize({ width: 412, height: 520 }); await top.waitForTimeout(80); await resize(FULL); }
+      else await Promise.all([resize(FULL), p.evaluate(() => window.__nbMedia.pip(false))]);
+      await top.waitForTimeout(1500);
       const after = await look();
       say(JSON.stringify(after) === JSON.stringify(before), kind + " " + order + (auto ? " (no warning before)" : "") + ": the video comes back as it was", { before, after });
       say(!errors.length, "no page errors", errors);
-      await p.close();
+      await top.close();
     }
   } finally { await browser.close(); }
   console.log((bad ? bad + " of " + n + " FAILED" : "Shorts after the floating window: " + n + " checks passed") + " in " + (gecko ? "Firefox" : "Chromium"));
