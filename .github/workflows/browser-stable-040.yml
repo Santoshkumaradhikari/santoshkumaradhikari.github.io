@@ -1,0 +1,286 @@
+name: Nepal Browser 0.4.0 stable (build 65)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/browser-stable-040.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nepal-browser-stable-040
+  cancel-in-progress: false
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NEPAL_ACCOUNT_PILOT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b39f8946c9657bba93ab0f6b2190b57aca67a6f5
+          fetch-depth: 1
+      - name: Check the source
+        run: |
+          test "$(git rev-parse HEAD)" = "b39f8946c9657bba93ab0f6b2190b57aca67a6f5"
+          grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Test the browser
+        run: |
+          set -euo pipefail
+          p=browser-app/gecko-preview
+          j="$p/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+          mkdir -p "$RUNNER_TEMP/tests"
+          javac -d "$RUNNER_TEMP/tests" "$j/LabPrivacy.java" "$p/tools/LabPrivacyChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabPrivacyChecks
+          javac -d "$RUNNER_TEMP/tests" "$j/LabFilterCatalogue.java" "$p/tools/LabFilterCatalogueChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabFilterCatalogueChecks
+          javac -d "$RUNNER_TEMP/tests" "$j/FirefoxCatalogue.java" "$p/tools/FirefoxCatalogueChecks.java"
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.FirefoxCatalogueChecks
+          node browser-app/tests/test-privacy-centre.cjs
+          node "$p/tools/test-lab-privacy.cjs"
+          node browser-app/tests/test-gecko-stability.cjs
+          node browser-app/tests/test-ad-controls.cjs
+          node browser-app/tests/test-ytclean.cjs
+          npm i --no-save --no-package-lock playwright-core@1 >/dev/null
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          for t in test-nepal-shield test-audit42 test-brave-settings test-ranked-settings test-scriptlets test-social-feeds test-shorts-pip test-deamp test-bookmark-panel test-cast-hub test-tab-studio; do node browser-app/tests/$t.cjs; done
+          for t in test-media test-shields test-cast43 test-window-handoff test-youtube-fullscreen; do node browser-app/tests/$t.cjs; done
+          # GeckoView is Firefox's engine, so the page scripts are also run in Firefox.
+          npx playwright-core install --with-deps firefox
+          for t in test-scriptlets test-social-feeds test-shorts-pip; do GECKO=1 node browser-app/tests/$t.cjs; done
+      - name: Test and compile Rust ad-blocking engine
+        run: |
+          set -euo pipefail
+          cd browser-app/gecko-preview/native-adblock
+          cargo test --release --locked
+          cargo build --release --locked
+          mkdir -p "$RUNNER_TEMP/lists" "$RUNNER_TEMP/jh"
+          for u in filters/filters.txt thirdparties/easylist/easylist.txt thirdparties/easylist/easyprivacy.txt filters/privacy.txt; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/lists/uBlockOrigin_uAssets_master_$(echo "$u" | tr / _)" "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/$u"
+          done
+          javac -d "$RUNNER_TEMP/jh" ../../tests/native/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+          java -cp "$RUNNER_TEMP/jh" np.com.santoshkumaradhikari.browser.gecko.NepalShield "$PWD/target/release/libnepal_adblock.so" "$RUNNER_TEMP/lists" | tee "$RUNNER_TEMP/harness.txt"
+          grep -q 'ALL OK' "$RUNNER_TEMP/harness.txt"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked --version "^3"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -d "$ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o ../app/src/main/jniLibs build --release --locked
+          file ../app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so | grep -q 'ARM aarch64'
+      - name: Build the test app for the Android emulator
+        run: |
+          set -euo pipefail
+          NEPAL_LAB=0 NEPAL_ABI=x86_64 gradle -p browser-app/gecko-preview --no-daemon assembleDebug
+          mkdir -p "$RUNNER_TEMP/pass/jniLibs/arm64-v8a"
+          cp browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pass/emulator.apk"
+          cp browser-app/gecko-preview/app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so "$RUNNER_TEMP/pass/jniLibs/arm64-v8a/"
+          cp "$RUNNER_TEMP/harness.txt" "$RUNNER_TEMP/pass/native-harness.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-0.4.0-checked
+          path: ${{ runner.temp }}/pass/*
+
+  device:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b39f8946c9657bba93ab0f6b2190b57aca67a6f5
+          fetch-depth: 1
+      - name: Check the source
+        run: |
+          test "$(git rev-parse HEAD)" = "b39f8946c9657bba93ab0f6b2190b57aca67a6f5"
+          grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
+      - uses: actions/download-artifact@v4
+        with:
+          name: nepal-browser-0.4.0-checked
+          path: pass
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 browser-app/tests/device/run.py pass/emulator.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nepal-browser-0.4.0-device
+          path: device-out/*
+
+  release:
+    needs: [checks, device]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      NEPAL_ACCOUNT_PILOT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b39f8946c9657bba93ab0f6b2190b57aca67a6f5
+          fetch-depth: 1
+      - name: Check the source
+        run: |
+          test "$(git rev-parse HEAD)" = "b39f8946c9657bba93ab0f6b2190b57aca67a6f5"
+          grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: nepal-browser-0.4.0-checked
+          path: ${{ runner.temp }}/pass
+      - uses: actions/download-artifact@v4
+        with:
+          name: nepal-browser-0.4.0-device
+          path: ${{ runner.temp }}/device
+      - name: Lint and build both signed apps
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_KEYSTORE_PASSWORD" && test -n "$PREVIEW_KEY_ALIAS"
+          umask 077
+          export PREVIEW_KEYSTORE
+          PREVIEW_KEYSTORE=$(mktemp "$RUNNER_TEMP/nepal-gecko-keystore.XXXXXX")
+          trap 'rm -f "$PREVIEW_KEYSTORE"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$PREVIEW_KEYSTORE"
+          p=browser-app/gecko-preview
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out" "$p/app/src/main/jniLibs/arm64-v8a"
+          cp "$RUNNER_TEMP/pass/jniLibs/arm64-v8a/libnepal_adblock.so" "$p/app/src/main/jniLibs/arm64-v8a/"
+          for lab in 0 1; do
+            name=nepal-browser; test "$lab" = 0 || name=nepal-browser-lab
+            NEPAL_LAB=$lab gradle -p "$p" --no-daemon clean lintRelease assembleRelease || { find "$p/app/build" -name lint-results-release.txt -exec grep -B 1 -A 5 "Error:" {} \; ; exit 1; }
+            cp "$p/app/build/outputs/apk/release/app-release.apk" "$out/$name-0.4.0.apk"
+          done
+          cp "$RUNNER_TEMP/pass/native-harness.txt" "$RUNNER_TEMP/device/device-results.md" "$p/tools/STABLE-040.md" "$out/"
+          git rev-parse HEAD > "$out/source-commit.txt"
+      - name: Verify both apps
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          cd "$RUNNER_TEMP/out"
+          check() {
+            "$bt/apksigner" verify --print-certs "$1" | tee signer.txt
+            grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' signer.txt
+            "$bt/aapt2" dump badging "$1" > "badging-$1.txt"
+            grep -F "package: name='$2' versionCode='65' versionName='0.4.0-gecko-stable'" "badging-$1.txt"
+            grep -F "application-label:'$3'" "badging-$1.txt"
+            if grep -q application-debuggable "badging-$1.txt"; then exit 1; fi
+            unzip -l "$1" > files.txt
+            grep -F 'lib/arm64-v8a/libnepal_adblock.so' files.txt
+            if grep -F 'lib/x86_64/' files.txt; then exit 1; fi
+            rm -rf dex && mkdir dex && unzip -q -o "$1" 'classes*.dex' -d dex
+            grep -qaF '162.0.20261218144139' dex/classes*.dex
+            if grep -qaE 'sb_publishable_[A-Za-z0-9_-]{16,}' dex/classes*.dex; then exit 1; fi
+            unzip -p "$1" assets/nbext/media.js > media.txt
+            grep -Fq 'putSizeBack' media.txt
+            rm -rf dex files.txt media.txt
+          }
+          check nepal-browser-0.4.0.apk np.com.santoshkumaradhikari.browser.gecko 'Nepal Browser (Gecko)'
+          check nepal-browser-lab-0.4.0.apk np.com.santoshkumaradhikari.browser.gecko.lab 'Nepal Browser Lab'
+          sha256sum nepal-browser-0.4.0.apk nepal-browser-lab-0.4.0.apk > SHA256.txt
+          cat SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-browser-0.4.0-verified
+          path: ${{ runner.temp }}/out/*
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=nepal-browser-stable-v0.4.0
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite"; exit 1
+          fi
+          gh release create "$tag" "$RUNNER_TEMP"/out/* --repo "$GITHUB_REPOSITORY" --latest=false --target "$(git rev-parse HEAD)" --title 'Nepal Browser 0.4.0 — stable' --notes-file browser-app/gecko-preview/tools/STABLE-040.md
+      - name: Add the download to the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/site" FETCH_HEAD
+          cd "$RUNNER_TEMP/site"
+          tag=nepal-browser-stable-v0.4.0
+          mkdir -p "$RUNNER_TEMP/public"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --pattern SHA256.txt --dir "$RUNNER_TEMP/public"
+          (cd "$RUNNER_TEMP/public" && sha256sum -c SHA256.txt)
+          python3 - "$RUNNER_TEMP/public" <<'PYEOF'
+          import sys, pathlib, hashlib, html.parser
+          d=pathlib.Path(sys.argv[1])
+          def facts(name):
+              f=d/name
+              return hashlib.file_digest(f.open('rb'),'sha256').hexdigest(), round(f.stat().st_size/1_000_000)
+          sha,size=facts('nepal-browser-0.4.0.apk'); lsha,lsize=facts('nepal-browser-lab-0.4.0.apk')
+          p=pathlib.Path('browser/index.html')
+          s=p.read_text(encoding='utf-8')
+          key='<section class="c" id="lab-settings-049">'
+          assert s.count(key)==1 and 'id="stable-040"' not in s
+          R='https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases'
+          tag='nepal-browser-stable-v0.4.0'
+          card=f'''<section class="c" id="stable-040"><h2>Nepal Browser 0.4.0 · stable</h2>
+          <p>Android 8+ ARM64 · build 65 · {size} MB. Installs over GeckoView 0.3.26–0.3.43 and keeps tabs, bookmarks and settings.</p>
+          <ul><li>YouTube Shorts and other videos come back whole from the floating window.</li><li>Old tabs sleep to save memory and open again where you left them. Tabs keep their names after a restart.</li><li>The Cast button no longer covers YouTube's buttons on Shorts.</li><li>Includes the ad and tracker blocking work from Lab 0.3.44–0.3.49.</li></ul>
+          <p><a class="gdl" href="{R}/download/{tag}/nepal-browser-0.4.0.apk">Download Nepal Browser 0.4.0</a></p>
+          <p>Using Nepal Browser Lab? <a href="{R}/download/{tag}/nepal-browser-lab-0.4.0.apk">Download Lab 0.4.0</a> ({lsize} MB). It has the same fixes with the strongest privacy defaults, and is a separate app.</p>
+          <p class="muted">Tested automatically in Chrome, Firefox and on an Android 14 emulator: <a href="{R}/download/{tag}/device-results.md">results</a>. Not tested on every phone. No browser can promise zero ads or that nobody can identify you.</p>
+          <p class="muted">SHA-256 <code>{sha}</code> · Lab <code>{lsha}</code> · <a href="{R}/tag/{tag}">Source and release notes</a></p></section>
+          '''
+          s=s.replace(key,card+key)
+          for old,new in [
+              ('<li><strong>Nepal Browser Lab 0.3.49</strong> · <a href="#lab-settings-049">experimental separate privacy app</a>','<li><strong>Nepal Browser 0.4.0</strong> · <a href="#stable-040">stable GeckoView version</a>, for the regular app and for Lab.</li><li><strong>Nepal Browser Lab 0.4.0</strong> · <a href="#stable-040">separate privacy app</a>'),
+              ('<a href="#lab-settings-049">Lab 0.3.49 download</a>','<a href="#stable-040">0.4.0 stable download</a>'),
+          ]:
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          html.parser.HTMLParser().feed(s)
+          p.write_text(s,encoding='utf-8')
+          PYEOF
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser/index.html
+          git commit -m 'Website: Nepal Browser 0.4.0 stable download'
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1
