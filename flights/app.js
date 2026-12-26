@@ -26,16 +26,32 @@ function updateRoute(){const links=C.providerLinks(active);$('direct').textConte
 $('reverse').onclick=()=>{const x=$('origin').value;$('origin').value=$('dest').value;$('dest').value=x;names()};
 function applySearch(){let s=readForm();if(!C.validSearch(s,A,today())){$('searchError').textContent='Choose different valid IATA airports and today or future dates; return cannot precede departure.';return null}active=s;data.search=s;persist();$('searchError').textContent='';loadForm(s);updateRoute();return s}
 const nativeLive=!!(window.NepalFlightAndroid&&typeof NepalFlightAndroid.openLiveSearch==='function');
-function openLive(s){const slot=['booking','google','sky','kayak','momondo','trip','expedia'].indexOf($('liveProvider').value)+1;if(slot>0)openComparison(s,slot)}
-function comparisonUrls(s){return [C.widgetLink(s,today())||C.liveLink(s,'booking'),...['booking','google','sky','kayak','momondo','trip','expedia'].map(id=>C.liveLink(s,id))]}
-function openComparison(s,slot=0){const urls=comparisonUrls(s),url=urls[slot];if(!url)return;if(nativeLive){if(typeof NepalFlightAndroid.openLiveComparison==='function')NepalFlightAndroid.openLiveComparison(JSON.stringify(urls),slot);else NepalFlightAndroid.openLiveSearch(url)}else if(slot===0)location.assign(url);else window.open(url,'_blank','noopener,noreferrer')}
-function directLive(s){openComparison(s)}
-window.NFFStudioSearch=(dates,slot=0)=>{const current=applySearch();if(!current)return false;const next={...current,...dates};if(!C.validSearch(next,A,today()))return false;active=next;data.search=next;persist();loadForm(next);updateRoute();openComparison(next,slot);return true};
+const providerLabels=['Aviasales','Booking.com Flights','Google Flights','Skyscanner','KAYAK','momondo','Trip.com','Expedia'];
+const picks=[...document.querySelectorAll('input[name=liveProviders]')],pickKey='nff-live-providers';
+try{const saved=JSON.parse(localStorage.getItem(pickKey)||'null');if(Array.isArray(saved)&&saved.every(i=>Number.isInteger(i)&&i>=0&&i<8))picks.forEach(p=>p.checked=saved.includes(Number(p.value)))}catch{}
+function picked(){return picks.filter(p=>p.checked).map(p=>Number(p.value))}
+function refreshPicks(){const n=picked().length;$('providerCount').textContent=n+' of 8 selected';$('findFlights').textContent='Find flights · '+n+' provider'+(n===1?'':'s');$('findFlights').disabled=!n;$('multiHub').hidden=true;try{localStorage.setItem(pickKey,JSON.stringify(picked()))}catch{}}
+picks.forEach(p=>p.addEventListener('change',refreshPicks));
+$('selectAllProviders').onclick=()=>{picks.forEach(p=>p.checked=true);refreshPicks()};
+$('clearProviders').onclick=()=>{picks.forEach(p=>p.checked=false);refreshPicks()};
+window.addEventListener('nff-clear-all',()=>{picks.forEach(p=>p.checked=p.value==='0');refreshPicks()});
+window.addEventListener('nff-search-change',()=>{$('multiHub').hidden=true});
+for(const event of ['input','change'])$('searchForm').addEventListener(event,()=>{$('multiHub').hidden=true});
+refreshPicks();
+function comparisonUrls(s){return [C.widgetLink(s,today()),...['booking','google','sky','kayak','momondo','trip','expedia'].map(id=>C.liveLink(s,id))]}
+function openComparison(s,slot=0){const urls=comparisonUrls(s),url=urls[slot]|| (slot===0?urls[1]:null);if(!url)return;if(nativeLive){if(typeof NepalFlightAndroid.openLiveComparison==='function'){const legacy=urls.map(u=>u||urls[1]);NepalFlightAndroid.openLiveComparison(JSON.stringify(legacy),slot)}else NepalFlightAndroid.openLiveSearch(url)}else if(slot===0)location.assign(url);else window.open(url,'_blank','noopener,noreferrer')}
+function selectedLive(s){const slots=picked();if(!slots.length){$('searchError').textContent='Select at least one live provider.';return false}const urls=comparisonUrls(s),available=slots.filter(i=>urls[i]);if(!available.length){$('searchError').textContent='Selected provider cannot represent these dates. Select another provider.';return false}
+ if(available.length!==slots.length)$('searchError').textContent='Aviasales cannot represent these dates unambiguously. Other selected sources remain available.';
+ if(nativeLive&&typeof NepalFlightAndroid.openSelectedComparison==='function'){NepalFlightAndroid.openSelectedComparison(JSON.stringify(urls.map((url,i)=>available.includes(i)?url:null)),available[0]);return true;}
+ if(available.length===1){const i=available[0];if(nativeLive)NepalFlightAndroid.openLiveSearch(urls[i]);else if(i===0)location.assign(urls[i]);else window.open(urls[i],'_blank','noopener,noreferrer');return true;}
+ if(nativeLive&&typeof NepalFlightAndroid.openLiveComparison==='function'){NepalFlightAndroid.openLiveComparison(JSON.stringify(urls.map(u=>u||urls[1])),available[0]);return true;}
+ const hub=$('multiHub'),box=$('multiLinks');$('multiRoute').textContent=journey(s)+' · '+available.length+' providers ready';box.replaceChildren(...available.map(i=>link({name:providerLabels[i],url:urls[i],note:i>=6?'Enter dates and route on the provider':'Check live dates, cabin and stops'})));hub.hidden=false;hub.scrollIntoView({block:'start',behavior:'smooth'});return true;
+}
+function directLive(s){return selectedLive(s)}
+window.NFFStudioSearch=(dates,slot)=>{const current=applySearch();if(!current)return false;const next={...current,...dates};if(!C.validSearch(next,A,today()))return false;active=next;data.search=next;persist();loadForm(next);updateRoute();if(slot===undefined)return selectedLive(next);openComparison(next,slot);return true};
 window.NFFStudioPreview=()=>readForm();
-$('liveHint').textContent='Use Find flights for current results. Saved prices are a separate option. For other providers, select a site above.';
 $('searchForm').onsubmit=e=>{e.preventDefault();const s=applySearch();if(s)directLive(s)};
 $('cachedSearch').onclick=()=>{if(applySearch())$(window.NFFCards?'flightCards':'fareResults').scrollIntoView({block:'start',behavior:'smooth'})};
-$('liveSearchBtn').onclick=()=>{const s=applySearch();if(s)openLive(s)};
 window.NFFOpenLive=()=>directLive(active);
 const leads=[
 {price:'£248',trip:'One way · 8 Mar 2027',title:'KAYAK · recent lowest reported fare',tail:'Duration, carrier and transfer not verified.',url:'https://www.kayak.co.uk/flight-routes/Manchester-MAN/Kathmandu-Tribhuvan-KTM'},
