@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: nepal-browser-stable-040
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   checks:
     if: github.ref == 'refs/heads/main'
@@ -19,11 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 07e5511f62342d2c2824656fa39c106dface1110
+          ref: eea2115a01dc01bb688778e836ae5db1f2dc0e4e
           fetch-depth: 1
       - name: Check the source
         run: |
-          test "$(git rev-parse HEAD)" = "07e5511f62342d2c2824656fa39c106dface1110"
+          test "$(git rev-parse HEAD)" = "eea2115a01dc01bb688778e836ae5db1f2dc0e4e"
           grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
       - uses: actions/setup-java@v4
         with:
@@ -61,11 +61,11 @@ jobs:
           node browser-app/tests/test-ytclean.cjs
           npm i --no-save --no-package-lock playwright-core@1 >/dev/null
           export CHROMIUM_PATH=$(which google-chrome || which chromium)
-          for t in test-nepal-shield test-audit42 test-brave-settings test-ranked-settings test-scriptlets test-social-feeds test-shorts-pip test-deamp test-bookmark-panel test-cast-hub test-tab-studio; do node browser-app/tests/$t.cjs || bad="$bad $t"; done
-          for t in test-media test-shields test-cast43 test-window-handoff test-youtube-fullscreen; do node browser-app/tests/$t.cjs || bad="$bad $t"; done
+          for t in test-nepal-shield test-audit42 test-brave-settings test-ranked-settings test-scriptlets test-social-feeds test-shorts-pip test-deamp test-bookmark-panel test-cast-hub test-tab-studio; do timeout -k 10 300 node browser-app/tests/$t.cjs || bad="$bad $t"; done
+          for t in test-media test-shields test-cast43 test-window-handoff test-youtube-fullscreen; do timeout -k 10 300 node browser-app/tests/$t.cjs || bad="$bad $t"; done
           # GeckoView is Firefox's engine, so the page scripts are also run in Firefox.
           npx playwright-core install --with-deps firefox
-          for t in test-scriptlets test-social-feeds test-shorts-pip; do GECKO=1 node browser-app/tests/$t.cjs || bad="$bad Firefox:$t"; done
+          for t in test-scriptlets test-social-feeds test-shorts-pip; do GECKO=1 timeout -k 10 300 node browser-app/tests/$t.cjs || bad="$bad Firefox:$t"; done
           if [ -n "$bad" ]; then echo "FAILED:$bad"; exit 1; fi
       - name: Test and compile Rust ad-blocking engine
         if: ${{ !cancelled() }}
@@ -110,11 +110,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 07e5511f62342d2c2824656fa39c106dface1110
+          ref: eea2115a01dc01bb688778e836ae5db1f2dc0e4e
           fetch-depth: 1
       - name: Check the source
         run: |
-          test "$(git rev-parse HEAD)" = "07e5511f62342d2c2824656fa39c106dface1110"
+          test "$(git rev-parse HEAD)" = "eea2115a01dc01bb688778e836ae5db1f2dc0e4e"
           grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
       - uses: actions/download-artifact@v4
         with:
@@ -153,11 +153,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 07e5511f62342d2c2824656fa39c106dface1110
+          ref: eea2115a01dc01bb688778e836ae5db1f2dc0e4e
           fetch-depth: 1
       - name: Check the source
         run: |
-          test "$(git rev-parse HEAD)" = "07e5511f62342d2c2824656fa39c106dface1110"
+          test "$(git rev-parse HEAD)" = "eea2115a01dc01bb688778e836ae5db1f2dc0e4e"
           grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
       - uses: actions/setup-java@v4
         with:
