@@ -19,11 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b39f8946c9657bba93ab0f6b2190b57aca67a6f5
+          ref: 07e5511f62342d2c2824656fa39c106dface1110
           fetch-depth: 1
       - name: Check the source
         run: |
-          test "$(git rev-parse HEAD)" = "b39f8946c9657bba93ab0f6b2190b57aca67a6f5"
+          test "$(git rev-parse HEAD)" = "07e5511f62342d2c2824656fa39c106dface1110"
           grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
       - uses: actions/setup-java@v4
         with:
@@ -44,12 +44,16 @@ jobs:
           p=browser-app/gecko-preview
           j="$p/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
           mkdir -p "$RUNNER_TEMP/tests"
+          bad=""
+          which ffmpeg || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
           javac -d "$RUNNER_TEMP/tests" "$j/LabPrivacy.java" "$p/tools/LabPrivacyChecks.java"
           java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabPrivacyChecks
           javac -d "$RUNNER_TEMP/tests" "$j/LabFilterCatalogue.java" "$p/tools/LabFilterCatalogueChecks.java"
           java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.LabFilterCatalogueChecks
           javac -d "$RUNNER_TEMP/tests" "$j/FirefoxCatalogue.java" "$p/tools/FirefoxCatalogueChecks.java"
           java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.FirefoxCatalogueChecks
+          javac -d "$RUNNER_TEMP/tests" "$j/UpdateTags.java" browser-app/tests/UpdateTagsChecks.java
+          java -cp "$RUNNER_TEMP/tests" np.com.santoshkumaradhikari.browser.gecko.UpdateTagsChecks
           node browser-app/tests/test-privacy-centre.cjs
           node "$p/tools/test-lab-privacy.cjs"
           node browser-app/tests/test-gecko-stability.cjs
@@ -57,12 +61,14 @@ jobs:
           node browser-app/tests/test-ytclean.cjs
           npm i --no-save --no-package-lock playwright-core@1 >/dev/null
           export CHROMIUM_PATH=$(which google-chrome || which chromium)
-          for t in test-nepal-shield test-audit42 test-brave-settings test-ranked-settings test-scriptlets test-social-feeds test-shorts-pip test-deamp test-bookmark-panel test-cast-hub test-tab-studio; do node browser-app/tests/$t.cjs; done
-          for t in test-media test-shields test-cast43 test-window-handoff test-youtube-fullscreen; do node browser-app/tests/$t.cjs; done
+          for t in test-nepal-shield test-audit42 test-brave-settings test-ranked-settings test-scriptlets test-social-feeds test-shorts-pip test-deamp test-bookmark-panel test-cast-hub test-tab-studio; do node browser-app/tests/$t.cjs || bad="$bad $t"; done
+          for t in test-media test-shields test-cast43 test-window-handoff test-youtube-fullscreen; do node browser-app/tests/$t.cjs || bad="$bad $t"; done
           # GeckoView is Firefox's engine, so the page scripts are also run in Firefox.
           npx playwright-core install --with-deps firefox
-          for t in test-scriptlets test-social-feeds test-shorts-pip; do GECKO=1 node browser-app/tests/$t.cjs; done
+          for t in test-scriptlets test-social-feeds test-shorts-pip; do GECKO=1 node browser-app/tests/$t.cjs || bad="$bad Firefox:$t"; done
+          if [ -n "$bad" ]; then echo "FAILED:$bad"; exit 1; fi
       - name: Test and compile Rust ad-blocking engine
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           cd browser-app/gecko-preview/native-adblock
@@ -82,6 +88,7 @@ jobs:
           cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o ../app/src/main/jniLibs build --release --locked
           file ../app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so | grep -q 'ARM aarch64'
       - name: Build the test app for the Android emulator
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           NEPAL_LAB=0 NEPAL_ABI=x86_64 gradle -p browser-app/gecko-preview --no-daemon assembleDebug
@@ -90,22 +97,24 @@ jobs:
           cp browser-app/gecko-preview/app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so "$RUNNER_TEMP/pass/jniLibs/arm64-v8a/"
           cp "$RUNNER_TEMP/harness.txt" "$RUNNER_TEMP/pass/native-harness.txt"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: nepal-browser-0.4.0-checked
           path: ${{ runner.temp }}/pass/*
 
   device:
     needs: checks
+    if: ${{ !cancelled() && needs.checks.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b39f8946c9657bba93ab0f6b2190b57aca67a6f5
+          ref: 07e5511f62342d2c2824656fa39c106dface1110
           fetch-depth: 1
       - name: Check the source
         run: |
-          test "$(git rev-parse HEAD)" = "b39f8946c9657bba93ab0f6b2190b57aca67a6f5"
+          test "$(git rev-parse HEAD)" = "07e5511f62342d2c2824656fa39c106dface1110"
           grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
       - uses: actions/download-artifact@v4
         with:
@@ -144,11 +153,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b39f8946c9657bba93ab0f6b2190b57aca67a6f5
+          ref: 07e5511f62342d2c2824656fa39c106dface1110
           fetch-depth: 1
       - name: Check the source
         run: |
-          test "$(git rev-parse HEAD)" = "b39f8946c9657bba93ab0f6b2190b57aca67a6f5"
+          test "$(git rev-parse HEAD)" = "07e5511f62342d2c2824656fa39c106dface1110"
           grep -F "versionCode 65" browser-app/gecko-preview/app/build.gradle
       - uses: actions/setup-java@v4
         with:
@@ -235,6 +244,39 @@ jobs:
             echo "Release already exists; refusing overwrite"; exit 1
           fi
           gh release create "$tag" "$RUNNER_TEMP"/out/* --repo "$GITHUB_REPOSITORY" --latest=false --target "$(git rev-parse HEAD)" --title 'Nepal Browser 0.4.0 — stable' --notes-file browser-app/gecko-preview/tools/STABLE-040.md
+      - name: Offer it through the in-app update check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=nepal-browser-gecko-preview-v0.4.0
+          apk=nepal-browser-geckoview-preview-0.4.0.apk
+          mkdir -p "$RUNNER_TEMP/offer" && cd "$RUNNER_TEMP/offer"
+          cp "$RUNNER_TEMP/out/nepal-browser-0.4.0.apk" "$apk"
+          sha256sum "$apk" > SHA256.txt
+          test "$(cut -d' ' -f1 SHA256.txt)" = "$(grep ' nepal-browser-0.4.0.apk$' "$RUNNER_TEMP/out/SHA256.txt" | cut -d' ' -f1)"
+          printf '%s\n' 'The same signed file as release nepal-browser-stable-v0.4.0, for Settings > About > Check for signed update in Nepal Browser (Gecko) 0.3.0 and newer. The app checks the SHA-256, package name, build number and signer. Android asks before installing.' > ../offer.md
+          gh release create "$tag" "$apk" SHA256.txt --target "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" --latest=false --title 'Nepal Browser 0.4.0 — in-app update' --notes-file ../offer.md
+          for i in 1 2 3 4 5; do
+            sleep 10
+            gh api "repos/$GH_REPO/releases?per_page=40" > list.json
+            gh api "repos/$GH_REPO/git/matching-refs/tags/nepal-browser-gecko-preview-v" > refs.json
+            if python3 - "$tag" "$apk" "$(cut -d' ' -f1 SHA256.txt)" <<'PY'
+          import json, re, sys
+          tag, apk, sha = sys.argv[1:]
+          row = [r for r in json.load(open('list.json')) if r['tag_name'] == tag]
+          if not row: sys.exit('not in the 40 newest releases that older versions read')
+          files = {a['name']: a for a in row[0]['assets']}
+          assert not row[0]['draft'] and 'SHA256.txt' in files and files[apk]['digest'] == 'sha256:' + sha
+          refs = [tuple(map(int, m.groups())) for r in json.load(open('refs.json'))
+                  if (m := re.fullmatch(r'refs/tags/nepal-browser-gecko-preview-v(\d+)\.(\d+)\.(\d+)', r['ref']))]
+          assert max(refs) == (0, 4, 0), max(refs)
+          print('Older versions and 0.4.0 both see the update channel at 0.4.0.')
+          PY
+            then exit 0; fi
+          done
+          exit 1
       - name: Add the download to the website
         env:
           GH_TOKEN: ${{ github.token }}
@@ -261,7 +303,7 @@ jobs:
           R='https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases'
           tag='nepal-browser-stable-v0.4.0'
           card=f'''<section class="c" id="stable-040"><h2>Nepal Browser 0.4.0 · stable</h2>
-          <p>Android 8+ ARM64 · build 65 · {size} MB. Installs over GeckoView 0.3.26–0.3.43 and keeps tabs, bookmarks and settings.</p>
+          <p>Android 8+ ARM64 · build 65 · {size} MB. Installs over GeckoView 0.3.26–0.3.43 and keeps tabs, bookmarks and settings. Already using it? Open Settings › About › <strong>Check for signed update</strong>.</p>
           <ul><li>YouTube Shorts and other videos come back whole from the floating window.</li><li>Old tabs sleep to save memory and open again where you left them. Tabs keep their names after a restart.</li><li>The Cast button no longer covers YouTube's buttons on Shorts.</li><li>Includes the ad and tracker blocking work from Lab 0.3.44–0.3.49.</li></ul>
           <p><a class="gdl" href="{R}/download/{tag}/nepal-browser-0.4.0.apk">Download Nepal Browser 0.4.0</a></p>
           <p>Using Nepal Browser Lab? <a href="{R}/download/{tag}/nepal-browser-lab-0.4.0.apk">Download Lab 0.4.0</a> ({lsize} MB). It has the same fixes with the strongest privacy defaults, and is a separate app.</p>
@@ -271,6 +313,10 @@ jobs:
           s=s.replace(key,card+key)
           for old,new in [
               ('<li><strong>Nepal Browser Lab 0.3.49</strong> · <a href="#lab-settings-049">experimental separate privacy app</a>','<li><strong>Nepal Browser 0.4.0</strong> · <a href="#stable-040">stable GeckoView version</a>, for the regular app and for Lab.</li><li><strong>Nepal Browser Lab 0.4.0</strong> · <a href="#stable-040">separate privacy app</a>'),
+              ('now offers GeckoView 0.3.43 (build 58) to every preview from 0.3.0','offers Nepal Browser 0.4.0 (build 65) to every version from 0.3.0'),
+              ('The in-app update channel now offers 0.3.43.','The in-app update channel now offers 0.4.0.'),
+              ('The in-app GeckoView check offers 0.3.43;','The in-app GeckoView check offers 0.4.0;'),
+              ('Check for signed update offers v0.3.43 (build 58) to every older preview','Check for signed update offers v0.4.0 (build 65) to every older version'),
               ('<a href="#lab-settings-049">Lab 0.3.49 download</a>','<a href="#stable-040">0.4.0 stable download</a>'),
           ]:
               assert s.count(old)==1, old
