@@ -1,0 +1,151 @@
+name: Nepal Print 0.9.0 Mobile Repair Preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-print-mobile-repair-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nepal-print-mobile-repair-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify exact base and apply audited patch
+        run: |
+          set -euo pipefail
+          test "$(git hash-object print/index.html)" = "2d8c15cdb36229a47633e876b29b732c9ef6e5dc"
+          echo '41d9f3357e6d7f6d87439d21947ffa52e450d2b233553c67a14e57371517fc32  print/Nepal-Print-0.8.0-Edition-Source.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/print-mobile-repair" "$RUNNER_TEMP/print-release"
+          unzip -q print/Nepal-Print-0.8.0-Edition-Source.zip -d "$RUNNER_TEMP/print-mobile-repair"
+          cd "$RUNNER_TEMP/print-mobile-repair"
+          python3 - <<'PY'
+          import base64,zlib,json,os,hashlib
+          from pathlib import Path
+          payload=Path(os.environ["GITHUB_WORKSPACE"])/".github/workflows/nepal-print-mobile-repair-payload.b64"
+          patch=payload.read_bytes()
+          assert hashlib.sha256(patch).hexdigest()=="fd909d640c803dc2c8d7aa50a37ab7fa8418c05f9d4c1fc13d69afe158398498"
+          data=json.loads(zlib.decompress(base64.b64decode(patch)))
+          for name in data['removed']:
+              p=Path(name);assert not p.is_absolute() and '..' not in p.parts
+              p.unlink()
+          for name,b64 in data['files'].items():
+              p=Path(name);assert not p.is_absolute() and '..' not in p.parts
+              p.parent.mkdir(parents=True,exist_ok=True)
+              p.write_bytes(base64.b64decode(b64))
+          PY
+          npm ci --ignore-scripts --no-audit --no-fund
+          python3 prepare-android.py
+      - name: Regression tests for document fidelity, privacy, and recovery
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/print-mobile-repair"
+          for f in web/app.mjs web/output.mjs web/scan-filters.mjs web/presets.mjs web/import-limits.mjs web/tool-centre.mjs web/reading-tools.mjs web/pdf-tools.mjs; do node --check "$f"; done
+          python3 tests/check-scan-wiring.py
+          node tests/print-test.mjs
+          node tests/test-pdf-tools.mjs
+          node tests/reading-tools.test.mjs
+          node tests/check-doc-tools.mjs
+          node tests/check-office-formats.mjs
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.51.1
+          if command -v google-chrome >/dev/null; then CHROME_PATH="$(command -v google-chrome)" node tests/print-browser-regression.mjs; else npx playwright install chromium --with-deps && node tests/print-browser-regression.mjs; fi
+          node tests/safety-recovery.test.mjs
+          curl -fsSL https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar -o "$RUNNER_TEMP/pdfbox-app.jar"
+          echo "2c9e46fdc92328361b21b04921f3bd26435b4c472234e283bce278f66c4c2fbc  $RUNNER_TEMP/pdfbox-app.jar" | sha256sum -c -
+          command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y poppler-utils)
+          python3 tests/test-searchable-text.py "$RUNNER_TEMP/pdfbox-app.jar"
+          bash native-redaction-validation/run.sh "$RUNNER_TEMP/pdfbox-app.jar"
+          node tests/document-edition.test.mjs
+          if command -v google-chrome >/dev/null; then CHROME_PATH="$(command -v google-chrome)" node tests/edition-browser-regression.mjs; else node tests/edition-browser-regression.mjs; fi
+          echo "e8d93119099b83419a20f7956035ce8cd8b5e4b45ee5c99681329e1ee4dbef75  Nepal-Document-Quality-Test-Pack.zip" | sha256sum -c -
+          unzip -tq Nepal-Document-Quality-Test-Pack.zip
+          python3 tests/check-mobile-repair.py
+          if command -v google-chrome >/dev/null; then CHROME_PATH="$(command -v google-chrome)" node tests/mobile-repair-browser.mjs; else node tests/mobile-repair-browser.mjs; fi
+          zip -q -r "$RUNNER_TEMP/print-release/Nepal-Print-0.9.0-Mobile-Repair-Source.zip" android web tests RELEASE.md prepare-android.py package.json package-lock.json native-redaction-validation Nepal-Document-Quality-Test-Pack.zip
+      - name: Android unit tests, build and lint
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          cd "$RUNNER_TEMP/print-mobile-repair/android"
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintRelease
+      - name: Verify signed Android release
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/print-release"
+          cp "$RUNNER_TEMP/print-mobile-repair/android/app/build/outputs/apk/release/app-release.apk" "$out/Nepal-Print-0.9.0-Mobile-Repair-Preview.apk"
+          cp "$RUNNER_TEMP/print-mobile-repair/RELEASE.md" "$out/"
+          cp "$RUNNER_TEMP/print-mobile-repair/Nepal-Document-Quality-Test-Pack.zip" "$out/"
+          a="$out/Nepal-Print-0.9.0-Mobile-Repair-Preview.apk"; bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$a" | tee "$out/APK-signature.txt"
+          "$bt/aapt2" dump badging "$a" > "$out/APK-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.print.mobiletest' versionCode='9' versionName='0.9.0-print-mobile-repair-preview'" "$out/APK-badging.txt"
+          grep -Fx "minSdkVersion:'28'" "$out/APK-badging.txt"
+          ! grep -q 'application-debuggable' "$out/APK-badging.txt"
+          grep -q 'android.permission.CAMERA' "$out/APK-badging.txt"
+          ! grep -q 'android.permission.INTERNET' "$out/APK-badging.txt"
+          (cd "$out" && sha256sum *.apk *.zip > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-print-0.9.0-mobile-repair
+          path: ${{ runner.temp }}/print-release/*
+          if-no-files-found: error
+      - name: Publish tested separate Android preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-print-v0.9.0-mobile-repair-preview "$RUNNER_TEMP/print-release/"* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal Print 0.9.0 Mobile Repair Preview" --notes-file "$RUNNER_TEMP/print-release/RELEASE.md"
+      - name: Publish current tested website
+        run: |
+          set -euo pipefail
+          test "$(git hash-object print/index.html)" = "2d8c15cdb36229a47633e876b29b732c9ef6e5dc"
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'print-mobile-repair'/'web'
+          dest=Path('print')
+          modules=[p.stem for p in root.glob('*.mjs') if p.name not in ('pdf.mjs','pdf.worker.mjs')]
+          css=[p.stem for p in root.glob('*.css')]
+          page=(root/'index.html').read_text()
+          for stem in modules:
+              page=page.replace('src="'+stem+'.mjs"','src="'+stem+'-090.mjs"')
+              module=(root/(stem+'.mjs')).read_text()
+              for dep in modules: module=module.replace('./'+dep+'.mjs','./'+dep+'-090.mjs')
+              (dest/(stem+'-090.mjs')).write_text(module)
+          for stem in css:
+              page=page.replace('href="'+stem+'.css"','href="'+stem+'-090.css"')
+              (dest/(stem+'-090.css')).write_bytes((root/(stem+'.css')).read_bytes())
+          (dest/'index.html').write_text(page)
+          PY
+          cp "$RUNNER_TEMP/print-release/Nepal-Print-0.9.0-Mobile-Repair-Source.zip" print/
+          cp "$RUNNER_TEMP/print-release/RELEASE.md" print/MOBILE-REPAIR-RELEASE.md
+          cp "$RUNNER_TEMP/print-release/SHA256.txt" print/MOBILE-REPAIR-SHA256.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add print/index.html print/*-090.mjs print/*-090.css print/Nepal-Print-0.9.0-Mobile-Repair-Source.zip print/MOBILE-REPAIR-RELEASE.md print/MOBILE-REPAIR-SHA256.txt
+          git commit -m 'Publish verified Nepal Print 0.9.0 Mobile Repair preview'
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 4
+          done
+          exit 1
