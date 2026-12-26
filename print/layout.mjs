@@ -1,5 +1,5 @@
 export const MM = 72 / 25.4;
-export const PAPER = Object.freeze({ A4:[210,297], Letter:[215.9,279.4], Legal:[215.9,355.6], A3:[297,420], A5:[148,210] });
+export const PAPER = Object.freeze({ A4:[210,297], Letter:[215.9,279.4], Legal:[215.9,355.6], A3:[297,420], A5:[148,210], A6:[105,148], Tabloid:[279.4,431.8], B5:[176,250] });
 export const MAX_SHEETS = 32;
 
 export function selectedPages({range,current,expression,subset,reverse}, count) {
@@ -25,9 +25,11 @@ export function selectedPages({range,current,expression,subset,reverse}, count) 
 
 export function makePlan(o, pages, sizes) {
   const first=sizes.get(pages[0]);
+  if(!first||!PAPER[o.paper]||!Number.isFinite(o.margin)||o.margin<0||o.margin>30)throw Error("Invalid paper or margin.");
   const landscape=o.mode==='booklet'||o.orientation==='landscape'||(o.orientation==='auto'&&first.w>first.h);
   const [wMm,hMm]=landscape?[...PAPER[o.paper]].reverse():PAPER[o.paper];
   const w=wMm*MM,h=hMm*MM,m=o.margin*MM,iw=w-2*m,ih=h-2*m;
+  if(iw<=0||ih<=0)throw Error("Margins exceed printable area.");
   const sheets=[];
   const fit=(n,x,y,cw,ch,scaling='fit')=>{
     const box={x,y,w:cw,h:ch}; if(!n) return {n:null,box};
@@ -38,6 +40,7 @@ export function makePlan(o, pages, sizes) {
   };
   if(o.mode==='poster'){
     const bleed=o.overlap*MM,dx=iw-bleed,dy=ih-bleed;
+    if(dx<=0||dy<=0)throw Error("Reduce poster overlap or margins.");
     for(const n of pages) {
       const {w:pw,h:ph}=sizes.get(n);
       const s=o.tileScale/100,vw=pw*s,vh=ph*s;

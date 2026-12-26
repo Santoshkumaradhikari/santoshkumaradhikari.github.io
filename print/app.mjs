@@ -1,10 +1,11 @@
 import {PAPER, selectedPages, makePlan, MAX_SHEETS} from './layout.mjs';
+import {originalPdf,sheetPdf,safeFilename,nativeBridge,requestNative,sendNative,saveBrowser} from './output.mjs';
 
 const $=id=>document.getElementById(id), radio=n=>document.querySelector(`input[name="${n}"]:checked`).value;
 const MAX_FILE=60*1024*1024, MAX_PDF_PAGES=1000, MAX_BITMAP=6_400_000, MAX_OUTPUT_PIXELS=45_000_000;
 const preview=$('canvas'), stage=$('stage'), printSheets=$('printSheets'), dialog=$('unlock');
 const status=(message)=>{$('status').textContent=message;};
-let source, openTask, openSeq=0, revision=0, plan, sheet=0, previewVersion=0, updateTimer, jobUrls=[], jobStyle, ready=false, busy=false;
+let source, openTask, openSeq=0, revision=0, plan, sheet=0, previewVersion=0, updateTimer, jobUrls=[], jobStyle, ready=false, busy=false, outputBusy=false, preparedBlobs=[], preparedPdf=null;
 const jsRoot=new URL('./',import.meta.url);
 const destroy=task=>{if(task) Promise.resolve(task.destroy()).catch(()=>{});};
 const clamp=(v,min,max,fallback)=>v===''?fallback:Math.min(max,Math.max(min,Number(v)||0));
@@ -27,7 +28,7 @@ class PdfDataFactory {
 }
 function dropJob(){
   for(const url of jobUrls) URL.revokeObjectURL(url);
-  jobUrls=[]; printSheets.replaceChildren(); jobStyle?.remove();jobStyle=null;
+  jobUrls=[]; preparedBlobs=[];preparedPdf=null;$('preparedSave').disabled=true; printSheets.replaceChildren(); jobStyle?.remove();jobStyle=null;
   ready=false;$('print').hidden=true;$('prepare').hidden=false;
 }
 function stopOpen(){
@@ -35,7 +36,7 @@ function stopOpen(){
   destroy(openTask);openTask=null;
   source?.image?.close?.();source=null;
   $('current').replaceChildren();$('file').value='';$('fileInfo').textContent='No document open';
-  $('original').disabled=$('current').disabled=$('clear').disabled=true;
+  $('original').disabled=$('current').disabled=$('clear').disabled=$('vectorSave').disabled=$('vectorPrint').disabled=true;stage.classList.add('empty-stage');
 }
 function displayOpts(){
   const o=opts();
@@ -44,7 +45,7 @@ function displayOpts(){
   $('posterOpts').hidden=o.mode!=='poster';$('multipleOpts').hidden=o.mode!=='multiple';$('bookletHelp').hidden=o.mode!=='booklet';
 }
 function blankPreview(){
-  plan=null;preview.hidden=true;preview.width=1;preview.height=1;$('empty').hidden=false;
+  plan=null;stage.classList.add('empty-stage');preview.hidden=true;preview.width=1;preview.height=1;$('empty').hidden=false;
   $('prev').disabled=$('next').disabled=$('prepare').disabled=true;$('sheetInfo').textContent='No sheets';
 }
 function changed(){
@@ -62,7 +63,7 @@ function updateSource(){
   const frag=document.createDocumentFragment();
   for(let n=1;n<=source.count;n++) frag.append(new Option(String(n),String(n)));
   $('current').replaceChildren(frag); $('current').disabled=$('clear').disabled=false;
-  $('original').disabled=!source.file;$('fileInfo').textContent=`${source.name} · ${source.count} ${source.count===1?'page':'pages'}`;
+  $('original').disabled=!source.file;const vector=source.kind==='pdf'&&source.allowPrint&&source.highQuality;$('vectorSave').disabled=$('vectorPrint').disabled=!vector;stage.classList.remove('empty-stage');$('fileInfo').textContent=`${source.name} · ${source.count} ${source.count===1?'page':'pages'}`;
   sheet=0;changed();
 }
 async function readFile(file) {
@@ -96,8 +97,8 @@ async function readFile(file) {
       const permissions=await pdf.getPermissions();
       if(me!==openSeq)return;
       const {PRINT,PRINT_HIGH_QUALITY}=pdfjs.PermissionFlag;
-      const allowPrint=permissions===null||permissions.has(PRINT)||permissions.has(PRINT_HIGH_QUALITY);
-      const highQuality=permissions===null||permissions.has(PRINT_HIGH_QUALITY);
+      const allowPrint=permissions===null||Boolean(permissions?.has?.(PRINT)||permissions?.includes?.(PRINT)||permissions?.has?.(PRINT_HIGH_QUALITY)||permissions?.includes?.(PRINT_HIGH_QUALITY));
+      const highQuality=permissions===null||Boolean(permissions?.has?.(PRINT_HIGH_QUALITY)||permissions?.includes?.(PRINT_HIGH_QUALITY));
       source={kind:'pdf',pdf,count:pdf.numPages,name:file.name,file,sizes:new Map(),allowPrint,highQuality};
     } else if(/\.(?:jpe?g|png|webp)$/i.test(file.name)||/^(image\/(jpeg|png|webp))$/.test(file.type)) {
       const image=await createImageBitmap(file);
@@ -186,7 +187,7 @@ async function showPreview(){
     const fit=Math.min((stage.clientWidth-38)/job.w,(stage.clientHeight-38)/job.h);
     preview.style.width=`${Math.max(1,Math.floor(fit*job.w))}px`;preview.style.height=`${Math.max(1,Math.floor(fit*job.h))}px`;
     context(preview).drawImage(result,0,0);result.width=1;result.height=1;
-    preview.hidden=false;$('empty').hidden=true;$('prepare').disabled=busy||source.allowPrint===false;
+    stage.classList.remove('empty-stage');preview.hidden=false;$('empty').hidden=true;$('prepare').disabled=busy||source.allowPrint===false;
   }catch(e){if(token===previewVersion){blankPreview();status('This document page could not be rendered.');}}
 }
 async function prepare(){
@@ -194,8 +195,8 @@ async function prepare(){
   const token=revision,job=plan,doc=source,o=opts();
   busy=true;$('prepare').disabled=true;
   dropJob();
-  const density=Math.min((doc.highQuality===false?Math.min(o.dpi,150):o.dpi)/72,Math.sqrt(MAX_OUTPUT_PIXELS/(job.w*job.h*job.sheets.length)));
-  const urls=[],frag=document.createDocumentFragment();
+  const density=Math.min((doc.highQuality===false?Math.min(o.dpi,150):o.dpi)/72,Math.sqrt(MAX_OUTPUT_PIXELS/(job.w*job.h*job.sheets.length)),Math.sqrt(16_000_000/(job.w*job.h)),8192/job.w,8192/job.h);
+  const urls=[],blobs=[],frag=document.createDocumentFragment();
   try{
     for(let i=0;i<job.sheets.length;i++){
       if(token!==revision)throw Error('Cancelled');
@@ -203,18 +204,18 @@ async function prepare(){
       const c=await renderSheet(doc,job,i,density,o.gray,()=>token!==revision);
       const blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
       c.width=1;c.height=1;if(!blob)throw Error('Image encoding failed');
-      const url=URL.createObjectURL(blob);urls.push(url);
+      blobs.push(blob);const url=URL.createObjectURL(blob);urls.push(url);
       const image=new Image();image.src=url;image.alt='';await image.decode();
       const div=document.createElement('div');div.className='print-sheet';div.style.width=`${job.wMm}mm`;div.style.height=`${job.hMm-.20}mm`;div.append(image);frag.append(div);
     }
     if(token!==revision)throw Error('Cancelled');
-    jobUrls=urls;printSheets.replaceChildren(frag);
+    jobUrls=urls;preparedBlobs=blobs;printSheets.replaceChildren(frag);
     jobStyle=document.createElement('style');
     jobStyle.textContent=`@page { size:${job.wMm}mm ${job.hMm}mm; margin:0; }`;
     document.head.append(jobStyle);
-    ready=true;$('prepare').hidden=true;$('print').hidden=false;$('print').focus();
+    ready=true;$('preparedSave').disabled=false;$('prepare').hidden=true;$('print').hidden=false;$('print').focus();
     const used=Math.floor(density*72+0.0001);
-    status(`Ready to print ${job.sheets.length} ${job.sheets.length===1?'side':'sides'}${used<o.dpi?` · ${used} dpi for this batch`:''}. Choose the matching paper size in the system dialog.`);
+    status(`Ready to print ${job.sheets.length} ${job.sheets.length===1?'side':'sides'}${used<o.dpi?` · up to ${used} dpi sheet resolution`:''}. Choose the matching paper size in the system dialog.`);
   }catch(e){for(const u of urls)URL.revokeObjectURL(u);if(token===revision)status('Could not prepare this batch. Try fewer pages or Draft quality.');}
   finally{busy=false;$('prepare').disabled=!plan||source?.allowPrint===false;}
 }
@@ -227,8 +228,50 @@ $('demo').onclick=demo;
 $('clear').onclick=()=>{stopOpen();changed();status('Document closed.');};
 $('reset').onclick=reset;
 $('prepare').onclick=prepare;
-$('print').onclick=()=>{if(ready){if(typeof window.print==='function'){try{window.print();}catch{status('This browser could not open the print dialog.');}}else status('This browser does not expose a print dialog.');}};
-$('original').onclick=()=>{if(!source?.file)return;const url=URL.createObjectURL(source.file),a=document.createElement('a');a.href=url;a.download=source.file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30_000);};
+const native=nativeBridge();
+$('vectorPrint').hidden=!native;
+if(native){for(const id of ['apkLink','sourceLink','scanLink','releaseNote'])$(id).hidden=true;}
+const lib=()=>{if(!globalThis.PDFLib)throw Error('PDF export support is unavailable. Reload the app.');return globalThis.PDFLib;};
+const fileMime=file=>['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)?file.type:(/\.pdf$/i.test(file.name)?'application/pdf':/\.png$/i.test(file.name)?'image/png':/\.webp$/i.test(file.name)?'image/webp':'image/jpeg');
+async function outputTask(fn){
+  if(outputBusy||busy)return;outputBusy=true;
+  try{await fn();}catch(e){status(e?.message||'Could not prepare the output.');}
+  finally{outputBusy=false;}
+}
+async function outputBytes(bytes,name,mime,action,paper='A4',landscape=false){
+  if(native){await sendNative(bytes,{action,name,mime,paper,landscape});status('Android dialog opened. Choose your printer or save location.');}
+  else{if(action==='print')throw Error('Use the browser print dialog or download the PDF.');saveBrowser(bytes,name,mime);status('Download prepared.');}
+}
+async function preparedBytes(){
+  if(!ready||!plan||!preparedBlobs.length)throw Error('Prepare your custom layout first.');
+  const token=revision,job=plan,blobs=preparedBlobs;
+  if(!preparedPdf){status('Creating prepared PDF…');const result=await sheetPdf(lib(),blobs,job.w,job.h,()=>token!==revision);if(token!==revision)throw Error('Settings changed. Prepare again.');preparedPdf=result;}
+  return preparedPdf;
+}
+async function originalBytes(action){
+  const doc=source,token=revision,o=opts();
+  if(!doc||doc.kind!=='pdf'||!doc.allowPrint||!doc.highQuality)throw Error('Original quality is unavailable for this file.');
+  let pages=selectedPages(o,doc.count);
+  if(doc.count>MAX_PDF_PAGES)throw Error('Open a smaller PDF.');
+  status('Preparing original-quality PDF…');
+  let bytes;try{bytes=await originalPdf(lib(),new Uint8Array(await doc.file.arrayBuffer()),pages);}catch(e){throw Error('Original-quality output is not available for this PDF. It may be encrypted or unsupported. Try the custom-layout option if printing is allowed.');}
+  if(token!==revision||doc!==source)throw Error('Settings changed. Try again.');
+  await outputBytes(bytes,safeFilename(doc.name.replace(/\.pdf$/i,'')+' - original quality'),'application/pdf',action,o.paper,o.orientation==='landscape'||(o.orientation==='auto'&&Boolean(plan&&plan.w>plan.h)));
+}
+$('vectorSave').onclick=()=>outputTask(()=>originalBytes('save'));
+$('vectorPrint').onclick=()=>outputTask(()=>originalBytes('print'));
+$('preparedSave').onclick=()=>outputTask(async()=>{const name=source?.name||'Nepal Print';const bytes=await preparedBytes();await outputBytes(bytes,safeFilename(name.replace(/\.[^.]+$/,'')+' - print layout'),'application/pdf','save');});
+$('print').onclick=()=>{
+ if(!ready)return;
+ if(native){outputTask(async()=>{const o=opts(),job=plan,bytes=await preparedBytes();await outputBytes(bytes,'Nepal Print layout.pdf','application/pdf','print',o.paper,job.w>job.h);});return;}
+ if(typeof window.print==='function'){try{window.print();}catch{status('This browser could not open the print dialog. Save the prepared PDF instead.');}}else status('This browser does not expose a print dialog. Save the prepared PDF instead.');
+};
+$('original').onclick=()=>outputTask(async()=>{if(!source?.file)return;const file=source.file,bytes=new Uint8Array(await file.arrayBuffer());await outputBytes(bytes,file.name,fileMime(file),'save');});
+window.nepalPrintImport=async(url,name,mime)=>{
+ if(!native)return;
+ try{const response=await fetch(url);if(!response.ok)throw Error();const blob=await response.blob();await requestNative({type:'releaseIncoming'});await readFile(new File([blob],name,{type:mime}));}
+ catch{status('Could not open the shared document. Import it from Open file.');}
+};
 let sizeTimer;window.addEventListener('resize',()=>{clearTimeout(sizeTimer);sizeTimer=setTimeout(showPreview,120);});
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='p'&&!dialog.open){e.preventDefault();if(ready)$('print').click();else if(plan&&!busy)prepare();}});
 reset();
