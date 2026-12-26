@@ -28,8 +28,10 @@ import javax.net.ssl.HttpsURLConnection;
  */
 final class GeckoUpdate {
     static final int SAVE = 42;
-    static final String RELEASES = "https://api.github.com/repos/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases?per_page=40";
-    static final Pattern TAG = Pattern.compile("^nepal-browser-gecko-preview-v(\\d+)\\.(\\d+)\\.(\\d+)$");
+    // Only this browser's own tags. The list of all releases is shared with the site's other apps: once 40 newer ones
+    // stood before the browser's, the check of 0.3.43 and earlier found nothing.
+    static final String REPO = "https://api.github.com/repos/Santoshkumaradhikari/santoshkumaradhikari.github.io/";
+    static final String TAGS = REPO + "git/matching-refs/tags/" + UpdateTags.PREFIX;
     static final long MAX = 450L * 1024 * 1024;
     private File ready;
     private String readyName;
@@ -135,7 +137,7 @@ final class GeckoUpdate {
         channelVersion = "";
         checkedAt = 0;
         updatePanel(a);
-        message(a, "Checking for a newer GeckoView preview…");
+        message(a, "Checking for a newer Nepal Browser…");
         new Thread(() -> {
             String status = "Could not check for updates";
             String[] found = null;
@@ -143,16 +145,14 @@ final class GeckoUpdate {
             try {
                 PackageInfo here = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
                 int[] mine = parse(here.versionName);
-                JSONArray rel = new JSONArray(text(RELEASES));
-                int[] best = mine;
-                int[] latest = {0, 0, 0};
-                for (int i = 0; i < rel.length(); i++) {
-                    JSONObject r = rel.getJSONObject(i);
+                int asked = 0;
+                for (int[] v : UpdateTags.newestFirst(text(TAGS))) {
+                    if (++asked > 6) break;
+                    String ver = UpdateTags.name(v);
+                    JSONObject r;
+                    try { r = new JSONObject(text(REPO + "releases/tags/" + UpdateTags.PREFIX + ver)); }
+                    catch (IOException e) { if ("HTTP 404".equals(e.getMessage())) continue; throw e; }   // a tag without a release
                     if (r.optBoolean("draft")) continue;
-                    Matcher m = TAG.matcher(r.optString("tag_name"));
-                    if (!m.matches()) continue;
-                    int[] v = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
-                    String ver = v[0] + "." + v[1] + "." + v[2];
                     String apk = null, sums = null;
                     long size = 0;
                     JSONArray assets = r.optJSONArray("assets");
@@ -163,10 +163,9 @@ final class GeckoUpdate {
                         if (name.equals("SHA256.txt")) sums = x.optString("browser_download_url");
                     }
                     if (apk == null || sums == null || size <= 0 || size > MAX) continue;
-                    if (compare(v, latest) > 0) { latest = v; newestEligible = ver; }
-                    if (compare(v, best) <= 0) continue;
-                    best = v;
-                    found = new String[]{ver, apk, sums, String.valueOf(size)};
+                    newestEligible = ver;
+                    if (compare(v, mine) > 0) found = new String[]{ver, apk, sums, String.valueOf(size)};
+                    break;                                 // the newest complete release decides
                 }
                 status = found == null ? (newestEligible.isEmpty() ? "No matching GeckoView release found"
                         : "No newer build offered by this update check") : null;
@@ -181,13 +180,13 @@ final class GeckoUpdate {
             a.runOnUiThread(() -> {
                 channelVersion = channel;
                 checkedAt = System.currentTimeMillis();
-                channelStatus = offer != null ? "Newer preview listed; APK not yet verified" : result;
+                channelStatus = offer != null ? "Newer version listed; APK not yet verified" : result;
                 updatePanel(a);
                 if (offer == null) { checking = false; message(a, result); return; }
                 if (a.isFinishing() || a.isDestroyed()) { checking = false; return; }
                 long mb = Math.max(1, Long.parseLong(offer[3]) / (1024 * 1024));
-                new AlertDialog.Builder(a).setTitle("GeckoView preview " + offer[0])
-                        .setMessage("A newer preview is on GitHub Releases (" + mb + " MB). Download it and check its SHA-256, package name, build number and signer?")
+                new AlertDialog.Builder(a).setTitle("Nepal Browser " + offer[0])
+                        .setMessage("A newer version is on GitHub Releases (" + mb + " MB). Download it and check its SHA-256, package name, build number and signer?")
                         .setNegativeButton("Cancel", (d, w) -> checking = false)
                         .setOnCancelListener(d -> checking = false)
                         .setPositiveButton("Download", (d, w) -> verify(a, offer)).show();
