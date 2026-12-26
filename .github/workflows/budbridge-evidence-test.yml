@@ -1,0 +1,107 @@
+name: BudBridge 0.2.5 Evidence Test APK
+on:
+  push:
+    paths:
+      - '.github/workflows/budbridge-evidence-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: budbridge-evidence-test
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify and apply audited source
+        run: |
+          echo 'db6bf9f937ca6b1d56b0f9b614c5b13b43902825c1ef7d32eb17bf8ae47bd2f7  .github/workflows/budbridge-0.2.5-evidence.patch' | sha256sum -c -
+          git apply --check .github/workflows/budbridge-0.2.5-evidence.patch
+          git apply .github/workflows/budbridge-0.2.5-evidence.patch
+      - name: Android SDK
+        run: sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Test, lint and build
+        run: gradle -p airpods-app --no-daemon -PbudbridgeStandalonePreview=true testDebugUnitTest assembleRelease lintRelease
+      - name: Isolated test signing and package verification
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/budbridge-release"
+          mkdir -p "$out"
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/bud-test.jks" -storepass android -keypass android -alias budtest -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=BudBridge Evidence Test"
+          "$bt/zipalign" -f -p 4 airpods-app/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          apk="$out/BudBridge-0.2.5-Evidence-Test.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/bud-test.jks" --ks-key-alias budtest --ks-pass pass:android --key-pass pass:android --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee "$out/APK-signature.txt"
+          "$bt/aapt2" dump badging "$apk" > "$out/APK-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.budbridge.evidencetest' versionCode='12' versionName='0.2.5-evidence'" "$out/APK-badging.txt"
+          ! grep -Eq 'application-debuggable|android.permission.INTERNET' "$out/APK-badging.txt"
+          cp .github/workflows/budbridge-0.2.5-evidence.patch "$out/"
+          cp airpods-app/EVIDENCE-TEST.md "$out/"
+          zip -qr "$out/BudBridge-0.2.5-Evidence-Source.zip" airpods-app -x '*/build/*' '*/.gradle/*'
+          (cd "$out"; sha256sum *.apk *.zip *.patch > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: budbridge-0.2.5-evidence-test
+          path: ${{ runner.temp }}/budbridge-release/*
+          if-no-files-found: error
+      - name: Publish only after successful build and tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create budbridge-v0.2.5-evidence-test "$RUNNER_TEMP/budbridge-release/"* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "BudBridge 0.2.5 Evidence Test" --notes-file "$RUNNER_TEMP/budbridge-release/EVIDENCE-TEST.md"
+      - name: Publish verified preview and its documentation on BudBridge website
+        run: |
+          set -euo pipefail
+          git restore -- airpods-app
+          test "$(git hash-object budbridge/index.html)" = "4d3699f990f10002dcd1e03372de8245439f9fcb"
+          out="$RUNNER_TEMP/budbridge-release"
+          cp "$out/BudBridge-0.2.5-Evidence-Test.apk" budbridge/
+          cp "$out/BudBridge-0.2.5-Evidence-Source.zip" budbridge/
+          cp "$out/budbridge-0.2.5-evidence.patch" budbridge/
+          cp "$out/EVIDENCE-TEST.md" budbridge/evidence-0.2.5.md
+          cp "$out/SHA256.txt" budbridge/evidence-0.2.5-SHA256.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path("budbridge/index.html")
+          s=p.read_text()
+          anchor='  <section class="panel" aria-labelledby="repair-title">'
+          assert s.count(anchor)==1
+          s=s.replace('<a href="#repair-title">Try the new Samsung / AirPods Pro 2 repair test (0.2.4)</a>', '<a href="#evidence-title"><strong>Latest Samsung / AirPods Evidence Test (0.2.5)</strong></a> · <a href="#repair-title">Earlier 0.2.4 Repair Test</a>')
+          apk=hashlib.sha256(Path("budbridge/BudBridge-0.2.5-Evidence-Test.apk").read_bytes()).hexdigest()
+          block="""  <section class="panel" aria-labelledby="evidence-title">
+            <h2 id="evidence-title">BudBridge 0.2.5 Evidence Test · Android 17 / AirPods</h2>
+            <p><strong><a href="/budbridge/BudBridge-0.2.5-Evidence-Test.apk" download>Download signed BudBridge 0.2.5 Evidence Test APK</a></strong> · <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/tag/budbridge-v0.2.5-evidence-test">GitHub release</a> · Android 8+</p>
+            <p>Separate test installation; stop older BudBridge editions before monitoring. A socket opening does not prove any AirPods controls work.</p>
+            <ul><li>Current-session report counter, last report age, refresh and bounded retry when the socket opens but no valid report arrives.</li><li>Real device reports are separated from pending commands, matching readbacks, different values, timeouts and failed writes. No optimistic setting values or automatic replay of unconfirmed requests.</li><li>Safer per-feature evidence, battery freshness and nearby ownership distinctions, case alert delivery status, and grouped diagnostic controls.</li></ul>
+            <p>Android unit tests, build, lint and signing passed. Actual Samsung, AirPods battery speed, popup and audible control behavior need phone testing. Hearing aid tuning, Find My, platform spatial audio and firmware updates remain unavailable in BudBridge.</p>
+            <p><a href="/budbridge/evidence-0.2.5.md">Testing guide and limitations</a> · <a href="/budbridge/BudBridge-0.2.5-Evidence-Source.zip">Exact source ZIP</a> · <a href="/budbridge/evidence-0.2.5-SHA256.txt">Checksums</a>. APK SHA-256: <samp class="sha">"""+apk+"""</samp>.</p>
+          </section>
+
+          """
+          s=s.replace(anchor,block+anchor); p.write_text(s)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add budbridge/index.html budbridge/BudBridge-0.2.5-Evidence-Test.apk budbridge/BudBridge-0.2.5-Evidence-Source.zip budbridge/budbridge-0.2.5-evidence.patch budbridge/evidence-0.2.5.md budbridge/evidence-0.2.5-SHA256.txt
+          git commit -m 'Publish verified BudBridge 0.2.5 Evidence Test'
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 4
+          done
+          exit 1
