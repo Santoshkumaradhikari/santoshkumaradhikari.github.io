@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 
 public final class MainActivity extends Activity {
  private static final String START="file:///android_asset/index.html", CHANNEL="local_quote_matches", FARES="https://raw.githubusercontent.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/flight-fares-data/latest.json";
+ private final java.util.concurrent.atomic.AtomicBoolean ignavBusy=new java.util.concurrent.atomic.AtomicBoolean();
  private WebView web; private String exportPayload; private long lastAlert; private final java.util.concurrent.atomic.AtomicBoolean loadingFares=new java.util.concurrent.atomic.AtomicBoolean();
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
@@ -50,6 +51,11 @@ public final class MainActivity extends Activity {
  private void open(String link){if(!safe(link))return;try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));}catch(ActivityNotFoundException e){Toast.makeText(this,"No web browser available",Toast.LENGTH_SHORT).show();}}
  private final class LocalBridge {
   // The page itself has no network access; it can only ask for this one fixed public file.
+  @JavascriptInterface public void ignavRequest(String kind,String payload,int nonce){
+   if(!("search".equals(kind)||"links".equals(kind))||payload==null||payload.length()>2048||nonce<0)return;
+   if(!ignavBusy.compareAndSet(false,true)){ignavResult(nonce,"{\"error\":\"A live request is already running.\"}");return;}
+   new Thread(()->fetchIgnav(kind,payload,nonce),"live-fares").start();
+  }
   @JavascriptInterface public void loadFares(){if(loadingFares.compareAndSet(false,true))new Thread(MainActivity.this::downloadFares,"fares").start();}
   @JavascriptInterface public void importFares(){runOnUiThread(()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(intent,33);}catch(ActivityNotFoundException e){importError("No document picker available.");}});}
   @JavascriptInterface public void copySearch(String value){if(value==null||value.length()>500)return;runOnUiThread(()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(android.content.ClipData.newPlainText("Flight search",value));Toast.makeText(MainActivity.this,"Search copied",Toast.LENGTH_SHORT).show();}});}
@@ -72,6 +78,15 @@ public final class MainActivity extends Activity {
  @android.annotation.SuppressLint("MissingPermission")
  private void postAlert(String title,String body){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;NotificationManager mgr=getSystemService(NotificationManager.class);long now=android.os.SystemClock.elapsedRealtime();if(mgr==null||!mgr.areNotificationsEnabled()||(lastAlert>0&&now-lastAlert<1500))return;lastAlert=now;PendingIntent tap=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);mgr.notify((int)(System.currentTimeMillis()&0x7fffffff),new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build());}
  @Override protected void onActivityResult(int request,int result,Intent intent){super.onActivityResult(request,result,intent);if(request==33){if(result==RESULT_OK&&intent!=null&&intent.getData()!=null)readFarePack(intent.getData());return;}if(request!=32)return;String payload=exportPayload;exportPayload=null;if(result!=RESULT_OK||intent==null||intent.getData()==null||payload==null)return;try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"w")){if(out==null)throw new java.io.IOException("No output");out.write(payload.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Records exported",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Export failed",Toast.LENGTH_SHORT).show();}}
+ private void ignavResult(int nonce,String value){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.NFFIgnavResult&&window.NFFIgnavResult("+nonce+","+JSONObject.quote(value)+")",null);});}
+ private void fetchIgnav(String kind,String payload,int nonce){
+  String out="{\"error\":\"Live search unavailable. Try the other providers.\"}";javax.net.ssl.HttpsURLConnection c=null;
+  try{c=(javax.net.ssl.HttpsURLConnection)new java.net.URL("https://nepal-flight-fare-gateway.iridescentpigeon8.chatgpt.site/"+kind).openConnection();c.setRequestMethod("POST");c.setConnectTimeout(15000);c.setReadTimeout(48000);c.setInstanceFollowRedirects(false);c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("Accept","application/json");
+   try(OutputStream stream=c.getOutputStream()){stream.write(payload.getBytes(StandardCharsets.UTF_8));}
+   int code=c.getResponseCode();InputStream stream=code>=200&&code<300?c.getInputStream():c.getErrorStream();
+   if(stream!=null)try(InputStream in=stream;ByteArrayOutputStream data=new ByteArrayOutputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(data.size()+n>4000000)throw new java.io.IOException("Response too big");data.write(buf,0,n);}String body=data.toString("UTF-8");new JSONObject(body);out=body;}
+  }catch(Exception ignored){}finally{if(c!=null)c.disconnect();ignavBusy.set(false);}ignavResult(nonce,out);
+ }
  private void downloadFares(){
   String text=null;javax.net.ssl.HttpsURLConnection c=null;
   try{c=(javax.net.ssl.HttpsURLConnection)new java.net.URL(FARES).openConnection();c.setConnectTimeout(12000);c.setReadTimeout(18000);c.setInstanceFollowRedirects(false);c.setRequestProperty("Accept","application/json");
