@@ -26,7 +26,7 @@ def queries(today):
     yield o,d,ms[i],None,market
     yield o,d,ms[i],ms[i],market
     yield o,d,ms[i],ms[i+1],market
-    if (o,d) in ENGLISH_ROUTES and i+2<len(ms):yield o,d,ms[i],ms[i+2],market
+    # The initial expanded run returned HTTP errors for two-month-ahead return windows. Keep same/next-month cache queries; longer trips use live search.
 def stamp(v):
  try:d=dt.datetime.fromisoformat(v)
  except (TypeError,ValueError):return None

@@ -21,7 +21,7 @@ class Tests(unittest.TestCase):
   def bad(*a):raise f.AuthError('x')
   with self.assertRaises(f.AuthError):f.collect(bad,T,0)
  def test_market_dates_and_history(self):
-  self.assertIn(('MAN','KTM','2027-02','2027-04','us'),list(f.queries(T)))
+  self.assertIn(('MAN','KTM','2027-02','2027-03','us'),list(f.queries(T)));self.assertEqual(len(list(f.queries(T))),780);self.assertNotIn(('MAN','KTM','2027-02','2027-04','us'),list(f.queries(T)))
   self.assertTrue(f.airport_match('LHR','LON'));self.assertFalse(f.airport_match('MAN','LON'))
   row=f.row(fare(),T,True);row['market']='default'
   self.assertFalse(f.matches_query(row,'MAN','KTM','2027-01','2027-03'))
