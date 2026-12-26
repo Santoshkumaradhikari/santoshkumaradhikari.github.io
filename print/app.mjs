@@ -1,16 +1,16 @@
 import {PAPER, selectedPages, makePlan, MAX_SHEETS} from './layout.mjs';
-import {originalPdf,sheetPdf,safeFilename,nativeBridge,requestNative,sendNative,saveBrowser} from './output.mjs';
+import {originalPdf,sheetPdf,safeFilename,nativeBridge,requestNative,sendNative,saveBrowser,vectorLayout,preflight,calibrationPdf} from './output.mjs';
 
 const $=id=>document.getElementById(id), radio=n=>document.querySelector(`input[name="${n}"]:checked`).value;
 const MAX_FILE=60*1024*1024, MAX_PDF_PAGES=1000, MAX_BITMAP=6_400_000, MAX_OUTPUT_PIXELS=45_000_000;
 const preview=$('canvas'), stage=$('stage'), printSheets=$('printSheets'), dialog=$('unlock');
 const status=(message)=>{$('status').textContent=message;};
-let source, openTask, openSeq=0, revision=0, plan, sheet=0, previewVersion=0, updateTimer, jobUrls=[], jobStyle, ready=false, busy=false, outputBusy=false, preparedBlobs=[], preparedPdf=null;
+let source, openTask, openSeq=0, revision=0, plan, sheet=0, previewVersion=0, updateTimer, jobUrls=[], jobStyle, ready=false, busy=false, outputBusy=false, preparedBlobs=[], preparedPdf=null, preparedKind=null, preparedUrl=null;
 const jsRoot=new URL('./',import.meta.url);
 const destroy=task=>{if(task) Promise.resolve(task.destroy()).catch(()=>{});};
 const clamp=(v,min,max,fallback)=>v===''?fallback:Math.min(max,Math.max(min,Number(v)||0));
 const num=(id,min,max,fallback)=>clamp($(id).value,min,max,fallback);
-const opts=()=>({paper:$('paper').value,orientation:$('orientation').value,range:radio('range'),expression:$('pages').value,current:Number($('current').value)||1,subset:$('subset').value,reverse:$('reverse').checked,mode:radio('mode'),scaling:$('scaling').value,scale:num('scale',10,400,100),tileScale:num('tileScale',100,300,150),overlap:num('overlap',0,20,5),nup:Number($('nup').value),borders:$('borders').checked,margin:num('margin',0,30,10),dpi:Number($('dpi').value),gray:$('gray').checked});
+const opts=()=>({qualityMode:$('qualityMode').value,paper:$('paper').value,paperW:num('paperW',40,600,210),paperH:num('paperH',40,600,297),orientation:$('orientation').value,range:radio('range'),expression:$('pages').value,current:Number($('current').value)||1,subset:$('subset').value,reverse:$('reverse').checked,mode:radio('mode'),scaling:$('scaling').value,scale:num('scale',10,400,100),tileScale:num('tileScale',100,300,150),overlap:num('overlap',0,20,5),nup:Number($('nup').value),borders:$('borders').checked,margin:num('margin',0,30,10),dpi:Number($('dpi').value),gray:$('gray').checked});
 let binaryData;
 class PdfDataFactory {
   async fetch({kind,filename}) {
@@ -28,7 +28,7 @@ class PdfDataFactory {
 }
 function dropJob(){
   for(const url of jobUrls) URL.revokeObjectURL(url);
-  jobUrls=[]; preparedBlobs=[];preparedPdf=null;$('preparedSave').disabled=true; printSheets.replaceChildren(); jobStyle?.remove();jobStyle=null;
+  jobUrls=[]; preparedBlobs=[];preparedPdf=null;preparedKind=null;if(preparedUrl)URL.revokeObjectURL(preparedUrl);preparedUrl=null;$('qualityResult').textContent='Not prepared';$('preparedSave').disabled=true; printSheets.replaceChildren(); jobStyle?.remove();jobStyle=null;
   ready=false;$('print').hidden=true;$('prepare').hidden=false;
 }
 function stopOpen(){
@@ -40,12 +40,12 @@ function stopOpen(){
 }
 function displayOpts(){
   const o=opts();
-  $('customRange').hidden=o.range!=='custom';
+  $('customPaper').hidden=o.paper!=='Custom';$('customRange').hidden=o.range!=='custom';
   $('sizeOpts').hidden=o.mode!=='size';$('scaleWrap').hidden=o.scaling!=='custom';
   $('posterOpts').hidden=o.mode!=='poster';$('multipleOpts').hidden=o.mode!=='multiple';$('bookletHelp').hidden=o.mode!=='booklet';
 }
 function blankPreview(){
-  plan=null;stage.classList.add('empty-stage');preview.hidden=true;preview.width=1;preview.height=1;$('empty').hidden=false;
+  plan=null;$('preflight').textContent='Open a document to inspect paper, geometry and print quality.';stage.classList.add('empty-stage');preview.hidden=true;preview.width=1;preview.height=1;$('empty').hidden=false;
   $('prev').disabled=$('next').disabled=$('prepare').disabled=true;$('sheetInfo').textContent='No sheets';
 }
 function changed(){
@@ -53,7 +53,7 @@ function changed(){
   clearTimeout(updateTimer);updateTimer=setTimeout(rebuild,110);
 }
 function reset(){
-  for(const [id,value] of Object.entries({paper:'A4',orientation:'auto',subset:'all',pages:'',scaling:'shrink',scale:100,tileScale:150,overlap:5,nup:2,margin:10,dpi:150})) $(id).value=value;
+  for(const [id,value] of Object.entries({paper:'A4',paperW:210,paperH:297,orientation:'auto',subset:'all',pages:'',scaling:'shrink',scale:100,tileScale:150,overlap:5,nup:2,margin:10,dpi:150,qualityMode:'auto'})) $(id).value=value;
   for(const id of ['reverse','borders','gray']) $(id).checked=false;
   document.querySelector('input[name=mode][value=size]').checked=true;
   document.querySelector('input[name=range][value=all]').checked=true;
@@ -132,7 +132,7 @@ async function rebuild(){
       doc.sizes.set(n,{w:v.width,h:v.height});
     }
     if(mine!==revision)return;
-    plan=makePlan(o,p,doc.sizes);sheet=Math.min(sheet,plan.sheets.length-1);
+    plan=makePlan(o,p,doc.sizes);const info=preflight(plan,o.dpi,doc.highQuality===false);$('preflight').textContent=`${plan.wMm} × ${plan.hMm} mm · ${info.sides} sides · ${info.placed} page placements${info.blank?' · '+info.blank+' blank booklet positions':''}${info.clipped?' · '+info.clipped+' clipped/tiled placements':''} · raster quality up to ${info.dpi} dpi.`;sheet=Math.min(sheet,plan.sheets.length-1);
     status(doc.allowPrint===false?'Preview only: this PDF restricts printing.':`${p.length} document ${p.length===1?'page':'pages'} • ${plan.sheets.length} output ${plan.sheets.length===1?'side':'sides'}`);
     showPreview();
   }catch(e){if(mine===revision){blankPreview();status(e.message||'Could not prepare this page range.');}}
@@ -195,7 +195,22 @@ async function prepare(){
   const token=revision,job=plan,doc=source,o=opts();
   busy=true;$('prepare').disabled=true;
   dropJob();
-  const density=Math.min((doc.highQuality===false?Math.min(o.dpi,150):o.dpi)/72,Math.sqrt(MAX_OUTPUT_PIXELS/(job.w*job.h*job.sheets.length)),Math.sqrt(16_000_000/(job.w*job.h)),8192/job.w,8192/job.h);
+  const info=preflight(job,o.dpi,doc.highQuality===false),density=info.dpi/72;
+  let fallback='';
+  if(o.qualityMode!=='raster'&&doc.kind==='pdf'&&doc.highQuality===true&&!o.gray){
+    try{
+      status('Preparing vector-quality layout…');
+      const bytes=await vectorLayout(lib(),new Uint8Array(await doc.file.arrayBuffer()),job,doc.sizes,()=>token!==revision);
+      if(token!==revision)throw Error('Settings changed.');
+      preparedPdf=bytes;preparedKind='vector';ready=true;
+      preparedUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      $('prepare').hidden=true;$('print').hidden=false;$('preparedSave').disabled=false;
+      $('print').textContent=native?'Print vector PDF':'Open vector PDF to print';
+      $('qualityResult').textContent='Vector layout · retained PDF page content';
+      status(`Ready · ${job.sheets.length} vector-layout sides. Preview before printing.`);
+      busy=false;return;
+    }catch(e){fallback='Vector unavailable for this PDF; using image-rendered sheets. ';if(token!==revision){busy=false;$('prepare').disabled=!plan||source?.allowPrint===false;return;}}
+  }else if(o.qualityMode!=='raster')fallback='Image output required for this source or grayscale setting. ';
   const urls=[],blobs=[],frag=document.createDocumentFragment();
   try{
     for(let i=0;i<job.sheets.length;i++){
@@ -209,13 +224,13 @@ async function prepare(){
       const div=document.createElement('div');div.className='print-sheet';div.style.width=`${job.wMm}mm`;div.style.height=`${job.hMm-.20}mm`;div.append(image);frag.append(div);
     }
     if(token!==revision)throw Error('Cancelled');
-    jobUrls=urls;preparedBlobs=blobs;printSheets.replaceChildren(frag);
+    jobUrls=urls;preparedBlobs=blobs;preparedKind='raster';printSheets.replaceChildren(frag);
     jobStyle=document.createElement('style');
     jobStyle.textContent=`@page { size:${job.wMm}mm ${job.hMm}mm; margin:0; }`;
     document.head.append(jobStyle);
-    ready=true;$('preparedSave').disabled=false;$('prepare').hidden=true;$('print').hidden=false;$('print').focus();
+    ready=true;$('qualityResult').textContent=`Image layout · up to ${info.dpi} dpi`;$('print').textContent='Open print dialog';$('preparedSave').disabled=false;$('prepare').hidden=true;$('print').hidden=false;$('print').focus();
     const used=Math.floor(density*72+0.0001);
-    status(`Ready to print ${job.sheets.length} ${job.sheets.length===1?'side':'sides'}${used<o.dpi?` · up to ${used} dpi sheet resolution`:''}. Choose the matching paper size in the system dialog.`);
+    status(`${fallback}Ready to print ${job.sheets.length} ${job.sheets.length===1?'side':'sides'}${used<o.dpi?` · up to ${used} dpi sheet resolution`:''}. Choose the matching paper size in the system dialog.`);
   }catch(e){for(const u of urls)URL.revokeObjectURL(u);if(token===revision)status('Could not prepare this batch. Try fewer pages or Draft quality.');}
   finally{busy=false;$('prepare').disabled=!plan||source?.allowPrint===false;}
 }
@@ -230,7 +245,7 @@ $('reset').onclick=reset;
 $('prepare').onclick=prepare;
 const native=nativeBridge();
 $('vectorPrint').hidden=!native;
-if(native){for(const id of ['apkLink','sourceLink','scanLink','releaseNote'])$(id).hidden=true;}
+if(native){for(const id of ['apkLink','sourceLink','scanLink','releaseNote','previousLink','proofLink'])$(id).hidden=true;}
 const lib=()=>{if(!globalThis.PDFLib)throw Error('PDF export support is unavailable. Reload the app.');return globalThis.PDFLib;};
 const fileMime=file=>['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)?file.type:(/\.pdf$/i.test(file.name)?'application/pdf':/\.png$/i.test(file.name)?'image/png':/\.webp$/i.test(file.name)?'image/webp':'image/jpeg');
 async function outputTask(fn){
@@ -238,12 +253,12 @@ async function outputTask(fn){
   try{await fn();}catch(e){status(e?.message||'Could not prepare the output.');}
   finally{outputBusy=false;}
 }
-async function outputBytes(bytes,name,mime,action,paper='A4',landscape=false){
-  if(native){await sendNative(bytes,{action,name,mime,paper,landscape});status('Android dialog opened. Choose your printer or save location.');}
+async function outputBytes(bytes,name,mime,action,paper='A4',landscape=false,wMm=210,hMm=297){
+  if(native){await sendNative(bytes,{action,name,mime,paper,landscape,wMm,hMm});status('Android dialog opened. Choose your printer or save location.');}
   else{if(action==='print')throw Error('Use the browser print dialog or download the PDF.');saveBrowser(bytes,name,mime);status('Download prepared.');}
 }
 async function preparedBytes(){
-  if(!ready||!plan||!preparedBlobs.length)throw Error('Prepare your custom layout first.');
+  if(!ready||!plan)throw Error('Prepare your custom layout first.');if(preparedPdf)return preparedPdf;if(!preparedBlobs.length)throw Error('Prepare your custom layout first.');
   const token=revision,job=plan,blobs=preparedBlobs;
   if(!preparedPdf){status('Creating prepared PDF…');const result=await sheetPdf(lib(),blobs,job.w,job.h,()=>token!==revision);if(token!==revision)throw Error('Settings changed. Prepare again.');preparedPdf=result;}
   return preparedPdf;
@@ -256,20 +271,22 @@ async function originalBytes(action){
   status('Preparing original-quality PDF…');
   let bytes;try{bytes=await originalPdf(lib(),new Uint8Array(await doc.file.arrayBuffer()),pages);}catch(e){throw Error('Original-quality output is not available for this PDF. It may be encrypted or unsupported. Try the custom-layout option if printing is allowed.');}
   if(token!==revision||doc!==source)throw Error('Settings changed. Try again.');
-  await outputBytes(bytes,safeFilename(doc.name.replace(/\.pdf$/i,'')+' - original quality'),'application/pdf',action,o.paper,o.orientation==='landscape'||(o.orientation==='auto'&&Boolean(plan&&plan.w>plan.h)));
+  await outputBytes(bytes,safeFilename(doc.name.replace(/\.pdf$/i,'')+' - original quality'),'application/pdf',action,o.paper,o.orientation==='landscape'||(o.orientation==='auto'&&Boolean(plan&&plan.w>plan.h)),o.paperW,o.paperH);
 }
 $('vectorSave').onclick=()=>outputTask(()=>originalBytes('save'));
 $('vectorPrint').onclick=()=>outputTask(()=>originalBytes('print'));
 $('preparedSave').onclick=()=>outputTask(async()=>{const name=source?.name||'Nepal Print';const bytes=await preparedBytes();await outputBytes(bytes,safeFilename(name.replace(/\.[^.]+$/,'')+' - print layout'),'application/pdf','save');});
 $('print').onclick=()=>{
  if(!ready)return;
- if(native){outputTask(async()=>{const o=opts(),job=plan,bytes=await preparedBytes();await outputBytes(bytes,'Nepal Print layout.pdf','application/pdf','print',o.paper,job.w>job.h);});return;}
+ if(native){outputTask(async()=>{const o=opts(),job=plan,bytes=await preparedBytes();await outputBytes(bytes,'Nepal Print layout.pdf','application/pdf','print',o.paper,job.w>job.h,job.wMm,job.hMm);});return;}
+ if(preparedKind==='vector'&&preparedUrl){const opened=window.open(preparedUrl,'_blank');if(!opened)status('Browser blocked the PDF viewer. Use Save prepared PDF and print that file.');return;}
  if(typeof window.print==='function'){try{window.print();}catch{status('This browser could not open the print dialog. Save the prepared PDF instead.');}}else status('This browser does not expose a print dialog. Save the prepared PDF instead.');
 };
 $('original').onclick=()=>outputTask(async()=>{if(!source?.file)return;const file=source.file,bytes=new Uint8Array(await file.arrayBuffer());await outputBytes(bytes,file.name,fileMime(file),'save');});
+$('calibrate').onclick=()=>outputTask(async()=>{status('Creating A4 calibration sheet…');const bytes=await calibrationPdf(lib());await readFile(new File([bytes],'Nepal-Print-Calibration-A4.pdf',{type:'application/pdf'}));$('paper').value='A4';$('orientation').value='portrait';$('scaling').value='actual';$('margin').value='0';document.querySelector('input[name=mode][value=size]').checked=true;document.querySelector('input[name=range][value=all]').checked=true;$('subset').value='all';$('reverse').checked=false;$('gray').checked=false;$('qualityMode').value='auto';changed();});
 window.nepalPrintImport=async(url,name,mime)=>{
  if(!native)return;
- try{const response=await fetch(url);if(!response.ok)throw Error();const blob=await response.blob();await requestNative({type:'releaseIncoming'});await readFile(new File([blob],name,{type:mime}));}
+ try{const response=await fetch(url);if(!response.ok)throw Error();const blob=await response.blob();await requestNative({type:'releaseIncoming',token:new URL(url).pathname.split('/').pop()});await readFile(new File([blob],name,{type:mime}));}
  catch{status('Could not open the shared document. Import it from Open file.');}
 };
 let sizeTimer;window.addEventListener('resize',()=>{clearTimeout(sizeTimer);sizeTimer=setTimeout(showPreview,120);});

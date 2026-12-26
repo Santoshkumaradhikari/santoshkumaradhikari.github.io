@@ -25,9 +25,11 @@ export function selectedPages({range,current,expression,subset,reverse}, count) 
 
 export function makePlan(o, pages, sizes) {
   const first=sizes.get(pages[0]);
-  if(!first||!PAPER[o.paper]||!Number.isFinite(o.margin)||o.margin<0||o.margin>30)throw Error("Invalid paper or margin.");
+  if(!first||!(PAPER[o.paper]||o.paper==='Custom')||!Number.isFinite(o.margin)||o.margin<0||o.margin>30)throw Error("Invalid paper or margin.");
   const landscape=o.mode==='booklet'||o.orientation==='landscape'||(o.orientation==='auto'&&first.w>first.h);
-  const [wMm,hMm]=landscape?[...PAPER[o.paper]].reverse():PAPER[o.paper];
+  let dimensions=PAPER[o.paper];
+  if(o.paper==='Custom'){if(![o.paperW,o.paperH].every(v=>Number.isFinite(v)&&v>=40&&v<=600))throw Error('Custom paper dimensions must be 40–600 mm.');dimensions=[Math.min(o.paperW,o.paperH),Math.max(o.paperW,o.paperH)];}
+  const [wMm,hMm]=landscape?[...dimensions].reverse():dimensions;
   const w=wMm*MM,h=hMm*MM,m=o.margin*MM,iw=w-2*m,ih=h-2*m;
   if(iw<=0||ih<=0)throw Error("Margins exceed printable area.");
   const sheets=[];
