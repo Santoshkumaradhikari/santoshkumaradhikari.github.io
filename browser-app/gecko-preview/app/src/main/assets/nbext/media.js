@@ -621,11 +621,88 @@
       'transform:scale('+scale+')!important;transform-origin:center!important;transition:none!important;'+
       'clip:auto!important;clip-path:none!important;translate:none!important;rotate:none!important}');
   }
+  // ---- the page's own player size, kept safe while the video floats ----
+  // Players such as YouTube Shorts work out their size from script. While the video is pinned to the small window (or
+  // in the moment the window grows back) those sums come out wrong, and the video returned with half of it cut off.
+  // So: the page is not told about the small sizes, it is asked to measure again once the video is back in place, and
+  // if it still ends up with another size than it had in the same window before, that size is put back.
+  var sizes = [], settleRun = 0, keepTimer = 0;
+  var sizeProps = ['width','height','min-height','max-height'], placeProps = ['left','top'];
+  function windowKey() { return window.innerWidth+'x'+window.innerHeight; }
+  function chain(m) {
+    var list = [m];
+    for (var e=m.parentElement; e && e!==document.body && e!==document.documentElement && list.length<8; e=e.parentElement) list.push(e);
+    return list;
+  }
+  function keepSize() {
+    if (pinned || pipRequested || document.fullscreenElement || !document.body) return;
+    var m = best();
+    if (!video(m) || !m.isConnected || !m.style || !m.getBoundingClientRect) return;
+    var box = m.getBoundingClientRect();
+    if (box.width < 40 || box.height < 40) return;
+    var key = windowKey();
+    sizes = sizes.filter(function (s) { return s.key !== key && s.m.isConnected; });
+    sizes.push({key:key,m:m,w:m.videoWidth,h:m.videoHeight,parts:chain(m).map(function (e) {
+      var r = e.getBoundingClientRect(), css = {};
+      (e===m ? sizeProps.concat(placeProps) : sizeProps).forEach(function (k) {
+        css[k] = [e.style.getPropertyValue(k),e.style.getPropertyPriority(k)];
+      });
+      return {e:e,w:r.width,h:r.height,css:css};
+    })});
+    if (sizes.length > 4) sizes.shift();
+  }
+  function keepSoon() {
+    if (!window.setTimeout || pinned || pipRequested) return;
+    window.clearTimeout(keepTimer);
+    keepTimer = window.setTimeout(function () { if (!settleRun) { try { keepSize(); } catch (ignored) {} } },350);
+  }
+  function putSizeBack() {
+    var key = windowKey(), old = sizes.filter(function (s) { return s.key === key; })[0];
+    if (!old || document.fullscreenElement || !old.m.isConnected || best() !== old.m ||
+        old.m.videoWidth !== old.w || old.m.videoHeight !== old.h) return;
+    var now = chain(old.m);
+    if (now.length !== old.parts.length || !old.parts.every(function (p,i) { return p.e === now[i]; })) return;
+    var same = old.parts.every(function (p) {
+      var r = p.e.getBoundingClientRect();
+      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2;
+    });
+    if (same) return;
+    old.parts.forEach(function (p) {
+      Object.keys(p.css).forEach(function (k) {
+        if (p.css[k][0]) p.e.style.setProperty(k,p.css[k][0],p.css[k][1]); else p.e.style.removeProperty(k);
+      });
+    });
+  }
+  function settle() {
+    if (!window.setTimeout || !window.dispatchEvent || typeof Event !== 'function') return;
+    var run = ++settleSeq;
+    settleRun = run;
+    var told = '';
+    [0,120,350,800,1400].forEach(function (ms,i,all) {
+      window.setTimeout(function () {
+        if (settleRun !== run) return;
+        if (pinned || pipRequested) { settleRun = 0; return; }
+        try {
+          if (told !== windowKey() || i === all.length-1) { told = windowKey(); window.dispatchEvent(new Event('resize')); }
+          if (i) putSizeBack();
+        } catch (ignored) { /* the page keeps its own size */ }
+        if (i === all.length-1) window.setTimeout(function () {
+          if (settleRun !== run) return;
+          settleRun = 0;
+          try { if (!pinned && !pipRequested) { putSizeBack(); keepSize(); } } catch (ignored) {}
+        },150);
+      },ms);
+    });
+  }
+  var settleSeq = 0;
+  if (window.addEventListener) window.addEventListener('resize',function (event) {
+    if (pinned) { event.stopImmediatePropagation(); layout(); }
+    else if (!settleRun) keepSoon();
+  },true);
   function watch(enable) {
     if (enable === watching || !window.addEventListener) return;
     watching = enable;
     var method = enable ? 'addEventListener' : 'removeEventListener';
-    window[method]('resize',layout);
     if (window.visualViewport) {
       window.visualViewport[method]('resize',layout);
       window.visualViewport[method]('scroll',layout);
@@ -648,6 +725,7 @@
       layout();
       return true;
     }
+    var wasPinned = !!pinned;
     if (pinned) pinned.classList.remove('__nbpipv');
     pinned = null;
     parents.forEach(function (e) { e.classList.remove('__nbparent'); });
@@ -664,12 +742,14 @@
     }
     watch(!!pinned);
     if (!on) background(enabledByUser);
+    if (!on && wasPinned) settle();
     setFit(fit,zoom);
     return !on || !!pinned;
   }
   function preparePip() {
     // A touch on the page before switching windows is not a PiP pause command.
     lastInput = 0;
+    try { if (!settleRun) keepSize(); } catch (ignored) { /* sizes are only a safety net */ }
     preparing = !deliberate;
     background(enabledByUser);
   }
@@ -725,6 +805,7 @@
   var triedPlayer = null;
   function send() {
     pending = false;
+    keepSoon();
     if (pipRequested && (!pinned || best() !== pinned || !intact())) pip(true);
     var m = best();
     if (muteAds) syncAd(m);

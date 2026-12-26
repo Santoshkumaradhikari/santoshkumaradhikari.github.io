@@ -83,4 +83,9 @@ final class NavigationPolicy {
             return null;
         }
     }
+
+    /** Full-height video feeds whose own buttons stand on the right side of the screen. */
+    static boolean tallFeed(String url) {
+        return url != null && url.matches("(?i)^https://([a-z0-9-]+\\.)*(youtube\\.com/shorts/|instagram\\.com/reels?/|facebook\\.com/reel/|tiktok\\.com/).*");
+    }
 }

@@ -21,6 +21,9 @@ public final class DownloadService extends Service {
     private static final int ID = 7301;
     private static int active;                     // touched on the main thread only
 
+    /** A file is being saved now (main thread). */
+    static boolean busy() { return active > 0; }
+
     /** A download starts (call on the main thread). */
     static void begin(Context c) {
         active++;

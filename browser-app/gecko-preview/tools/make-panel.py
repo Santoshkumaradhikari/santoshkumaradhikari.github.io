@@ -48,7 +48,7 @@ REPLACE = [
     ("Private tabs share a temporary WebView profile with each other.",
      "Private tabs share a temporary GeckoView private session with each other."),
     ("It uses your phone's own Android System WebView engine, which Google keeps updated through the Play Store, so keep that up to date for security fixes.",
-     "This experimental edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages."),
+     "This edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages."),
     ("Manual update requests reveal your IP address to the download host.",
      "Manual update checks reveal your IP address to GitHub, which hosts the preview."),
     ("<small>WebView checks for known threats. On supported versions the browser returns to safety when WebView flags a page. Detection is incomplete.</small>",

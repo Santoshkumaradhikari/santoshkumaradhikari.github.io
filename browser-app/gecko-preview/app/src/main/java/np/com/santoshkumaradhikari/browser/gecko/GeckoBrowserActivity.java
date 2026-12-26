@@ -152,11 +152,14 @@ public final class GeckoBrowserActivity extends Activity {
         final long studioKey = studioKeys.incrementAndGet();
         long studioDocument;
         long studioUsed;
+        final long born = android.os.SystemClock.elapsedRealtime();
+        long lastUse() { return Math.max(born, studioUsed); }     // a page opened in the background counts from then
         String studioGroup = ""; // Regular tabs only; no new disk retention.
         boolean studioPageLoaded;
         GeckoSession session;
         GeckoView view;
         String title = "New tab", url = "", host, pending;
+        GeckoSession.SessionState state;  // Gecko's own record of this page: back list, scroll place, forms. Memory only.
         boolean home = true, priv, canBack, canFwd, desktop, scriptsOff, attached, mediaActive, playing, extraCookieBlock, errorPage;
         final AtomicLong blocked = new AtomicLong();
         final java.util.concurrent.atomic.AtomicInteger trackerHits = new java.util.concurrent.atomic.AtomicInteger();
@@ -837,7 +840,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (t.view.getParent() != null) ((ViewGroup) t.view.getParent()).removeView(t.view);
         stage.addView(t.view, 0, new FrameLayout.LayoutParams(-1, -1));
         t.session.setActive(true);
-        if (t.pending != null) { String p = t.pending; t.pending = null; load(t, p); }
+        if (t.pending != null) { String p = t.pending; t.pending = null; if (t.state != null && !t.priv) wake(t, p); else load(t, p); }
         t.session.setFocused(true);
         updateBar();
         if (t.home) showPanel("home");
@@ -847,6 +850,97 @@ public final class GeckoBrowserActivity extends Activity {
         updatePip();
         updateDlFab();
         saveSession();
+        keepImportant();
+        if (on("sleep_tabs", true)) { ui.removeCallbacks(tabSleep); ui.postDelayed(tabSleep, 4000); }
+    }
+
+    // ---- sleeping tabs ----
+    // Every tab you open keeps a whole page in memory. With many tabs open Android then stops the browser, or the page
+    // you are watching. The tabs used longest ago are therefore closed inside and only remembered (address, back list,
+    // scroll place, form text); they load again when you open them. Never: the tab on screen, private tabs (closing
+    // them would sign you out there), sound or video, a page that is opening a window, or while a file is being saved.
+
+    private final Runnable tabSleep = () -> sleepTabs(lowMemoryPhone() ? 5 : 15, 60000L);
+
+    private boolean canSleep(Tab t, long idle) {
+        return t != cur && t != mediaTab && t != pipTab && t != fullTab && !t.priv && !t.home && !t.playing
+                && !t.closing && !t.engineOpening && t.offlineFile == null && t.pending == null && !t.recoveryPending
+                && t.session.isOpen() && !hasPendingWindow(t) && NavigationPolicy.webDownload(t.url)
+                && android.os.SystemClock.elapsedRealtime() - t.lastUse() >= idle;
+    }
+
+    /** Leaves at most keep pages awake besides the one on screen. */
+    private void sleepTabs(int keep, long idle) {
+        if (exiting || isFinishing() || isDestroyed() || DownloadService.busy() || !pendingWindows.isEmpty()) return;
+        try {
+            int awake = 0;
+            List<Tab> old = new ArrayList<>();
+            for (Tab t : tabs) {
+                if (t == cur || !t.session.isOpen()) continue;
+                awake++;
+                if (canSleep(t, idle)) old.add(t);
+            }
+            java.util.Collections.sort(old, (a, b) -> Long.compare(a.lastUse(), b.lastUse()));
+            for (Tab t : old) {
+                if (awake <= keep) break;
+                sleep(t);
+                awake--;
+            }
+        } catch (RuntimeException e) { problem("sleeping tabs", e); }
+    }
+
+    /** The same swap as after a crashed page: a closed copy takes the tab's place. */
+    private void sleep(Tab t) {
+        int i = tabs.indexOf(t);
+        if (i < 0) return;
+        Tab n = makeTab(false, false);
+        n.desktop = t.desktop;
+        n.scriptsOff = t.scriptsOff;
+        n.extraCookieBlock = t.extraCookieBlock;
+        n.session.getSettings().setAllowJavascript(on("js", true) && !n.scriptsOff);
+        n.session.getSettings().setUserAgentMode(n.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+        n.session.getSettings().setViewportMode(n.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
+        n.home = false; n.url = t.url; n.host = t.host; n.title = t.title; n.pending = t.url;
+        n.state = t.state;
+        n.studioGroup = t.studioGroup;
+        n.studioUsed = t.studioUsed;
+        if (t.extTab >= 0) extTabs.remove(t.extTab);
+        t.port = null; t.pageReady = false;
+        tabs.set(i, n);
+        closeSession(t);
+        if (t.view != null) stage.removeView(t.view);
+    }
+
+    /** Opens a remembered page; if Gecko cannot bring it back, the address is loaded the normal way. */
+    private void wake(Tab t, String address) {
+        invalidateStudioDocument(t);
+        syncTracking(t, t.host);
+        t.loading = null;
+        try { t.session.restoreState(t.state); }
+        catch (RuntimeException e) { load(t, address); return; }
+        ui.postDelayed(() -> {
+            if (tabs.contains(t) && !t.closing && !t.home && t.session.isOpen() && address.equals(t.url)
+                    && (t.loading == null || t.loading.startsWith("about:"))) load(t, address);
+        }, 5000);
+    }
+
+    /** Tells Gecko which pages Android should stop last: the one on screen and the one that plays. */
+    private void keepImportant() {
+        for (Tab t : tabs) if (t.session.isOpen())
+            t.session.setPriorityHint(t == cur || (t == mediaTab && mediaPlaying) ? GeckoSession.PRIORITY_HIGH : GeckoSession.PRIORITY_DEFAULT);
+    }
+
+    @SuppressWarnings("deprecation")       // Android 14 and newer send only some of these; the others still do
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (prefs == null || exiting) return;
+        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) sleepTabs(1, 0);
+        else if (level == TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_BACKGROUND) sleepTabs(4, 0);
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        if (prefs != null && !exiting) sleepTabs(1, 0);
     }
 
     private void closeTab(Tab t) {
@@ -933,6 +1027,7 @@ public final class GeckoBrowserActivity extends Activity {
             pushConfig(); toast("Tor protection is not ready. Connect Orbot, wait, then retry."); return;
         }
         invalidateStudioDocument(t);
+        t.state = null;
         t.recoveryPending = false;
         t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
@@ -949,6 +1044,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void goHome(Tab t) {
         invalidateStudioDocument(t);
+        t.state = null;
         if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
         if (t == mediaTab) mediaGone(t);
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
@@ -1092,6 +1188,11 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("tabs".equals(panelMode) && t == cur) captureStudioPreview(t);
                 if (success && !t.home && t.url.startsWith("http")) afterPage(t);
             }
+            /** Kept in memory only, so that a tab that slept or whose page stopped comes back where it was. */
+            @Override public void onSessionStateChange(GeckoSession s, GeckoSession.SessionState state) {
+                if (retired(t) || t.priv || t.home || t.offlineFile != null) return;
+                t.state = state;
+            }
         });
         t.session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override public void onCanGoBack(GeckoSession s, boolean v) { t.canBack = v; }
@@ -1123,7 +1224,7 @@ public final class GeckoBrowserActivity extends Activity {
                     syncTracking(t, h);
                     if (!t.priv && was != null) maybeForget(was);
                 }
-                if (t == cur) { updateBar(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
+                if (t == cur) { updateBar(); updateCastFab(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
                 saveSession();
             }
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
@@ -1180,7 +1281,7 @@ public final class GeckoBrowserActivity extends Activity {
                     if (on("strip_tracking", true) && (scheme.equals("http") || scheme.equals("https"))) {
                         String clean = UrlCleaner.clean(r.uri);
                         if (clean != null) {
-                            statParams++;
+                            if (!t.priv) statParams++;
                             ui.post(() -> s.loadUri(clean));
                             return GeckoResult.fromValue(AllowOrDeny.DENY);
                         }
@@ -1350,6 +1451,7 @@ public final class GeckoBrowserActivity extends Activity {
             // An explicit reload is required after a second crash within one minute.
             n.recoveryPending = repeated;
             n.pending = repeated ? null : u;
+            if (!repeated && !t.priv) n.state = t.state;
         }
         if (wasCur) {
             cur = null; select(n);
@@ -1940,16 +2042,20 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void saveSession() {
         if (prefs == null || exiting) return;
-        if (!on("restore_tabs", on("save_history", true))) { prefs.edit().remove("session").apply(); return; }
-        StringBuilder b = new StringBuilder();
+        if (!on("restore_tabs", on("save_history", true))) { prefs.edit().remove("session").remove("session_titles").apply(); return; }
+        StringBuilder b = new StringBuilder(), names = new StringBuilder();
         int selected = 0, index = 0;
+        long newest = -1;
         for (Tab t : tabs) {
             if (t.priv || t.home || t.url.isEmpty()) continue;
-            if (t == cur) selected = index;
+            // On a private or empty tab now: come back to the page used last, not to the first of all tabs.
+            if (t == cur || t.studioUsed > newest && (cur == null || cur.priv || cur.home)) { selected = index; newest = t.studioUsed; }
             b.append(t.url).append('\n');
+            String name = t.title == null || t.title.equals(t.url) ? "" : t.title.replaceAll("[\\r\\n]+", " ").trim();
+            names.append(name.length() > 200 ? name.substring(0, 200) : name).append('\n');
             index++;
         }
-        prefs.edit().putString("session", b.toString()).putInt("session_index", selected).apply();
+        prefs.edit().putString("session", b.toString()).putString("session_titles", names.toString()).putInt("session_index", selected).apply();
     }
 
     private boolean restoreSession() {
@@ -1957,11 +2063,14 @@ public final class GeckoBrowserActivity extends Activity {
         String s = prefs.getString("session", "");
         if (s.trim().isEmpty()) return false;
         String[] urls = s.trim().split("\n");
+        String[] names = prefs.getString("session_titles", "").split("\n", -1);
+        boolean named = names.length == urls.length + 1;          // written together; anything else is from an older version
         int sel = Math.max(0, Math.min(urls.length - 1, prefs.getInt("session_index", 0)));
-        for (String u : urls) {
+        for (int k = 0; k < urls.length; k++) {
+            String u = urls[k];
             if (!(u.startsWith("http://") || u.startsWith("https://"))) continue;
             Tab t = makeTab(false, false);  // open only the tab the user selects
-            t.home = false; t.url = u; t.host = host(u); t.title = u; t.pending = u;
+            t.home = false; t.url = u; t.host = host(u); t.title = named && !names[k].isEmpty() ? names[k] : u; t.pending = u;
             tabs.add(t);
         }
         if (tabs.isEmpty()) return false;
@@ -2035,7 +2144,7 @@ public final class GeckoBrowserActivity extends Activity {
         stage.removeAllViews();                     // only the pages: the panel, download button and video tools stay
         for (Tab t : tabs) closeSession(t);
         tabs.clear(); cur = null; closed.clear(); extTabs.clear();
-        prefs.edit().remove("history").remove("bookmarks").remove("session").apply();
+        prefs.edit().remove("history").remove("bookmarks").remove("session").remove("session_titles").apply();
         // Offline pages too, as the button says (their list and the saved files were left behind before).
         savedId = null; savedHtml = null; savedTitle = null;
         runtime.getStorageController().clearData(StorageController.ClearFlags.ALL).then(v -> {
@@ -2906,7 +3015,7 @@ public final class GeckoBrowserActivity extends Activity {
         cur = null;
         stage.removeAllViews();
         SharedPreferences.Editor changes = prefs.edit().remove("history");
-        if (forgetTabAddresses) changes.remove("session").remove("session_index");
+        if (forgetTabAddresses) changes.remove("session").remove("session_titles").remove("session_index");
         showExitCleanupProgress();
         // Persist local deletion before acknowledging success. Android can kill the
         // process after it leaves the foreground, so do not finish before both results.
@@ -3242,7 +3351,7 @@ public final class GeckoBrowserActivity extends Activity {
                 try { startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName()))); }
                 catch (Exception e) {
                     try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
-                    catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser Gecko Preview → Battery → Unrestricted"); }
+                    catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser → Battery → Unrestricted"); }
                 }
             });
         }
@@ -3254,7 +3363,7 @@ public final class GeckoBrowserActivity extends Activity {
                     toast("Tap Battery, then choose Optimised · Battery थिचेर Optimised छान्नुहोस्");
                 } catch (Exception e) {
                     try { startActivity(new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS")); }
-                    catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser Gecko Preview → Battery → Optimised"); }
+                    catch (Exception ignored) { toast("Open Android Settings → Apps → Nepal Browser → Battery → Optimised"); }
                 }
             });
         }
@@ -3378,7 +3487,7 @@ public final class GeckoBrowserActivity extends Activity {
                 }
                 if (!v && "save_history".equals(key)) { prefs.edit().putBoolean("restore_tabs", false).putBoolean("recent_tabs", false).apply(); notifyPanel(); }
                 if (!on("recent_tabs", on("save_history", true))) closed.clear();
-                if (!on("restore_tabs", on("save_history", true))) prefs.edit().remove("session").apply();
+                if (!on("restore_tabs", on("save_history", true))) prefs.edit().remove("session").remove("session_titles").apply();
                 applyRuntime();
                 if ("js".equals(key)) {
                     if (!v && mediaTab != null) mediaGone(mediaTab);
@@ -4417,8 +4526,13 @@ public final class GeckoBrowserActivity extends Activity {
                 boolean visible = show && panel.getVisibility() != View.VISIBLE;
                 boolean dlShown = dlFab != null && dlFab.getVisibility() == View.VISIBLE;
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) castFab.getLayoutParams();
-                int right = (int) (20 * d), bottom = (int) ((dlShown ? 22 + 56 + 14 : 22) * d);
-                if (lp.rightMargin != right || lp.bottomMargin != bottom) {
+                // Shorts, Reels and TikTok have their own buttons down the right side: there it sits on the left, above the name.
+                boolean tall = cur != null && NavigationPolicy.tallFeed(cur.url);
+                int gravity = Gravity.BOTTOM | (tall ? Gravity.LEFT : Gravity.RIGHT);
+                int right = (int) (20 * d), bottom = (int) ((tall ? 168 : dlShown ? 22 + 56 + 14 : 22) * d);
+                if (lp.gravity != gravity || lp.rightMargin != right || lp.bottomMargin != bottom) {
+                    lp.gravity = gravity;
+                    lp.leftMargin = (int) (16 * d);
                     lp.rightMargin = right;
                     lp.bottomMargin = bottom;
                     castFab.setLayoutParams(lp);
