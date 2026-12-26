@@ -1,0 +1,167 @@
+name: Nepal Print 0.7.0 Safety and Recovery Preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-print-recovery-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nepal-print-recovery-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify exact base and apply audited patch
+        run: |
+          set -euo pipefail
+          test "$(git hash-object print/index.html)" = "e3a82baa73e6f9ae226d87f068c89046dd78ab23"
+          test "$(git hash-object print/app-060.mjs)" = "d758df3121ebd4a084090ad050de7e09a11601df"
+          test "$(git hash-object print/layout-060.mjs)" = "162cd8fd0453139ccad53b7f60c9e1c32b512d00"
+          test "$(git hash-object print/output-060.mjs)" = "cd92c25e6aed43dd175f29410b09d225c618250d"
+          test "$(git hash-object print/scan-filters-060.mjs)" = "bc663abfa3699d8eb5851436de200423266cc18a"
+          test "$(git hash-object print/presets-060.mjs)" = "5d411902b53f7f2dd420e0e5a6d0636f8c4c2ed2"
+          test "$(git hash-object print/import-limits-060.mjs)" = "f4e54403d96154afdee96bf223d556a6d66f65d1"
+          test "$(git hash-object print/tool-centre-060.mjs)" = "94ecb6e588734a6382304f23cbe7ffe848964b6f"
+          test "$(git hash-object print/reading-tools-060.mjs)" = "99e6e6f81e61fc57e4a85b303489897a28c0a7d3"
+          test "$(git hash-object print/pdf-tools-060.mjs)" = "522cc627a0013237ca1bc977dca5624187d6b785"
+          test "$(git hash-object print/print-060.css)" = "92df8987bc8cab41d828e11017a05e29fa8e15fa"
+          test "$(git hash-object print/tool-centre-060.css)" = "b9cd1cc374b004df6753732dd593afb4b79ed72e"
+          test "$(git hash-object print/reading-tools-060.css)" = "db62cc2b3731f8cd5b6b37ff1f121294effb714a"
+          echo '04249f169d58d89ac2f4e7a2822dff9925d8c0c5f887195f1e3c1b1ed2a643cc  print/Nepal-Print-0.6.0-Document-Source.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/print-recovery" "$RUNNER_TEMP/print-release"
+          unzip -q print/Nepal-Print-0.6.0-Document-Source.zip -d "$RUNNER_TEMP/print-recovery"
+          cd "$RUNNER_TEMP/print-recovery"
+          python3 - <<'PY'
+          import base64,zlib,json,os,hashlib
+          from pathlib import Path
+          payload=Path(os.environ["GITHUB_WORKSPACE"])/".github/workflows/nepal-print-recovery-payload.b64"
+          patch=payload.read_bytes()
+          assert hashlib.sha256(patch).hexdigest()=="f31c2b2c383c6247698a2dfc77845bcdfd89f69547926bc0f70e8e32cd1053b2"
+          data=json.loads(zlib.decompress(base64.b64decode(patch)))
+          for name in data['removed']:
+              p=Path(name);assert not p.is_absolute() and '..' not in p.parts
+              p.unlink()
+          for name,b64 in data['files'].items():
+              p=Path(name);assert not p.is_absolute() and '..' not in p.parts
+              p.parent.mkdir(parents=True,exist_ok=True)
+              p.write_bytes(base64.b64decode(b64))
+          PY
+          npm ci --ignore-scripts --no-audit --no-fund
+          python3 prepare-android.py
+      - name: Regression tests for document fidelity, privacy, and recovery
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/print-recovery"
+          for f in web/app.mjs web/output.mjs web/scan-filters.mjs web/presets.mjs web/import-limits.mjs web/tool-centre.mjs web/reading-tools.mjs web/pdf-tools.mjs; do node --check "$f"; done
+          python3 tests/check-scan-wiring.py
+          node tests/print-test.mjs
+          node tests/test-pdf-tools.mjs
+          node tests/reading-tools.test.mjs
+          node tests/check-doc-tools.mjs
+          node tests/check-office-formats.mjs
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.51.1
+          if command -v google-chrome >/dev/null; then CHROME_PATH="$(command -v google-chrome)" node tests/print-browser-regression.mjs; else npx playwright install chromium --with-deps && node tests/print-browser-regression.mjs; fi
+          node tests/safety-recovery.test.mjs
+          curl -fsSL https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar -o "$RUNNER_TEMP/pdfbox-app.jar"
+          echo "2c9e46fdc92328361b21b04921f3bd26435b4c472234e283bce278f66c4c2fbc  $RUNNER_TEMP/pdfbox-app.jar" | sha256sum -c -
+          command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y poppler-utils)
+          python3 tests/test-searchable-text.py "$RUNNER_TEMP/pdfbox-app.jar"
+          zip -q -r "$RUNNER_TEMP/print-release/Nepal-Print-0.7.0-Recovery-Source.zip" android web tests RELEASE.md prepare-android.py package.json package-lock.json
+      - name: Android unit tests, build and lint
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          cd "$RUNNER_TEMP/print-recovery/android"
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintRelease
+      - name: Verify signed Android release
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/print-release"
+          cp "$RUNNER_TEMP/print-recovery/android/app/build/outputs/apk/release/app-release.apk" "$out/Nepal-Print-0.7.0-Recovery-Preview.apk"
+          cp "$RUNNER_TEMP/print-recovery/RELEASE.md" "$out/"
+          a="$out/Nepal-Print-0.7.0-Recovery-Preview.apk"; bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$a" | tee "$out/APK-signature.txt"
+          "$bt/aapt2" dump badging "$a" > "$out/APK-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.print.recoverytest' versionCode='7' versionName='0.7.0-print-recovery-preview'" "$out/APK-badging.txt"
+          grep -Fx "minSdkVersion:'28'" "$out/APK-badging.txt"
+          ! grep -q 'application-debuggable' "$out/APK-badging.txt"
+          grep -q 'android.permission.CAMERA' "$out/APK-badging.txt"
+          ! grep -q 'android.permission.INTERNET' "$out/APK-badging.txt"
+          (cd "$out" && sha256sum *.apk *.zip > SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-print-0.7.0-recovery
+          path: ${{ runner.temp }}/print-release/*
+          if-no-files-found: error
+      - name: Publish tested separate Android preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create nepal-print-v0.7.0-recovery-preview "$RUNNER_TEMP/print-release/"* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Nepal Print 0.7.0 Safety and Recovery Preview" --notes-file "$RUNNER_TEMP/print-release/RELEASE.md"
+      - name: Publish current tested website
+        run: |
+          set -euo pipefail
+          test "$(git hash-object print/index.html)" = "e3a82baa73e6f9ae226d87f068c89046dd78ab23"
+          test "$(git hash-object print/app-060.mjs)" = "d758df3121ebd4a084090ad050de7e09a11601df"
+          test "$(git hash-object print/layout-060.mjs)" = "162cd8fd0453139ccad53b7f60c9e1c32b512d00"
+          test "$(git hash-object print/output-060.mjs)" = "cd92c25e6aed43dd175f29410b09d225c618250d"
+          test "$(git hash-object print/scan-filters-060.mjs)" = "bc663abfa3699d8eb5851436de200423266cc18a"
+          test "$(git hash-object print/presets-060.mjs)" = "5d411902b53f7f2dd420e0e5a6d0636f8c4c2ed2"
+          test "$(git hash-object print/import-limits-060.mjs)" = "f4e54403d96154afdee96bf223d556a6d66f65d1"
+          test "$(git hash-object print/tool-centre-060.mjs)" = "94ecb6e588734a6382304f23cbe7ffe848964b6f"
+          test "$(git hash-object print/reading-tools-060.mjs)" = "99e6e6f81e61fc57e4a85b303489897a28c0a7d3"
+          test "$(git hash-object print/pdf-tools-060.mjs)" = "522cc627a0013237ca1bc977dca5624187d6b785"
+          test "$(git hash-object print/print-060.css)" = "92df8987bc8cab41d828e11017a05e29fa8e15fa"
+          test "$(git hash-object print/tool-centre-060.css)" = "b9cd1cc374b004df6753732dd593afb4b79ed72e"
+          test "$(git hash-object print/reading-tools-060.css)" = "db62cc2b3731f8cd5b6b37ff1f121294effb714a"
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'print-recovery'/'web'
+          dest=Path('print')
+          modules=[p.stem for p in root.glob('*.mjs') if p.name not in ('pdf.mjs','pdf.worker.mjs')]
+          css=[p.stem for p in root.glob('*.css')]
+          page=(root/'index.html').read_text()
+          for stem in modules:
+              page=page.replace('src="'+stem+'.mjs"','src="'+stem+'-070.mjs"')
+              module=(root/(stem+'.mjs')).read_text()
+              for dep in modules: module=module.replace('./'+dep+'.mjs','./'+dep+'-070.mjs')
+              (dest/(stem+'-070.mjs')).write_text(module)
+          for stem in css:
+              page=page.replace('href="'+stem+'.css"','href="'+stem+'-070.css"')
+              (dest/(stem+'-070.css')).write_bytes((root/(stem+'.css')).read_bytes())
+          (dest/'index.html').write_text(page)
+          PY
+          cp "$RUNNER_TEMP/print-release/Nepal-Print-0.7.0-Recovery-Source.zip" print/
+          cp "$RUNNER_TEMP/print-release/RELEASE.md" print/RECOVERY-RELEASE.md
+          cp "$RUNNER_TEMP/print-release/SHA256.txt" print/RECOVERY-SHA256.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add print/index.html print/*-070.mjs print/*-070.css print/Nepal-Print-0.7.0-Recovery-Source.zip print/RECOVERY-RELEASE.md print/RECOVERY-SHA256.txt
+          git commit -m 'Publish verified Nepal Print 0.7.0 Safety and Recovery preview'
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 4
+          done
+          exit 1
