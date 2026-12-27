@@ -23,7 +23,7 @@ python3 - > shots/tiles.txt <<'PY'
 import re
 for m in re.finditer(r'<node [^>]*>',open('shots/home.xml').read()):
     d=re.search(r'content-desc="([^"]+)"',m[0]);b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0])
-    if d and 'long-clickable="true"' in m[0]: a=list(map(int,b.groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2,d[1],sep='\t')
+    if d and d[1]!='Clock and date' and 'long-clickable="true"' in m[0]: a=list(map(int,b.groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2,d[1],sep='\t')
 PY
 echo "On Home:"; cat shots/tiles.txt
 [ "$(wc -l < shots/tiles.txt)" -ge 4 ] || { echo "FAIL: Home is nearly empty"; exit 1; }

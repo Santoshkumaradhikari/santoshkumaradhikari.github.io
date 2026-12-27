@@ -406,6 +406,7 @@ public final class HomeActivity extends Activity {
                 homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);drawerPane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
             }else if(Math.abs(dy)>slop)maySlide=false;
         }
+        final boolean ours=sliding;
         if(sliding){
             if(act==MotionEvent.ACTION_MOVE)setReveal(slideFrom+(downY-e.getY())/travel()*1.15f);
             else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
@@ -416,7 +417,7 @@ public final class HomeActivity extends Activity {
             }
         }
         if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){if(speed!=null){speed.recycle();speed=null;}}
-        return sliding||slide!=null&&act==MotionEvent.ACTION_UP||super.dispatchTouchEvent(e);
+        return ours||super.dispatchTouchEvent(e);
     }
 
     // ---------------------------------------------------------------- home
