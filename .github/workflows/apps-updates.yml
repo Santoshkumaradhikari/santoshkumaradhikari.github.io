@@ -108,7 +108,12 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 scripts/apps/device.py ${{ matrix.app }} emu/old.apk emu/new.apk out
+          script: |
+            # Allow first-boot provider updates before cold launch.
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            python3 scripts/apps/device.py ${{ matrix.app }} emu/old.apk emu/new.apk out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
