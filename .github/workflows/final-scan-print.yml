@@ -1,0 +1,229 @@
+name: Final check - Nepal Scan and Print 1.0.0-rc1 (unsigned)
+# Builds from the published sources and the checked repairs. No key is used and nothing is published. Signed on the owner's Mac.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-scan-print.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - scan
+          - print
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Verify exact source archive and repair payload
+        run: |
+          set -euo pipefail
+          case "$APP" in
+            scan) base=scanner/Nepal-Scan-0.13.0-Edition-Source.zip; sha=69e73c3377f3ff98675fa20a6dd4253d7a57d89ce8b69425f4645122ebecde30; patchsha=d4a0ee4479ff04868a68fe535f12b971bfc50a5b6041e621a7c662dec171e4c6; gradlefile=app/build.gradle;;
+            print) base=print/Nepal-Print-0.9.0-Mobile-Repair-Source.zip; sha=de4439cd7e5445b64f94df58383e5131c0b8ed183f41ff222d08fe21f5e9d562; patchsha=e88ea3a688d934fa70ec08caa601497db408ef697c8a8abdeb8beb2b56f69257; gradlefile=android/app/build.gradle;;
+            *) exit 1;;
+          esac
+          printf '%s  %s\n' "$sha" "$base" | sha256sum -c -
+          echo '4717ab7f4c41a666de2a0819608dc0f324964ea291a3e3805cf10e008e9cde90  .github/workflows/nepal-documents-native-verification-payload.b64' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/native-repair" "$RUNNER_TEMP/native-report"
+          unzip -q "$base" -d "$RUNNER_TEMP/native-repair"
+          cd "$RUNNER_TEMP/native-repair"
+          python3 - <<'PY'
+          import base64,zlib,json,os
+          from pathlib import Path
+          p=Path(os.environ['GITHUB_WORKSPACE'])/'.github/workflows/nepal-documents-native-verification-payload.b64'
+          data=json.loads(zlib.decompress(base64.b64decode(p.read_bytes())))
+          Path('repair.patch').write_bytes(base64.b64decode(data[os.environ['APP']]))
+          Path('PORTFOLIO-REPAIR-INSTRUCTIONS.md').write_bytes(base64.b64decode(data['note']))
+          PY
+          printf '%s  repair.patch\n' "$patchsha" | sha256sum -c -
+          sha256sum "$gradlefile" > "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
+          patch --dry-run --batch --forward -p1 < repair.patch
+          patch --batch --forward -p1 < repair.patch
+          if [ "$APP" = print ]; then
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('web/app.mjs')
+          lines=p.read_text().splitlines(keepends=True)
+          assert lines[126].strip() == '' and lines[126].rstrip('\n') != ''
+          assert "$('paperInfo').textContent=" in lines[217] and lines[217].endswith(' \n')
+          for i in (126,217): lines[i]=lines[i].rstrip()+'\n'
+          p.write_text(''.join(lines))
+          PY
+          fi
+          sha256sum -c "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
+          cp repair.patch PORTFOLIO-REPAIR-INSTRUCTIONS.md "$RUNNER_TEMP/native-report/"
+          printf 'Base: %s\nSHA256: %s\nRepair patch SHA256: %s\n' "$base" "$sha" "$patchsha" > "$RUNNER_TEMP/native-report/provenance.txt"
+      - name: Install verification dependencies
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$sdk/cmdline-tools/latest/bin/sdkmanager"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          sm="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          printf 'y\n%.0s' {1..200} > "$RUNNER_TEMP/android-license-answers.txt"
+          "$sm" --sdk_root="$sdk" --licenses < "$RUNNER_TEMP/android-license-answers.txt"
+          "$sm" --sdk_root="$sdk" "platforms;android-35" "build-tools;36.0.0"
+          test -f "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/36.0.0/apksigner"
+          curl -fsSL --retry 8 --retry-delay 30 --retry-all-errors https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar -o "$RUNNER_TEMP/pdfbox-app.jar"
+          echo "2c9e46fdc92328361b21b04921f3bd26435b4c472234e283bce278f66c4c2fbc  $RUNNER_TEMP/pdfbox-app.jar" | sha256sum -c -
+          command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y poppler-utils)
+      - name: Scan regression gates
+        if: matrix.app == 'scan'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"
+          {
+            for f in check-camera-studio check-style-studio check-quality-studio check-big-batch check-tools-centre check-edition-wiring check-edit-journal; do python3 "scripts/$f.py"; done
+            python3 tests/test-searchable-text.py "$RUNNER_TEMP/pdfbox-app.jar"
+            python3 scripts/check-safe-pages.py "$RUNNER_TEMP/pdfbox-app.jar"
+            echo "e8d93119099b83419a20f7956035ce8cd8b5e4b45ee5c99681329e1ee4dbef75  Nepal-Document-Quality-Test-Pack.zip" | sha256sum -c -
+            unzip -tq Nepal-Document-Quality-Test-Pack.zip
+            python3 scripts/check-edition.py "$RUNNER_TEMP/pdfbox-app.jar"
+          } 2>&1 | tee "$RUNNER_TEMP/native-report/regressions.log"
+      - name: Print regression gates and assemble native web assets
+        if: matrix.app == 'print'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"
+          {
+            npm ci --ignore-scripts --no-audit --no-fund
+            for f in web/*.mjs; do node --check "$f"; done
+            python3 tests/check-scan-wiring.py
+            python3 tests/check-mobile-repair.py
+            for f in print-test test-pdf-tools reading-tools.test check-doc-tools check-office-formats safety-recovery.test document-edition.test portfolio-repair.test; do node "tests/$f.mjs"; done
+            npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund fake-indexeddb@6.2.4 playwright@1.51.1
+            node tests/recovery-storage.test.mjs
+            if command -v google-chrome >/dev/null; then export CHROME_PATH="$(command -v google-chrome)"; else npx playwright install chromium --with-deps; fi
+            for f in print-browser-regression edition-browser-regression mobile-repair-browser portfolio-repair-browser; do node "tests/$f.mjs"; done
+            python3 tests/test-searchable-text.py "$RUNNER_TEMP/pdfbox-app.jar"
+            bash native-redaction-validation/run.sh "$RUNNER_TEMP/pdfbox-app.jar"
+            echo "e8d93119099b83419a20f7956035ce8cd8b5e4b45ee5c99681329e1ee4dbef75  Nepal-Document-Quality-Test-Pack.zip" | sha256sum -c -
+            unzip -tq Nepal-Document-Quality-Test-Pack.zip
+            python3 prepare-android.py
+          } 2>&1 | tee "$RUNNER_TEMP/native-report/regressions.log"
+      - name: Make the normal apps from the checked source
+        run: python3 scripts/documents/rc.py "$APP" "$RUNNER_TEMP/native-repair"
+      - name: Test, lint and build
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"; test "$APP" = scan || cd android
+          gradle --no-daemon :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+          BT="$ANDROID_HOME/build-tools/36.0.0"; K="$RUNNER_TEMP/kit"; E="$RUNNER_TEMP/emu"; mkdir -p "$K" "$E"
+          name=$(test "$APP" = scan && echo Nepal-Scan || echo Nepal-Print)
+          U="$K/$name-1.0.0-rc1-unsigned.apk"
+          "$BT/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$U"; "$BT/zipalign" -c -p 4 "$U"
+          "$BT/aapt2" dump badging "$U" > badging.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.$APP' versionCode='100' versionName='1.0.0-rc1'" badging.txt
+          grep -F "application-label:'$(echo "$name" | tr - ' ')'" badging.txt
+          if grep -Eq 'application-debuggable|android.permission.INTERNET' badging.txt; then exit 1; fi
+          cp "$GITHUB_WORKSPACE"/signing-kits/nepal-apps/*.sh "$K/"
+          (cd "$K" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out "$E/$APP.apk" "$U"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only-${{ matrix.app }}
+          path: ${{ runner.temp }}/emu/*.apk
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: not-tested-yet-${{ matrix.app }}
+          path: ${{ runner.temp }}/kit/*
+          retention-days: 3
+  device:
+    needs: build
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [scan, print]
+        api: [29, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only-${{ matrix.app }}
+          path: emu
+      - run: |
+          python3 -m pip install --break-system-packages websocket-client==1.8.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Run the app on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back emulated -camera-front none
+          script: |
+            # Allow first-boot provider updates before cold launch.
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            python3 scripts/final-tests/documents.py ${{ matrix.app }} emu/${{ matrix.app }}.apk out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-${{ matrix.app }}-android-api-${{ matrix.api }}
+          path: out/*
+      - name: Mark this app as passed
+        run: echo ok > passed.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passed-${{ matrix.app }}-${{ matrix.api }}
+          path: passed.txt
+          retention-days: 3
+  kit:
+    needs: device
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [scan, print]
+    steps:
+      # Both markers must exist, so an app that failed gets no signing kit.
+      - uses: actions/download-artifact@v4
+        with:
+          name: passed-${{ matrix.app }}-29
+          path: a
+      - uses: actions/download-artifact@v4
+        with:
+          name: passed-${{ matrix.app }}-34
+          path: b
+      - uses: actions/download-artifact@v4
+        with:
+          name: not-tested-yet-${{ matrix.app }}
+          path: kit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nepal-${{ matrix.app }}-1.0.0-rc1-Mac-signing
+          path: kit/*

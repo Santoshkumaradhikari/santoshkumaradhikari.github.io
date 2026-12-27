@@ -155,6 +155,17 @@
   @Test public void noPlaintextOrEmbeddedCredentials(){
     assertTrue(Net.https("https://example.com/v1"));
     assertFalse(Net.https("http://example.com"));
+--- new/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcFinance.java
++++ fix/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcFinance.java
+@@ -510,7 +510,7 @@
+                 .note("Your income need grows with inflation; savings earn the return before and after retiring. Nepal's SSF, CIT and EPF balances count as savings.")
+                 .f((v, o) -> {
+                     int n = (int) Math.round((v.n0("rage") - v.n0("age")) * 12), m2 = (int) Math.round((v.n0("life") - v.n0("rage")) * 12);
+-                    if (n <= 0 || m2 <= 0 || !(v.n0("age") >= 0 && v.n0("rage") <= 120 && v.n0("life") <= 120)) { o.err("Use increasing ages from 0 to 120."); return; }
++                    if (!(v.n0("age") >= 0 && v.n0("rage") > v.n0("age") && v.n0("life") > v.n0("rage") && v.n0("life") <= 120) || n <= 0 || m2 <= 0) { o.err("Use increasing ages from 0 to 120."); return; }
+                     double r = v.n0("ret") / 1200, nest = fv(v.n0("saved"), v.n0("monthly"), r, n, false);
+                     double need0 = v.n0("need") * Math.pow(1 + v.n0("infl") / 100, n / 12.0), g2 = Math.pow(1 + v.n0("infl") / 100, 1 / 12.0) - 1;
+                     double req = 0; for (int k = 0; k < m2; k++) req += need0 * Math.pow(1 + g2, k) / Math.pow(1 + r, k);
 --- new/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
 +++ fix/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
 @@ -164,12 +164,20 @@
@@ -204,3 +215,12 @@
      ok(!CalcMath.mText(new double[][]{{1e15}}).contains("922337"));
      expectBad("9007199254740993-9007199254740992");
      expectBad("1e-300*1e-300");expectBad("1/0");expectBad("0^0");
+@@ -23,6 +26,8 @@
+     ok(drawn.size()==200); for(String x:drawn)ok(Integer.parseInt(x)>=1&&Integer.parseInt(x)<=200);
+     ok(run("random",new Calc.V().set("min",-1e30).set("max",1e30).set("n",100)).error!=null);
+     ok(run("random",new Calc.V().set("min",1).set("max",2).set("n",3).pick("rep",1)).error!=null);
++    ok(run("retire",new Calc.V().set("age",30).set("rage",60).set("life",-1e9).set("ret",8).set("infl",6).set("need",50000)).error!=null);   // hung before 0.4.5
++    ok(run("retire",new Calc.V().set("age",30).set("rage",60).set("life",85).set("ret",8).set("infl",6).set("need",50000)).error==null);
+     ok(run("pythagoras",new Calc.V().set("a",3)).error!=null);
+     System.out.println(n+" Ganana repair checks passed");
+  }

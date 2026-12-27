@@ -1,0 +1,153 @@
+name: Final check - Ganana 0.4.5 and Ember 0.2.3 (unsigned)
+# Builds five updates, tests each one over the published version, and makes a Mac signing kit. No key is used and nothing is published.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/final-ganana-ember.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ganana, ember]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Put the source together
+        run: |
+          git fetch --no-tags --depth 1 origin 7309b3337b3872e7d9da67246c7b6eb57b4fe392 8729c4adcf1b2bd1f751a85079fdc4bdf25dc75b
+          python3 scripts/apps/source.py "$APP" "$RUNNER_TEMP/src"
+      - name: Android tools
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"; sm="$sdk/cmdline-tools/latest/bin/sdkmanager"; test -x "$sm"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf 'y\n%.0s' {1..200} > "$RUNNER_TEMP/yes.txt"; "$sm" --sdk_root="$sdk" --licenses < "$RUNNER_TEMP/yes.txt" > /dev/null
+          case "$APP" in
+            ask|budbridge) "$sm" --sdk_root="$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0";;
+            *) "$sm" --sdk_root="$sdk" "platforms;android-35" "build-tools;36.0.0";;
+          esac
+      - name: Test, lint and build
+        run: |
+          set -euo pipefail
+          field() { python3 -c 'import json,sys;print(json.load(open("scripts/apps/apps.json"))[sys.argv[1]][sys.argv[2]])' "$APP" "$1"; }
+          DIR=$(field dir); NAME=$(field name); VERSION=$(field version); CODE=$(field code); OLD=$(field published)
+          printf '%s  %s\n' "$(field sha)" "$OLD" | sha256sum -c -
+          gradle -p "$RUNNER_TEMP/src/$DIR" --no-daemon testDebugUnitTest lintRelease assembleRelease
+          BT="$ANDROID_HOME/build-tools/36.0.0"; K="$RUNNER_TEMP/kit"; E="$RUNNER_TEMP/emu"; mkdir -p "$K" "$E"
+          U="$K/$NAME-$VERSION-unsigned.apk"
+          "$BT/zipalign" -P 16 -f 4 "$RUNNER_TEMP/src/$DIR/app/build/outputs/apk/release/app-release-unsigned.apk" "$U"; "$BT/zipalign" -c -P 16 4 "$U"
+          "$BT/aapt2" dump badging "$U" > badging.txt; "$BT/aapt2" dump badging "$OLD" > old.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.$APP' versionCode='$CODE' versionName='$VERSION'" badging.txt
+          if grep -q application-debuggable badging.txt; then exit 1; fi
+          echo "Permissions added since the published version:"; comm -13 <(grep ^uses-permission old.txt | sort) <(grep ^uses-permission badging.txt | sort)
+          case "$APP" in battery|budbridge|ember) if grep -q android.permission.INTERNET badging.txt; then exit 1; fi;; esac
+          cp signing-kits/updates/sign-on-mac.sh "$K/"; printf 'KEYFILE=%s\nALIAS=%s\nCERT=%s\n' "$(field key)" "$(field alias)" "$(field cert)" > "$K/app.txt"
+          (cd "$K" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          for P in old new; do
+            test $P = old && F="$OLD" || F="$U"
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out "$E/$P.apk" "$F"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only-${{ matrix.app }}
+          path: ${{ runner.temp }}/emu/*.apk
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: not-tested-yet-${{ matrix.app }}
+          path: ${{ runner.temp }}/kit/*
+          retention-days: 3
+  device:
+    needs: build
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ganana, ember]
+        api: [30, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only-${{ matrix.app }}
+          path: emu
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Update the published app on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            # Allow first-boot provider updates before cold launch.
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            python3 scripts/final-tests/apps.py ${{ matrix.app }} emu/old.apk emu/new.apk out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-${{ matrix.app }}-android-api-${{ matrix.api }}
+          path: out/*
+      - name: Mark this app as passed
+        run: echo ok > passed.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passed-${{ matrix.app }}-${{ matrix.api }}
+          path: passed.txt
+          retention-days: 3
+  kit:
+    needs: device
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ganana, ember]
+    steps:
+      # Both markers must exist, so an app that failed gets no signing kit.
+      - uses: actions/download-artifact@v4
+        with:
+          name: passed-${{ matrix.app }}-30
+          path: a
+      - uses: actions/download-artifact@v4
+        with:
+          name: passed-${{ matrix.app }}-34
+          path: b
+      - uses: actions/download-artifact@v4
+        with:
+          name: not-tested-yet-${{ matrix.app }}
+          path: kit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-update-Mac-signing
+          path: kit/*
