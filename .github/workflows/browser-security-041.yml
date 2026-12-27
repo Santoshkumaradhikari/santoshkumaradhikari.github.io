@@ -35,7 +35,7 @@ jobs:
               for name,item in manifest.items():
                   p=pathlib.Path(name)
                   assert not p.is_absolute() and ".." not in p.parts
-                  assert name.startswith("browser-app/gecko-preview/") or name=="browser-app/tests/device/run.py"
+                  assert name.startswith("browser-app/gecko-preview/") or name in ("browser-app/tests/device/run.py","browser-app/tests/test-gecko-stability.cjs")
                   old=p.read_bytes() if p.exists() else None
                   oldhash=hashlib.sha1(b"blob "+str(len(old)).encode()+b"\x00"+old).hexdigest() if old is not None else None
                   assert oldhash==item["old"],name
@@ -159,7 +159,7 @@ jobs:
               for name,item in manifest.items():
                   p=pathlib.Path(name)
                   assert not p.is_absolute() and ".." not in p.parts
-                  assert name.startswith("browser-app/gecko-preview/") or name=="browser-app/tests/device/run.py"
+                  assert name.startswith("browser-app/gecko-preview/") or name in ("browser-app/tests/device/run.py","browser-app/tests/test-gecko-stability.cjs")
                   old=p.read_bytes() if p.exists() else None
                   oldhash=hashlib.sha1(b"blob "+str(len(old)).encode()+b"\x00"+old).hexdigest() if old is not None else None
                   assert oldhash==item["old"],name
@@ -224,7 +224,7 @@ jobs:
               for name,item in manifest.items():
                   p=pathlib.Path(name)
                   assert not p.is_absolute() and ".." not in p.parts
-                  assert name.startswith("browser-app/gecko-preview/") or name=="browser-app/tests/device/run.py"
+                  assert name.startswith("browser-app/gecko-preview/") or name in ("browser-app/tests/device/run.py","browser-app/tests/test-gecko-stability.cjs")
                   old=p.read_bytes() if p.exists() else None
                   oldhash=hashlib.sha1(b"blob "+str(len(old)).encode()+b"\x00"+old).hexdigest() if old is not None else None
                   assert oldhash==item["old"],name
@@ -284,7 +284,7 @@ jobs:
           cp "$RUNNER_TEMP/device/nepal-browser-0.4.1-device-1/device-results.md" "$out/device-results-lab.md"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add browser-app/gecko-preview/app/build.gradle browser-app/gecko-preview/app/src/main browser-app/gecko-preview/tools/SECURITY-041.md browser-app/gecko-preview/tools/Security041Checks.java browser-app/gecko-preview/tools/test-security-041.cjs browser-app/gecko-preview/tools/advisory-041.py browser-app/tests/device/run.py
+          git add browser-app/gecko-preview/app/build.gradle browser-app/gecko-preview/app/src/main browser-app/gecko-preview/tools/SECURITY-041.md browser-app/gecko-preview/tools/Security041Checks.java browser-app/gecko-preview/tools/test-security-041.cjs browser-app/gecko-preview/tools/advisory-041.py browser-app/tests/device/run.py browser-app/tests/test-gecko-stability.cjs
           # Do not commit generated native binaries or dependency/build outputs.
           git reset --quiet -- browser-app/gecko-preview/app/src/main/jniLibs
           git diff --cached --check
