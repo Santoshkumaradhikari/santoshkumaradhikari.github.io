@@ -27,6 +27,9 @@ class Page(HTMLParser):
 folder=Path('battery')
 p=Page(); p.feed((folder/'index.html').read_text())
 required={'/battery/'+f.relative_to(folder).as_posix() for f in folder.rglob('*.apk')}
-assert p.links == required,(p.links,required)
+# Separate test builds may be downloaded from this project's own GitHub Releases, and nowhere else.
+releases='https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/battery-monitor-'
+hosted={x for x in p.links if x.startswith(releases)}
+assert p.links - hosted == required,(p.links - hosted,required)
 print('Current and historical APK links preserved.')
 PY
