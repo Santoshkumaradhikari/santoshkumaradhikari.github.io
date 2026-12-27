@@ -1,0 +1,147 @@
+name: Nepal Scan and Print native repair verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-documents-native-verification.yml']
+permissions:
+  contents: read
+jobs:
+  native-verification:
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - scan
+          - print
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Verify exact source archive and repair payload
+        run: |
+          set -euo pipefail
+          case "$APP" in
+            scan) base=scanner/Nepal-Scan-0.13.0-Edition-Source.zip; sha=69e73c3377f3ff98675fa20a6dd4253d7a57d89ce8b69425f4645122ebecde30; patchsha=d4a0ee4479ff04868a68fe535f12b971bfc50a5b6041e621a7c662dec171e4c6; gradlefile=app/build.gradle;;
+            print) base=print/Nepal-Print-0.9.0-Mobile-Repair-Source.zip; sha=de4439cd7e5445b64f94df58383e5131c0b8ed183f41ff222d08fe21f5e9d562; patchsha=e88ea3a688d934fa70ec08caa601497db408ef697c8a8abdeb8beb2b56f69257; gradlefile=android/app/build.gradle;;
+            *) exit 1;;
+          esac
+          printf '%s  %s\n' "$sha" "$base" | sha256sum -c -
+          echo '4717ab7f4c41a666de2a0819608dc0f324964ea291a3e3805cf10e008e9cde90  .github/workflows/nepal-documents-native-verification-payload.b64' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/native-repair" "$RUNNER_TEMP/native-report"
+          unzip -q "$base" -d "$RUNNER_TEMP/native-repair"
+          cd "$RUNNER_TEMP/native-repair"
+          python3 - <<'PY'
+          import base64,zlib,json,os
+          from pathlib import Path
+          p=Path(os.environ['GITHUB_WORKSPACE'])/'.github/workflows/nepal-documents-native-verification-payload.b64'
+          data=json.loads(zlib.decompress(base64.b64decode(p.read_bytes())))
+          Path('repair.patch').write_bytes(base64.b64decode(data[os.environ['APP']]))
+          Path('PORTFOLIO-REPAIR-INSTRUCTIONS.md').write_bytes(base64.b64decode(data['note']))
+          PY
+          printf '%s  repair.patch\n' "$patchsha" | sha256sum -c -
+          sha256sum "$gradlefile" > "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
+          patch --dry-run --batch --forward -p1 < repair.patch
+          patch --batch --forward -p1 < repair.patch
+          sha256sum -c "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
+          cp repair.patch PORTFOLIO-REPAIR-INSTRUCTIONS.md "$RUNNER_TEMP/native-report/"
+          printf 'Base: %s\nSHA256: %s\nRepair patch SHA256: %s\n' "$base" "$sha" "$patchsha" > "$RUNNER_TEMP/native-report/provenance.txt"
+      - name: Install verification dependencies
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar -o "$RUNNER_TEMP/pdfbox-app.jar"
+          echo "2c9e46fdc92328361b21b04921f3bd26435b4c472234e283bce278f66c4c2fbc  $RUNNER_TEMP/pdfbox-app.jar" | sha256sum -c -
+          command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y poppler-utils)
+      - name: Scan regression gates
+        if: matrix.app == 'scan'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"
+          {
+            for f in check-camera-studio check-style-studio check-quality-studio check-big-batch check-tools-centre check-edition-wiring check-edit-journal; do python3 "scripts/$f.py"; done
+            python3 tests/test-searchable-text.py "$RUNNER_TEMP/pdfbox-app.jar"
+            python3 scripts/check-safe-pages.py "$RUNNER_TEMP/pdfbox-app.jar"
+            echo "e8d93119099b83419a20f7956035ce8cd8b5e4b45ee5c99681329e1ee4dbef75  Nepal-Document-Quality-Test-Pack.zip" | sha256sum -c -
+            unzip -tq Nepal-Document-Quality-Test-Pack.zip
+            python3 scripts/check-edition.py "$RUNNER_TEMP/pdfbox-app.jar"
+          } 2>&1 | tee "$RUNNER_TEMP/native-report/regressions.log"
+      - name: Print regression gates and assemble native web assets
+        if: matrix.app == 'print'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"
+          {
+            npm ci --ignore-scripts --no-audit --no-fund
+            for f in web/*.mjs; do node --check "$f"; done
+            python3 tests/check-scan-wiring.py
+            python3 tests/check-mobile-repair.py
+            for f in print-test test-pdf-tools reading-tools.test check-doc-tools check-office-formats safety-recovery.test document-edition.test portfolio-repair.test; do node "tests/$f.mjs"; done
+            npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund fake-indexeddb@6.2.4 playwright@1.51.1
+            node tests/recovery-storage.test.mjs
+            if command -v google-chrome >/dev/null; then export CHROME_PATH="$(command -v google-chrome)"; else npx playwright install chromium --with-deps; fi
+            for f in print-browser-regression edition-browser-regression mobile-repair-browser portfolio-repair-browser; do node "tests/$f.mjs"; done
+            python3 tests/test-searchable-text.py "$RUNNER_TEMP/pdfbox-app.jar"
+            bash native-redaction-validation/run.sh "$RUNNER_TEMP/pdfbox-app.jar"
+            echo "e8d93119099b83419a20f7956035ce8cd8b5e4b45ee5c99681329e1ee4dbef75  Nepal-Document-Quality-Test-Pack.zip" | sha256sum -c -
+            unzip -tq Nepal-Document-Quality-Test-Pack.zip
+            python3 prepare-android.py
+          } 2>&1 | tee "$RUNNER_TEMP/native-report/regressions.log"
+      - name: Compile, lint and run Android JVM tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"
+          if [ "$APP" = scan ]; then
+            gradle --no-daemon :app:testDebugUnitTest :app:assembleUhdtest :app:lintUhdtest 2>&1 | tee "$RUNNER_TEMP/native-report/android.log"
+          else
+            cd android
+            gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:lintRelease 2>&1 | tee "$RUNNER_TEMP/native-report/android.log"
+          fi
+      - name: Verify candidate metadata (verification only, never published)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/native-repair"
+          if [ "$APP" = scan ]; then
+            apk=app/build/outputs/apk/uhdtest/app-uhdtest.apk
+            expected="package: name='np.com.santoshkumaradhikari.scan.editiontest' versionCode='15' versionName='0.13.0-document-edition-test'"
+          else
+            apk=android/app/build/outputs/apk/release/app-release.apk
+            expected="package: name='np.com.santoshkumaradhikari.print.mobiletest' versionCode='9' versionName='0.9.0-print-mobile-repair-preview'"
+          fi
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/native-report/APK-signature-BUILD-ONLY.txt"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/native-report/APK-badging.txt"
+          grep -F "$expected" "$RUNNER_TEMP/native-report/APK-badging.txt"
+          grep -Fx "minSdkVersion:'28'" "$RUNNER_TEMP/native-report/APK-badging.txt"
+          if grep -Eq 'application-debuggable|android.permission.INTERNET' "$RUNNER_TEMP/native-report/APK-badging.txt"; then echo 'Unexpected debug or Internet permission in candidate'; exit 1; fi
+          sha256sum "$apk" > "$RUNNER_TEMP/native-report/APK-SHA256-BUILD-ONLY.txt"
+          printf '%s\n' 'BUILD VERIFICATION ONLY. No APK attached, no signer migration, no install/upgrade compatibility claim, no physical device validation.' > "$RUNNER_TEMP/native-report/STATUS.txt"
+      - name: Collect reports even on failure
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-report"
+          root="$RUNNER_TEMP/native-repair"
+          if [ "$APP" = print ]; then root="$root/android"; fi
+          if [ -d "$root/app/build/reports" ]; then cp -r "$root/app/build/reports" "$RUNNER_TEMP/native-report/gradle-reports"; fi
+          if [ -d "$root/app/build/test-results" ]; then cp -r "$root/app/build/test-results" "$RUNNER_TEMP/native-report/test-results"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-repair-${{ matrix.app }}-verification
+          path: ${{ runner.temp }}/native-report/
+          if-no-files-found: warn
+          retention-days: 14

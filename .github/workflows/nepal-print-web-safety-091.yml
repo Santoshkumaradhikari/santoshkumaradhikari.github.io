@@ -1,0 +1,118 @@
+name: Nepal Print web safety and recovery 0.9.1
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-print-web-safety-091.yml']
+permissions:
+  contents: read
+concurrency:
+  group: nepal-print-web-safety-091
+  cancel-in-progress: false
+jobs:
+  tested-web-publication:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact released base and apply audited patch
+        run: |
+          set -euo pipefail
+          echo '0616b37179428dbaac9347a402aa43137e782b9f0b41e7e4312e5dd394f8b04a  print/index.html' | sha256sum -c -
+          echo 'de4439cd7e5445b64f94df58383e5131c0b8ed183f41ff222d08fe21f5e9d562  print/Nepal-Print-0.9.0-Mobile-Repair-Source.zip' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/print091"
+          unzip -q print/Nepal-Print-0.9.0-Mobile-Repair-Source.zip -d "$RUNNER_TEMP/print091"
+          cd "$RUNNER_TEMP/print091"
+          python3 - <<'PY'
+          import base64,zlib,json,hashlib,os
+          from pathlib import Path
+          p=Path(os.environ['GITHUB_WORKSPACE'])/'.github/workflows/nepal-print-web-safety-091-payload.b64'
+          patch=p.read_bytes()
+          assert hashlib.sha256(patch).hexdigest()=='7c423553423904c102a960029490a1eb9477dcdde985832e923ac8db78ffb45d'
+          data=json.loads(zlib.decompress(base64.b64decode(patch)))
+          Path('repair.patch').write_bytes(base64.b64decode(data['patch']))
+          Path('PORTFOLIO-REPAIR-INSTRUCTIONS.md').write_bytes(base64.b64decode(data['note']))
+          PY
+          patch --batch --forward -p1 < repair.patch
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run local and actual browser regression gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/print091"
+          for f in web/*.mjs; do node --check "$f"; done
+          python3 tests/check-scan-wiring.py
+          node tests/print-test.mjs
+          node tests/test-pdf-tools.mjs
+          node tests/reading-tools.test.mjs
+          node tests/check-doc-tools.mjs
+          node tests/check-office-formats.mjs
+          node tests/safety-recovery.test.mjs
+          node tests/document-edition.test.mjs
+          node tests/portfolio-repair.test.mjs
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.51.1 fake-indexeddb@6.2.4
+          node tests/recovery-storage.test.mjs
+          if command -v google-chrome >/dev/null; then export CHROME_PATH="$(command -v google-chrome)"; else npx playwright install chromium --with-deps; fi
+          node tests/print-browser-regression.mjs
+          node tests/edition-browser-regression.mjs
+          node tests/mobile-repair-browser.mjs
+          node tests/portfolio-repair-browser.mjs
+      - name: Package tested web assets without altering the Android APK
+        run: |
+          set -euo pipefail
+          test "$(sha256sum print/index.html | cut -d' ' -f1)" = '0616b37179428dbaac9347a402aa43137e782b9f0b41e7e4312e5dd394f8b04a'
+          python3 - <<'PY'
+          import os,zipfile,hashlib
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])/'print091'; source=root/'web'; dest=Path('print')
+          mods=[p.stem for p in sorted(source.glob('*.mjs')) if p.name not in ('pdf.mjs','pdf.worker.mjs')]
+          css=[p.stem for p in sorted(source.glob('*.css'))]
+          page=(source/'index.html').read_text().replace('MOBILE REPAIR STUDIO · 0.9.0','WEB SAFETY & RECOVERY · 0.9.1')
+          page=page.replace('id="sourceLink" href="Nepal-Print-0.9.0-Mobile-Repair-Source.zip">Source &amp; checks</a>','id="sourceLink" href="Nepal-Print-0.9.0-Mobile-Repair-Source.zip">Android 0.9.0 source &amp; checks</a><a class="app-download outline" href="Nepal-Print-Web-0.9.1-Safety-Source.zip">Web 0.9.1 source &amp; checks</a>')
+          page=page.replace('Get Android app</a>','Get Android 0.9.0 preview</a>')
+          written=[]
+          for stem in mods:
+              module=(source/(stem+'.mjs')).read_text()
+              page=page.replace('src="'+stem+'.mjs"','src="'+stem+'-091.mjs"')
+              for dep in mods: module=module.replace('./'+dep+'.mjs','./'+dep+'-091.mjs')
+              p=dest/(stem+'-091.mjs');p.write_text(module);written.append(p)
+          for stem in css:
+              page=page.replace('href="'+stem+'.css"','href="'+stem+'-091.css"')
+              p=dest/(stem+'-091.css');p.write_bytes((source/(stem+'.css')).read_bytes());written.append(p)
+          p=dest/'index.html';p.write_text(page);written.append(p)
+          p=dest/'Nepal-Print-Web-0.9.1-Safety-Source.zip'
+          with zipfile.ZipFile(p,'w',zipfile.ZIP_DEFLATED) as f:
+              for item in sorted(source.iterdir()):
+                  if item.is_file():f.write(item,'web/'+item.name)
+              for item in sorted((root/'tests').glob('*.mjs')):f.write(item,'tests/'+item.name)
+              for item in sorted(root.glob('package*.json')):f.write(item,item.name)
+              f.write(root/'PORTFOLIO-REPAIR-INSTRUCTIONS.md','PORTFOLIO-REPAIR-INSTRUCTIONS.md')
+          written.append(p)
+          p=dest/'WEB-SAFETY-091.md';p.write_bytes((root/'PORTFOLIO-REPAIR-INSTRUCTIONS.md').read_bytes());written.append(p)
+          (dest/'WEB-SAFETY-091-SHA256.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(written)))
+          PY
+          cd print && sha256sum -c WEB-SAFETY-091-SHA256.txt
+      - name: Publish only tested versioned web files
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add print/index.html print/*-091.mjs print/*-091.css print/Nepal-Print-Web-0.9.1-Safety-Source.zip print/WEB-SAFETY-091.md print/WEB-SAFETY-091-SHA256.txt
+          git diff --cached --check
+          git commit -m 'Publish tested Nepal Print web 0.9.1 safety and recovery update'
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            if test -d .git/rebase-merge || test -d .git/rebase-apply; then git rebase --abort; exit 1; fi
+            sleep 4
+          done
+          exit 1
+      - name: Request GitHub Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent || echo "Pages request unavailable; verify live site separately."

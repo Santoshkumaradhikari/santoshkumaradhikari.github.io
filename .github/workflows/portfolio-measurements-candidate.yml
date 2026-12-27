@@ -1,0 +1,244 @@
+name: Measurement apps candidate gates (unsigned)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/portfolio-measurements-candidate.yml'
+      - '.github/workflows/portfolio-measurements-payload.b64'
+permissions:
+  contents: read
+concurrency:
+  group: measurement-apps-unsigned-candidate
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: battery-app
+            edition: regular
+            sdk: '35'
+            tools: '36.0.0'
+            package: np.com.santoshkumaradhikari.battery
+            code: '11'
+            version: '0.2.9'
+            mintests: 42
+          - project: battery-app
+            edition: charging-test
+            sdk: '35'
+            tools: '36.0.0'
+            package: np.com.santoshkumaradhikari.battery.chargingtest
+            code: '11'
+            version: '0.2.9-charging-test'
+            mintests: 42
+          - project: airpods-app
+            edition: regular
+            sdk: '37'
+            tools: '37.0.0'
+            package: np.com.santoshkumaradhikari.budbridge
+            code: '15'
+            version: '0.2.8'
+            mintests: 65
+          - project: airpods-app
+            edition: live-battery-test
+            sdk: '37'
+            tools: '37.0.0'
+            package: np.com.santoshkumaradhikari.budbridge.livebattest
+            code: '15'
+            version: '0.2.8-live-battery'
+            mintests: 65
+    env:
+      PROJECT: ${{ matrix.project }}
+      EDITION: ${{ matrix.edition }}
+      EXPECTED_PACKAGE: ${{ matrix.package }}
+      EXPECTED_CODE: ${{ matrix.code }}
+      EXPECTED_VERSION: ${{ matrix.version }}
+      MIN_TESTS: ${{ matrix.mintests }}
+      BATTERY_PARENT: 7309b3337b3872e7d9da67246c7b6eb57b4fe392
+      BUDBRIDGE_PARENT_ZIP_SHA: 403e1b092fce15230287018c62ac5cee786766e0587f087cdd047fbeb7eb6be4
+      BUDBRIDGE_PARENT: 'https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/budbridge-v0.2.7-live-battery-test/BudBridge-0.2.7-Live-Battery-Source.zip'
+    steps:
+      - name: Read exact workflow payload revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: trigger
+          sparse-checkout: |
+            .github/workflows/portfolio-measurements-payload.b64
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Read exact released Battery source
+        if: matrix.project == 'battery-app'
+        uses: actions/checkout@v4
+        with:
+          ref: 7309b3337b3872e7d9da67246c7b6eb57b4fe392
+          path: parent
+          sparse-checkout: battery-app
+          persist-credentials: false
+      - name: Read exact published BudBridge source ZIP
+        if: matrix.project == 'airpods-app'
+        run: |
+          set -euo pipefail
+          mkdir -p parent
+          curl --fail --show-error --silent --location --retry 2 "$BUDBRIDGE_PARENT" -o "$RUNNER_TEMP/budbridge-parent.zip"
+          echo "$BUDBRIDGE_PARENT_ZIP_SHA  $RUNNER_TEMP/budbridge-parent.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import os,zipfile
+          z=zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'budbridge-parent.zip')
+          for m in z.infolist():
+              p=PurePosixPath(m.filename)
+              assert not p.is_absolute() and '..' not in p.parts and p.parts[0]=='airpods-app',p
+              assert (m.external_attr>>16)&0o170000 != 0o120000,p
+              if m.is_dir(): continue
+              target=Path('parent').joinpath(*p.parts)
+              target.parent.mkdir(parents=True,exist_ok=True)
+              target.write_bytes(z.read(m))
+          PY
+      - name: Verify every baseline file and apply digest-bound changes
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          base64 --decode trigger/.github/workflows/portfolio-measurements-payload.b64 > "$RUNNER_TEMP/measurement-payload.zip"
+          test "$(sha256sum "$RUNNER_TEMP/measurement-payload.zip" | cut -d' ' -f1)" = 'e32107f72289d76cbcda16519132acb46b2d36f48d366593450b23faae6ce009'
+          python3 - <<'PY'
+          from pathlib import Path,PurePosixPath
+          import json,hashlib,os,zipfile
+          name=os.environ['PROJECT']; root=Path('parent')/name
+          z=zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'measurement-payload.zip')
+          members=z.namelist()
+          assert len(members)==len(set(members)), 'duplicate payload members'
+          m=json.loads(z.read('manifest.json'))[name]
+          sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+          actual={p.relative_to(root).as_posix():sha(p) for p in root.rglob('*') if p.is_file()}
+          assert actual==m['baseline'],'baseline mismatch (not the exact published source)'
+          assert set(m['baseline'])<=set(m['result']),'unexpected deletions'
+          for rel,item in m['changes'].items():
+              p=PurePosixPath(rel)
+              assert not p.is_absolute() and '..' not in p.parts and p.parts[0]=='app',rel
+              assert rel.endswith('.java'),rel
+              out=root.joinpath(*p.parts)
+              current=sha(out) if out.exists() else None
+              assert current==item['old'],rel
+              data=z.read(name+'/'+rel)
+              assert hashlib.sha256(data).hexdigest()==item['new'],rel
+              out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(data)
+          actual={p.relative_to(root).as_posix():sha(p) for p in root.rglob('*') if p.is_file()}
+          assert actual==m['result'],'post-patch tree mismatch'
+          Path('output/source-tree-digests.json').write_text(json.dumps(actual,indent=2,sort_keys=True)+'\n')
+          Path('output/patch-manifest.json').write_text(json.dumps(m,indent=2,sort_keys=True)+'\n')
+          Path('output/source-baseline.txt').write_text((os.environ['BATTERY_PARENT'] if name=='battery-app' else os.environ['BUDBRIDGE_PARENT_ZIP_SHA'])+'\n')
+          if name=='battery-app':
+              Path('verify-history-merge.py').write_bytes(z.read('verify-history-merge.py'))
+          print(name,'verified',len(m['baseline']),'baseline files and',len(m['changes']),'changes')
+          PY
+          if [[ "$PROJECT" == battery-app ]]; then python3 verify-history-merge.py | tee output/history-merge-host-test.txt; fi
+      - name: Prepare exact package candidate version (unsigned)
+        working-directory: parent/${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,json,hashlib,zipfile
+          project=os.environ['PROJECT']; edition=os.environ['EDITION']
+          def replace(path,old,new,count=1):
+              p=Path(path);s=p.read_text();assert s.count(old)==count,(path,old)
+              p.write_text(s.replace(old,new))
+          gradle='app/build.gradle'
+          if project=='battery-app':
+              replace(gradle,'versionCode 10','versionCode 11')
+              replace(gradle,"versionName '0.2.8'","versionName '0.2.9'")
+              if edition=='charging-test':
+                  replace(gradle,"applicationId 'np.com.santoshkumaradhikari.battery'","applicationId 'np.com.santoshkumaradhikari.battery.chargingtest'")
+                  replace(gradle,"versionName '0.2.9'","versionName '0.2.9-charging-test'")
+                  manifest='app/src/main/AndroidManifest.xml'
+                  replace(manifest,'android:label="Battery Monitor"','android:label="Battery Monitor Charging Test"',2)
+                  replace(manifest,'android:label="Battery Monitor charging display"','android:label="Battery Monitor charging display (0.2.9 test)"')
+                  action='np.com.santoshkumaradhikari.battery.TOGGLE_CHARGING_SCREEN'
+                  new='np.com.santoshkumaradhikari.battery.chargingtest.TOGGLE_CHARGING_SCREEN'
+                  replace(manifest,action,new)
+                  replace('app/src/main/java/np/com/santoshkumaradhikari/battery/Notif.java',action,new)
+          else:
+              replace(gradle,'versionCode 14','versionCode 15')
+              replace(gradle,"'0.2.7-live-battery' : '0.2.7'","'0.2.8-live-battery' : '0.2.8'")
+              replace(gradle,"'BudBridge 0.2.7'","'BudBridge 0.2.8'")
+          out=Path('../../output')
+          files=[p for p in Path('.').rglob('*') if p.is_file()]
+          digest={p.as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+          (out/'build-tree-digests.json').write_text(json.dumps(digest,indent=2,sort_keys=True)+'\n')
+          with zipfile.ZipFile(out/'candidate-source.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+              for p in sorted(files):z.write(p,project+'/'+p.as_posix())
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-${{ matrix.sdk }}" "build-tools;${{ matrix.tools }}"
+      - name: All JVM tests, complete release lint and unsigned APK
+        working-directory: parent/${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          export BATTERY_KEYSTORE= BUDBRIDGE_KEYSTORE=
+          opts=()
+          if [[ "$PROJECT" == airpods-app && "$EDITION" == live-battery-test ]]; then opts+=(-PbudbridgeStandalonePreview=true); fi
+          gradle --no-daemon "${opts[@]}" testDebugUnitTest assembleRelease lintRelease lintVitalRelease 2>&1 | tee ../../output/gradle.log
+      - name: Verify unsigned APK metadata, test totals and lint
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/${{ matrix.tools }}"
+          apk="parent/$PROJECT/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$apk"
+          "$bt/aapt2" dump badging "$apk" > output/APK-badging.txt
+          grep -F "package: name='$EXPECTED_PACKAGE' versionCode='$EXPECTED_CODE' versionName='$EXPECTED_VERSION'" output/APK-badging.txt
+          grep -Fx "minSdkVersion:'26'" output/APK-badging.txt
+          ! grep -Eq 'application-debuggable|android.permission.INTERNET' output/APK-badging.txt
+          if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Expected an unsigned candidate only'; exit 1; fi
+          python3 - <<'PY'
+          import os,xml.etree.ElementTree as ET
+          from pathlib import Path
+          root=Path('parent')/os.environ['PROJECT']/'app'/'build'
+          tests=list((root/'test-results'/'testDebugUnitTest').glob('TEST-*.xml'))
+          assert tests,'No JVM test XML'
+          total={'tests':0,'failures':0,'errors':0,'skipped':0}
+          for p in tests:
+              r=ET.parse(p).getroot()
+              for k in total:total[k]+=int(r.get(k,'0'))
+          assert total['tests']>=int(os.environ['MIN_TESTS']) and total['failures']==total['errors']==total['skipped']==0,total
+          Path('output/unit-results.txt').write_text(str(total)+'\n')
+          reports=list((root/'reports').glob('lint-results-release.xml'))
+          assert reports,'No release lint XML'
+          issues=ET.parse(reports[0]).getroot().findall('issue')
+          failures=[x for x in issues if x.get('severity','').lower() in ('fatal','error')]
+          assert not failures,[(x.get('id'),x.get('message')) for x in failures]
+          Path('output/lint-results.txt').write_text('Errors and fatal findings: 0; total reported issues: '+str(len(issues))+'\n')
+          PY
+          cp "$apk" "output/$PROJECT-$EDITION-UNSIGNED.apk"
+          printf '%s\n' 'UNSIGNED CI CANDIDATE ONLY. Not installable. No release, website changes, or signing. Physical hardware testing outstanding. Matching original signer required before any in-place release.' > output/READ-ME-FIRST.txt
+          (cd output && sha256sum ./*.apk ./candidate-source.zip > SHA256.txt)
+      - name: Upload verified candidate only (no release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ matrix.project }}-${{ matrix.edition }}-${{ github.run_id }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Failure diagnostics (no APK)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-${{ matrix.project }}-${{ matrix.edition }}-${{ github.run_id }}
+          path: |
+            output/gradle.log
+            output/source-baseline.txt
+            parent/${{ matrix.project }}/app/build/reports/lint-results*.xml
+            parent/${{ matrix.project }}/app/build/test-results/**/*.xml
+          if-no-files-found: warn
+          retention-days: 14

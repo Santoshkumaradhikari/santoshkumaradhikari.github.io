@@ -1,0 +1,130 @@
+name: Portfolio tool repair candidates (no release)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/portfolio-tools-repair-check.yml'
+      - '.github/workflows/portfolio-tools-repair-payload.b64'
+permissions:
+  contents: read
+concurrency:
+  group: portfolio-tools-repair-candidates
+  cancel-in-progress: false
+jobs:
+  candidate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: ganana-app
+            label: ganana-0.4.5
+            sdk: '35'
+          - project: ask-app
+            label: nepal-ask-0.3.2
+            sdk: '37'
+          - project: theme-app
+            label: ember-0.2.3
+            sdk: '35'
+          - project: glass-home-source
+            label: glass-home-0.1.1
+            sdk: '37'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: request
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '8729c4adcf1b2bd1f751a85079fdc4bdf25dc75b'
+          path: exact-source
+          persist-credentials: false
+      - name: Apply verified candidate to exact published source
+        env:
+          ROOT: ${{ github.workspace }}
+        run: |
+          cd "$ROOT/exact-source"
+          test "$(git rev-parse HEAD)" = 8729c4adcf1b2bd1f751a85079fdc4bdf25dc75b
+          python3 - <<'PY'
+          import base64, hashlib, io, json, os, pathlib, zipfile
+          p=pathlib.Path(os.environ["ROOT"])/"request/.github/workflows/portfolio-tools-repair-payload.b64"
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert not p.is_symlink()
+          z=zipfile.ZipFile(io.BytesIO(base64.b64decode(p.read_bytes())))
+          manifest=json.loads(z.read("manifest.json"))
+          assert manifest["base_commit"]=="8729c4adcf1b2bd1f751a85079fdc4bdf25dc75b"
+          glass=pathlib.Path("glass-home/Glass-Home-0.1.0-source.zip").read_bytes()
+          assert sha(glass)==manifest["glass_archive_sha256"]=="b1695d1456de7ad5ba2530786baf8fc81450f1755bf7e0d1837cf82c1c689a06"
+          g=zipfile.ZipFile(io.BytesIO(glass))
+          for entry in g.infolist():
+              gp=pathlib.PurePosixPath(entry.filename)
+              assert not gp.is_absolute() and ".." not in gp.parts
+          g.extractall("glass-home-source")
+          files=manifest["files"]
+          assert len(z.namelist())==len(set(z.namelist()))==len(files)+1
+          assert set(z.namelist())==set(files)|{"manifest.json"}
+          for name,item in sorted(files.items()):
+              rel=pathlib.PurePosixPath(name)
+              assert not rel.is_absolute() and ".." not in rel.parts
+              assert name.startswith(("ganana-app/","ask-app/","theme-app/","glass-home-source/"))
+              f=pathlib.Path(name)
+              old=sha(f.read_bytes()) if f.is_file() else None
+              assert old==item["old"],f"exact base mismatch: {name}"
+              data=z.read(name)
+              assert sha(data)==item["new"],f"candidate digest mismatch: {name}"
+              f.parent.mkdir(parents=True,exist_ok=True)
+              f.write_bytes(data)
+          pathlib.Path("portfolio-tools-manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
+          print("Verified",len(files),"candidate source paths")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install required Android SDK
+        run: sdkmanager "platforms;android-${{ matrix.sdk }}" "build-tools;36.0.0"
+      - name: Glass Home model regressions
+        if: matrix.project == 'glass-home-source'
+        working-directory: exact-source/glass-home-source
+        run: bash tests/run.sh
+      - name: Unit, lint and candidate build gates
+        working-directory: exact-source/${{ matrix.project }}
+        run: gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - name: Prepare isolated candidate APK and checksums
+        if: success()
+        env:
+          APP: ${{ matrix.project }}
+          LABEL: ${{ matrix.label }}
+        run: |
+          mkdir -p candidate-out
+          cp "exact-source/$APP/app/build/outputs/apk/debug/app-debug.apk" "candidate-out/$LABEL-debug-CANDIDATE-NOT-AN-UPDATE.apk"
+          cp exact-source/portfolio-tools-manifest.json candidate-out/
+          cd candidate-out
+          sha256sum *.apk > SHA256SUMS.txt
+          cat > README.txt <<'EOF'
+          Debug-signed internal test candidate. Not a public release or in-place update.
+          Do not uninstall an existing app to install this build.
+          Physical-device validation and original release certificate verification are required before publication.
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ${{ matrix.label }}-DEBUG-CANDIDATE
+          path: candidate-out/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.label }}-test-lint-evidence
+          path: |
+            exact-source/${{ matrix.project }}/app/build/reports/
+            exact-source/${{ matrix.project }}/app/build/test-results/
+          if-no-files-found: warn
