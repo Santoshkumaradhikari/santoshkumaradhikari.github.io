@@ -85,7 +85,9 @@ jobs:
           "$sm" --sdk_root="$sdk" "platforms;android-35" "build-tools;36.0.0"
           test -f "$sdk/platforms/android-35/android.jar"
           test -x "$sdk/build-tools/36.0.0/apksigner"
-          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar -o "$RUNNER_TEMP/pdfbox-app.jar"
+          jar_path='org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar'
+          curl -fsSL --retry 3 --max-time 90 "https://repo.maven.apache.org/maven2/$jar_path" -o "$RUNNER_TEMP/pdfbox-app.jar" ||
+            curl -fsSL --retry 4 --max-time 90 "https://maven-central.storage-download.googleapis.com/maven2/$jar_path" -o "$RUNNER_TEMP/pdfbox-app.jar"
           echo "2c9e46fdc92328361b21b04921f3bd26435b4c472234e283bce278f66c4c2fbc  $RUNNER_TEMP/pdfbox-app.jar" | sha256sum -c -
           command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y poppler-utils)
       - name: Scan regression gates
