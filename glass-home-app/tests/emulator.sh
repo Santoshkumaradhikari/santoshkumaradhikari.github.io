@@ -36,8 +36,21 @@ adb shell pm disable-user --user 0 com.android.dreams.basic >/dev/null 2>&1 || t
 adb shell pm enable com.android.dreams.basic >/dev/null 2>&1 || true; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input swipe $((W/2)) $((H*60/100)) $((W/2)) $((H*20/100)) 120; shot all-apps; need all-apps "All apps"
 adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*75/100)) 120; shot home-again; need home-again "Glass Home settings"
-tap home-again "Glass Home settings"; shot settings; need settings "Lake wallpaper"
-tap settings "Lake wallpaper"; adb shell input keyevent KEYCODE_BACK; shot home-lake; need home-lake "Search apps"
-tap home-lake "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"
+adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*62/100)) 700; shot small-drag; need small-drag "Glass Home settings"
+adb shell dumpsys gfxinfo $P reset >/dev/null
+for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*20/100)) 400; sleep 1; adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*85/100)) 400; sleep 1; done
+echo "Frames (emulator, for comparison only):"; adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th|90th" || true
+shot home-3; need home-3 "Glass Home settings"
+tap home-3 "Glass Home settings"; shot settings; need settings "Nepal Red colour, selected"
+tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
+for style in Cards Focus Clean; do
+  tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; adb shell input keyevent KEYCODE_BACK; shot "home-$style"; need "home-$style" "Search apps"
+  tap "home-$style" "Glass Home settings"; shot settings-blue; need settings-blue "$style, selected"
+done
+adb shell input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 500; shot settings-2; need settings-2 "My phone wallpaper"
+tap settings-2 "My phone wallpaper"; shot settings-2; need settings-2 "My phone wallpaper, selected"
+if grep -q '"Theme colour"' shots/settings-2.xml; then tap settings-2 "Theme colour"; shot settings-3; need settings-3 "Theme colour, selected"; fi
+adb shell input keyevent KEYCODE_BACK; shot home-mine; need home-mine "Search apps"
+tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"
 if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
 adb shell pidof $P; echo "All emulator checks passed"

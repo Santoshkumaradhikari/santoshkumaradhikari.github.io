@@ -31,6 +31,11 @@ public final class ModelTest {
         eq(List.of("b"),Model.pruneHome(List.of(f,"b","old"),Set.of("b"),15));eq(List.of(),Model.pruneHome(List.of(f),Set.of("x"),15));
         eq(List.of(f),Model.pruneHome(List.of(f,"a"),Set.of("a","b"),15));
         eq("C",Model.letter("café"));eq("E",Model.letter("Éclair"));eq("#",Model.letter("7 days"));eq("#",Model.letter(""));
+        eq(Tones.NAMES.length,Tones.COLOURS.length);eq(Tones.NAMES.length,Tones.SCENE.length);
+        for(int i=0;i<Tones.COLOURS.length;i++){
+            int c=Tones.COLOURS[i];eq(true,Tones.SCENE[i]<Scenes.NAMES.length);eq(true,Tones.contrast(c,Tones.on(c))>=4);
+            for(int surface:new int[]{Tones.mix(c,0xFF0B0E16,.88f),Tones.mix(c,0xFFFFFFFF,.95f)})eq(true,Tones.contrast(Tones.readable(c,surface),surface)>=4.5);
+        }
         System.out.println(n+" model checks passed");
     }
 }

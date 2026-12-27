@@ -17,6 +17,17 @@ final class IconSet {
         "com.google.android.googlequicksearchbox","com.google.android.apps.maps","com.google.android.youtube",
         "com.google.android.apps.youtube.music","com.microsoft.office.outlook","com.microsoft.emmx"));
 
+    /** Phone apps that do not answer Android's usual "which app is the clock?" questions, mostly Samsung's. */
+    private static final Map<String,String> KNOWN=new HashMap<>();
+    static{
+        String[] k={"com.samsung.android.dialer","phone","com.samsung.android.messaging","messages","com.samsung.android.app.contacts","contacts",
+            "com.sec.android.app.camera","camera","com.sec.android.gallery3d","gallery","com.sec.android.app.clockpackage","clock",
+            "com.samsung.android.calendar","calendar","com.sec.android.app.popupcalculator","calculator","com.sec.android.app.myfiles","files",
+            "com.samsung.android.email.provider","mail","com.sec.android.app.sbrowser","browser","com.sec.android.app.music","music",
+            "com.sec.android.app.voicenote","recorder","com.sec.android.daemonapp","weather","com.android.settings","settings",
+            "com.google.android.deskclock","clock","com.google.android.calendar","calendar","com.google.android.calculator","calculator"};
+        for(int i=0;i<k.length;i+=2)KNOWN.put(k[i],k[i+1]);
+    }
     static int drawable(String kind){
         switch(kind){
             case "phone":return R.drawable.app_phone;
@@ -57,7 +68,7 @@ final class IconSet {
         ask.put("files",app("APP_FILES"));
         ask.put("weather",app("APP_WEATHER"));
         ask.put("recorder",new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION));
-        Map<String,String> out=new HashMap<>();
+        Map<String,String> out=new HashMap<>(KNOWN);
         for(Map.Entry<String,Intent> e:ask.entrySet()){
             try{
                 for(ResolveInfo r:pm.queryIntentActivities(e.getValue(),0)){
@@ -71,27 +82,46 @@ final class IconSet {
         return out;
     }
 
-    /** Any app icon cut to a circle. Adaptive icons fill it; older ones sit on a white disc. */
-    static Bitmap round(Drawable icon,int size){
+    static final String[] SHAPES={"Circle","Rounded","Leaf"};
+    static final int COLOURFUL=0,TINTED=1,ORIGINAL=2;
+
+    /** Any icon cut to the chosen shape. Safe to call away from the main thread. */
+    static Bitmap cut(Drawable icon,boolean ours,int size,int shape,boolean tint,int colour){
         Bitmap square=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(square);
-        if(icon instanceof AdaptiveIconDrawable){
+        canvas.drawColor(Color.WHITE);
+        if(ours){icon.setBounds(0,0,size,size);icon.draw(canvas);}
+        else if(icon instanceof AdaptiveIconDrawable){
             AdaptiveIconDrawable a=(AdaptiveIconDrawable)icon;
-            // The outer sixth of each side is spare room that Android trims away.
+            // The outer part of each layer is spare room that Android trims away.
             int extra=Math.round(size*AdaptiveIconDrawable.getExtraInsetFraction());
-            canvas.drawColor(Color.WHITE);
             for(Drawable layer:new Drawable[]{a.getBackground(),a.getForeground()})
                 if(layer!=null){layer.setBounds(-extra,-extra,size+extra,size+extra);layer.draw(canvas);}
         }else{
-            canvas.drawColor(Color.WHITE);
             int in=Math.round(size*.15f);
             icon.setBounds(in,in,size-in,size-in);icon.draw(canvas);
         }
         Bitmap out=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         p.setShader(new BitmapShader(square,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP));
-        new Canvas(out).drawCircle(size/2f,size/2f,size/2f,p);
+        if(tint)p.setColorFilter(new ColorMatrixColorFilter(tones(colour)));
+        Path path=new Path();RectF all=new RectF(0,0,size,size);
+        float big=size*.46f,small=size*.14f,round=size*.27f;
+        if(shape==1)path.addRoundRect(all,round,round,Path.Direction.CW);
+        else if(shape==2)path.addRoundRect(all,new float[]{big,big,small,small,big,big,small,small},Path.Direction.CW);
+        else path.addOval(all,Path.Direction.CW);
+        new Canvas(out).drawPath(path,p);
         return out;
+    }
+    /** Maps dark parts of an icon to a deep version of the colour and light parts to near white. */
+    private static ColorMatrix tones(int colour){
+        int deep=Tones.mix(colour,Color.BLACK,.28f),pale=Tones.mix(colour,Color.WHITE,.93f);
+        float[] m=new float[20];int[] shift={16,8,0};
+        for(int c=0;c<3;c++){
+            float lo=(deep>>shift[c])&255,hi=(pale>>shift[c])&255,k=(hi-lo)/255f;
+            m[c*5]=.299f*k;m[c*5+1]=.587f*k;m[c*5+2]=.114f*k;m[c*5+4]=lo;
+        }
+        m[18]=1;return new ColorMatrix(m);
     }
     private IconSet(){}
 }
