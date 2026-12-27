@@ -398,13 +398,14 @@ public final class HomeActivity extends Activity {
         }
         if(speed!=null)speed.addMovement(e);
         if(act==MotionEvent.ACTION_POINTER_DOWN&&!sliding)maySlide=false;
-        if(act==MotionEvent.ACTION_MOVE&&maySlide&&!sliding&&!dragging&&openFolder==null){
+        // A quick flick can arrive as little more than a touch and a lift, so the lift counts too.
+        if((act==MotionEvent.ACTION_MOVE||act==MotionEvent.ACTION_UP)&&maySlide&&!sliding&&!dragging&&openFolder==null){
             float dx=Math.abs(e.getX()-downX),dy=e.getY()-downY;int slop=ViewConfiguration.get(this).getScaledTouchSlop();
             if(dx>slop&&dx>Math.abs(dy))maySlide=false;
             else if(screen==HOME?dy<-slop:dy>slop){
                 // Take over from the icon under the finger so it does not open too.
                 MotionEvent stop=MotionEvent.obtain(e);stop.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(stop);stop.recycle();
-                sliding=true;slideFrom=reveal;downY=e.getY();hideKeyboard();
+                sliding=true;slideFrom=reveal;downY+=dy>0?slop:-slop;hideKeyboard();
                 homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);drawerPane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
             }else if(Math.abs(dy)>slop)maySlide=false;
         }
@@ -414,7 +415,8 @@ public final class HomeActivity extends Activity {
             else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
                 sliding=false;maySlide=false;
                 speed.computeCurrentVelocity(1000);float v=speed.getYVelocity();
-                boolean open=Math.abs(v)>d(420)?v<0:slideFrom<.5f?reveal>.28f:reveal>.72f;
+                float moved=downY-e.getY();   // up is positive
+                boolean open=Math.abs(v)>d(420)?v<0:slideFrom<.5f?moved>d(90):moved>-d(90);
                 glide(open?1:0,null);
             }
         }
