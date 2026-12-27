@@ -72,7 +72,7 @@ function remember(key, reason) {
 function report(d, page, v) {
   if (typeof v !== "object" || !v) v = { reason: v | 0, redirect: "", url: "" };
   if (v.reason) {
-    if (port) port.postMessage({ type: "blocked", tabId: d.tabId, page: page, host: hostOf(d.url), reason: v.reason, kind: d.type });
+    if (port && d.tabId >= 0) port.postMessage({ type: "blocked", tabId: d.tabId, page: page, host: hostOf(d.url), reason: v.reason, kind: d.type });
     // A blank file of the same kind keeps pages that wait for the ad script working ($redirect rules).
     if (v.redirect) return { redirectUrl: browser.runtime.getURL("war/" + v.redirect) };
     return { cancel: true };
@@ -81,8 +81,18 @@ function report(d, page, v) {
   return {};
 }
 
-browser.webRequest.onBeforeRequest.addListener(d => {
-  if (d.type === "main_frame" || d.tabId < 0) return {};
+let degraded = false;
+function filterFailed() {
+  if (!degraded) { degraded = true; try { if (port) port.postMessage({type:"filter-degraded"}); } catch (_) {} }
+  return config.level >= 3 ? {cancel:true} : {};
+}
+function filterHealthy() {
+  if (degraded) { degraded = false; try { if (port) port.postMessage({type:"filter-healthy"}); } catch (_) {} }
+}
+browser.webRequest.onBeforeRequest.addListener(d => decideRequest(d, 0), { urls: ["<all_urls>"] }, ["blocking"]);
+function decideRequest(d, tries) {
+  if (torOn === true && !(d.incognito === false && Number.isInteger(d.tabId) && d.tabId >= 0) && !torPrivacyReady) return {cancel:true};
+  if (d.type === "main_frame") return {};
   const page = pageOf(d);
   if (!/^https?:/.test(page) || !/^(https?|wss?):/.test(d.url)) return {};
   if (config.noImages && (d.type === "image" || d.type === "imageset")) return { cancel: true };
@@ -91,19 +101,23 @@ browser.webRequest.onBeforeRequest.addListener(d => {
   const documentEpoch = tabEpoch(d.tabId);
   const key = JSON.stringify([d.tabId, documentEpoch, d.incognito === true, page, d.type, method, d.url]);
   const hit = cache.get(key);
-  if (hit && hit.expires > Date.now()) return report(d, page, hit.reason);
+  if (d.tabId >= 0 && hit && hit.expires > Date.now()) return report(d, page, hit.reason);
   if (hit) cache.delete(key);
   const epoch = policyEpoch;
   return browser.runtime.sendNativeMessage(APP, { type: "decide", tabId: d.tabId, page: page, url: d.url, kind: d.type, method: method, incognito: d.incognito === true })
     .then(r => {
+      if (r === -1 || r === null || r === undefined) return filterFailed();
+      filterHealthy();
       const reason = verdict(r);
       // A setting changed or navigation started while the request was in flight.
       // Never seed the new document or policy with the old decision.
-      if (epoch === policyEpoch && documentEpoch === tabEpoch(d.tabId)) { remember(key, reason); return report(d, page, reason); }
-      // Do not apply stale rules/allow-lists after a site navigation or preference change.
-      return config.lab ? (config.level ? { cancel: true } : {}) : report(d, page, reason);
-    }, () => (config.lab && config.level >= 3 ? { cancel: true } : {}));
-}, { urls: ["<all_urls>"] }, ["blocking"]);
+      if (epoch === policyEpoch && documentEpoch === tabEpoch(d.tabId)) { if (d.tabId >= 0) remember(key, reason); return report(d, page, reason); }
+      // Do not apply stale rules/allow-lists after a site navigation or preference change: ask again under the new
+      // ones. This also happens at every start, when the lists become ready while the first page is loading.
+      if (tries < 3) return decideRequest(d, tries + 1);
+      return config.level ? { cancel: true } : {};
+    }, filterFailed);
+}
 
 // Video files and streams a page loads (also those a player builds from pieces in a blob: address), so the app's
 // download button can offer them. Only the address, type and size go to the app; nothing is fetched here.

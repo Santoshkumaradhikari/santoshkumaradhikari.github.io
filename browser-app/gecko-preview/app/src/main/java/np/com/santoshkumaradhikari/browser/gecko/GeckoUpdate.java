@@ -31,7 +31,11 @@ final class GeckoUpdate {
     // Only this browser's own tags. The list of all releases is shared with the site's other apps: once 40 newer ones
     // stood before the browser's, the check of 0.3.43 and earlier found nothing.
     static final String REPO = "https://api.github.com/repos/Santoshkumaradhikari/santoshkumaradhikari.github.io/";
-    static final String TAGS = REPO + "git/matching-refs/tags/" + UpdateTags.PREFIX;
+    static final String PREFIX = BuildConfig.LAB ? UpdateTags.LAB_PREFIX : UpdateTags.PREFIX;
+    static final String TAGS = REPO + "git/matching-refs/tags/" + PREFIX;
+    private static String apkName(String ver) {
+        return (BuildConfig.LAB ? "nepal-browser-lab-" : "nepal-browser-geckoview-preview-") + ver + ".apk";
+    }
     static final long MAX = 450L * 1024 * 1024;
     private File ready;
     private String readyName;
@@ -146,11 +150,11 @@ final class GeckoUpdate {
                 PackageInfo here = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
                 int[] mine = parse(here.versionName);
                 int asked = 0;
-                for (int[] v : UpdateTags.newestFirst(text(TAGS))) {
+                for (int[] v : UpdateTags.newestFirst(text(TAGS), BuildConfig.LAB)) {
                     if (++asked > 6) break;
                     String ver = UpdateTags.name(v);
                     JSONObject r;
-                    try { r = new JSONObject(text(REPO + "releases/tags/" + UpdateTags.PREFIX + ver)); }
+                    try { r = new JSONObject(text(REPO + "releases/tags/" + PREFIX + ver)); }
                     catch (IOException e) { if ("HTTP 404".equals(e.getMessage())) continue; throw e; }   // a tag without a release
                     if (r.optBoolean("draft")) continue;
                     String apk = null, sums = null;
@@ -159,7 +163,7 @@ final class GeckoUpdate {
                     for (int k = 0; assets != null && k < assets.length(); k++) {
                         JSONObject x = assets.getJSONObject(k);
                         String name = x.optString("name");
-                        if (name.equals("nepal-browser-geckoview-preview-" + ver + ".apk")) { apk = x.optString("browser_download_url"); size = x.optLong("size"); }
+                        if (name.equals(apkName(ver))) { apk = x.optString("browser_download_url"); size = x.optLong("size"); }
                         if (name.equals("SHA256.txt")) sums = x.optString("browser_download_url");
                     }
                     if (apk == null || sums == null || size <= 0 || size > MAX) continue;
@@ -167,7 +171,7 @@ final class GeckoUpdate {
                     if (compare(v, mine) > 0) found = new String[]{ver, apk, sums, String.valueOf(size)};
                     break;                                 // the newest complete release decides
                 }
-                status = found == null ? (newestEligible.isEmpty() ? "No matching GeckoView release found"
+                status = found == null ? (newestEligible.isEmpty() ? "No matching signed release found for this edition"
                         : "No newer build offered by this update check") : null;
             } catch (Exception e) {
                 status = "Could not check for updates. Try again later.";
@@ -204,8 +208,8 @@ final class GeckoUpdate {
             boolean ok = false, sameKey = false;
             try {
                 String sums = text(offer[2]).trim();
-                String expected = sums.split("\\s+")[0].toLowerCase(Locale.ROOT);
-                if (!expected.matches("[0-9a-f]{64}")) throw new IOException();
+                String expected = UpdateDigest.expected(sums, apkName(offer[0]));
+                if (expected == null || !expected.matches("[0-9a-f]{64}")) throw new IOException();
                 temp = File.createTempFile("nb-gecko-update-", ".apk", a.getCacheDir());
                 MessageDigest sha = MessageDigest.getInstance("SHA-256");
                 HttpsURLConnection c = open(offer[1]);
@@ -219,11 +223,11 @@ final class GeckoUpdate {
                         out.write(b, 0, n);
                     }
                 } finally { c.disconnect(); }
-                if (!expected.equals(hex(sha.digest()))) { status = "Update rejected: the file does not match its published SHA-256"; throw new IOException(); }
+                if (total != Long.parseLong(offer[3]) || !expected.equals(hex(sha.digest()))) { status = "Update rejected: the file does not match its published SHA-256"; throw new IOException(); }
                 PackageManager pm = a.getPackageManager();
                 PackageInfo here = pm.getPackageInfo(a.getPackageName(), signingFlags());
                 PackageInfo next = pm.getPackageArchiveInfo(temp.getPath(), signingFlags());
-                if (next == null || !here.packageName.equals(next.packageName) || build(next) <= build(here)) {
+                if (next == null || !here.packageName.equals(next.packageName) || build(next) <= build(here) || compare(parse(next.versionName), parse(offer[0])) != 0) {
                     status = "Update rejected. Check package and build number.";
                     throw new IOException();
                 }
@@ -241,7 +245,7 @@ final class GeckoUpdate {
                 updatePanel(a);
                 if (!verified || a.isFinishing() || a.isDestroyed()) { if (apk != null) apk.delete(); message(a, result); return; }
                 ready = apk;
-                readyName = "nepal-browser-geckoview-preview-" + offer[0] + ".apk";
+                readyName = apkName(offer[0]);
                 String note = keyMatches ? "Save the verified update, then open the saved APK to install it with Android. Your tabs, bookmarks and settings stay."
                         : "Verified (SHA-256, package and build number), but it is signed with a different key than this installed preview. "
                         + "Android installs it only after you uninstall this preview, which deletes its tabs, bookmarks and settings.";

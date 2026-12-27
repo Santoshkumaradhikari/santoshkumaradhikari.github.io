@@ -462,6 +462,9 @@ public final class GeckoBrowserActivity extends Activity {
         super.onResume();
         downloadBanner.resume();
         visibleNow = true;
+        screenResumed = true;
+        android.util.Log.i(WINDOW_LOG, "resumed; left for floating " + leftForPip);
+        watchLostWindow();
         if (cur != null) cur.session.setActive(true);
         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
         if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();
@@ -472,7 +475,12 @@ public final class GeckoBrowserActivity extends Activity {
     @Override protected void onPause() {
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         // Background play: a playing tab stays active so Gecko keeps decoding its sound.
-        boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && (on("bg_play", true) || pipWanted());
+        boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && (on("bg_play", true) || pipWanted() || refreshingWindow);
+        ui.removeCallbacks(lostWindowCheck);
+        screenResumed = false;
+        // Android goes by what it was told last, also when the video has just paused.
+        if (pip || autoFloatSet || pipWanted()) leftForPip = true;
+        android.util.Log.i(WINDOW_LOG, "paused; left for floating " + leftForPip + ", set " + autoFloatSet);
         if (pipWanted()) preparePip();
         if (cur != null && !pip && !keepPlaying) cur.session.setActive(false);
         saveSession(); saveStats();
@@ -485,7 +493,7 @@ public final class GeckoBrowserActivity extends Activity {
         visibleNow = false;
         clearStudioPreviews();
         // Android can report the Activity stop before the PiP mode callback.
-        if (mediaTab != null && mediaPlaying && !on("bg_play", true) && !inPip
+        if (mediaTab != null && mediaPlaying && !on("bg_play", true) && !inPip && !refreshingWindow
                 && !isInPictureInPictureMode()) {
             Tab target = mediaTab;
             String doc = target.doc;
@@ -518,7 +526,7 @@ public final class GeckoBrowserActivity extends Activity {
         super.onWindowFocusChanged(focused);
         // Some players pause on blur, before onUserLeaveHint or onPause arrives.
         if (!focused && pipWanted()) preparePip();
-        if (focused && !inPip) { updateImmersiveUi(); updatePip(); offerStrictNotice(); }
+        if (focused && !inPip) { updateImmersiveUi(); lastPipParamsKey = null; updatePip(); offerStrictNotice(); }
     }
 
     @Override protected void onDestroy() {
@@ -696,24 +704,25 @@ public final class GeckoBrowserActivity extends Activity {
         WebSettings ps = panel.getSettings();
         ps.setJavaScriptEnabled(true);
         ps.setDomStorageEnabled(true);
-        ps.setAllowFileAccess(true);
+        ps.setAllowFileAccess(false);
+        ps.setAllowFileAccessFromFileURLs(false);
+        ps.setAllowUniversalAccessFromFileURLs(false);
+        ps.setBlockNetworkLoads(true);
         ps.setAllowContentAccess(false);
         panel.addJavascriptInterface(new Bridge(), "NB");
         panel.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
-                if (u.startsWith("file:///android_asset/")) return false;
+                if (PANEL.equals(u) && r.isForMainFrame()) return false;
+                if (!r.isForMainFrame() || !r.hasGesture() || !NavigationPolicy.webDownload(u)) return true;
                 go(u);
                 return true;
             }
             /** The NB bridge is visible to every frame of this page: no web page or frame may load in it, only pictures. */
             @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
-                if (u.startsWith("file:///android_asset/")) return null;
-                String accept = r.getRequestHeaders() == null ? null : r.getRequestHeaders().get("Accept");
-                boolean picture = !r.isForMainFrame() && accept != null && accept.startsWith("image/")
-                        && (u.startsWith("https://") || u.startsWith("http://"));
-                return picture ? null : new android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null,
+                if (PANEL.equals(u) && r.isForMainFrame()) return null;
+                return new android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null,
                         new java.io.ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView v, String u) {
@@ -1035,7 +1044,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void load(Tab t, String u) {
-        if (BuildConfig.LAB && t.priv && on("tor_private", false) && !torConfirmed && (u.startsWith("http://") || u.startsWith("https://"))) {
+        if (t.priv && on("tor_private", false) && !torConfirmed && (u.startsWith("http://") || u.startsWith("https://"))) {
             pushConfig(); toast("Tor protection is not ready. Connect Orbot, wait, then retry."); return;
         }
         invalidateStudioDocument(t);
@@ -1108,6 +1117,7 @@ public final class GeckoBrowserActivity extends Activity {
      * here, otherwise the app's Play Store page. Other schemes: only tel, mailto, sms, geo and market.
      */
     private void openOutside(String u) {
+        if (cur != null && cur.priv && on("tor_private", false)) { toast("External apps are blocked in Tor private tabs"); return; }
         try {
             if (u.startsWith("intent:") || u.startsWith("googlechrome:")) {
                 Intent in;
@@ -1249,14 +1259,14 @@ public final class GeckoBrowserActivity extends Activity {
                 // refuses sign-in inside Android WebView; GeckoView is a full browser engine, the same as Firefox,
                 // where Google allows it. Accounts live in this app's own profile; private tabs forget them.)
                 if (savedCopy(r.uri)) return GeckoResult.fromValue(AllowOrDeny.ALLOW);
-                if (BuildConfig.LAB && t.priv && on("tor_private", false) && !torConfirmed && (scheme.equals("http") || scheme.equals("https"))) {
+                if (t.priv && on("tor_private", false) && !torConfirmed && (scheme.equals("http") || scheme.equals("https"))) {
                     ui.post(() -> toast("Tor protection is not ready. Connect Orbot and retry."));
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
                 if (!(scheme.equals("http") || scheme.equals("https") || scheme.equals("about") || scheme.equals("data")
                         || scheme.equals("blob") || scheme.equals("moz-extension") || scheme.equals("resource"))) {
                     // Another app only after a tap or an address you typed: a page cannot launch apps by itself (release rule).
-                    if (BuildConfig.LAB && t.priv && on("tor_private", false)) { ui.post(() -> toast("External app blocked in Tor private tab")); return GeckoResult.fromValue(AllowOrDeny.DENY); }
+                    if (t.priv && on("tor_private", false)) { ui.post(() -> toast("External app blocked in Tor private tab")); return GeckoResult.fromValue(AllowOrDeny.DENY); }
                     if (NavigationPolicy.userNavigation(true, r.hasUserGesture || r.isDirectNavigation, t == cur && !t.home)) openOutside(r.uri);
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
@@ -1903,8 +1913,8 @@ public final class GeckoBrowserActivity extends Activity {
             runtime.getStorageController().clearDataFromBaseDomain(base, flags).then(v -> {
                 android.util.Log.i("NepalBrowserGecko", "forgot site data");
                 return null;
-            }, e -> { android.util.Log.w("NepalBrowserGecko", "forget site: " + e); return null; });
-        } catch (Throwable e) { android.util.Log.w("NepalBrowserGecko", "forget site: " + e); }
+            }, e -> { android.util.Log.w("NepalBrowserGecko", "forget site failed"); return null; });
+        } catch (Throwable e) { android.util.Log.w("NepalBrowserGecko", "forget site failed"); }
     }
 
     /** At start-up: sites set to be forgotten that no restored tab shows (the app may have been closed first). */
@@ -1968,7 +1978,7 @@ public final class GeckoBrowserActivity extends Activity {
         cb.setCookieBehavior(cookies);
         cb.setCookieBehaviorPrivateMode(strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
         cb.setSafeBrowsing(on("safe_browsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE);
-        if (BuildConfig.LAB) LabPrivacy.engineTracking(cb, strict || level > 0 && !adblockOnly());
+        LabPrivacy.engineTracking(cb, strict || level > 0 && !adblockOnly());
         cb.setQueryParameterStrippingEnabled(on("strip_tracking", true));
         cb.setQueryParameterStrippingPrivateBrowsingEnabled(on("strip_tracking", true));
         s.setGlobalPrivacyControl(on("gpc", true));
@@ -1976,7 +1986,7 @@ public final class GeckoBrowserActivity extends Activity {
         // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
         // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
         s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
-        if (enginePrivacy != null) enginePrivacy.apply(prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict);
+        if (enginePrivacy != null) enginePrivacy.apply(on("tor_private", false) ? "system" : prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict);
         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
         s.setAutomaticFontSizeAdjustment(false);
@@ -2533,7 +2543,79 @@ public final class GeckoBrowserActivity extends Activity {
     private boolean pickingBookmarks;
     private boolean pipAllowed() {
         return MediaPolicy.pipAllowed(on("pip", true), cur != null && cur.priv, on("private_pip", false),
-                nativeOpen || openingCast || pickingBookmarks || exiting || isFinishing() || isDestroyed() || fileResult != null);
+                refreshingWindow || nativeOpen || openingCast || pickingBookmarks || exiting || isFinishing() || isDestroyed() || fileResult != null);
+    }
+
+    // Android 14 can lose the window when the app is opened while its floating window is still being made: the
+    // browser is resumed and in front, but the screen stays black and takes no taps until the app is closed.
+    // The window may get the focus for a moment first, so it counts as back only after it kept it for a while.
+    // Checked only after leaving with a video that floats. See WindowRefresh.
+    private static final String WINDOW_LOG = "NepalWindow";
+    private boolean leftForPip, refreshingWindow, screenResumed, autoFloatSet;
+    private int windowRefreshes;
+    private long windowLostAt, windowOkAt;
+    private final Runnable lostWindowCheck = this::checkLostWindow;
+
+    private void watchLostWindow() {
+        ui.removeCallbacks(lostWindowCheck);
+        if (!leftForPip || Build.VERSION.SDK_INT < 29) return;
+        windowLostAt = windowOkAt = 0;
+        ui.postDelayed(lostWindowCheck, 500);
+    }
+
+    private void windowIsBack() {
+        ui.removeCallbacks(lostWindowCheck);
+        boolean changed = refreshingWindow;
+        leftForPip = refreshingWindow = false;
+        windowRefreshes = 0;
+        if (changed) { lastPipParamsKey = null; updatePip(); }
+    }
+
+    /** Android's own "floating" and "split screen" answers can be left over from the interrupted change, so the size decides. */
+    private boolean smallerThanScreen() {
+        if (Build.VERSION.SDK_INT < 30) return true;
+        android.graphics.Rect all = getWindowManager().getMaximumWindowMetrics().getBounds();
+        View own = getWindow().getDecorView();
+        return (long) own.getWidth() * own.getHeight() < (long) all.width() * all.height() * 7 / 10;
+    }
+
+    private void checkLostWindow() {
+        if (Build.VERSION.SDK_INT < 29 || !leftForPip || exiting || isFinishing() || isDestroyed() || !screenResumed) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean focus = false;
+        for (View v : android.view.inspector.WindowInspector.getGlobalWindowViews()) focus |= v.hasWindowFocus();    // ours, or one of our dialogs
+        if (focus) {
+            windowLostAt = 0;
+            if (windowOkAt == 0) windowOkAt = now;
+            if (refreshingWindow) { refreshingWindow = false; lastPipParamsKey = null; updatePip(); }
+            if (now - windowOkAt >= 5000) windowIsBack(); else ui.postDelayed(lostWindowCheck, 500);
+            return;
+        }
+        windowOkAt = 0;
+        boolean floating = isInPictureInPictureMode();
+        if ((floating || isInMultiWindowMode()) && smallerThanScreen()) {
+            if (floating) ui.postDelayed(lostWindowCheck, 1000); else windowIsBack();        // split screen: the other half may have the focus
+            return;
+        }
+        if (windowLostAt == 0) windowLostAt = now;
+        if (now - windowLostAt < 1500) { ui.postDelayed(lostWindowCheck, 500); return; }
+        android.util.Log.i(WINDOW_LOG, "no focus after floating; try " + (windowRefreshes + 1) + ", floating " + floating);
+        CrashLog.note(this, "window did not come back after the floating window; try " + (windowRefreshes + 1));
+        refreshingWindow = true;
+        lastPipParamsKey = null;
+        updatePip();                       // no floating window for this short change of screen
+        if (windowRefreshes >= 2) {        // the home screen is better than a black one; opening the app again then works
+            windowRefreshes = 0;
+            moveTaskToBack(true);          // refreshingWindow stays set, so this does not float again; the next focus clears it
+            return;
+        }
+        windowRefreshes++;
+        try {
+            startActivity(new Intent(this, WindowRefresh.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            windowLostAt = 0;
+            ui.postDelayed(lostWindowCheck, 3000);        // if even that screen does not open
+        } catch (RuntimeException e) { windowIsBack(); }
     }
 
     /** Tells the page that the window is about to float, so a pause caused by the transition is undone. */
@@ -2583,6 +2665,7 @@ public final class GeckoBrowserActivity extends Activity {
             hidePanel();
             pipPreparedAt = 0;
             preparePip();
+            lastPipParamsKey = null;
             boolean entered = enterPictureInPictureMode(pipParams());
             if (!entered) {
                 cancelPipPreparation(t, t.doc);
@@ -2948,7 +3031,6 @@ public final class GeckoBrowserActivity extends Activity {
                 break;
             }
             case "checkupdate":
-                if (BuildConfig.LAB) { toast("Nepal Browser Lab updates by hand from the website"); break; }
                 updates.check(this); break;
             case "extensions":
                 hidePanel();
@@ -3132,6 +3214,7 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
         b.append(",\"accountPilot\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);
         b.append(",\"sync\":").append(BuildConfig.ACCOUNT_PILOT ? NepalSync.statusJson(this) : "{}");
+        b.append(",\"filterDegraded\":").append(filterDegraded).append(",\"torReady\":").append(torConfirmed);
         b.append(",\"lab\":").append(BuildConfig.LAB).append(",\"cname\":").append(CnameUncloak.statusJson());
         if (BuildConfig.ACCOUNT_PILOT && t != null && !t.priv) {
             String account = AccountPilotActivity.profileJson();
@@ -3481,6 +3564,12 @@ public final class GeckoBrowserActivity extends Activity {
                     notifyPanel();
                     return;
                 }
+                if ("tor_private".equals(key) && v != on("tor_private", false)) {
+                    for (Tab t : tabs) if (t.priv) {
+                        toast("Close all private tabs before changing Tor routing"); notifyPanel(); return;
+                    }
+                    torConfirmed = false;
+                }
                 SharedPreferences.Editor edit = prefs.edit().putBoolean(key, v);
                 NepalSync.settingChanged(GeckoBrowserActivity.this, key);
                 if (key.startsWith("fp_") || "cname_uncloak".equals(key) || "fingerprint_guard".equals(key) || "adblock_only".equals(key))
@@ -3536,8 +3625,6 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("tor_private".equals(key)) {
                     torConfirmed = false;
                     pushConfig();
-                    // Private pages opened before the switch keep the old route until they reload.
-                    for (Tab t : GeckoBrowserActivity.this.tabs) if (t.priv && !t.home) t.session.reload();
                     if (v) checkTor(); else toast("Tor mode off · private tabs connect directly again");
                 }
                 if ("bar_bottom".equals(key)) placeBar();
@@ -3580,6 +3667,7 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void setPrivacyDns(String id) {
             run(() -> {
                 if (!PrivacyEngineOptions.dnsAllowed(id) || "default".equals(id)) return;
+                if (on("tor_private", false)) { toast("Turn off Tor before changing browser DNS"); notifyPanel(); return; }
                 prefs.edit().putString("privacy_dns", id).apply();
                 applyRuntime(); notifyPanel();
             });
@@ -3688,8 +3776,8 @@ public final class GeckoBrowserActivity extends Activity {
         runtime.getWebExtensionController().ensureBuiltIn(EXT_URL, EXT_ID).accept(e -> ui.post(() -> {
             if (e == null || isDestroyed() || isFinishing()) return;
             runtime.getWebExtensionController().setAllowedInPrivateBrowsing(e, true).accept(
-                    x -> ui.post(() -> extensionReady(x != null ? x : e)),
-                    err -> ui.post(() -> extensionReady(e)));
+                    x -> ui.post(() -> { privateExtensionAllowed = x != null; extensionReady(x != null ? x : e); }),
+                    err -> ui.post(() -> { privateExtensionAllowed = false; extensionReady(e); }));
         }), err -> ui.post(() -> problem("page tools extension", err)));
     }
 
@@ -3713,7 +3801,7 @@ public final class GeckoBrowserActivity extends Activity {
                 try { m.put("nbPriv", t == null || t.priv || m.optBoolean("incognito")); } catch (Exception ignored) { }
                 GeckoResult<Object> r = new GeckoResult<>();
                 try { shieldsWorker.execute(() -> r.complete(paused ? 0 : decide(m))); }
-                catch (RuntimeException closed) { r.complete(0); }
+                catch (RuntimeException closed) { r.complete(-1); }
                 return r;
             }
             if ("cosmetic".equals(m.optString("type")) || "generic".equals(m.optString("type"))) {
@@ -3738,7 +3826,13 @@ public final class GeckoBrowserActivity extends Activity {
             bgPort = port;
             port.setDelegate(new WebExtension.PortDelegate() {
                 @Override public void onPortMessage(Object message, WebExtension.Port p) { onBackgroundMessage(message); }
-                @Override public void onDisconnect(WebExtension.Port p) { if (bgPort == p) { bgPort = null; torConfirmed = false; } }
+                @Override public void onDisconnect(WebExtension.Port p) { if (bgPort == p) {
+                    bgPort = null; torConfirmed = false;
+                    if (on("tor_private", false)) ui(() -> {
+                        for (Tab tab : new ArrayList<>(tabs)) if (tab.priv) closeTab(tab);
+                        toast("Tor protection disconnected. Private tabs closed for safety.");
+                    });
+                } }
             });
             pushConfig();
         }
@@ -3765,6 +3859,20 @@ public final class GeckoBrowserActivity extends Activity {
         }, "browser");
     }
 
+    private final long shieldsDeadline = android.os.SystemClock.elapsedRealtime() + 15000;
+
+    /**
+     * The lists need a moment after the app starts, while the last page is already loading. Its requests wait for them
+     * (on the Shields worker, never on the screen): refusing them would show that page without its pictures and styles.
+     */
+    private boolean shieldsReady() {
+        while (!Shields.loaded && !isDestroyed() && android.os.SystemClock.elapsedRealtime() < shieldsDeadline) {
+            try { Thread.sleep(20); }
+            catch (InterruptedException closing) { Thread.currentThread().interrupt(); break; }
+        }
+        return Shields.loaded;
+    }
+
     /** Reason codes the panel and reports know (Shields.reasons): "Filter rule" and the user's own "Custom host". */
     private static final int NATIVE_BLOCK = 5, CUSTOM_HOST = 7;
 
@@ -3775,7 +3883,8 @@ public final class GeckoBrowserActivity extends Activity {
      */
     private Object decide(JSONObject m) {
         try {
-            if (!Shields.loaded || level == 0) return 0;
+            if (level == 0) return 0;
+            if (!shieldsReady()) return -1;
             String url = m.optString("url");
             String page = host(m.optString("page")), h = host(url);
             if (page == null || h == null || !Shields.onFor(this, page)) return 0;
@@ -3783,7 +3892,7 @@ public final class GeckoBrowserActivity extends Activity {
             page = SiteDomains.canonical(page);
             if (h.isEmpty() || page.isEmpty()) return 0;
             String kind = m.optString("kind");
-            if (BuildConfig.LAB && level >= Shields.MAXIMUM && !adblockOnly() && LabPrivacy.beacon(url, kind)) return 2;
+            if (level >= Shields.MAXIMUM && !adblockOnly() && LabPrivacy.beacon(url, kind)) return 2;
             int social = BravePrivacy.social(SiteDomains.base(page), h, url, on("allow_fb", true), on("allow_x", true), on("allow_linkedin", false));
             if (social > 0) return social;
             if (social == BravePrivacy.SOCIAL_ALLOWED) return 0;      // allowed social embed: not blocked by the lists
@@ -3808,7 +3917,7 @@ public final class GeckoBrowserActivity extends Activity {
             int plain = Shields.decide(level, page, h, url, k);
             if (plain == 0 && level >= 2) { int cn = uncloak(m, page, h, url, kind, k); if (cn != 0) return cn; }
             return plain;
-        } catch (Throwable e) { return 0; }
+        } catch (Throwable e) { return -1; }
     }
 
     /**
@@ -3871,7 +3980,7 @@ public final class GeckoBrowserActivity extends Activity {
             if ("generic".equals(m.optString("type"))) return ready ? NepalShield.hidden(m.optJSONArray("classes"), m.optJSONArray("ids"), m.optJSONArray("exc")) : "";
             String nativeResult = ready ? NepalShield.cosmetic(url) : "";
             // Only use the local fallback when native cosmetics are unavailable; respect filter-list exceptions.
-            if (!BuildConfig.LAB || ready || (Filters.cur != null && Filters.cur.pageAllowed(page))) return nativeResult;
+            if (ready || (Filters.cur != null && Filters.cur.pageAllowed(page))) return nativeResult;
             String[] local = LabPrivacy.socialSelectors(url);
             if (local.length == 0) return "";
             JSONArray hide = new JSONArray();
@@ -3894,7 +4003,8 @@ public final class GeckoBrowserActivity extends Activity {
     // ================= Tor for private tabs (through Orbot) =================
     static final String ORBOT = "org.torproject.android";
     static final int TOR_SOCKS_PORT = 9050;
-    private volatile boolean torConfirmed;
+    private volatile boolean torConfirmed, privateExtensionAllowed;
+    private volatile boolean filterDegraded;
 
     private boolean orbotInstalled() {
         try { getPackageManager().getPackageInfo(ORBOT, 0); return true; } catch (Exception e) { return false; }
@@ -3929,7 +4039,7 @@ public final class GeckoBrowserActivity extends Activity {
             boolean up = torPortOpen();
             ui.post(() -> {
                 if (isFinishing() || isDestroyed() || !on("tor_private", false)) return;
-                if (up) { toast("Tor is connected · private tabs now go through Tor"); return; }
+                if (up) { toast("Orbot SOCKS port is responding. Check your Tor IP before private browsing."); return; }
                 try {
                     Intent start = new Intent("org.torproject.android.intent.action.START");
                     start.setPackage(ORBOT);
@@ -3947,13 +4057,16 @@ public final class GeckoBrowserActivity extends Activity {
         if (!(message instanceof JSONObject)) return;
         JSONObject m = (JSONObject) message;
         String type = m.optString("type");
-        if ("tor-ready".equals(type)) { torConfirmed = m.optBoolean("on") == on("tor_private", false) && (!on("tor_private", false) || m.optBoolean("ready")); return; }
+        if ("filter-degraded".equals(type)) { filterDegraded = true; return; }
+        if ("filter-healthy".equals(type)) { filterDegraded = false; return; }
+        if ("tor-ready".equals(type)) { torConfirmed = privateExtensionAllowed && enginePrivacy != null && enginePrivacy.systemDnsReady() && m.optBoolean("on") && on("tor_private", false) && m.optBoolean("ready"); notifyPanel(); return; }
         if ("blocked".equals(type)) {
             int tabId = m.optInt("tabId", -1);
             int reason = m.optInt("reason", 0);
             String h = m.optString("host");
             Tab t = extTabs.get(tabId);
             if (t != null) { countBlock(t, h, reason); return; }
+            if (tabId < 0) return;
             List<int[]> early = earlyBlocks.get(tabId);
             if (early == null) { if (earlyBlocks.size() > 50) { earlyBlocks.clear(); earlyHosts.clear(); } earlyBlocks.put(tabId, early = new ArrayList<>()); }
             if (early.size() < 300) { early.add(new int[]{reason}); earlyHosts.put(tabId + ":" + early.size(), h); }
@@ -3978,7 +4091,7 @@ public final class GeckoBrowserActivity extends Activity {
             if (t == cur) updateDlFab();
             if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
         } else if ("ready".equals(type)) pushConfig();
-        else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", m.optString("text"));
+        else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", "page-tools status event");
     }
     private final java.util.Map<String, String> earlyHosts = new java.util.HashMap<>();
 
@@ -4116,7 +4229,7 @@ public final class GeckoBrowserActivity extends Activity {
     /** What the background page needs to decide alone (no request goes to the app when Shields are off). */
     private void pushConfig() {
         if (bgPort == null) return;
-        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", Shields.loaded ? level : 0).put("noImages", on("no_images", false))
+        try { bgPort.postMessage(new JSONObject().put("type", "config").put("level", level).put("noImages", on("no_images", false))
                 .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))
                 .put("lab", BuildConfig.LAB).put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)
                 .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))
@@ -4166,10 +4279,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     void problem(String where, Throwable e) {
         try {
-            java.io.StringWriter w = new java.io.StringWriter();
-            e.printStackTrace(new java.io.PrintWriter(w));
-            String st = w.toString();
-            CrashLog.note(this, where + ": " + (st.length() > 3000 ? st.substring(0, 3000) : st));
+            CrashLog.note(this, where + ": " + CrashLog.safeThrowable(e));
         } catch (Throwable ignored) { }
     }
 
@@ -4456,7 +4566,9 @@ public final class GeckoBrowserActivity extends Activity {
         b.setActions(acts);
         if (Build.VERSION.SDK_INT >= 31) {
             b.setAutoEnterEnabled(pipWanted());       // Home button or gesture: Android opens the floating window by itself
-            b.setSeamlessResizeEnabled(true);
+            // A GeckoView browser has chrome, web content and asynchronously resized surfaces.
+            // Use Android's non-seamless transition instead of assuming its entire hierarchy resizes atomically.
+            b.setSeamlessResizeEnabled(false);
         }
         return b.build();
     }
@@ -4468,11 +4580,23 @@ public final class GeckoBrowserActivity extends Activity {
         return new android.app.RemoteAction(Icon.createWithResource(this, Res.id(this, "drawable", icon)), label, label, pi);
     }
 
+    private String lastPipParamsKey;
     void updatePip() {
         if (pipBtn != null && cur != null)
             pipBtn.setVisibility(!cur.home && !inPip && !fullscreen && (cur.mediaActive || (cur == mediaTab && mediaVideo)) ? View.VISIBLE : View.GONE);
-        if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-            try { setPictureInPictureParams(pipParams()); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT < 26 || !getPackageManager().hasSystemFeature("android.software.picture_in_picture")) return;
+        // Reports arrive repeatedly while Android is reparenting the window. Avoid submitting identical
+        // layout/action params on every report; still immediately apply an actual eligibility change.
+        boolean actions = mediaTab != null && mediaTab == (inPip && pipTab != null ? pipTab : cur) && mediaVideo;
+        String key = (mediaTab == cur ? mediaW + ":" + mediaH : "default") + ":" + inPip
+                + ":" + (Build.VERSION.SDK_INT >= 31 && pipWanted()) + ":" + actions
+                + ":" + (actions && mediaPlaying) + ":" + (actions && adMasked);
+        if (key.equals(lastPipParamsKey)) return;
+        try {
+            setPictureInPictureParams(pipParams());
+            autoFloatSet = Build.VERSION.SDK_INT >= 31 && pipWanted();
+            lastPipParamsKey = key;
+        } catch (RuntimeException ignored) { lastPipParamsKey = null; }
     }
 
     private void registerPipButtons() {

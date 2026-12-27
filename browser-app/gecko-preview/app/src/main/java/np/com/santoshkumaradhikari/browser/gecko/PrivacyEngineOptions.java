@@ -23,11 +23,15 @@ final class PrivacyEngineOptions {
             "MaxTouchPoints","Gamepad","WindowScreenXY","WindowInnerScreenXY",
             "ScreenPixelDepth","NavigatorBuildID","ReduceTimerPrecision","NetworkConnection"};
     private static final String TOUCH_COLLAPSE = "MaxTouchPointsCollapse";
+    private Integer initialDnsMode; private String initialDnsUri;
     private String appliedDns = "", dnsStatus = "Engine default; not measured";
     private Boolean appliedFingerprint;
     private String fingerprintStatus = "Engine default; not measured";
     PrivacyEngineOptions(Object settings) {
         this.settings = settings;
+        try { initialDnsMode = (Integer)get("getTrustedRecusiveResolverMode");
+              initialDnsUri = (String)get("getTrustedRecursiveResolverUri"); } catch (Exception ignored) {}
+
         Boolean initial = null;
         try { initial = (Boolean)get("getFingerprintingProtection"); } catch (Exception ignored) {}
         initialFingerprint = initial;
@@ -46,6 +50,7 @@ final class PrivacyEngineOptions {
         return null;
     }
     String dnsStatus() { return dnsStatus; }
+    boolean systemDnsReady() { try { return Integer.valueOf(5).equals(get("getTrustedRecusiveResolverMode")); } catch (Exception e) { return false; } }
     String fingerprintStatus() { return fingerprintStatus; }
     void apply(String dns, boolean fingerprint) {
         if (!dnsAllowed(dns)) dns = "default";
@@ -138,22 +143,23 @@ final class PrivacyEngineOptions {
     }
     private void applyDns(String id) {
         // Unmodified installs retain the engine's default. "default" is not an option after explicit selection.
-        if ("default".equals(id)) { dnsStatus = "Engine default; not measured"; return; }
+        if ("default".equals(id) && appliedDns.isEmpty()) { dnsStatus = "Engine default; not measured"; return; }
         Integer oldMode = null; String oldUri = null;
         try {
             oldMode = (Integer)get("getTrustedRecusiveResolverMode"); // Gecko's documented spelling
             oldUri = (String)get("getTrustedRecursiveResolverUri");
-            if (oldMode == null || oldUri == null) throw new IllegalStateException();
+            if (oldMode == null) throw new IllegalStateException();
             String uri = resolver(id);
-            int mode = uri == null ? 5 : 3; // documented TRR_MODE_DISABLED / TRR_MODE_ONLY
+            int mode = "default".equals(id) ? (initialDnsMode == null ? 0 : initialDnsMode) : uri == null ? 5 : 3; // documented TRR_MODE_DISABLED / TRR_MODE_ONLY
             // Verify both setters exist before touching either preference.
             settings.getClass().getMethod("setTrustedRecursiveResolverMode",int.class);
             settings.getClass().getMethod("setTrustedRecursiveResolverUri",String.class);
-            if (uri != null) set("setTrustedRecursiveResolverUri",String.class,uri);
+            if ("default".equals(id) && initialDnsUri != null) set("setTrustedRecursiveResolverUri",String.class,initialDnsUri);
+            else if (uri != null) set("setTrustedRecursiveResolverUri",String.class,uri);
             set("setTrustedRecursiveResolverMode",int.class,mode);
             if (!Integer.valueOf(mode).equals(get("getTrustedRecusiveResolverMode")) ||
                     (uri != null && !uri.equals(get("getTrustedRecursiveResolverUri")))) throw new IllegalStateException();
-            dnsStatus = uri == null ? "Engine reports system DNS; connection not measured" :
+            dnsStatus = "default".equals(id) ? "Engine default restored; connection not measured" : uri == null ? "Engine reports system DNS; connection not measured" :
                     "Engine reports encrypted DNS only; leak test required";
         } catch (Exception ex) {
             boolean restored = false;

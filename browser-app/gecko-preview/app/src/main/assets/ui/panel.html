@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Nepal Browser</title>
@@ -816,7 +817,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 <div class="sp-page" data-page="privacy" hidden>
 <button type="button" class="sp-back" data-sp-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Settings</button>
 <div class="privacy-dashboard"><h2>Privacy centre</h2><p>Gecko Enhanced Tracking Protection, cookie isolation, identity signals and local data. Review actual configuration and protection limitations. No privacy score or anonymity claim.</p>
-<div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
+<p id="security041" class="note" role="status">Account sync unavailable in the public release. Network and fingerprint results require independent tests.</p><div class="privacy-metrics"><div class="privacy-metric"><small>Global Shields</small><b id="privacyLevelStatus">Unknown</b></div><div class="privacy-metric"><small>Cross-site storage</small><b id="privacyCookieStatus">Unknown</b></div><div class="privacy-metric"><small>Web connection</small><b id="privacyHttpsStatus">Unknown</b></div><div class="privacy-metric"><small>Downloaded filter sources</small><b id="privacyListStatus">Unknown</b></div></div>
 <p>Settings shown here are not proof that a particular website or the network cannot track you.</p></div>
     <h2 tabindex="-1" id="settings-privacy">Privacy &amp; local data</h2>
     <div class="card">
@@ -853,7 +854,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 <button type="button" class="sp-back" data-sp-back><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Settings</button>
     <h2 tabindex="-1" id="settings-security">Security</h2>
     <div class="card">
-      <div class="privacy-category">Connection &amp; threat protection</div><label class="row"><span class="tx"><b>Tor for private tabs (needs Orbot)</b><small>Off by default. While on, every private tab sends all its traffic, including DNS, through the Tor network using the free Orbot app, so sites don’t see your IP address. It does not block ads. Pages are slower, private tabs fail to load when Orbot isn’t connected (never a direct fallback), and WebRTC is turned off. Not as anonymous as Tor Browser.</small></span><span class="sw"><input type="checkbox" data-set="tor_private"><i></i></span></label><label class="row"><span class="tx"><b>HTTPS-only web connections</b><small>Use Gecko HTTPS-only mode; the browser does not offer its HTTP fallback. Reload open tabs after switching. Existing downloads and external apps are outside this setting. May break local devices.</small></span><span class="sw"><input type="checkbox" data-set="https_only"><i></i></span></label>
+      <div class="privacy-category">Connection &amp; threat protection</div><label class="row"><span class="tx"><b>Tor for private tabs (needs Orbot)</b><small>Off by default. Experimental Orbot routing for private tabs. Close all private tabs before switching. The app checks proxy configuration, not your public IP; verify routing before use. It does not block ads. Pages are slower, private web requests should fail when Orbot is unavailable (network leak testing still required), and WebRTC is turned off. Not as anonymous as Tor Browser.</small></span><span class="sw"><input type="checkbox" data-set="tor_private"><i></i></span></label><label class="row"><span class="tx"><b>HTTPS-only web connections</b><small>Use Gecko HTTPS-only mode; the browser does not offer its HTTP fallback. Reload open tabs after switching. Existing downloads and external apps are outside this setting. May break local devices.</small></span><span class="sw"><input type="checkbox" data-set="https_only"><i></i></span></label>
       <label class="row"><span class="tx"><b>HTTPS first</b><small>Opens sites over HTTPS. If a site has no HTTPS, GeckoView asks before opening it over HTTP. Certificate failures stop loading.</small></span><span class="sw"><input type="checkbox" data-set="https_first"><i></i></span></label>
       <label class="row"><span class="tx"><b>Warn me about dangerous sites</b><small>GeckoView checks pages against Google Safe Browsing lists and warns before opening a flagged page. Detection is incomplete.</small></span><span class="sw"><input type="checkbox" data-set="safe_browsing"><i></i></span></label>
     </div>
@@ -969,7 +970,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 <p id="nbUpdateTime">No completed check this session</p>
 <p>Checks only when you tap below. GitHub receives the request. Download and Android installation still need confirmation.</p>
 </div>
-    <button class="row" data-act="checkupdate" style="width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px"><span class="tx"><b>Check for signed update</b><small>Looks for a newer GeckoView preview on GitHub Releases, then downloads it to verify its SHA-256, package, build number and signer. Installation is manual.</small></span></button>
+    <button class="row" data-act="checkupdate" style="width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px"><span class="tx"><b>Check for signed update</b><small>Looks for a newer signed release for your installed edition on GitHub Releases, then downloads it to verify its SHA-256, package, build number and signer. Installation is manual.</small></span></button>
     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. This edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages.<br><br><b>Privacy:</b> No account or app analytics. Manual update checks reveal your IP address to GitHub, which hosts the preview. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
       <div class="cred"><b>Credits and licences · धन्यवाद</b><br>
 Nepal Browser (code, design, icon, texts) © 2026 Santosh Adhikari. Free to use; provided "as is".<br><br>
@@ -1040,7 +1041,7 @@ let S = {}, mode = "";
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n/1e3) + "k" : String(n);
 function timeSaved(n){ const s = Math.round(n * 0.05); return s < 60 ? s + " s" : s < 3600 ? Math.round(s/60) + " min" : (s/3600).toFixed(1) + " h"; }
-function load(){ try { S = JSON.parse(NB.state()); } catch(e) { S = {}; } return S; }
+function load(){ try { S = JSON.parse(NB.state()); } catch(e) { S = {}; } const q=document.getElementById("security041"); if(q) q.textContent=(S.filterDegraded?"Filter unavailable: Maximum and higher block affected requests. Reload or review Shields. ":"Filter engine error not currently reported. ")+(S.torReady?"Tor proxy policy readback ready (IP/DNS not tested). ":"Tor policy not verified. ")+"Account sync unavailable in public release."; return S; }
 
 const QUICK = [
   ["Nepal Radio","https://santoshkumaradhikari.com.np/radio/","#c8102e","📻"],
@@ -1698,7 +1699,7 @@ UI.ctx = function(link, image){
   if (link) html += row("newtab", 0, "tab", "Open link in new tab") + row("privtab", 0, "priv", "Open link in private tab") + row("copy", 0, "copy", "Copy link") + row("share", 0, "share", "Share link");
   if (link && image) html += "<hr>";
   if (image) html += row("newtab", 1, "img", "Open picture in new tab") + row("download", 1, "dl", "Download picture") + row("copy", 1, "copy", "Copy picture address");
-  $("ctxHead").innerHTML = (image && /^https?:/.test(image) ? `<img src="${esc(image)}" alt="">` : "") + esc((link || image || "").slice(0, 160));
+  $("ctxHead").innerHTML = esc((link || image || "").slice(0, 160));
   $("ctxList").innerHTML = html;
 };
 let burnArmed = 0;

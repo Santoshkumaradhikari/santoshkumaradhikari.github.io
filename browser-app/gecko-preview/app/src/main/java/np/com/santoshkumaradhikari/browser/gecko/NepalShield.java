@@ -105,7 +105,7 @@ final class NepalShield {
         building = true;
         Thread t = new Thread(() -> {
             try { prepare(app, in, sig); }
-            catch (Throwable e) { error = "engine failed: " + e.getClass().getSimpleName(); CrashLog.note(app, "Nepal Shield: " + e); }
+            catch (Throwable e) { error = "engine failed: " + e.getClass().getSimpleName(); CrashLog.note(app, "Nepal Shield: " + CrashLog.safeThrowable(e)); }
             finally { building = false; }
         }, "nepal-shield");
         t.setPriority(Thread.MIN_PRIORITY);

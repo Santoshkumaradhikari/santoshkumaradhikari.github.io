@@ -22,13 +22,15 @@ final class CrashLog {
     static boolean installed;
     static synchronized void install(final Context app) {
         if (installed) return;
+        if (!boot(app).getBoolean("sanitized_041",false)) {
+            clear(app); new File(app.getFilesDir(),"crash-old.txt").delete();
+            boot(app).edit().putBoolean("sanitized_041",true).commit();
+        }
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             public void uncaughtException(Thread th, Throwable e) {
                 try {
-                    StringWriter sw = new StringWriter();
-                    e.printStackTrace(new PrintWriter(sw));
-                    write(app, "CRASH in thread \"" + th.getName() + "\"\n" + sw);
+                    write(app, "CRASH in thread \"redacted\"\n" + safeThrowable(e));
                 } catch (Throwable ignored) { }
                 if (prev != null) prev.uncaughtException(th, e);
             }
@@ -39,6 +41,20 @@ final class CrashLog {
     /** Adds a line about a problem that did not close the app (for example the page engine restarting). */
     static void note(Context c, String what) {
         try { write(c, "NOTE: " + what + "\n"); } catch (Throwable ignored) { }
+    }
+
+    static String safeThrowable(Throwable e) {
+        StringBuilder b = new StringBuilder();
+        for (int cause=0; e!=null && cause<4; cause++, e=e.getCause()) {
+            b.append(e.getClass().getName()).append('\n');
+            StackTraceElement[] frames=e.getStackTrace();
+            for(int i=0;i<Math.min(frames.length,18);i++){
+                StackTraceElement f=frames[i];
+                String name=f.getClassName()+"."+f.getMethodName();
+                if(name.matches("[A-Za-z0-9_.$<>]+")) b.append("at ").append(name).append(":").append(f.getLineNumber()).append('\n');
+            }
+        }
+        return b.toString();
     }
 
     static synchronized void write(Context c, String body) throws Exception {

@@ -70,7 +70,7 @@ public final class Shields {
             {"ag_es", "AdGuard Spanish filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_9_Spanish/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
             {"ag_fr", "AdGuard French filter", "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_16_French/filter.txt", "GPL-3.0", "abp", "pro", "manual"},
     };
-    public static final String[][] LISTS = BuildConfig.LAB ? LabFilterCatalogue.append(CORE_LISTS) : CORE_LISTS;
+    public static final String[][] LISTS = LabFilterCatalogue.append(CORE_LISTS);
     public static final int MAXIMUM = 3, EXTREME = 4, EXTREME_PLUS = 5, PRO = 6;
     static volatile long[] unsafePaths=new long[0];
     static volatile long[] trackers = new long[0];
@@ -577,11 +577,11 @@ public final class Shields {
         }
     }
     static InputStream openList(String url,boolean include,int cap) throws IOException {
-        if (BuildConfig.LAB && !LabPrivacy.safeListRedirect(url, url)) throw new IOException("Insecure filter source");
+        if (!LabPrivacy.safeListRedirect(url, url)) throw new IOException("Insecure filter source");
         HttpURLConnection con=(HttpURLConnection)new URL(url).openConnection();
         try {
-            if(include || BuildConfig.LAB) con.setInstanceFollowRedirects(false);
-            if (BuildConfig.LAB && !include) {
+            con.setInstanceFollowRedirects(false);
+            if (!include) {
                 for (int hops = 0; ; hops++) {
                     con.setConnectTimeout(15000);
                     con.setReadTimeout(60000);
@@ -732,7 +732,7 @@ public final class Shields {
                 if (!chosen(c,l) || tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
                 if (!have && l.length > 6 && "manual".equals(l[6])) continue;
-                if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > (BuildConfig.LAB ? LabPrivacy.refreshMillis(l[0]) : week))) want.add(l[0]);
+                if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > LabPrivacy.refreshMillis(l[0]))) want.add(l[0]);
             }
             if (want.isEmpty()) return -3;
             for (String id : want) {

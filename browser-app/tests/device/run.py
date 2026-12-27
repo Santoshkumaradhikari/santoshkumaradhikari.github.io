@@ -4,13 +4,16 @@
 The pages come from this script and report their own sizes, so nothing has to be read off the screen:
 1. A Shorts-style player goes to the floating window and back; the video must be exactly as before.
 2. Turning the phone and back. 3. Many tabs, a low-memory signal, and a restart: the last page comes back.
-4. Random taps. Any crash of the app fails the run.
+4. Leaving a playing video and opening the app again at once, many times: the app must be back in front each time.
+5. Random taps. Any crash of the app fails the run.
 """
-import http.server, json, pathlib, re, subprocess, sys, threading, time
+import http.server, json, os, pathlib, re, shlex, subprocess, sys, threading, time
 
 APK, OUT = sys.argv[1], pathlib.Path(sys.argv[2])
-PKG = "np.com.santoshkumaradhikari.browser.gecko"
-ACT = PKG + "/" + PKG + ".GeckoBrowserActivity"
+LAB = os.environ.get("NB_LAB") == "1"
+BASE = "np.com.santoshkumaradhikari.browser.gecko"
+PKG = BASE + (".lab" if LAB else "")
+ACT = PKG + "/" + BASE + ".GeckoBrowserActivity"
 PORT, HOST = 8123, "http://10.0.2.2:8123"
 OUT.mkdir(parents=True, exist_ok=True)
 sizes, seen, results = [], [], []
@@ -45,7 +48,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         with lock: seen.append(self.path)
         if self.path.startswith("/player/"): self.send(PLAYER.replace("KIND", re.sub(r"\W", "", self.path[8:])))
-        else: self.send("<!doctype html><title>Page %s</title><meta name=viewport content='width=device-width'><h1>%s</h1><p>%s</p><a href='/tab/link'>link</a><input><video controls></video>" % (self.path[-3:], re.sub(r"[^\w/]", "", self.path), "text " * 3000))
+        elif self.path.startswith("/style.css"): self.send("body{background:#eef}", "text/css")
+        elif self.path.startswith("/photo.png"): self.send("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='green'/></svg>", "image/svg+xml")
+        else: self.send("<!doctype html><title>Page %s</title><meta name=viewport content='width=device-width'><link rel=stylesheet href='/style.css?%s'><img src='/photo.png?%s'><h1>%s</h1><p>%s</p><a href='/tab/link'>link</a><input><video controls></video>" % (self.path[-3:], self.path[5:], self.path[5:], re.sub(r"[^\w/]", "", self.path), "text " * 3000))
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length", 0)))
         try:
@@ -56,7 +61,11 @@ class H(http.server.BaseHTTPRequestHandler):
 
 def adb(*a, check=False, timeout=90):
     try: r = subprocess.run(["adb", *a], capture_output=True, text=True, timeout=timeout, errors="replace")
-    except subprocess.TimeoutExpired: return ""
+    except subprocess.TimeoutExpired as e:
+        def decode(v): return v.decode(errors="replace") if isinstance(v,bytes) else (v or "")
+        detail = decode(e.stdout) + decode(e.stderr) + "\nADB TIMEOUT: " + " ".join(a)
+        if check: raise RuntimeError(detail)
+        return detail
     if check and r.returncode: raise SystemExit("adb " + " ".join(a) + ": " + r.stdout + r.stderr)
     return r.stdout + r.stderr
 
@@ -106,26 +115,44 @@ def why():
     print("pages asked for:", seen[-10:], "| running:", alive(), flush=True)
     print("\n".join("LOG " + l[:300] for l in keep[-90:]), flush=True)
 
+def local_fixture_config():
+    if not LAB: return
+    # Only the debug emulator fixture uses cleartext localhost. The blocking level stays Lab's own (Maximum).
+    xml = '<?xml version="1.0" encoding="utf-8"?><map><boolean name="https_only" value="false" /><int name="level" value="3" /><boolean name="lab_init" value="true" /></map>'
+    cmd = "mkdir -p shared_prefs && printf %s " + shlex.quote(xml) + " > shared_prefs/nb.xml"
+    shell("run-as " + PKG + " sh -c " + shlex.quote(cmd), check=True)
+
 def clean_starts():
     """A new installation that is opened by a link from another app, right after the emulator started and three more times."""
     good = []
     for n in range(4):
-        if n: shell("pm", "clear", PKG); time.sleep(3); adb("logcat", "-c")
+        if n:
+            shell("pm", "clear", PKG); time.sleep(3); adb("logcat", "-c")
+        # Clearing the app also takes this permission away. Without it Android's own question covers the first video,
+        # and a covered app does not go to the floating window.
+        shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+        local_fixture_config()
         path = "/tab/start%d" % n
         began = time.time()
         open_(path)
         ok = bool(until(lambda: path in seen, 100)) and alive()
+        # The page's own style and picture must arrive too: the block lists are still loading at this moment.
+        parts = ["/style.css?" + path[5:], "/photo.png?" + path[5:]]
+        whole = ok and bool(until(lambda: all(p in seen for p in parts), 30))
+        if ok and not whole: print("missing parts:", [p for p in parts if p not in seen], flush=True)
+        ok = whole
         good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), flush=True)
         time.sleep(6); shot("first-start-%d" % n)
         if not ok: why()
     note("a new installation opens a link", "pass" if all(good) else "unclear" if all(good[1:]) else "fail", str(good))
-    adb("install", "-r", "-g", APK, timeout=300)
+    # Do not reinstall the identical package here: that stops its process just as the first video is opened.
+    # The four fresh-install/start paths above still ran.
 
 def floating():
     for kind in ("plain", "reads", "keeps"):
         open_("/player/" + kind)
         before = settled(kind, 60, lambda s: s["playing"] and s["video"][3] > 100)
-        if not before: note("floating " + kind, "fail", "the page did not play: " + json.dumps(latest(kind, 0))); shot("fail-" + kind); continue
+        if not before: note("floating " + kind, "fail", "the page did not play: " + json.dumps(latest(kind, 0))); shot("fail-" + kind); why(); continue
         time.sleep(3)
         shot(kind + "-1-before")
         shell("input", "keyevent", "KEYCODE_HOME")
@@ -166,23 +193,84 @@ def many_tabs():
     time.sleep(3); shot("restarted")
     note("the last page comes back after a restart", "pass" if back else "fail", ", ".join(seen[:5]))
 
+def focused():
+    """The window that Android really gives taps to. The window manager's own list can name one that is not on the screen."""
+    m = re.search(r"FocusedWindows:\s*\n((?:\s+displayId=.*\n)+)", shell("dumpsys", "input"))
+    return bool(m and PKG + "/" in m.group(1))
+def is_small(): return "mode=pinned" in shell("dumpsys", "activity", "activities")
+def system_log():
+    """What Android's own window code said, for the job's log."""
+    keep = [l for l in adb("logcat", "-d").splitlines()
+            if re.search(r"WindowManagerShell|WM Shell|Pip|ShellTransition|Transition|WindowRefresh|NepalWindow|not come back|Hide layer|InputDispatcher|ANR in", l)]
+    once, last = [], ""
+    for l in keep:                          # "Hide layer" is written for every picture
+        text = l[33:]
+        if text != last or "Hide layer" not in text: once.append(l)
+        last = text
+    print("\n".join("LOG " + l[:260] for l in once[-90:]), flush=True)
+    ours = [l for l in adb("logcat", "-b", "events", "-d").splitlines()
+            if re.search(r"wm_(on_\w+_called|enter_pip|new_intent|create_activity|stop_activity)|input_focus", l) and (PKG in l or "WindowRefresh" in l or "null window" in l)]
+    print("\n".join("EVENT " + l[:220] for l in ours[-40:]), flush=True)
+def stuck():
+    """Android names the app as the open one, full size, and still gives it no taps."""
+    return "topResumedActivity=" in (t := shell("dumpsys", "activity", "activities")) and bool(re.search(r"topResumedActivity=.*" + re.escape(PKG) + "/", t)) and not focused() and not is_small()
+def refreshes():
+    return sum("wm_create_activity" in l and "WindowRefresh" in l for l in adb("logcat", "-b", "events", "-d").splitlines())
+
+def quick_return():
+    """The app is opened while Android is still making its floating window. Android 14 can then lose the app's picture."""
+    open_("/player/plain")
+    if not settled("plain", 60, lambda s: s["playing"]): note("opening the app at once after leaving", "fail", "the page did not play"); return
+    start = "am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n " + ACT
+    lost, tries, was = [], 0, refreshes()
+    for turn in range(3):
+        for wait in (0, .2, .4, .6, .8, 1.0, 1.3, 1.7):
+            tries += 1
+            shell("(sleep %s; %s) >/dev/null 2>&1 & input keyevent KEYCODE_HOME; wait" % (wait, start))
+            time.sleep(1)
+            if not until(focused, 12):
+                # The app was opened before Home arrived: it is a floating window or behind the home screen, as it should be.
+                black = stuck()
+                if not black: front()
+                if black or not until(lambda: focused() and not is_small(), 12):
+                    lost.append(wait); shot("lost-window-%d" % len(lost))
+                    if len(lost) <= 3: system_log()
+                    shell("am", "force-stop", PKG); time.sleep(2); open_("/player/plain")
+            if not until(lambda: (latest("plain", time.time() - 2) or {}).get("playing"), 15): open_("/player/plain"); time.sleep(4)
+    anrs = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
+    note("opening the app at once after leaving", "fail" if lost or anrs or not alive() else "pass",
+         "%d times; lost %s; window brought back by the app %d times %s" % (tries, lost, refreshes() - was, anrs))
+    if not lost: system_log()                # how it was brought back
+
 def random_taps():
     for seed in (11, 23, 47):
         front(); time.sleep(3)
         out = shell("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4",
                     "--ignore-timeouts", "--ignore-security-exceptions", "-v", "1500", timeout=420)
         (OUT / ("monkey-%d.txt" % seed)).write_text(out[-20000:])
-        bad = "// CRASH: " + PKG in out
-        note("1,500 random taps, run %d" % seed, "fail" if bad else "pass", "\n".join(l for l in out.splitlines() if l.startswith("// "))[:1500] if bad else "")
+        eventlog = adb("logcat", "-b", "events", "-d")
+        anrs = [l for l in eventlog.splitlines() if "am_anr" in l and PKG in l]
+        bad = "// CRASH: " + PKG in out or "Events injected: 1500" not in out or ("ANR in " + PKG) in out or bool(anrs)
+        note("1,500 random taps, run %d" % seed, "fail" if bad else "pass",
+             ("\n".join(l for l in out.splitlines() if l.startswith("// ") or "ADB TIMEOUT" in l)[-1300:]
+             + "\n" + "\n".join(anrs)[-800:]) if bad else "")
+        print("windows brought back by the app so far:", refreshes(), flush=True)
+        if bad:
+            system_log()
+            (OUT / ("monkey-%d-input.txt" % seed)).write_text(shell("dumpsys", "input")[-200000:])
+            (OUT / ("monkey-%d-focus.txt" % seed)).write_text(shell("dumpsys","window","windows")[-200000:])
+            (OUT / ("monkey-%d-anr.txt" % seed)).write_text(shell("dumpsys","activity","lastanr")[-300000:])
+            (OUT / ("monkey-%d-events.txt" % seed)).write_text(eventlog[-500000:])
         shot("monkey-%d" % seed)
 
 
 def main():
     threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever, daemon=True).start()
     adb("install", "-r", "-g", APK, check=True, timeout=300)
-    adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
+    adb("logcat", "-G", "16M")        # the whole run stays readable
+    adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    for step in (clean_starts, floating, rotate, many_tabs, random_taps):
+    for step in (clean_starts, floating, rotate, quick_return, many_tabs, random_taps):
         try: step()
         except Exception as e: note(step.__name__, "fail", "test error: " + repr(e))
     found, text = crashes()
@@ -191,6 +279,6 @@ def main():
     (OUT / "device-results.json").write_text(json.dumps(results, indent=1))
     lines = ["| Check | Result |", "|---|---|"] + ["| %s | %s |" % (r["check"], r["result"]) for r in results]
     (OUT / "device-results.md").write_text("\n".join(lines) + "\n")
-    sys.exit(1 if any(r["result"] == "fail" for r in results) else 0)
+    sys.exit(1 if any(r["result"] != "pass" for r in results) else 0)
 
 if __name__ == "__main__": main()

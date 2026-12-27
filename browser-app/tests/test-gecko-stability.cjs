@@ -31,7 +31,8 @@ const copy=v=>JSON.parse(JSON.stringify(v));
   conf(0,true);eq(await request({...req,type:'image'}),{cancel:true});eq(calls,6);
   conf();let finish;deferred=new Promise(r=>{finish=r;});
   const pending=request();conf();deferred=null;decision=0;finish(2);
-  eq(await pending,{cancel:true});eq(await request(),{});eq(calls,8);
+  // The old answer (2) must not count any more: the waiting request is asked again and gets the new one (0).
+  eq(await pending,{});eq(await request(),{});eq(calls,8);
   eq(await request({...req,type:'main_frame'}),{});eq(calls,8);
   // Isolated document diagnostics: no play(), network, URLs, or page-world messages.
   const inport=event(), output=[];
