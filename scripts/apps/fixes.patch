@@ -16,6 +16,18 @@
                  adapter.getProfileProxy(this,new BluetoothProfile.ServiceListener(){
 --- new/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/Memory.java
 +++ fix/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/Memory.java
+@@ -29,9 +29,9 @@
+ 
+     synchronized void put(String q, String text, String source) {
+         try {
+-            String key = q.trim();
++            String key = same(q);
+             if (key.isEmpty() || text.isEmpty() || key.length()>16000 || text.length()>64000) return;
+-            for (int i = items.length() - 1; i >= 0; i--) if (key.equals(items.getJSONObject(i).optString("k2"))) items.remove(i);
++            for (int i = items.length() - 1; i >= 0; i--) if (key.equals(same(items.getJSONObject(i).optString("k2")))) items.remove(i);
+             items.put(new JSONObject().put("k2", key).put("t", text).put("s", source).put("at", System.currentTimeMillis()));
+             while (items.length() > MAX) items.remove(0);
+             byte[] encoded=items.toString().getBytes(StandardCharsets.UTF_8);
 @@ -44,13 +44,19 @@
          } catch (Exception ignored) {}
      }
@@ -101,6 +113,26 @@
              }catch(Exception e){main.post(()->Toast.makeText(this,"Model not installed; previous model kept.",Toast.LENGTH_LONG).show());}
              finally{if(part!=null)part.delete();importing=false;main.post(()->{bar.setIndeterminate(false);refreshModel();});}
          }).start();
+--- new/ask-app/app/src/test/java/np/com/santoshkumaradhikari/ask/OnlineTest.java
++++ fix/ask-app/app/src/test/java/np/com/santoshkumaradhikari/ask/OnlineTest.java
+@@ -67,7 +67,7 @@
+         m.put("how to make momo", "Steps…", "Google Gemini");
+         assertEquals("Tokyo is the capital of Japan.", new Memory(dir).find("What is the capital of Japan?").text);
+         assertNull(m.find("capital of Japan?"));
+-        assertNull(m.find("what is the capital of japan"));
++        assertEquals("Tokyo is the capital of Japan.", m.find("what is the capital of japan").text);
+         m.put("Is 50 mg safe?", "old answer", "Example");
+         assertNull(m.find("Is 500 mg safe?"));
+         assertNull(m.find("Is 50 mg not safe?"));
+@@ -77,7 +77,7 @@
+         m.put("how to make momo", "Better steps", "Google Gemini");
+         assertEquals(3, m.size());
+         assertEquals("Better steps", m.find("how to make momo").text);
+-        assertNull(m.find("How to make momo?"));
++        assertEquals("Better steps", m.find("How to make momo?").text);
+         m.clear();assertEquals(0,new Memory(dir).size());
+     }
+ }
 --- new/ask-app/app/src/test/java/np/com/santoshkumaradhikari/ask/RepairTest.java
 +++ fix/ask-app/app/src/test/java/np/com/santoshkumaradhikari/ask/RepairTest.java
 @@ -4,6 +4,19 @@

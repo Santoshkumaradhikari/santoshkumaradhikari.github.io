@@ -102,6 +102,7 @@ def main():
     if played is None: note("a station plays", "unclear", "no station of 12 answered this emulator")
     else:
         note("a station plays", True, "station %d" % played)
+        js(RADIO + ".eval('NRPApp.setStations(ST.map(nativeLine).join(String.fromCharCode(10)))')")   # the page always sends its list before it plays
         sh("input", "keyevent", "KEYCODE_HOME"); time.sleep(12)
         note("it keeps playing in the background", js("NRPApp.state()")[0] == "2")
         sh("cmd", "media_session", "dispatch", "next"); time.sleep(4)

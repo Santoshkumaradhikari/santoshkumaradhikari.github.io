@@ -65,6 +65,17 @@ def kept():
     elif APP == "ganana": note("city and saved rates kept", all('name="city" value="3"' in saved(f) and '"kept":"yes"' in saved(f) for f in ("MainActivity", "ToolActivity")))
     else: note("no saved data to lose", "No such file" in sh("ls %s/shared_prefs" % DATA) or not sh("ls %s/shared_prefs" % DATA).strip())
 
+def taps(seed):
+    """1,500 random taps. If Android itself (not the app) stops on the emulator, its reason is printed and the same taps are repeated once."""
+    for turn in (1, 2):
+        start(); o = sh("monkey -p %s -s %d --throttle 100 --pct-syskeys 0 --pct-appswitch 4 -v 1500" % (PKG, seed), t=420)
+        if "Events injected: 1500" in o: return note("1,500 random taps, run %d" % seed, True, "" if turn == 1 else "on the second try; Android itself stopped in the first")
+        lines = [l[:230] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines()]
+        why = [i for i, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|WATCHDOG|System server|am_crash|Abort message", l)]
+        print("REASON", *[l for i in why[-4:] for l in lines[i:i + 14]], sep="\n  ", flush=True)
+        if "System appears to have crashed" not in o or PKG in adb("logcat", "-b", "crash", "-d"): break
+        until(lambda: sh("getprop sys.boot_completed").strip() == "1" and "package:" in sh("pm path " + PKG), 120); time.sleep(20)
+    note("1,500 random taps, run %d" % seed, False, o[-300:])
 def main():
     api = sh("getprop ro.build.version.sdk").strip(); abis = sh("getprop ro.product.cpu.abilist")
     if APP == "ask" and "arm64" not in abis:
@@ -82,8 +93,7 @@ def main():
     sh("cmd uimode night no"); sh("settings put system font_scale 1.0"); sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); time.sleep(5); shot("5-sideways")
     note("turning the phone", alive()); sh("settings put system user_rotation 0"); time.sleep(3); stop(); start(); kept()
     for seed in (11, 23, 47):
-        start(); o = sh("monkey -p %s -s %d --throttle 100 --pct-syskeys 0 --pct-appswitch 4 -v 1500" % (PKG, seed), t=420)
-        note("1,500 random taps, run %d" % seed, "Events injected: 1500" in o, "" if "Events injected: 1500" in o else o[-1500:])
+        taps(seed)
     c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
     note("no crash and no freeze", PKG not in c and not anr, (c[-4000:] if PKG in c else "") + "\n".join(anr))
 try: main()

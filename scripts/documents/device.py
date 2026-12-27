@@ -29,6 +29,18 @@ def until(f, s):
 def has(*w): return lambda: any(any(q.lower() in t.lower() for t in texts()) for q in w)
 def start(): sh("am", "start", "-W", "-n", ACT)
 
+def taps(seed):
+    """1,500 random taps. If Android itself (not the app) stops on the emulator, its reason is printed and the same taps are repeated once."""
+    for turn in (1, 2):
+        start(); o = sh("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4", "-v", "1500", t=420)
+        if "Events injected: 1500" in o: return note("1,500 random taps, run %d" % seed, True, "" if turn == 1 else "on the second try; Android itself stopped in the first")
+        lines = [l[:230] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines()]
+        why = [i for i, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|WATCHDOG|System server|am_crash|Abort message", l)]
+        print("REASON", *[l for i in why[-4:] for l in lines[i:i + 14]], sep="\n  ", flush=True)
+        if "System appears to have crashed" not in o or PKG in adb("logcat", "-b", "crash", "-d"): break
+        until(lambda: sh("getprop", "sys.boot_completed").strip() == "1" and "package:" in sh("pm", "path", PKG), 120); time.sleep(20)
+    note("1,500 random taps, run %d" % seed, False, o[-300:])
+
 def pdf(words):
     """A small valid PDF with real text on two pages."""
     o = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>"]
@@ -68,9 +80,7 @@ def main():
     note("turning the phone", alive() and len(texts()) > 5); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(3)
     note("an update installs over it", "Success" in adb("install", "-r", "-g", APK, t=300))
     for seed in (11, 23, 47):
-        start(); time.sleep(3)
-        o = sh("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4", "-v", "1500", t=420)
-        note("1,500 random taps, run %d" % seed, "Events injected: 1500" in o, "" if "Events injected: 1500" in o else o[-1500:])
+        taps(seed)
     c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
     note("no crash and no freeze", PKG not in c and not anr, (c[-4000:] if PKG in c else "") + "\n".join(anr))
 

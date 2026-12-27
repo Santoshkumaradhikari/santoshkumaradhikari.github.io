@@ -39,14 +39,24 @@ def js(code):
     finally: w.close()
 def ready(): return until(lambda: js("document.readyState=='complete'&&!!window.CanonApp&&document.body.innerText.length>200&&CanonApp.version()"), 90)
 def whole(): return js("(async function(){var b=await (await fetch('book.json')).json(),bad=[];for(var f of b.files){var r=await fetch(f[0]+'?h='+f[1]);var t=await r.arrayBuffer();if(!r.ok||t.byteLength!==f[2])bad.push(f[0])}return b.files.length+' '+b.chapters.length+' '+JSON.stringify(bad)})()")
+def taps(seed):
+    """1,500 random taps. If Android itself (not the app) stops on the emulator, its reason is printed and the same taps are repeated once."""
+    for turn in (1, 2):
+        start(); o = sh("monkey -p %s -s %d --throttle 100 --pct-syskeys 0 --pct-appswitch 4 -v 1500" % (PKG, seed), t=420)
+        if "Events injected: 1500" in o: return note("1,500 random taps, run %d" % seed, True, "" if turn == 1 else "on the second try; Android itself stopped in the first")
+        lines = [l[:230] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines()]
+        why = [i for i, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|WATCHDOG|System server|am_crash|Abort message", l)]
+        print("REASON", *[l for i in why[-4:] for l in lines[i:i + 14]], sep="\n  ", flush=True)
+        if "System appears to have crashed" not in o or PKG in adb("logcat", "-b", "crash", "-d"): break
+        until(lambda: sh("getprop sys.boot_completed").strip() == "1" and "package:" in sh("pm path " + PKG), 120); time.sleep(20)
+    note("1,500 random taps, run %d" % seed, False, o[-300:])
 def common():
     sh("cmd uimode night yes"); sh("settings put system font_scale 1.3"); sh("am force-stop " + PKG); note("dark mode and large text", start()); shot("dark-large")
     sh("cmd uimode night no"); sh("settings put system font_scale 1.0"); sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); time.sleep(5); shot("sideways")
     note("turning the phone", bool(pid())); sh("settings put system user_rotation 0"); time.sleep(3)
     sh("input keyevent KEYCODE_HOME"); time.sleep(2); sh("am kill " + PKG); time.sleep(2); note("comes back after Android closed it", start())
     for seed in (11, 23, 47):
-        start(); o = sh("monkey -p %s -s %d --throttle 100 --pct-syskeys 0 --pct-appswitch 4 -v 1500" % (PKG, seed), t=420)
-        note("1,500 random taps, run %d" % seed, "Events injected: 1500" in o, "" if "Events injected: 1500" in o else o[-1500:])
+        taps(seed)
     c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
     note("no crash and no freeze", PKG not in c and not anr, (c[-4000:] if PKG in c else "") + "\n".join(anr))
 def clean(): adb("logcat", "-G", "16M"); adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
@@ -55,13 +65,17 @@ def stream():
 def canon():
     old, new = sys.argv[2:4]; slug = BOOK["chapters"][3]["s"]
     note("1.0.0 installs", "Success" in adb("install", old, t=300)); start(); note("1.0.0 starts", ready() == 1)
-    js("localStorage.setItem('canon-app',JSON.stringify({theme:'dark',size:21,last:'',read:{%s:1},pos:{},marks:[],keep:false}))" % json.dumps(slug)); time.sleep(3); stop(); clean()
+    js("localStorage.setItem('canon-app',JSON.stringify({theme:'dark',size:21,last:'',read:{%s:1},pos:{},marks:[],keep:false}));setTimeout(function(){location.reload()},50)" % json.dumps(slug)); time.sleep(4); ready(); time.sleep(3); stop(); clean()
     o = adb("install", "-r", new, t=300); note("1.0.1 installs over 1.0.0", "Success" in o, o[-200:]); start(); note("1.0.1 starts", ready() == 2); shot("updated")
     s = json.loads(js("localStorage.getItem('canon-app')")); note("chapters read and settings are kept", s["theme"] == "dark" and s["size"] == 21 and slug in s["read"], json.dumps(s)[:300])
     note("the app says changed pages still download", not js("document.body.innerText.indexOf('Verified offline edition')>=0"))
     r = js("fetch('book.json?fresh=1').then(function(r){return r.json()}).then(function(b){return b.chapters.length})"); note("online: the website's newest contents list loads", r and r >= 123, str(r))
     note("nothing loads from another website", js("fetch('https://example.com/',{mode:'no-cors'}).then(function(){return new Promise(function(ok){var i=new Image();i.onload=function(){ok(false)};i.onerror=function(){ok(true)};i.src='https://www.wikipedia.org/static/favicon/wikipedia.ico'})})") is True)
-    stop(); sh("cmd connectivity airplane-mode enable"); sh("svc wifi disable"); sh("svc data disable"); time.sleep(5); start(); note("starts with no internet", ready() == 2); w = whole(); note("offline: every page of the book opens", w and w.endswith(" []") and int(w.split(" ")[1]) >= 123, str(w)[:300])
+    stop(); sh("cmd connectivity airplane-mode enable"); sh("svc wifi disable"); sh("svc data disable"); time.sleep(5); start(); shot("no-internet"); v = ready()
+    if v != 2:
+        shot("no-internet-later"); print("STATE pid=%s front=%s" % (pid(), front())); print(sh("cat /proc/net/unix | grep -i devtools"))
+        print(*[l[:260] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines() if re.search(r"canon|chromium|WebView|cr_|AndroidRuntime", l)][-60:], sep="\n", flush=True)
+    note("starts with no internet", v == 2); w = whole(); note("offline: every page of the book opens", w and w.endswith(" []") and int(w.split(" ")[1]) >= 123, str(w)[:300])
     shot("offline"); sh("cmd connectivity airplane-mode disable"); sh("svc wifi enable"); sh("svc data enable"); time.sleep(8); common()
 try: canon() if WHAT == "canon" else stream()
 except Exception as e: note("test run", False, repr(e))
