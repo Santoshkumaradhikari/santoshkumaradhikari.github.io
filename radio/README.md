@@ -16,15 +16,15 @@ Rules for streams:
 - Each link must return MP3, AAC or Ogg audio (HLS followed to a segment) when opened. `streams.json` records the check date, every kept link and every dropped link with its reason.
 - Relays on another radio or aggregator app's servers (Hamro Patro, Nepali Patro, Radio Garden) are not used. Hamro Patro was tried as a last backup on 24 Dec 2026 and taken out the same day: its server refuses audio requests that name another website, so using it needs Hamro Patro's permission.
 
-Links per station: besides the addresses found in directories, each stream's other genuine addresses are included when they play: Zeno.FM edge mirrors (stream.zeno.fm, stream.zenolive.com, surfernetwork edges) and other mount paths on the same server (iTech `/stream`, `/live`, `/;`; SoftNep `/stream`, `/;`, `/stream.mp3`). Same-server addresses help when a mount fails but not when that server is down. Stations with a single server and mount keep one link; nothing is padded. `o`, `b` (bitrate from `icy-br`) and `r` (browser can record: CORS allowed or unknown) are per link.
+Links per station: besides the addresses found in directories, each stream's other genuine addresses are included when they play: Zeno.FM edge mirrors (stream.zeno.fm, stream.zenolive.com, surfernetwork edges) and other mount paths on the same server (iTech `/stream`, `/live`, `/;`; SoftNep `/stream`, `/;`, `/stream.mp3`). Same-server addresses help when a mount fails but not when that server is down. Stations with a single server and mount keep one link; nothing is padded. `o`, `b` (bitrate from `icy-br`) and `r` (deprecated historical CORS eligibility; zero in current website, not rights) are per link.
 
-Recording: the ● button fetches the stream and saves the original bytes (no re-encoding) as MP3/AAC/Ogg, from the highest-bitrate recordable link, falling back to the next link if one gives no audio in 10 s.
+Recording is unavailable pending verified broadcaster permission. Historical CORS measurements are not authorisation to save or redistribute audio.
 
 Player: search (English or Devanagari digits), group and province filters, favourites and recently played in `localStorage` (`nfm-favs`, `nfm-recent`), next and previous, a mini player, Media Session (lock screen and headphone buttons), a sleep timer that fades out, keyboard shortcuts (`?` shows them), and automatic fall-through to a station's next link, then an offer to play the next station.
 
 `sw.js` caches the page shell only (page, manifest, icons). It never caches audio or other parts of the site.
 
-`config.js`, `auth.js` and `relay/` belong to the older page and are not loaded by the current one. `radios.json` is an older metadata-only export. The Android app is separate and unchanged.
+`config.js`, `auth.js` and `relay/` belong to the older page and are not loaded by the current one. `radios.json` is an older metadata-only export. The Android release is separate; old installed copies may still expose legacy features until upgraded.
 
 Station pages (added 23 Dec 2026): the Websites dialog lists the station's own site, then its page on each directory in `stationDirectories`, then a Google search for directories with no matched page. Pages are in `stationDirectoryPages` (also `pages` in `streams.json`), matched by name and frequency. `stationRelays` holds Hamro Patro relay ids that gave audio on 23 Dec 2026; they open as links only and are still not used in the player. Relays that carry Hamro Patro's shared placeholder stream (`nsxexttokuhvv`) were left out.
 
