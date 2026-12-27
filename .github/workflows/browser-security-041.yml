@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pass/jniLibs/arm64-v8a"
           for lab in 0 1; do
-            NEPAL_LAB=$lab NEPAL_ABI=x86_64 gradle -p browser-app/gecko-preview --no-daemon clean assembleDebug
+            NEPAL_LAB=$lab NEPAL_ABI=x86_64 gradle -p browser-app/gecko-preview --no-daemon clean lintRelease assembleDebug
             cp browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pass/emulator-$lab.apk"
           done
           NEPAL_LAB=0 gradle -p browser-app/gecko-preview --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/pass/android-dependencies.txt"
