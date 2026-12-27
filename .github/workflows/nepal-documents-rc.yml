@@ -76,7 +76,25 @@ jobs:
           replace_once("catch{status('Could not complete the shared import.", "catch(error){if(error?.message==='Import not committed')return;status('Could not complete the shared import.")
           replace_once("status((err?.message?.startsWith('This ')?err.message:", "if(err instanceof SyntaxError || err instanceof TypeError){status('Could not read this file ('+err.name+'). Check the file and Android System WebView version. Previous document retained.');return false;}status((err?.message?.startsWith('This ')?err.message:")
           p.write_text(source)
+          # WebView 113 lacks Promise.withResolvers. PDF.js runs in two independent realms.
+          shim = "if (typeof Promise.withResolvers !== 'function') {\n  Object.defineProperty(Promise, 'withResolvers', {configurable:true, writable:true, value:function withResolvers() {\n    let resolve, reject;\n    const promise = new this((yes, no) => {resolve=yes; reject=no;});\n    return {promise, resolve, reject};\n  }});\n}\n"
+          for module in ('pdf.mjs', 'pdf.worker.mjs'):
+              asset = Path('web') / module
+              data = asset.read_text()
+              assert data and 'withResolvers' in data
+              asset.write_text('// Nepal Print compatibility addition for older Android WebViews.\n' + shim + '// End Nepal Print compatibility addition.\n' + data)
           PY
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          for (const name of ['pdf.mjs','pdf.worker.mjs']) {
+            delete Promise.withResolvers;
+            const code = readFileSync('web/'+name,'utf8').split('// End Nepal Print compatibility addition.')[0];
+            await import('data:text/javascript,'+encodeURIComponent(code)+'#'+name);
+            const one = Promise.withResolvers(); one.resolve(42); assert.equal(await one.promise,42);
+            const two = Promise.withResolvers(); two.reject(new Error('sample')); await assert.rejects(two.promise,/sample/);
+          }
+          JS
           fi
           sha256sum -c "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
           cp repair.patch PORTFOLIO-REPAIR-INSTRUCTIONS.md "$RUNNER_TEMP/native-report/"
