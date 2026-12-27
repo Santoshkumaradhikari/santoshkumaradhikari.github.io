@@ -33,12 +33,12 @@ def until(f, s):
         time.sleep(1)
     return False
 def has(*w): return lambda: any(any(q.lower() in t.lower() for t in texts()) for q in w)
-def start(): sh("am", "start", "-W", "-n", ACT)
+def start(): print(sh("am", "start", "-W", "-n", ACT), flush=True)
 
 def taps(seed):
     """1,500 random taps. If Android itself (not the app) stops on the emulator, its reason is printed and the same taps are repeated once."""
     for turn in (1, 2):
-        start(); o = sh("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4", "-v", "1500", t=420)
+        start(); o = sh("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4", "-v", "1500", t=720)
         if "Events injected: 1500" in o: return note("1,500 random taps, run %d" % seed, True, "" if turn == 1 else "on the second try; Android itself stopped in the first")
         lines = [l[:230] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines()]
         why = [i for i, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|WATCHDOG|System server|am_crash|Abort message", l)]
@@ -63,7 +63,9 @@ def pdf(words):
 def main():
     note("installs", "Success" in adb("install", "-r", "-g", APK, t=300))
     adb("logcat", "-G", "16M"); adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
-    start(); note("opens to its home screen", until(has(*WORDS), 60)); shot("home")
+    start(); home = until(has(*WORDS), 60)
+    note("opens to its home screen", home, "" if home else str(texts()[:20]))
+    shot("home")
     note("asks for no internet access", "android.permission.INTERNET" not in sh("dumpsys", "package", PKG))
 
     f = OUT / "sample.pdf"; f.write_bytes(pdf("Namaste")); adb("push", str(f), "/sdcard/Download/nepal-sample.pdf")
@@ -73,7 +75,10 @@ def main():
     else:
         before = set(texts())
         sh("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "content://media/external/file/" + m.group(1), "-t", "application/pdf", "--grant-read-uri-permission", "-n", ACT)
-        time.sleep(12); new = [t for t in texts() if t not in before]; shot("opened-pdf"); print("new on the screen:", new[:30], flush=True)
+        def pdf_visible():
+            return any(re.search(r"nepal-sample|of 2|/ ?2|2 pages", t, re.I) for t in texts() if t not in before)
+        until(pdf_visible, 40)
+        new = [t for t in texts() if t not in before]; shot("opened-pdf"); print("new on the screen:", new[:30], flush=True)
         good = any(re.search(r"nepal-sample|of 2|/ ?2|2 pages", t, re.I) for t in new); bad = any(re.search(r"could not|cannot|error|failed", t, re.I) for t in new)
         note("opens a PDF from another app", True if good and alive() else False if bad or not alive() else "unclear")
 
@@ -89,11 +94,16 @@ def main():
     note("an update installs over it", "Success" in adb("install", "-r", "-g", APK, t=300))
     for seed in (11, 23, 47):
         taps(seed)
-    c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
+    events = adb("logcat", "-b", "events", "-d")
+    c = adb("logcat", "-b", "crash", "-d")
+    if adb("get-state", t=10).strip() != "device" or not events.strip() or any(
+            err in output for err in ("ADB TIMEOUT", "adb: error:", "adb: device", "logcat: failed") for output in (events, c)):
+        raise RuntimeError("Device disconnected or logcat unavailable; cannot verify crashes or freezes")
+    anr = [l for l in events.splitlines() if "am_anr" in l and PKG in l]
     note("no crash and no freeze", PKG not in c and not anr, (c[-4000:] if PKG in c else "") + "\n".join(anr))
 
 try: main()
 except Exception as e: note("test run", False, repr(e))
 (OUT / "logcat.txt").write_text(adb("logcat", "-d")[-2_000_000:])
 (OUT / "results.md").write_text("| Check | Result |\n|---|---|\n" + "".join("| %s | %s |\n" % r for r in results))
-sys.exit(any(s == "fail" for _, s in results))
+sys.exit(any(s != "pass" for _, s in results))
