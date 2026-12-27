@@ -1,0 +1,95 @@
+name: Video Player and Glass Home native checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/player-launcher-check.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [glass-home, video-player]
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            glass-home/glass-home-0.1.0-public-preview.apk
+            glass-home/Glass-Home-0.1.0-source.zip
+            video-player/Nepal-Video-Player-0.8.1-Glass-Source.zip
+          sparse-checkout-cone-mode: false
+      - name: Verify published package and run source tests
+        run: |
+          set -euo pipefail
+          if [ "$APP" = glass-home ]; then
+            cp glass-home/*.apk test.apk
+            unzip -q glass-home/*.zip -d source
+            (cd source && bash tests/run.sh)
+          else
+            curl --retry 3 -fLsS https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.8.1-glass-preview/nepal-video-player-0.8.1-glass-arm64-v8a.apk -o test.apk
+            echo '2d126b0a890582479467729087aeda50fc43a2d461aa0a6d06493206f4ef2533  test.apk' | sha256sum -c -
+            unzip -q video-player/*.zip -d source
+            (cd source/nepal-video-player-app && bash tests/run.sh)
+          fi
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bt/apksigner" verify --print-certs test.apk
+          "$bt/aapt2" dump badging test.apk > info.txt
+          grep -E '^(package:|launchable-activity:|native-code:)' info.txt
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          cat > verify.sh <<'SH'
+          set -euo pipefail
+          pkg=$(awk -F"'" '/^package:/{print $2;exit}' info.txt)
+          act=$(awk -F"'" '/^launchable-activity:/{print $2;exit}' info.txt)
+          [[ $pkg == np.com.santoshkumaradhikari.* && -n $act ]]
+          adb shell getprop ro.product.cpu.abilist
+          adb shell wm size 720x1280
+          adb shell wm density 320
+          sleep 45
+          adb install -g test.apk
+          adb logcat -b all -c
+          for rotation in 0 1 0; do
+            adb shell settings put system accelerometer_rotation 0
+            adb shell settings put system user_rotation "$rotation"
+            adb shell am start -W -n "$pkg/$act"
+            sleep 7
+            adb shell pidof "$pkg"
+            adb shell dumpsys activity activities > state.txt
+            grep -E 'ResumedActivity|mFocusedApp|topResumedActivity' state.txt | grep -F "$pkg/"
+            adb exec-out screencap -p > "$rotation.png"
+            adb shell input keyevent KEYCODE_HOME
+            sleep 2
+            adb shell am force-stop "$pkg"
+          done
+          adb install -r -g test.apk
+          adb shell am start -W -n "$pkg/$act"
+          sleep 5
+          adb shell monkey -p "$pkg" -s 31 --throttle 100 --pct-syskeys 0 -v 500 > taps.txt 2>&1
+          grep 'Events injected: 500' taps.txt
+          adb logcat -b events -d > events.txt
+          test -s events.txt
+          if grep -E 'am_crash|am_anr' events.txt | grep -F "$pkg"; then exit 1; fi
+          adb get-state | grep -x device
+          SH
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash verify.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-${{ matrix.app }}
+          path: |
+            *.png
+            *.txt
