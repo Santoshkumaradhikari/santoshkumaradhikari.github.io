@@ -210,6 +210,8 @@ public final class HomeActivity extends Activity {
     private void space(LinearLayout parent){parent.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));}
     private LinearLayout horiz(){LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);return row;}
     private void split(LinearLayout row,View v){LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,-2,1);x.setMargins(d(3),0,d(3),0);row.addView(v,x);}
+    /** An empty cell, as wide as split() makes a full one but with no height of its own. */
+    private void gap(LinearLayout row){LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,0,1);x.setMargins(d(3),0,d(3),0);row.addView(new View(this),x);}
     private void show(int which){
         if(search!=null){InputMethodManager m=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(m!=null)m.hideSoftInputFromWindow(search.getWindowToken(),0);}
         if(which!=DRAWER)drawerQuery="";
@@ -342,7 +344,7 @@ public final class HomeActivity extends Activity {
         LinearLayout grid=column();int cols=Model.cols(layout);
         for(int i=0;i<tiles.size();i+=cols){
             LinearLayout row=horiz();row.setGravity(Gravity.TOP);
-            for(int c=0;c<cols;c++){if(i+c<tiles.size())split(row,tiles.get(i+c));else row.addView(new View(this),new LinearLayout.LayoutParams(0,0,1));}
+            for(int c=0;c<cols;c++){if(i+c<tiles.size())split(row,tiles.get(i+c));else gap(row);}
             add(grid,row,2);
         }
         return grid;
@@ -574,7 +576,7 @@ public final class HomeActivity extends Activity {
         for(int i=0;i<Scenes.NAMES.length;i+=2){
             LinearLayout row=horiz();
             for(int k=i;k<i+2;k++){
-                if(k>=Scenes.NAMES.length){row.addView(new View(this),new LinearLayout.LayoutParams(0,0,1));continue;}
+                if(k>=Scenes.NAMES.length){gap(row);continue;}
                 final int n=k;TextView w=text(Scenes.NAMES[k]+(scene==k?" ✓":""),15,Color.WHITE,true);
                 w.setGravity(Gravity.BOTTOM|Gravity.START);w.setPadding(d(14),0,d(10),d(10));w.setMinHeight(d(112));shade(w);
                 w.setBackground(pressable(new Scenery(k,d(18)),18));w.setFocusable(true);
