@@ -95,6 +95,13 @@ def main():
     for seed in (11, 23, 47):
         taps(seed)
     c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
+    if anr:
+        for path in sh("ls -t /data/anr").splitlines()[:10]:
+            if not re.fullmatch(r"anr_[a-zA-Z0-9_.-]+", path): continue
+            dump = sh("head -c 200000 /data/anr/" + path)
+            if "Cmd line: " + PKG + "\n" in dump:
+                stack = re.search(r'(?ms)^"main".*?\n\n', dump)
+                if stack: print("ANR main thread", stack.group()[:3500], flush=True)
     note("no crash and no freeze", PKG not in c and not anr, (c[-4000:] if PKG in c else "") + "\n".join(anr))
 try: main()
 except Exception as e: note("test run", False, repr(e))
