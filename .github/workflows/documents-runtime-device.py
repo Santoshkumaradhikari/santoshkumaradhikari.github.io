@@ -55,12 +55,16 @@ def until(f, s):
     return False
 def has(*w): return lambda: any(any(q.lower() in t.lower() for t in texts()) for q in w)
 def focused():
-    w=sh("dumpsys","window","windows",t=15)
-    return alive() and any("mCurrentFocus=" in l and PKG in l for l in w.splitlines())
+    w=sh("dumpsys","window",t=20)
+    # The windows-only dump omits the current-focus summary on some Android releases.
+    # Require the actual focused package, not just a running process or a resumed task.
+    return alive() and any(re.search(r"mCurrentFocus\s*=.*"+re.escape(PKG)+r"/",l) for l in w.splitlines())
 def start():
     print(sh("am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",ACT),flush=True)
     if not until(focused,60):
-        print(sh("dumpsys","window","windows",t=15)[-5000:],flush=True)
+        dump=sh("dumpsys","window",t=20)
+        (OUT/"window-focus.txt").write_text(dump)
+        print("\n".join(l for l in dump.splitlines() if re.search(r"focus|mResumed",l,re.I))[-5000:],flush=True)
         raise RuntimeError("No focused app window after launch")
 def dump_ui():
     sh("rm","-f","/sdcard/ui.xml")
