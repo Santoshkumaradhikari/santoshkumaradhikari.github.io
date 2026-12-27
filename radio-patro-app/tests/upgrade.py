@@ -115,8 +115,13 @@ def main():
     sh("svc", "wifi", "enable"); sh("svc", "data", "enable"); time.sleep(5)
 
     out = sh("monkey", "-p", PKG, "-s", "7", "--throttle", "100", "--pct-syskeys", "0", "-v", "1500", t=420)
-    note("1,500 random taps", "Events injected: 1500" in out, "" if "Events injected: 1500" in out else out[-900:])
-    c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
+    note("1,500 random taps", "Events injected: 1500" in out, "" if "Events injected: 1500" in out else out[-3000:])
+    events = adb("logcat", "-b", "events", "-d")
+    c = adb("logcat", "-b", "crash", "-d")
+    if adb("get-state", t=10).strip() != "device" or not events.strip() or any(
+            err in output for err in ("ADB TIMEOUT", "adb: error:", "adb: device", "logcat: failed") for output in (events, c)):
+        raise RuntimeError("Device disconnected or logcat unavailable; cannot verify crashes or freezes")
+    anr = [l for l in events.splitlines() if "am_anr" in l and PKG in l]
     note("no crash and no freeze", PKG not in c and not anr, (c[-1500:] if PKG in c else "") + "".join(anr))
 
 try: main()
@@ -124,4 +129,4 @@ except Exception as e:
     note("test run", False, repr(e)); shot("error")
     print("\n".join("LOG " + l[:240] for l in adb("logcat", "-d").splitlines() if re.search("AndroidRuntime|chromium|RadioPatro|" + re.escape(PKG), l))[-6000:])
 (OUT / "results.md").write_text("| Check | Result |\n|---|---|\n" + "".join("| %s | %s |\n" % (a, b) for a, b, _ in results))
-sys.exit(any(s == "fail" for _, s, _ in results))
+sys.exit(any(s != "pass" for _, s, _ in results))
