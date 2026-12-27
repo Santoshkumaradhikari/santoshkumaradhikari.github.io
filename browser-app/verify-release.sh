@@ -63,7 +63,7 @@ for key in built.namelist():
     if signed.read(key) != built.read(key):
         sys.exit("Build differs at " + key)
 digest = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()
-page = pathlib.Path("browser/index.html").read_text()
+page = pathlib.Path("browser/archive.html").read_text()
 if page.count(digest) < 2 or page.count(sys.argv[1]) < 2:
     sys.exit("Check website links and hashes")
 print(len(built.namelist()),"payload entries matched",digest)

@@ -68,7 +68,7 @@ MENU = (
         ("Nepal Browser", "/browser/", "shield"),
         ("Privacy Centre", "/browser/privacy-centre.html"),
         ("Browser privacy", "/browser/privacy.html"),
-        ("Older versions", "/browser/versions/"),
+        ("Older versions", "/browser/archive.html"),
         ("Battery Monitor", "/battery/", "battery"),
         ("BudBridge", "/budbridge/", "buds"),
         ("Glass Home Launcher", "/glass-home/", "grid"),
