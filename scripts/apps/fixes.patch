@@ -1,0 +1,174 @@
+--- new/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PodService.java
++++ fix/airpods-app/app/src/main/java/np/com/santoshkumaradhikari/budbridge/PodService.java
+@@ -349,6 +349,13 @@
+         final int epoch=++profileEpoch;
+         final java.util.Map<String,BluetoothDevice> found=new java.util.LinkedHashMap<>();
+         final int[] complete={0};
++        // A tablet may have no call profile, and one may never answer: after 4 s use what was found, but disconnect nothing.
++        final Runnable partial=() -> {
++            if(epoch!=profileEpoch||running!=PodService.this||complete[0]>=2||link!=null||opening)return;
++            BluetoothDevice device=LiveCadence.choose(found,hub.prefs.getString("selected_bond",null),hub.prefs.getString("aap_addr",null));
++            if(device!=null)onAppleConnected(device);
++        };
++        worker.postDelayed(partial,4_000);
+         for(int profile:new int[]{BluetoothProfile.A2DP,BluetoothProfile.HEADSET}){
+             try{
+                 adapter.getProfileProxy(this,new BluetoothProfile.ServiceListener(){
+--- new/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/Memory.java
++++ fix/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/Memory.java
+@@ -44,13 +44,19 @@
+         } catch (Exception ignored) {}
+     }
+ 
+-    /** Only verbatim questions (trimmed outside whitespace). Never confuse similar amounts or negation.
+-     * Legacy normalized keys did not preserve punctuation, so do not return them as exact matches. */
++    /** The same words, ignoring capital letters, extra spaces and a closing mark. */
++    static String same(String q) { return q.trim().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ").replaceAll("[ ?!.।]+$", ""); }
++
++    /** The saved answer to the same question. Similar amounts or a "not" are never mixed up.
++     * Answers saved before 0.3.2 lost their punctuation, so they are used only for questions without digits. */
+     synchronized Saved find(String q) {
+-        String key=q.trim();
++        String key=same(q), old=Knowledge.norm(q);
++        boolean digits=false;
++        for(int i=0;i<q.length();i++)digits|=Character.isDigit(q.charAt(i));
+         for(int i=items.length()-1;i>=0;i--){
+             JSONObject o=items.optJSONObject(i);
+-            if(o!=null&&o.has("k2")&&key.equals(o.optString("k2")))
++            if(o==null)continue;
++            if(o.has("k2")?!key.isEmpty()&&key.equals(same(o.optString("k2"))):!digits&&!old.isEmpty()&&old.equals(o.optString("k")))
+                 return new Saved(o.optString("t"),o.optString("s"),o.optLong("at"));
+         }
+         return null;
+--- new/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/ModelFiles.java
++++ fix/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/ModelFiles.java
+@@ -19,8 +19,9 @@
+     static boolean validSize(long n){return n>=1024&&n<=MAX_BYTES;}
+     static boolean validName(String s){return s!=null&&s.matches("[A-Za-z0-9._-]{1,180}")&&(s.endsWith(".task")||s.endsWith(".litertlm"));}
+     static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.ROOT,"%02x",x&255));return s.toString();}
++    /** An empty checksum is allowed only for a file the person picked on the phone; downloads always need one. */
+     static File stage(Context c,InputStream in,long expected,String sha,BooleanSupplier keep)throws Exception{
+-        if(in==null||!validDigest(sha))throw new java.io.IOException("A trusted SHA-256 checksum is required.");
++        if(in==null||(!sha.isEmpty()&&!validDigest(sha)))throw new java.io.IOException("A trusted SHA-256 checksum is required.");
+         File dir=LocalAi.modelDir(c);
+         File part=new File(dir,"incoming-"+UUID.randomUUID()+".part");
+         long free=new StatFs(dir.getPath()).getAvailableBytes();
+@@ -34,7 +35,7 @@
+                 if(n>limit-size||(expected>=0&&n>expected-size))throw new java.io.IOException("Model exceeds declared or supported size.");
+                 out.write(b,0,n);hash.update(b,0,n);size+=n;
+             }
+-            if(!validSize(size)||(expected>=0&&size!=expected)||!sha.equalsIgnoreCase(hex(hash.digest())))throw new java.io.IOException("Model size or SHA-256 did not match. Previous model kept.");
++            if(!validSize(size)||(expected>=0&&size!=expected)||(!sha.isEmpty()&&!sha.equalsIgnoreCase(hex(hash.digest()))))throw new java.io.IOException("Model size or SHA-256 did not match. Previous model kept.");
+             out.getFD().sync();
+             return part;
+         }catch(Exception e){part.delete();throw e;}
+--- new/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/SettingsActivity.java
++++ fix/ask-app/app/src/main/java/np/com/santoshkumaradhikari/ask/SettingsActivity.java
+@@ -146,9 +146,9 @@
+         more.setPadding(0, ui.dp(14), 0, 0);
+         card.addView(more);
+         card.addView(para("You can use another model made for MediaPipe (a .task file), such as Gemma 3 1B: download it from the "
+-                + "model site, then import it with the publisher's SHA-256. Direct HTTPS downloads also need the publisher's exact byte count. Verified bytes do not guarantee phone compatibility."));
++                + "model site, then import it. Adding the publisher's SHA-256 checks the file; a direct HTTPS download needs it, with the exact byte count. Verified bytes do not guarantee phone compatibility."));
+         card.addView(btn("Find a model (opens website)", false, v -> openLink(MODEL_PAGE)));
+-        manualSha=field("Publisher SHA-256 (64 hexadecimal digits)",false);card.addView(manualSha);
++        manualSha=field("Publisher SHA-256 (optional for a file, needed for a link)",false);card.addView(manualSha);
+         card.addView(btn("Import model file", false, v -> pickFile()));
+         EditText link = field("https://…/model.task", false);
+         link.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+@@ -277,7 +277,6 @@
+ 
+     private void pickFile() {
+         if(importing){Toast.makeText(this,"Model import already in progress.",Toast.LENGTH_SHORT).show();return;}
+-        if(!ModelFiles.validDigest(manualSha.getText().toString().trim())){Toast.makeText(this,"Enter a trusted publisher SHA-256 first.",Toast.LENGTH_LONG).show();return;}
+         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+         startActivityForResult(i, REQ_IMPORT);
+     }
+@@ -293,14 +292,14 @@
+         }
+         long total=fileSize(u);
+         String sha=manualSha.getText().toString().trim();
+-        if(!ModelFiles.validName(name)||!ModelFiles.validDigest(sha)||(total>=0&&!ModelFiles.validSize(total))){Toast.makeText(this,"Unsupported model, size or checksum.",Toast.LENGTH_LONG).show();return;}
++        if(!ModelFiles.validName(name)||(!sha.isEmpty()&&!ModelFiles.validDigest(sha))||(total>=0&&!ModelFiles.validSize(total))){Toast.makeText(this,"Unsupported model, size or checksum.",Toast.LENGTH_LONG).show();return;}
+         importing=true;ModelFetcher.cancel(this);bar.setVisibility(View.VISIBLE);bar.setIndeterminate(true);modelState.setText("Verifying model; the previous model stays installed…");
+         new Thread(()->{
+             File part=null;
+             try{
+                 part=ModelFiles.stage(this,getContentResolver().openInputStream(u),total,sha,()->!isDestroyed());
+                 ModelFiles.publish(this,part,name,()->!isDestroyed());
+-                main.post(()->Toast.makeText(this,"Checksum verified and model installed; compatibility checked on first use.",Toast.LENGTH_LONG).show());
++                main.post(()->Toast.makeText(this,sha.isEmpty()?"Model installed without a checksum; checked on first use.":"Checksum verified and model installed; compatibility checked on first use.",Toast.LENGTH_LONG).show());
+             }catch(Exception e){main.post(()->Toast.makeText(this,"Model not installed; previous model kept.",Toast.LENGTH_LONG).show());}
+             finally{if(part!=null)part.delete();importing=false;main.post(()->{bar.setIndeterminate(false);refreshModel();});}
+         }).start();
+--- new/ask-app/app/src/test/java/np/com/santoshkumaradhikari/ask/RepairTest.java
++++ fix/ask-app/app/src/test/java/np/com/santoshkumaradhikari/ask/RepairTest.java
+@@ -4,6 +4,19 @@
+ import org.json.JSONArray;
+ import org.json.JSONObject;
+ public class RepairTest {
++ @Test public void savedAnswersStayAfterTheUpdate() throws Exception {
++   java.io.File d=java.nio.file.Files.createTempDirectory("ask").toFile();
++   String before="[{\"k\":\"who built dharahara\",\"t\":\"Bhimsen Thapa\",\"s\":\"Wikipedia\",\"at\":1},{\"k\":\"5 3 x\",\"t\":\"old\",\"s\":\"w\",\"at\":1}]";
++   java.nio.file.Files.write(new java.io.File(d,"answers.json").toPath(),before.getBytes("UTF-8"));
++   Memory m=new Memory(d);
++   assertEquals("Bhimsen Thapa",m.find("Who built Dharahara?").text);
++   assertNull(m.find("Who did not build Dharahara?"));
++   assertNull(m.find("5-3 x"));
++   m.put("What is 5.5 kg in lb?","12.1","t");
++   assertEquals("12.1",m.find("what is  5.5 kg in lb").text);
++   assertNull(m.find("What is 5 5 kg in lb?"));assertNull(m.find("What is 55 kg in lb?"));
++   assertEquals("Bhimsen Thapa",new Memory(d).find("who built dharahara").text);
++ }
+  @Test public void noPlaintextOrEmbeddedCredentials(){
+    assertTrue(Net.https("https://example.com/v1"));
+    assertFalse(Net.https("http://example.com"));
+--- new/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
++++ fix/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
+@@ -164,12 +164,20 @@
+         return rows.toArray(new double[0][]);
+     }
+ 
++    /** Below this a pivot is only rounding noise for its column, so the matrix has no inverse. */
++    static double[] noise(double[][] m) {
++        double[] t = new double[m.length];
++        for (double[] r : m) for (int k = 0; k < t.length; k++) t[k] = Math.max(t[k], Math.abs(r[k]));
++        for (int k = 0; k < t.length; k++) t[k] *= 1e-12;
++        return t;
++    }
++
+     static double det(double[][] m) {
+         int n = m.length; double[][] a = new double[n][]; for (int k = 0; k < n; k++) a[k] = m[k].clone();
+-        double d = 1;
++        double d = 1; double[] tiny = noise(m);
+         for (int c = 0; c < n; c++) {
+             int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+-            if (a[p][c] == 0) return 0;
++            if (Math.abs(a[p][c]) <= tiny[c]) return 0;
+             if (!Double.isFinite(a[p][c])) throw new IllegalArgumentException("Matrix calculation exceeds numeric range.");
+             if (p != c) { double[] t = a[p]; a[p] = a[c]; a[c] = t; d = -d; }
+             double next=d*a[c][c];
+@@ -183,9 +191,10 @@
+     static double[][] inverse(double[][] m) {
+         int n = m.length; double[][] a = new double[n][2 * n];
+         for (int r = 0; r < n; r++) { System.arraycopy(m[r], 0, a[r], 0, n); a[r][n + r] = 1; }
++        double[] tiny = noise(m);
+         for (int c = 0; c < n; c++) {
+             int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+-            if (a[p][c] == 0) return null;
++            if (Math.abs(a[p][c]) <= tiny[c]) return null;
+             if (!Double.isFinite(a[p][c])) throw new IllegalArgumentException("Matrix calculation exceeds numeric range.");
+             double[] t = a[p]; a[p] = a[c]; a[c] = t;
+             double f = a[c][c]; for (int k = 0; k < 2 * n; k++) a[c][k] /= f;
+--- new/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/RepairChecksTest.java
++++ fix/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/RepairChecksTest.java
+@@ -13,6 +13,9 @@
+     double[][] iv=CalcMath.inverse(new double[][]{{1e-13,0},{0,1}});
+     ok(iv!=null&&iv[0][0]==1e13);
+     ok(CalcMath.inverse(new double[][]{{1,2},{2,4}})==null);
++    double[][] flat={{1,2,3},{4,5,6},{7,8,9}},tenths={{0.1,0.2},{0.3,0.6}};
++    ok(CalcMath.det(flat)==0);ok(CalcMath.inverse(flat)==null);ok(CalcMath.det(tenths)==0);ok(CalcMath.inverse(tenths)==null);
++    ok(Math.abs(CalcMath.det(new double[][]{{1,2},{3,4}})+2)<1e-12);ok(CalcMath.inverse(new double[][]{{1,2},{3,4}})!=null);
+     ok(!CalcMath.mText(new double[][]{{1e15}}).contains("922337"));
+     expectBad("9007199254740993-9007199254740992");
+     expectBad("1e-300*1e-300");expectBad("1/0");expectBad("0^0");
