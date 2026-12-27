@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Runs Nepal Scan or Nepal Print on an emulator. Usage: device.py scan|print app.apk outdir"""
+import xml.etree.ElementTree as ET
 import pathlib, re, subprocess, sys, time
 
 APP, APK, OUT = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]); OUT.mkdir(parents=True, exist_ok=True)
@@ -16,16 +17,21 @@ def note(name, ok, more=""):
     s = ok if isinstance(ok, str) else "pass" if ok else "fail"
     results.append((name, s)); print(s.upper(), name, more, flush=True)
 def shot(n): (OUT / (n + ".png")).write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-def alive(): return bool(sh("pidof", PKG).strip())
+def alive(): return sh("pidof", PKG).strip().isdigit()
 def texts():
-    sh("uiautomator", "dump", "/sdcard/ui.xml"); x = sh("cat", "/sdcard/ui.xml")
-    return [t for p in re.findall(r'(?:text|content-desc)="([^"]*)"', x) for t in [p] if t.strip()]
+    sh("rm", "-f", "/sdcard/ui.xml")
+    sh("uiautomator", "dump", "/sdcard/ui.xml", t=15)
+    try: tree = ET.fromstring(sh("cat", "/sdcard/ui.xml"))
+    except ET.ParseError: return []
+    return [v for node in tree.iter("node") if node.get("package") == PKG
+            for v in (node.get("text",""), node.get("content-desc","")) if v.strip()]
 def until(f, s):
     end = time.time() + s
     while time.time() < end:
         v = f()
-        if v: return v
+        if v: return True
         time.sleep(1)
+    return False
 def has(*w): return lambda: any(any(q.lower() in t.lower() for t in texts()) for q in w)
 def start(): sh("am", "start", "-W", "-n", ACT)
 
@@ -71,7 +77,9 @@ def main():
         good = any(re.search(r"nepal-sample|of 2|/ ?2|2 pages", t, re.I) for t in new); bad = any(re.search(r"could not|cannot|error|failed", t, re.I) for t in new)
         note("opens a PDF from another app", True if good and alive() else False if bad or not alive() else "unclear")
 
-    sh("input", "keyevent", "KEYCODE_HOME"); time.sleep(2); sh("am", "kill", PKG); time.sleep(2); start()
+    sh("input", "keyevent", "KEYCODE_HOME"); time.sleep(2); sh("am", "kill", PKG)
+    note("process actually closed", until(lambda: not alive(), 15))
+    start()
     note("comes back after Android closed it", bool(until(alive, 10)) and bool(until(lambda: len(texts()) > 5, 40))); shot("after-kill")
     sh("am", "force-stop", PKG); sh("cmd", "uimode", "night", "yes"); sh("settings", "put", "system", "font_scale", "1.3"); start()
     note("dark mode and large text", until(has(*WORDS), 60)); shot("dark-large")
