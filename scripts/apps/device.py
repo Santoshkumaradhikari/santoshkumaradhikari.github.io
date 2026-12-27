@@ -12,7 +12,7 @@ def adb(*a, t=120):
 def sh(cmd, t=120): return adb("shell", cmd, t=t)
 def note(n, ok, more=""): s = "pass" if ok else "fail"; results.append((n, s)); print(s.upper(), n, more, flush=True)
 def shot(n): (OUT / (n + ".png")).write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-def alive(): return bool(sh("pidof " + PKG).strip())
+def alive(): return sh("pidof " + PKG).strip().isdigit()
 def front(): return bool(re.search(r"(ResumedActivity|mFocusedApp).*" + re.escape(PKG + "/"), sh("dumpsys activity activities")))
 def until(f, s):
     end = time.time() + s
@@ -94,7 +94,12 @@ def main():
     note("turning the phone", alive()); sh("settings put system user_rotation 0"); time.sleep(3); stop(); start(); kept()
     for seed in (11, 23, 47):
         taps(seed)
-    c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
+    events = adb("logcat", "-b", "events", "-d")
+    c = adb("logcat", "-b", "crash", "-d")
+    if adb("get-state", t=10).strip() != "device" or not events.strip() or any(
+            err in output for err in ("ADB TIMEOUT", "adb: error:", "adb: device", "logcat: failed") for output in (events, c)):
+        raise RuntimeError("Device disconnected or logcat unavailable; cannot verify crashes or freezes")
+    anr = [l for l in events.splitlines() if "am_anr" in l and PKG in l]
     if anr:
         for path in sh("ls -t /data/anr").splitlines()[:10]:
             if not re.fullmatch(r"anr_[a-zA-Z0-9_.-]+", path): continue
