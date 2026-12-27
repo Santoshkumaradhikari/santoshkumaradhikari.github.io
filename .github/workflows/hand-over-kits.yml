@@ -1,0 +1,43 @@
+name: Hand over the signing files
+# Copies the tested, UNSIGNED app files from finished runs to the branch "signing-kits", so that the owner's Mac can
+# fetch them with Git instead of a browser. No key is used, nothing is signed and nothing is published.
+# An unsigned app cannot be installed. The branch holds only these files and is replaced each time.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/hand-over-kits.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: hand-over-kits
+  cancel-in-progress: false
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - run: |
+          set -euo pipefail
+          mkdir kits; cd kits
+          while read -r run name file sum; do
+            gh run download "$run" -R "$R" -n "$name" -D "$name" < /dev/null
+            echo "$sum  $name/$file-unsigned.apk" | sha256sum -c -
+          done <<'LIST'
+          52138895615 ask-update-Mac-signing Nepal-Ask-0.3.2 cdf682dd2cb736bdd717d4a4124c5977d6b008a3fa477dd49253d1201420ec46
+          52138895615 battery-update-Mac-signing Battery-Monitor-0.2.9 e3c6c21d36e44afd90e5bef04231cf41d4f8721b5518736bede13df9105b7c8c
+          52138895615 budbridge-update-Mac-signing BudBridge-0.2.8 3413845265d46411932f89912994faf64a137bd9885ff29c64dccc268015bf2f
+          52140679357 ember-update-Mac-signing Ember-Icons-0.2.3 b1bb46c3a39e1bfce72bd399625b811658645f88cf4c3108339cf71d2a1c58ff
+          52139455039 canon-1.0.1-Mac-signing Investors-Canon-1.0.1 7a0e9a7e628c5eed1548707f9df1d6fca80dc3382a86aeb7c0ef4c8d5f764d29
+          52140653168 Nepal-Radio-Patro-1.6.1-Mac-Signing Nepal-Radio-Patro-1.6.1 457a2780163cd75f152823b6f234fab82582d90de278eefebefb63663e4889a4
+          LIST
+          ls -R
+          git init -q -b signing-kits
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A; git commit -q -m "Unsigned, tested app files for signing on the owner's Mac"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${R}.git" signing-kits:signing-kits
