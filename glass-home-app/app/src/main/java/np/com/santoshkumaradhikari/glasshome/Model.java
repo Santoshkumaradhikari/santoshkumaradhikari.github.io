@@ -33,4 +33,58 @@ final class Model {
        else if(out.size()<max) out.add(id);
        return out;
     }
+
+    // A Home entry is an app id, or a folder: "folder", its name and its app ids, split by tabs.
+    static final String FOLDER = "folder\t";
+    static boolean isFolder(String entry){return entry.startsWith(FOLDER);}
+    static String folderName(String entry){return entry.split("\t",-1)[1];}
+    static List<String> folderApps(String entry){
+        String[] p=entry.split("\t",-1);List<String> out=new ArrayList<>();
+        for(int i=2;i<p.length;i++)if(!p[i].isEmpty())out.add(p[i]);
+        return out;
+    }
+    static String folder(String name,List<String> ids){
+        String clean=name==null?"":name.replaceAll("[\\t\\r\\n]+"," ").trim();
+        return FOLDER+(clean.isEmpty()?"Folder":clean)+"\t"+String.join("\t",new LinkedHashSet<>(ids));
+    }
+    static boolean onHome(List<String> home,String id){
+        for(String e:home)if(isFolder(e)?folderApps(e).contains(id):e.equals(id))return true;
+        return false;
+    }
+    /** Takes an app off Home wherever it is. A folder left with one app turns back into that app. */
+    static List<String> takeOff(List<String> home,String id){
+        List<String> out=new ArrayList<>();
+        for(String e:home){
+            if(!isFolder(e)){if(!e.equals(id))out.add(e);continue;}
+            List<String> apps=folderApps(e);
+            if(!apps.remove(id)){out.add(e);continue;}
+            if(apps.size()==1)out.add(apps.get(0));else if(!apps.isEmpty())out.add(folder(folderName(e),apps));
+        }
+        return out;
+    }
+    /** Drops app `id` onto Home entry `target`: joins a folder, or makes one with the app already there. */
+    static List<String> drop(List<String> home,String id,String target){
+        if(id.equals(target)||isFolder(id)||!home.contains(target))return new ArrayList<>(home);
+        if(isFolder(target)&&folderApps(target).contains(id))return new ArrayList<>(home);
+        List<String> out=takeOff(home,id);
+        int at=out.indexOf(target);if(at<0)return new ArrayList<>(home);
+        List<String> apps=isFolder(target)?folderApps(target):new ArrayList<>(Collections.singletonList(target));
+        apps.add(id);out.set(at,folder(isFolder(target)?folderName(target):"Folder",apps));
+        return out;
+    }
+    static List<String> pruneHome(List<String> home,Set<String> available,int max){
+        List<String> out=new ArrayList<>();Set<String> used=new HashSet<>();
+        for(String e:home){
+            if(out.size()>=max)break;
+            if(!isFolder(e)){if(available.contains(e)&&used.add(e))out.add(e);continue;}
+            List<String> apps=new ArrayList<>();for(String id:folderApps(e))if(available.contains(id)&&used.add(id))apps.add(id);
+            if(apps.size()==1)out.add(apps.get(0));else if(!apps.isEmpty())out.add(folder(folderName(e),apps));
+        }
+        return out;
+    }
+    /** The letter an app is filed under in the side bar. */
+    static String letter(String title){
+        String t=fold(title);if(t.isEmpty())return "#";
+        int c=t.codePointAt(0);return Character.isLetter(c)?new String(Character.toChars(Character.toUpperCase(c))):"#";
+    }
 }

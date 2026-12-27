@@ -36,9 +36,12 @@ public final class HomeActivity extends Activity {
     private boolean loaded,refreshFailed;
     private String drawerQuery="";
     private int screen=HOME, layout, tone, scene, generation;
-    private boolean ownIcons,openKeyboard;
+    private boolean ownIcons,openKeyboard,plain;
     private Map<String,String> kinds=new HashMap<>();
     private ScrollView homeScroll;
+    private AlphabetBar letters;
+    private List<Integer> letterStarts=new ArrayList<>();
+    private Dialog openFolder;
     private GestureDetector swipes;
     private final LruCache<String,Bitmap> rounds=new LruCache<String,Bitmap>(16*1024){
         @Override protected int sizeOf(String key,Bitmap b){return Math.max(1,b.getByteCount()/1024);}
@@ -82,7 +85,7 @@ public final class HomeActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();if(screen==OPTIONS)draw();refresh();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("screen",screen);out.putString("query",search==null?drawerQuery:search.getText().toString());}
-    @Override protected void onDestroy(){generation++;worker.shutdownNow();ui.removeCallbacksAndMessages(null);unregisterReceiver(packages);super.onDestroy();}
+    @Override protected void onDestroy(){generation++;closeFolder();worker.shutdownNow();ui.removeCallbacksAndMessages(null);unregisterReceiver(packages);super.onDestroy();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(i.hasCategory(Intent.CATEGORY_HOME))show(HOME);}
     @SuppressWarnings("deprecation") @Override public void onBackPressed(){
         if(screen!=HOME){show(HOME);return;}
@@ -91,8 +94,12 @@ public final class HomeActivity extends Activity {
         if(!defaultHome())finish();
     }
     private boolean startedAtTop;
+    private static boolean touches(View v,MotionEvent e){
+        android.graphics.Rect r=new android.graphics.Rect();
+        return v!=null&&v.getVisibility()==View.VISIBLE&&v.getGlobalVisibleRect(r)&&r.contains((int)e.getX(),(int)e.getY());
+    }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
-        if(e.getActionMasked()==MotionEvent.ACTION_DOWN)startedAtTop=drawerGrid!=null&&!drawerGrid.canScrollVertically(-1);
+        if(e.getActionMasked()==MotionEvent.ACTION_DOWN)startedAtTop=drawerGrid!=null&&!drawerGrid.canScrollVertically(-1)&&!touches(letters,e);
         if(swipes!=null&&swipes.onTouchEvent(e)&&e.getActionMasked()==MotionEvent.ACTION_UP){
             // The swipe already did its job, so the icon under the finger must not open too.
             MotionEvent stop=MotionEvent.obtain(e);stop.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(stop);stop.recycle();
@@ -157,7 +164,7 @@ public final class HomeActivity extends Activity {
                 firstLayout();
                 List<String> oldPins=pins(),next=Model.prunePins(oldPins,seen);
                 if(!oldPins.equals(next))save("pins",next);
-                List<String> oldHome=saved("home"),nextHome=Model.prune(oldHome,seen,Model.MAX_HOME);
+                List<String> oldHome=saved("home"),nextHome=Model.pruneHome(oldHome,seen,Model.MAX_HOME);
                 if(!oldHome.equals(nextHome))save("home",nextHome);
                 if(screen==DRAWER && search!=null) renderDrawer(); else if(screen==HOME)draw();});
         });
@@ -191,7 +198,24 @@ public final class HomeActivity extends Activity {
     private void show(int which){
         if(search!=null){InputMethodManager m=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(m!=null)m.hideSoftInputFromWindow(search.getWindowToken(),0);}
         if(which!=DRAWER)drawerQuery="";
-        screen=which;draw();
+        boolean moved=screen!=which;screen=which;draw();if(moved)arrive();
+    }
+    /** Slides a new screen's contents in. Android turns this off when the owner has turned animations off. */
+    private void arrive(){
+        float from=screen==HOME?-d(18):d(screen==DRAWER?64:28);
+        for(int i=0;i<page.getChildCount();i++){
+            View v=page.getChildAt(i);v.setAlpha(0);v.setTranslationY(from);
+            v.animate().alpha(1).translationY(0).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+        }
+    }
+    @android.annotation.SuppressLint("ClickableViewAccessibility") private void springy(View v){
+        // Only a visual press; the view still handles the tap itself.
+        v.setOnTouchListener((w,e)->{
+            int a=e.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN)w.animate().scaleX(.9f).scaleY(.9f).setDuration(90).start();
+            else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)w.animate().scaleX(1).scaleY(1).setDuration(160).start();
+            return false;
+        });
     }
     private void draw(){
         if(screen==DRAWER&&search!=null)drawerQuery=search.getText().toString();
@@ -216,7 +240,7 @@ public final class HomeActivity extends Activity {
             else{left=w.getSystemWindowInsetLeft();top=w.getSystemWindowInsetTop();right=w.getSystemWindowInsetRight();bottom=w.getSystemWindowInsetBottom();}
             v.setPadding(left+d(16),top+d(12),right+d(16),bottom+d(10));return w;
         });
-        search=null;drawerGrid=null;homeScroll=null;
+        search=null;drawerGrid=null;homeScroll=null;letters=null;closeFolder();
         if(screen==DRAWER)drawer();else if(screen==OPTIONS)settings();else home();
         setContentView(page);page.requestApplyInsets();
     }
@@ -250,7 +274,7 @@ public final class HomeActivity extends Activity {
             ink=keep;
         }else if(!loaded){TextView wait=text("Loading apps…",14,sub,false);shade(wait);add(body,wait,15);}
         if(loaded&&apps.isEmpty()){TextView none=text("No launchable apps found in this profile.",14,sub,false);shade(none);add(body,none,15);}
-        add(body,grid(pick(saved("home"))),8);
+        add(body,homeGrid(saved("home")),8);
 
         List<Item> pinned=pick(pins());
         if(!pinned.isEmpty()){LinearLayout dock=horiz();for(Item a:pinned)split(dock,tile(a,true));add(page,dock,10);}
@@ -288,14 +312,109 @@ public final class HomeActivity extends Activity {
         for(String k:wanted)for(Item a:apps)if(k.equals(kind(a))){out.add(a.id);break;}
         return out;
     }
-    private LinearLayout grid(List<Item> list){
+    private Item find(String id){for(Item a:apps)if(a.id.equals(id))return a;return null;}
+    private LinearLayout homeGrid(List<String> entries){
+        List<View> tiles=new ArrayList<>();
+        for(String e:entries){
+            View v;
+            if(Model.isFolder(e)){if(pick(Model.folderApps(e)).isEmpty())continue;v=folderTile(e);}
+            else{Item a=find(e);if(a==null)continue;v=tile(a,false);v.setOnLongClickListener(w->lift(w,a));}
+            v.setOnDragListener((w,event)->over(w,event,e));tiles.add(v);
+        }
+        return rows(tiles);
+    }
+    private LinearLayout rows(List<View> tiles){
         LinearLayout grid=column();int cols=Model.cols(layout);
-        for(int i=0;i<list.size();i+=cols){
+        for(int i=0;i<tiles.size();i+=cols){
             LinearLayout row=horiz();row.setGravity(Gravity.TOP);
-            for(int c=0;c<cols;c++){int n=i+c;if(n<list.size())split(row,tile(list.get(n),false));else split(row,new View(this));}
+            for(int c=0;c<cols;c++)split(row,i+c<tiles.size()?tiles.get(i+c):new View(this));
             add(grid,row,2);
         }
         return grid;
+    }
+
+    // ---- folders: hold an app on Home, then drop it on another app or folder ----
+    private static final class Drag{final Item item;final View from;boolean left,used;Drag(Item i,View v){item=i;from=v;}}
+    private boolean lift(View v,Item a){
+        Drag drag=new Drag(a,v);
+        boolean started=v.startDragAndDrop(ClipData.newPlainText("app",a.title),new View.DragShadowBuilder(v),drag,0);
+        if(started)v.setAlpha(.35f);else menu(a);      // TalkBack and keyboards cannot drag, so they get the menu
+        return true;
+    }
+    private boolean over(View v,DragEvent e,String entry){
+        if(!(e.getLocalState() instanceof Drag))return false;
+        Drag drag=(Drag)e.getLocalState();
+        switch(e.getAction()){
+            case DragEvent.ACTION_DRAG_ENTERED:
+                if(v!=drag.from)v.animate().scaleX(1.14f).scaleY(1.14f).setDuration(120).start();
+                return true;
+            case DragEvent.ACTION_DRAG_EXITED:
+                if(v==drag.from)drag.left=true;else v.animate().scaleX(1).scaleY(1).setDuration(120).start();
+                return true;
+            case DragEvent.ACTION_DROP:
+                drag.used=true;
+                if(v==drag.from){if(!drag.left)ui.post(()->menu(drag.item));}
+                else{save("home",Model.drop(saved("home"),drag.item.id,entry));ui.post(()->{if(!isDestroyed()&&screen==HOME)draw();});}
+                return true;
+            case DragEvent.ACTION_DRAG_ENDED:
+                v.setScaleX(1);v.setScaleY(1);
+                if(v==drag.from){v.setAlpha(1);if(!drag.used&&!drag.left)ui.post(()->menu(drag.item));}
+                return true;
+            default:return true;
+        }
+    }
+    private View folderTile(String entry){
+        String name=Model.folderName(entry);List<Item> inside=pick(Model.folderApps(entry));
+        LinearLayout b=column();b.setGravity(Gravity.CENTER_HORIZONTAL);b.setPadding(0,d(5),0,d(5));b.setMinimumHeight(d(80));
+        int size=d(52),small=d(17),gap=d(2);
+        LinearLayout disc=column();disc.setGravity(Gravity.CENTER);disc.setBackground(glass(light?0xB3FFFFFF:0xB31C2740,26,0));
+        for(int r=0;r<2;r++){
+            LinearLayout row=horiz();
+            for(int c=0;c<2;c++){
+                int n=r*2+c;LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(small,small);p.setMargins(gap/2,gap/2,gap/2,gap/2);
+                row.addView(n<inside.size()?icon(inside.get(n),small):new View(this),p);
+            }
+            disc.addView(row,new LinearLayout.LayoutParams(-2,-2));
+        }
+        disc.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        b.addView(disc,new LinearLayout.LayoutParams(size,size));
+        TextView label=text(name,12,ink,false);label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);label.setGravity(Gravity.CENTER);shade(label);add(b,label,5);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),null,glass(Color.WHITE,18,0)));
+        b.setContentDescription(name+" folder, "+inside.size()+" apps");b.setFocusable(true);
+        b.setOnClickListener(v->showFolder(entry));b.setOnLongClickListener(v->{showFolder(entry);return true;});springy(b);
+        return b;
+    }
+    private void closeFolder(){if(openFolder!=null){Dialog old=openFolder;openFolder=null;old.dismiss();}}
+    private void showFolder(String entry){
+        closeFolder();
+        Dialog box=new Dialog(this);box.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        int keepInk=ink;ink=light?0xFF1D2740:0xFFF1F4FB;plain=true;
+        LinearLayout body=column();body.setPadding(d(18),d(16),d(18),d(18));body.setBackground(glass(light?0xFFF4F6FB:0xFF18223A,28,0));
+        EditText name=new EditText(this);name.setText(Model.folderName(entry));name.setTextColor(ink);name.setTextSize(20);name.setSingleLine(true);
+        name.setContentDescription("Folder name");name.setBackground(null);name.setPadding(d(4),0,d(4),0);name.setMinHeight(d(48));
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);name.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(30)});add(body,name,0);
+        List<View> tiles=new ArrayList<>();
+        for(Item a:pick(Model.folderApps(entry))){
+            View v=tile(a,false);v.setOnClickListener(w->{box.dismiss();launch(a);});
+            v.setOnLongClickListener(w->{box.dismiss();menu(a);return true;});tiles.add(v);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(rows(tiles));body.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+        ink=keepInk;plain=false;
+        LinearLayout holder=column();holder.setPadding(d(16),0,d(16),0);holder.addView(body,new LinearLayout.LayoutParams(-1,-2));
+        box.setContentView(holder);box.setCanceledOnTouchOutside(true);holder.setOnClickListener(v->box.dismiss());body.setClickable(true);
+        box.setOnDismissListener(x->{
+            if(openFolder==box)openFolder=null;
+            String now=name.getText().toString();List<String> home=saved("home");int at=home.indexOf(entry);
+            if(at<0||now.trim().equals(Model.folderName(entry)))return;
+            home.set(at,Model.folder(now,Model.folderApps(entry)));save("home",home);
+            if(!isDestroyed()&&screen==HOME)ui.post(()->{if(!isDestroyed()&&screen==HOME)draw();});
+        });
+        Window w=box.getWindow();
+        if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
+        openFolder=box;box.show();
+        if(w!=null)w.setLayout(-1,-2);
+        body.setFocusableInTouchMode(true);body.requestFocus();
     }
     private View icon(Item a,int size){
         String kind=ownIcons?kind(a):null;int own=kind==null?0:IconSet.drawable(kind);
@@ -320,17 +439,26 @@ public final class HomeActivity extends Activity {
     private View tile(Item a,boolean dock) {
         LinearLayout b=column(); b.setGravity(Gravity.CENTER_HORIZONTAL); b.setPadding(0,d(5),0,d(5));b.setMinimumHeight(d(dock?62:80));
         int size=d(52);b.addView(icon(a,size),new LinearLayout.LayoutParams(size,size));
-        if(!dock){ TextView name=text(a.title,12,ink,false);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER);if(screen==HOME)shade(name);add(b,name,5); }
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(screen==HOME||!light?0x33FFFFFF:0x22102342),null,glass(Color.WHITE,18,0)));
+        if(!dock){ TextView name=text(a.title,12,ink,false);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);name.setGravity(Gravity.CENTER);if(screen==HOME&&!plain)shade(name);add(b,name,5); }
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf((screen==HOME&&!plain)||!light?0x33FFFFFF:0x22102342),null,glass(Color.WHITE,18,0)));
         b.setContentDescription(a.title);b.setFocusable(true);b.setOnClickListener(v->launch(a));
-        b.setOnLongClickListener(v->{
-            new AlertDialog.Builder(this).setTitle(a.title).setItems(new String[]{
-                saved("home").contains(a.id)?"Remove from Home":"Add to Home",
-                pins().contains(a.id)?"Remove from dock":"Pin to dock","App info"},(q,w)->{
-                    if(w==0)toggle(a,"home",Model.MAX_HOME,"Home");else if(w==1)toggle(a,"pins",Model.MAX_DOCK,"Dock");else info(a);
-                }).show();
-            return true;});
+        b.setOnLongClickListener(v->{menu(a);return true;});springy(b);
         return b;
+    }
+    private void menu(Item a){
+        if(isFinishing()||isDestroyed())return;
+        new AlertDialog.Builder(this).setTitle(a.title).setItems(new String[]{
+            Model.onHome(saved("home"),a.id)?"Remove from Home":"Add to Home",
+            pins().contains(a.id)?"Remove from dock":"Pin to dock","App info"},(q,w)->{
+                if(w==0)toggleHome(a);else if(w==1)toggle(a,"pins",Model.MAX_DOCK,"Dock");else info(a);
+            }).show();
+    }
+    private void toggleHome(Item a){
+        List<String> home=saved("home");boolean there=Model.onHome(home,a.id);
+        if(!there&&home.size()>=Model.MAX_HOME){Toast.makeText(this,"Home is full. Remove an app or make a folder first.",Toast.LENGTH_SHORT).show();return;}
+        if(there)home=Model.takeOff(home,a.id);else home.add(a.id);
+        save("home",home);Toast.makeText(this,(there?"Removed from ":"Added to ")+"Home",Toast.LENGTH_SHORT).show();
+        if(screen==HOME)draw();
     }
     private void info(Item a){
         try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",a.cn.getPackageName(),null)));}
@@ -360,7 +488,10 @@ public final class HomeActivity extends Activity {
         drawerGrid=new GridView(this);drawerGrid.setNumColumns(Model.cols(layout));drawerGrid.setVerticalSpacing(d(2));drawerGrid.setHorizontalSpacing(d(3));
         drawerGrid.setClipToPadding(false); drawerGrid.setPadding(0,d(8),0,0);
         drawerAdapter=new DrawerAdapter();drawerGrid.setAdapter(drawerAdapter);
-        page.addView(drawerGrid,new LinearLayout.LayoutParams(-1,0,1));
+        drawerGrid.setVerticalScrollBarEnabled(false);
+        letters=new AlphabetBar(this,sub,accent,android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,11,getResources().getDisplayMetrics()),n->{if(drawerGrid!=null&&n<letterStarts.size())drawerGrid.setSelection(letterStarts.get(n));});
+        LinearLayout list=horiz();list.addView(drawerGrid,new LinearLayout.LayoutParams(0,-1,1));list.addView(letters,new LinearLayout.LayoutParams(d(26),-1));
+        page.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         search=new EditText(this); search.setTextColor(ink);search.setHintTextColor(sub);search.setHint("Search installed apps");
         search.setContentDescription("Search installed apps");search.setSingleLine(true);search.setTextSize(16);
         search.setText(drawerQuery);search.setSelection(search.length());
@@ -385,6 +516,9 @@ public final class HomeActivity extends Activity {
         List<Item> shown=new ArrayList<>();for(Item a:apps)if(Model.matchesKey(words,a.key))shown.add(a);
         result.setText(refreshFailed?(loaded?"Couldn't refresh · showing last known apps":"Couldn't load apps · return Home to retry"):
                 !loaded?"Loading apps…":shown.isEmpty()?"No apps match your search.":shown.size()+(shown.size()==1?" app":" apps"));
+        List<String> names=new ArrayList<>();letterStarts=new ArrayList<>();
+        if(search.length()==0)for(int i=0;i<shown.size();i++){String l=Model.letter(shown.get(i).title);if(!names.contains(l)){names.add(l);letterStarts.add(i);}}
+        if(letters!=null)letters.setLetters(names);
         drawerAdapter.items=shown;drawerAdapter.notifyDataSetChanged();drawerGrid.setSelection(0);
     }
     private final class DrawerAdapter extends BaseAdapter {

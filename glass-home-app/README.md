@@ -1,13 +1,13 @@
-# Glass Home 0.2.0 Public Preview
+# Glass Home 0.3.0 Public Preview
 An independent Android home launcher inspired by frosted glass. Original design and icon; not affiliated with OnePlus or Samsung. No Google account, ads, internet permission, overlaid screens, accessibility service, or unrestricted app-list permission. App titles, icons and pinned choices stay on-device and current profile only.
 
 - Home shows the time, date, up to 15 chosen apps, a five-app dock and a search bar over an original mountain wallpaper. It is filled with the phone's own apps the first time.
-- Swipe up for All apps, swipe down from the top of the list to go back. Tap the search bar to search. Hold an app to add it to Home or the dock, or open App info. Hold an empty area for settings.
+- Swipe up for All apps, swipe down from the top of the list to go back. Tap the search bar to search. Hold an app to add it to Home or the dock, or open App info. On Home, hold an app and drop it on another to make a folder; tap the folder name to change it. Slide along the letters beside All apps to jump. Hold an empty area for settings.
 - Fifteen original round icons for the phone's own apps, with a live date on Calendar. Other apps keep their maker's icon, cut to a circle. Choose Original in settings to turn the set off.
 - Four original wallpapers drawn in code: Dawn, Rhododendron, Lake and Night. System, Light or Dark sets the All apps and settings screens.
 - Artwork comes from tools/artwork.py. Run it from this folder after changing a shape or colour.
 - No Quick Settings replacement, lock screen change, notification badges, widgets or private profile support.
-- Not yet compiled or run on a device: see the checks below.
+- Built and checked on Android 10 and 14 emulators; not yet confirmed on a physical phone.
 
 ## Build
 JDK 17, Gradle 9.3.1, AGP 9.1.1, Android SDK platform 37. Android 8 and newer; target 35.

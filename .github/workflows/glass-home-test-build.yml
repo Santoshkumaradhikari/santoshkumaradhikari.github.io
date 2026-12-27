@@ -27,13 +27,13 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           keytool -genkeypair -keystore t.jks -storepass testonly -keypass testonly -alias t -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Glass Home test build"
           "$BT/zipalign" -f 4 glass-home-app/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
-          "$BT/apksigner" sign --ks t.jks --ks-pass pass:testonly --out Glass-Home-0.2.0-test.apk aligned.apk
+          "$BT/apksigner" sign --ks t.jks --ks-pass pass:testonly --out Glass-Home-0.3.0-test.apk aligned.apk
           rm t.jks
-          "$BT/apksigner" verify --print-certs Glass-Home-0.2.0-test.apk
-          "$BT/aapt2" dump badging Glass-Home-0.2.0-test.apk | grep -E 'package:|application-label:|uses-permission' || true
-          sha256sum Glass-Home-0.2.0-test.apk
+          "$BT/apksigner" verify --print-certs Glass-Home-0.3.0-test.apk
+          "$BT/aapt2" dump badging Glass-Home-0.3.0-test.apk | grep -E 'package:|application-label:|uses-permission' || true
+          sha256sum Glass-Home-0.3.0-test.apk
       - uses: actions/upload-artifact@v4
-        with: { name: glass-home-test-apk, path: Glass-Home-0.2.0-test.apk }
+        with: { name: glass-home-test-apk, path: Glass-Home-0.3.0-test.apk }
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: lint, path: glass-home-app/app/build/reports, if-no-files-found: ignore }
@@ -59,7 +59,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: bash glass-home-app/tests/emulator.sh Glass-Home-0.2.0-test.apk
+          script: bash glass-home-app/tests/emulator.sh Glass-Home-0.3.0-test.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with:

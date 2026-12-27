@@ -21,6 +21,16 @@ public final class ModelTest {
         eq(full,Model.toggle(full,"extra",Model.MAX_HOME));
         eq(Model.MAX_HOME-1,Model.toggle(full,"a3",Model.MAX_HOME).size());
         eq(6,Model.prune(List.of("a","b","c","d","e","f"),Set.of("a","b","c","d","e","f"),Model.MAX_HOME).size());
+        String f=Model.folder(" My\tapps ",List.of("a","b"));
+        eq("My apps",Model.folderName(f));eq(List.of("a","b"),Model.folderApps(f));eq("Folder",Model.folderName(Model.folder("  ",List.of("a","b"))));
+        eq(List.of(Model.folder("Folder",List.of("b","a")),"c"),Model.drop(List.of("a","b","c"),"a","b"));
+        eq(List.of(Model.folder("My apps",List.of("a","b","c"))),Model.drop(List.of(f,"c"),"c",f));
+        eq(List.of("a","b"),Model.drop(List.of("a","b"),"a","a"));eq(List.of(f),Model.drop(List.of(f),"a",f));
+        eq(List.of("a"),Model.drop(List.of("a"),"b","gone"));
+        eq(List.of("b","c"),Model.takeOff(List.of(f,"c"),"a"));eq(true,Model.onHome(List.of(f),"b"));eq(false,Model.onHome(List.of(f),"c"));
+        eq(List.of("b"),Model.pruneHome(List.of(f,"b","old"),Set.of("b"),15));eq(List.of(),Model.pruneHome(List.of(f),Set.of("x"),15));
+        eq(List.of(f),Model.pruneHome(List.of(f,"a"),Set.of("a","b"),15));
+        eq("C",Model.letter("café"));eq("E",Model.letter("Éclair"));eq("#",Model.letter("7 days"));eq("#",Model.letter(""));
         System.out.println(n+" model checks passed");
     }
 }

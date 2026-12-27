@@ -18,6 +18,18 @@ read -r W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' 
 adb install -r "$1"
 adb shell am start -W -n $A; sleep 6
 shot home; need home "Search apps"; need home "Glass Home settings"
+# The home screen must really be filled, and one app dropped on another must make a folder.
+python3 - > shots/tiles.txt <<'PY'
+import re
+for m in re.finditer(r'<node [^>]*>',open('shots/home.xml').read()):
+    d=re.search(r'content-desc="([^"]+)"',m[0]);b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0])
+    if d and 'long-clickable="true"' in m[0]: a=list(map(int,b.groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2,d[1],sep='\t')
+PY
+echo "On Home:"; cat shots/tiles.txt
+[ "$(wc -l < shots/tiles.txt)" -ge 4 ] || { echo "FAIL: Home is nearly empty"; exit 1; }
+IFS=$'\t' read -r X1 Y1 N1 < <(sed -n 1p shots/tiles.txt); IFS=$'\t' read -r X2 Y2 N2 < <(sed -n 2p shots/tiles.txt)
+echo "Dropping $N1 on $N2"; adb shell input draganddrop $X1 $Y1 $X2 $Y2 2500; shot folder; need folder "Folder folder, 2 apps"
+tap folder "Folder folder, 2 apps"; shot folder-open; need folder-open "Folder name"; need folder-open "$N1"; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input swipe $((W/2)) $((H*60/100)) $((W/2)) $((H*20/100)) 120; shot all-apps; need all-apps "All apps"
 adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*75/100)) 120; shot home-again; need home-again "Glass Home settings"
 tap home-again "Glass Home settings"; shot settings; need settings "Lake wallpaper"
