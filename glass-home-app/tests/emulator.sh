@@ -27,9 +27,13 @@ for m in re.finditer(r'<node [^>]*>',open('shots/home.xml').read()):
 PY
 echo "On Home:"; cat shots/tiles.txt
 [ "$(wc -l < shots/tiles.txt)" -ge 4 ] || { echo "FAIL: Home is nearly empty"; exit 1; }
+TOP=$(cut -f2 shots/tiles.txt | sort -n | head -1); [ "$TOP" -gt $((H*45/100)) ] || { echo "FAIL: Home icons start too high ($TOP of $H)"; exit 1; }
 IFS=$'\t' read -r X1 Y1 N1 < <(sed -n 1p shots/tiles.txt); IFS=$'\t' read -r X2 Y2 N2 < <(sed -n 2p shots/tiles.txt)
 echo "Dropping $N1 on $N2"; adb shell input draganddrop $X1 $Y1 $X2 $Y2 2500; shot folder; need folder "Folder folder, 2 apps"
-tap folder "Folder folder, 2 apps"; shot folder-open; need folder-open "Folder name"; need folder-open "$N1"; adb shell input keyevent KEYCODE_BACK; sleep 1
+tap folder "Folder folder, 2 apps"; shot folder-open; need folder-open "Folder name"; need folder-open "$N1"
+# A background change to installed apps must not close the open folder.
+adb shell pm disable-user --user 0 com.android.dreams.basic >/dev/null 2>&1 || true; sleep 4; shot folder-still-open; need folder-still-open "Folder name"
+adb shell pm enable com.android.dreams.basic >/dev/null 2>&1 || true; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input swipe $((W/2)) $((H*60/100)) $((W/2)) $((H*20/100)) 120; shot all-apps; need all-apps "All apps"
 adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*75/100)) 120; shot home-again; need home-again "Glass Home settings"
 tap home-again "Glass Home settings"; shot settings; need settings "Lake wallpaper"
