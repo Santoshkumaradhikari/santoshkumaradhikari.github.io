@@ -23,6 +23,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,7 +31,7 @@ import java.io.OutputStream;
 
 /** One screen: the book's own app page, with every file answered by Site. */
 public class MainActivity extends Activity {
-    static final int VERSION = 1;                       // keep in step with build.sh
+    static final int VERSION = 2;                       // keep in step with build.sh
     static final String HOST = "santoshkumaradhikari.com.np";
     static final String START = "https://" + HOST + Site.APP;
     private static final int PICK = 1, SAVE = 2;
@@ -71,6 +72,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setTextZoom(100);                             // the app has its own text size
         web.addJavascriptInterface(new Bridge(), "CanonApp");
@@ -106,6 +109,7 @@ public class MainActivity extends Activity {
     }
 
     private void outside(String url) {
+        if (url == null || url.length() > 4096) return;
         Uri u = Uri.parse(url);
         String s = u.getScheme();
         if (!"https".equals(s) && !"http".equals(s) && !"mailto".equals(s)) return;
@@ -116,7 +120,11 @@ public class MainActivity extends Activity {
     private final class Client extends WebViewClient {
         @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
             Uri u = r.getUrl();
-            if (!"GET".equals(r.getMethod()) || !"https".equals(u.getScheme()) || !HOST.equals(u.getHost()) || u.getPath() == null) return null;
+            if ("data".equals(u.getScheme()) || "blob".equals(u.getScheme())) return null;   // made by the page itself
+            // The book needs nothing from other websites, so nothing from them is loaded beside the page's phone functions.
+            if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost()) || u.getUserInfo() != null || (u.getPort() != -1 && u.getPort() != 443))
+                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            if (!"GET".equals(r.getMethod()) || u.getPath() == null) return null;
             Site.Answer a = site.answer(u.getPath(), u.getEncodedQuery());
             return a == null ? null : new WebResourceResponse(a.type, "utf-8", a.body);
         }
@@ -184,6 +192,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void save(final String name, final String type, final String base64) {
             runOnUiThread(new Runnable() { public void run() {
+                if (name == null || type == null || base64 == null || base64.length() > 12 * 1024 * 1024) return;
                 try { saving = Base64.decode(base64, Base64.DEFAULT); } catch (IllegalArgumentException e) { return; }
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(type.isEmpty() ? "application/octet-stream" : type)

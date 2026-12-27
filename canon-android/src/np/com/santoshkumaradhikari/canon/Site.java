@@ -60,6 +60,7 @@ final class Site {
 
     /** null means: not ours, let the web view fetch it. */
     Answer answer(String path, String query) {
+        if (path.contains("..") || path.contains("//")) return null;
         if (path.equals(APP) || path.equals(APP + "index.html")) return packed(APP + "index.html");
         if (path.equals(APP + "book.json") || path.equals(APP + "find.json")) {
             if (query != null && query.contains("fresh")) {
@@ -141,6 +142,7 @@ final class Site {
         try {
             c = (HttpURLConnection) new URL(origin + pathAndQuery).openConnection();
             c.setConnectTimeout(6000); c.setReadTimeout(15000); c.setUseCaches(false);
+            c.setInstanceFollowRedirects(false);        // only this website may supply the book
             if (c.getResponseCode() != 200) return null;
             InputStream in = c.getInputStream();
             ByteArrayOutputStream o = new ByteArrayOutputStream();

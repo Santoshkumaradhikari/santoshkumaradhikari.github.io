@@ -1,0 +1,116 @@
+name: Investor's Canon 1.0.1 (unsigned) and Nepal Stream check
+# Builds the book app, updates 1.0.0 to it on Android 11 and 14, and tests the published Nepal Stream. No key is used and nothing is published.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/canon-stream-check.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -y -q aapt dalvik-exchange zipalign apksigner libandroid-23-java
+          echo 'e4c0bcc7a0ff778de435d95b367373c7d29516c39fd04a83542ee04cd8646586  app/investors-canon.apk' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/kit" "$RUNNER_TEMP/emu"; U="$RUNNER_TEMP/kit/Investors-Canon-1.0.1-unsigned.apk"
+          bash canon-android/build.sh "$U"; zipalign -c 4 "$U"
+          aapt dump badging "$U" > badging.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.canon' versionCode='2' versionName='1.0.1'" badging.txt
+          grep -Fx "targetSdkVersion:'35'" badging.txt
+          if grep -q application-debuggable badging.txt; then exit 1; fi
+          cp signing-kits/canon-101/sign-on-mac.sh "$RUNNER_TEMP/kit/"; (cd "$RUNNER_TEMP/kit" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          apksigner sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out "$RUNNER_TEMP/emu/old.apk" app/investors-canon.apk
+          apksigner sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out "$RUNNER_TEMP/emu/new.apk" "$U"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only-canon
+          path: ${{ runner.temp }}/emu/*.apk
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: not-tested-yet-canon
+          path: ${{ runner.temp }}/kit/*
+          retention-days: 3
+  canon:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only-canon
+          path: emu
+      - run: |
+          python3 -m pip install --break-system-packages websocket-client==1.8.0
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 canon-android/test/device.py canon emu/old.apk emu/new.apk out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-canon-android-api-${{ matrix.api }}
+          path: out/*
+  stream:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo '3f8ad8568d9d9b8a6fe14be938d911e6843e4794c748642045a79ccb5151d486  app/nepal-stream.apk' | sha256sum -c -
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 canon-android/test/device.py stream app/nepal-stream.apk out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-stream-android-api-30
+          path: out/*
+  kit:
+    needs: canon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: not-tested-yet-canon
+          path: kit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canon-1.0.1-Mac-signing
+          path: kit/*

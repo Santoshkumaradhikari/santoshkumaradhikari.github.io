@@ -14,4 +14,9 @@ APK carries the whole book, and only pages whose fingerprint in `book.json` has 
 
 Changes to the book's text need no new APK. Changes to the app's own files (`app.js`, `app.css`) do.
 
+Version 1.0.1 carries the 123-chapter book, loads nothing from other websites and follows no redirects. Changed pages are
+still downloaded when there is internet. `test/device.py` updates 1.0.0 to it on an emulator.
+
+Raise `ANDROID` in `tools/build-app.py` only when the signed app is published, as that makes 1.0.0 offer the update.
+
 Version 1.0.0 was built on 23 December 2026 and tested in a computer's browser through `SiteServer`, not on a phone.

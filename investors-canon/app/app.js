@@ -159,7 +159,6 @@
   function saveHtml(small) {
     if (save.none) return "<b>Saving is not available here</b><p>This browser blocks saved pages, often because it is a private window. Open the app in a normal window.</p>";
     if (N && !save.on) {
-      if (N.version() >= 2) return small ? "" : '<b>Verified offline edition</b><p>The signed app contains this book snapshot (updated ' + esc(book.updated) + '). To receive corrections, open the official website and install a verified newer APK. It never executes downloaded book pages in the Android reader.</p><div class="btn-row"><a class="btn" href="' + BASE + 'android.html">Check official download</a></div>';
       if (saved()) return small ? "" : "<b>The whole book is inside this app</b><p>All chapters, the calculator, the checklist and the glossary open without internet. When the author changes a page, the new version downloads by itself the next time you are online.</p>";
       return "<b>" + plural(save.missing.length, "changed page") + " to download</b><p>" + (save.error ? "The download stopped because the internet connection failed. " : "") +
         'The earlier version still opens without internet.</p><div class="btn-row"><button class="btn" type="button" data-act="save">Download changes</button></div>';
@@ -693,7 +692,7 @@
     await count().catch(function () {});
     addEventListener("hashchange", route);
     await route();
-    if (N) { if (N.version() < 2 && navigator.onLine) refresh(); return; }
+    if (N) { if (navigator.onLine) refresh(); return; }
     var lean = navigator.connection && navigator.connection.saveData;
     if (navigator.onLine && !saved() && !save.none) {
       if (S.keep) saveBook("update");

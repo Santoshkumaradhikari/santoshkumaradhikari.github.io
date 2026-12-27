@@ -5,7 +5,7 @@
 set -euo pipefail
 OUT=$(realpath -m "${1:?Usage: bash canon-android/build.sh OUTPUT.apk}")
 cd "$(dirname "$0")"; HERE=$PWD; SITE=$HERE/..
-NAME=1.0.0; CODE=1          # also MainActivity.VERSION and ANDROID in tools/build-app.py
+NAME=1.0.1; CODE=2          # also MainActivity.VERSION and ANDROID in tools/build-app.py
 grep -q "int VERSION = $CODE;" src/np/com/santoshkumaradhikari/canon/MainActivity.java
 JAR=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
 W=$(mktemp -d)
