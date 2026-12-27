@@ -1,42 +1,61 @@
 (() => {
   "use strict";
   const bar = document.querySelector(".sna-bar");
-  if (bar && new URLSearchParams(location.search).get("source") === "app") bar.hidden = true;
-  const groups = [...document.querySelectorAll(".sna details[data-sna-group]")];
-  const closeOthers = (keep = null) => groups.forEach(d => { if (d !== keep) d.open = false; });
-  for (const d of groups) {
-    const patro = d.querySelector('a[href="/patro/"]');
-    if (patro && !d.querySelector('a[href="/flights/"]') && patro.closest("li")) {
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = "/flights/";
-      link.textContent = "Nepal Flight Finder";
-      item.appendChild(link);
-      patro.closest("li").after(item);
-    }
-    d.addEventListener("toggle", () => { if (d.open) closeOthers(d); });
-    d.addEventListener("keydown", event => {
-      if (event.key !== "Escape" || !d.open) return;
-      event.preventDefault();
-      event.stopPropagation();
-      d.open = false;
-      d.querySelector("summary").focus();
-    });
-    for (const a of d.querySelectorAll("a")) {
-      a.addEventListener("click", () => { d.open = false; });
-    }
-  }
-  document.addEventListener("click", event => {
-    if (!groups.some(d => d.contains(event.target))) closeOthers();
+  if (!bar) return;
+  // Inside the Android apps the app has its own menu.
+  if (new URLSearchParams(location.search).get("source") === "app") bar.hidden = true;
+
+  const menu = bar.querySelector("details");
+  if (!menu) return;
+  const button = menu.querySelector("summary");
+  const links = [...menu.querySelectorAll("a")];
+
+  const close = refocus => { menu.open = false; if (refocus) button.focus(); };
+  document.addEventListener("click", e => { if (menu.open && !menu.contains(e.target)) close(); });
+  menu.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !menu.open) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close(true);
   });
-  const home = document.getElementById("siteNav");
-  if (home && home.classList.contains("sna")) {
-    const q = matchMedia("(min-width:1100px)");
-    if (q.addEventListener) q.addEventListener("change", () => closeOthers());
-    else if (q.addListener) q.addListener(() => closeOthers());
-    const toggle = document.getElementById("navToggle");
-    if (toggle) new MutationObserver(() => {
-      if (toggle.getAttribute("aria-expanded") === "false") closeOthers();
-    }).observe(toggle, {attributes:true,attributeFilter:["aria-expanded"]});
-  }
+  links.forEach(a => a.addEventListener("click", () => close()));
+
+  // "All pages" links in sticky page headers: go to the top and open the menu.
+  document.querySelectorAll("[data-sna-open]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    menu.open = true;
+    button.focus({ preventScroll: true });
+  }));
+
+  // Find a page.
+  const box = menu.querySelector(".sna-find");
+  if (!box) return;
+  const input = box.querySelector("input");
+  const none = menu.querySelector(".sna-none");
+  box.hidden = false;
+  const filter = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    menu.querySelectorAll("section").forEach(s => {
+      const title = s.querySelector("h2").textContent.toLowerCase();
+      let here = 0;
+      s.querySelectorAll("li").forEach(li => {
+        const hit = words.every(w => (title + " " + li.textContent.toLowerCase()).includes(w));
+        li.hidden = !hit;
+        if (hit) here++;
+      });
+      s.hidden = !here;
+      shown += here;
+    });
+    none.hidden = shown > 0;
+  };
+  input.addEventListener("input", filter);
+  input.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    const first = links.find(a => a.getClientRects().length);
+    if (input.value.trim() && first) first.click();
+  });
+  menu.addEventListener("toggle", () => { if (!menu.open && input.value) { input.value = ""; filter(); } });
 })();

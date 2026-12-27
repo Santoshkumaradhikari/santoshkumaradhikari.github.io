@@ -483,8 +483,9 @@ def main():
     feed_url = base + "/feed.xml"
 
     # the "Read first / Used later in" panels, from data/chapter-reading-connections.json
-    # and the links from one chapter's text to another chapter or lesson
-    for tool in ("build-chapter-links.py", "link-chapters.py", "sync-summary-tables.py"):
+    # and the links from one chapter's text to another chapter or lesson;
+    # last, the shared menu on every page of the site
+    for tool in ("build-chapter-links.py", "link-chapters.py", "sync-summary-tables.py", "build-navigation.py"):
         if subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tools" / tool)]).returncode:
             fail(f"{tool} stopped; see the message above")
     bump_count = nav_count = link_count = 0
