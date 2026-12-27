@@ -20,9 +20,14 @@ def shot(n): (OUT / (n + ".png")).write_bytes(subprocess.run(["adb", "exec-out",
 def alive(): return sh("pidof", PKG).strip().isdigit()
 def texts():
     sh("rm", "-f", "/sdcard/ui.xml")
-    sh("uiautomator", "dump", "/sdcard/ui.xml", t=15)
+    status = sh("uiautomator", "dump", "/sdcard/ui.xml", t=15)
     try: tree = ET.fromstring(sh("cat", "/sdcard/ui.xml"))
-    except ET.ParseError: return []
+    except ET.ParseError:
+        print("UI dump failed", status[:200], flush=True)
+        return []
+    packages = {n.get("package") for n in tree.iter("node")}
+    if PKG not in packages:
+        print("Unexpected foreground", packages, [n.get("text") for n in tree.iter("node") if n.get("text")][:6], flush=True)
     return [v for node in tree.iter("node") if node.get("package") == PKG
             for v in (node.get("text",""), node.get("content-desc","")) if v.strip()]
 def until(f, s):
@@ -39,6 +44,7 @@ def taps(seed):
     """1,500 random taps. If Android itself (not the app) stops on the emulator, its reason is printed and the same taps are repeated once."""
     for turn in (1, 2):
         start(); o = sh("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4", "-v", "1500", t=720)
+        if o == "ADB TIMEOUT": raise RuntimeError("Input test timed out, seed %d" % seed)
         if "Events injected: 1500" in o: return note("1,500 random taps, run %d" % seed, True, "" if turn == 1 else "on the second try; Android itself stopped in the first")
         lines = [l[:230] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines()]
         why = [i for i, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|WATCHDOG|System server|am_crash|Abort message", l)]
@@ -63,14 +69,21 @@ def pdf(words):
 def main():
     note("installs", "Success" in adb("install", "-r", "-g", APK, t=300))
     adb("logcat", "-G", "16M"); adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
+    sh("svc", "power", "stayon", "true")
+    sh("input", "keyevent", "KEYCODE_WAKEUP")
+    sh("wm", "dismiss-keyguard")
     start(); home = until(has(*WORDS), 60)
     note("opens to its home screen", home, "" if home else str(texts()[:20]))
     shot("home")
     note("asks for no internet access", "android.permission.INTERNET" not in sh("dumpsys", "package", PKG))
 
     f = OUT / "sample.pdf"; f.write_bytes(pdf("Namaste")); adb("push", str(f), "/sdcard/Download/nepal-sample.pdf")
-    sh("content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(4)
-    q = sh("content", "query", "--uri", "content://media/external/file", "--projection", "_id:_data"); m = re.search(r"_id=(\d+), _data=\S*nepal-sample\.pdf", q)
+    sh("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/nepal-sample.pdf")
+    def find_pdf():
+        q = sh("content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name")
+        return re.search(r"_id=(\d+), _display_name=nepal-sample\.pdf", q)
+    until(find_pdf, 30)
+    m = find_pdf()
     if not m: note("opens a PDF from another app", "unclear", "the emulator did not list the file")
     else:
         before = set(texts())
@@ -83,6 +96,9 @@ def main():
         note("opens a PDF from another app", True if good and alive() else False if bad or not alive() else "unclear")
 
     sh("input", "keyevent", "KEYCODE_HOME"); time.sleep(2); sh("am", "kill", PKG)
+    if not until(lambda: not alive(), 15):
+        print("Process still running in background, forcing cold restart", flush=True)
+        sh("am", "force-stop", PKG)
     note("process actually closed", until(lambda: not alive(), 15))
     start()
     note("comes back after Android closed it", bool(until(alive, 10)) and bool(until(lambda: len(texts()) > 5, 40))); shot("after-kill")
