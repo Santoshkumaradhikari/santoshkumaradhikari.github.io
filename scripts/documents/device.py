@@ -126,9 +126,12 @@ def main():
             print("Restored sample PDF, returning to documents", flush=True)
             sh("input", "keyevent", "KEYCODE_BACK")
             return False
+        # With large fonts the Quick actions section can be below the visible area.
+        if APP == "scan":
+            return "Your documents" in screen and "Make every page clear" in screen
         return any(q.lower() in t.lower() for q in WORDS for t in screen)
     visible = until(home_after_restore, 60)
-    note("dark mode and large text", visible and sh("settings", "get", "system", "font_scale").strip() == "1.3", "" if visible else str(texts()[:12]))
+    note("dark mode and large text", visible and sh("settings", "get", "system", "font_scale").strip() == "1.3" and "night mode: yes" in sh("cmd", "uimode", "night").lower(), "" if visible else str(texts()[:12]))
     shot("dark-large")
     sh("cmd", "uimode", "night", "no"); sh("settings", "put", "system", "font_scale", "1.0")
     sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); time.sleep(5); shot("sideways")
