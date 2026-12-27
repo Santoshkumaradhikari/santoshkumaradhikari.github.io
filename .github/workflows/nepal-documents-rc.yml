@@ -66,7 +66,16 @@ jobs:
           assert lines[126].strip() == '' and lines[126].rstrip('\n') != ''
           assert "$('paperInfo').textContent=" in lines[217] and lines[217].endswith(' \n')
           for i in (126,217): lines[i]=lines[i].rstrip()+'\n'
-          p.write_text(''.join(lines))
+          source=''.join(lines)
+          # Keep the reader's own error and distinguish a recovery acknowledgement failure.
+          def replace_once(old,new):
+              global source
+              assert source.count(old)==1,old
+              source=source.replace(old,new)
+          replace_once("if(!ok)throw Error('Import not committed');await requestNative({type:'releaseIncoming'", "if(!ok)return;try{await requestNative({type:'releaseIncoming'")
+          replace_once("new URL(url).pathname.split('/').pop()});}", "new URL(url).pathname.split('/').pop()});}catch{status('Document opened. Android could not confirm recovery. Keep the original file.');}}")
+          replace_once("status((err?.message?.startsWith('This ')?err.message:", "if(err instanceof SyntaxError || err instanceof TypeError){status('Could not read this file ('+err.name+'). Check the file and Android System WebView version. Previous document retained.');return false;}status((err?.message?.startsWith('This ')?err.message:")
+          p.write_text(source)
           PY
           fi
           sha256sum -c "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
