@@ -1,0 +1,100 @@
+name: Portfolio web safety repair 1
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/portfolio-web-repair-1.yml']
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: portfolio-web-repair
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply reviewed web files only after exact base validation
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:.github/workflows/portfolio-web-repair-1.b64" | base64 -d > "$RUNNER_TEMP/portfolio-web.zip"
+          python3 - <<'PY'
+          import hashlib,json,zipfile,pathlib,os
+          allowed = set('index.html sitemap.xml radio/index.html radio/README.md radio/manifest.webmanifest radio/sw.js radio/studio.html radio/links.html radio-web/index.html app/index.html stream/index.html stream/source/index.html stream/source/cloudstream-4.9.1-source.zip stream/source/LICENSE-GPL-3.0.txt'.split())
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          a=zipfile.ZipFile(pathlib.Path(os.environ['RUNNER_TEMP'])/'portfolio-web.zip')
+          m=json.loads(a.read('manifest.json'))
+          assert set(m)==allowed
+          assert set(a.namelist())==allowed|{'manifest.json'} and len(a.namelist())==len(allowed)+1
+          already=[]
+          for name,entry in m.items():
+              p=pathlib.Path(name)
+              before=sha(p.read_bytes()) if p.is_file() and not p.is_symlink() else None
+              after=a.read(name)
+              assert len(after)==entry['size'] and sha(after)==entry['new'],name
+              if before==entry['new']: already.append(name)
+              else: assert before==entry['old'], 'Concurrent change: '+name
+          for name in m:
+              if name in already: continue
+              p=pathlib.Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(a.read(name))
+          print('Verified and staged',len(m),'specific non-Browser web files')
+          PY
+      - name: Check inline scripts, data, links and restored source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess,tempfile,re,json,xml.etree.ElementTree as ET,zipfile,hashlib
+          pages=['index.html','radio/index.html','radio/studio.html','radio/links.html','radio-web/index.html','app/index.html','stream/index.html','stream/source/index.html']
+          class S(HTMLParser):
+              def __init__(self):super().__init__();self.ins=False;self.scripts=[];self.body=[];self.kind=''
+              def handle_starttag(self,tag,attrs):
+                  if tag=='script':
+                      a=dict(attrs);self.ins='src' not in a and a.get('type','').lower() in ('','text/javascript','application/javascript','module');self.kind=a.get('type','');self.body=[]
+              def handle_data(self,data):
+                  if self.ins:self.body.append(data)
+              def handle_endtag(self,tag):
+                  if tag=='script' and self.ins:self.scripts.append((''.join(self.body),self.kind));self.ins=False
+          count=0
+          for p in pages:
+              s=S();s.feed(Path(p).read_text())
+              for script,kind in s.scripts:
+                  with tempfile.NamedTemporaryFile(suffix='.mjs' if kind=='module' else '.cjs') as f:
+                      f.write(script.encode());f.flush();subprocess.run(['node','--check',f.name],check=True)
+                      count+=1
+          subprocess.run(['node','--check','radio/sw.js'],check=True)
+          json.loads(Path('radio/manifest.webmanifest').read_text())
+          sitemap=ET.parse('sitemap.xml')
+          assert any(e.text=='https://santoshkumaradhikari.com.np/print/' for e in sitemap.iter() if e.tag.endswith('}loc'))
+          html=Path('radio/index.html').read_text()
+          assert 'MediaRecorder' not in html and 'recordable":true' not in html
+          assert '1.0.0' in Path('radio/studio.html').read_text()
+          source=Path('stream/source/cloudstream-4.9.1-source.zip');license=Path('stream/source/LICENSE-GPL-3.0.txt')
+          assert hashlib.sha256(source.read_bytes()).hexdigest()=='55ca57ce8974a952986cd33ce2852e715fa8c1adda350e3be394b38008ccf215'
+          assert hashlib.sha256(license.read_bytes()).hexdigest()=='3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
+          with zipfile.ZipFile(source) as z:assert z.testzip() is None
+          print('Passed',count,'inline script checks plus source/manifest/sitemap checks')
+          PY
+      - name: Commit only the tested web paths
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html sitemap.xml radio/index.html radio/README.md radio/manifest.webmanifest radio/sw.js radio/studio.html radio/links.html radio-web/index.html app/index.html stream/index.html stream/source/index.html stream/source/cloudstream-4.9.1-source.zip stream/source/LICENSE-GPL-3.0.txt
+          git diff --cached --check
+          if ! git diff --cached --quiet; then
+            git commit -m 'Portfolio safety: radio controls, release links and site catalogue'
+            git push origin HEAD:main
+          fi
+      - name: Request a new GitHub Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent || echo "Pages build request unavailable; verify live deployment separately."
