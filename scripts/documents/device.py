@@ -18,7 +18,7 @@ def note(name, ok, more=""):
     results.append((name, s)); print(s.upper(), name, more, flush=True)
 def shot(n): (OUT / (n + ".png")).write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
 def alive(): return sh("pidof", PKG).strip().isdigit()
-def texts():
+def texts(import_sample=False):
     sh("rm", "-f", "/sdcard/ui.xml")
     status = sh("uiautomator", "dump", "/sdcard/ui.xml", t=15)
     try: tree = ET.fromstring(sh("cat", "/sdcard/ui.xml"))
@@ -26,6 +26,21 @@ def texts():
         print("UI dump failed", status[:200], flush=True)
         return []
     packages = {n.get("package") for n in tree.iter("node")}
+    def press(package, label):
+        for node in tree.iter("node"):
+            if node.get("package") != package or node.get("text", "").lower() != label.lower(): continue
+            coords = re.findall(r"\d+", node.get("bounds", ""))
+            if len(coords) != 4: continue
+            x,y,u,v = map(int, coords)
+            print("Test dialog", package, label, flush=True)
+            sh("input", "tap", str((x+u)//2), str((y+v)//2))
+            time.sleep(2)
+            return True
+    labels = {n.get("text", "").lower() for n in tree.iter("node")}
+    if packages == {"android"} and "pixel launcher isn't responding" in labels and press("android", "Wait"):
+        return []
+    if import_sample and "open shared pdf?" in labels and press(PKG, "Open"):
+        return []
     if PKG not in packages:
         print("Unexpected foreground", packages, [n.get("text") for n in tree.iter("node") if n.get("text")][:6], flush=True)
     return [v for node in tree.iter("node") if node.get("package") == PKG
@@ -89,7 +104,7 @@ def main():
         before = set(texts())
         sh("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "content://media/external/file/" + m.group(1), "-t", "application/pdf", "--grant-read-uri-permission", "-n", ACT)
         def pdf_visible():
-            return any(re.search(r"nepal-sample|of 2|/ ?2|2 pages", t, re.I) for t in texts() if t not in before)
+            return any(re.search(r"nepal-sample|of 2|/ ?2|2 pages", t, re.I) for t in texts(import_sample=True) if t not in before)
         until(pdf_visible, 40)
         new = [t for t in texts() if t not in before]; shot("opened-pdf"); print("new on the screen:", new[:30], flush=True)
         good = any(re.search(r"nepal-sample|of 2|/ ?2|2 pages", t, re.I) for t in new); bad = any(re.search(r"could not|cannot|error|failed", t, re.I) for t in new)
@@ -106,7 +121,7 @@ def main():
     note("dark mode and large text", until(has(*WORDS), 60)); shot("dark-large")
     sh("cmd", "uimode", "night", "no"); sh("settings", "put", "system", "font_scale", "1.0")
     sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); time.sleep(5); shot("sideways")
-    note("turning the phone", alive() and len(texts()) > 5); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(3)
+    note("turning the phone", alive() and until(lambda: len(texts()) > 5, 30)); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(3)
     note("an update installs over it", "Success" in adb("install", "-r", "-g", APK, t=300))
     for seed in (11, 23, 47):
         taps(seed)
