@@ -315,9 +315,11 @@ public final class HomeActivity extends Activity {
     }
     @SuppressWarnings("deprecation") private void bars(){
         boolean dark=light&&(screen==OPTIONS||reveal>.5f);
+        View now=getWindow().getDecorView();if(root!=null&&root.getTag() instanceof Boolean&&(Boolean)root.getTag()==dark)return;
+        if(root!=null)root.setTag(dark);
         int flags=dark?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0;
         if(Build.VERSION.SDK_INT<35)flags|=View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        View decor=getWindow().getDecorView();if(decor.getSystemUiVisibility()!=flags)decor.setSystemUiVisibility(flags);
+        if(now.getSystemUiVisibility()!=flags)now.setSystemUiVisibility(flags);
         if(Build.VERSION.SDK_INT>=30&&getWindow().getInsetsController()!=null){
             int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             getWindow().getInsetsController().setSystemBarsAppearance(dark?mask:0,mask);

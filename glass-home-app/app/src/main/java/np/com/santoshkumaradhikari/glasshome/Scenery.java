@@ -10,9 +10,18 @@ final class Scenery extends Drawable {
     private final int scene;
     private final float radius;
     Scenery(int scene,float radius){this.scene=scene;this.radius=radius;}
+    private Bitmap ready;
+    /** Paints the scene once and keeps the picture, so a moving screen only has to show it again. */
     @Override public void draw(Canvas canvas){
         Rect b=getBounds();
         if(b.isEmpty())return;
+        if(ready==null||ready.getWidth()!=b.width()||ready.getHeight()!=b.height()){
+            try{ready=Bitmap.createBitmap(b.width(),b.height(),Bitmap.Config.ARGB_8888);paint(new Canvas(ready),new Rect(0,0,b.width(),b.height()));}
+            catch(OutOfMemoryError e){ready=null;paint(canvas,b);return;}
+        }
+        canvas.drawBitmap(ready,b.left,b.top,null);
+    }
+    private void paint(Canvas canvas,Rect b){
         int save=canvas.save();
         if(radius>0){clip.reset();clip.addRoundRect(new RectF(b),radius,radius,Path.Direction.CW);canvas.clipPath(clip);}
         canvas.translate(b.left,b.top);
