@@ -12,7 +12,9 @@ def adb(*a, t=120):
 def sh(c, t=120): return adb("shell", c, t=t)
 def note(n, ok, more=""): s = "pass" if ok else "fail"; results.append((n, s)); print(s.upper(), n, more, flush=True)
 def shot(n): (OUT / (n + ".png")).write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
-def pid(): return sh("pidof " + PKG).strip().split(" ")[0]
+def pid():
+    value = sh("pidof " + PKG).strip().split(" ")[0]
+    return value if value.isdigit() else ""
 def front(): return bool(re.search(r"(ResumedActivity|mFocusedApp).*" + re.escape(PKG + "/"), sh("dumpsys activity activities")))
 def until(f, s):
     end = time.time() + s
@@ -57,7 +59,12 @@ def common():
     sh("input keyevent KEYCODE_HOME"); time.sleep(2); sh("am kill " + PKG); time.sleep(2); note("comes back after Android closed it", start())
     for seed in (11, 23, 47):
         taps(seed)
-    c = adb("logcat", "-b", "crash", "-d"); anr = [l for l in adb("logcat", "-b", "events", "-d").splitlines() if "am_anr" in l and PKG in l]
+    events = adb("logcat", "-b", "events", "-d")
+    c = adb("logcat", "-b", "crash", "-d")
+    if adb("get-state", t=10).strip() != "device" or not events.strip() or any(
+            err in output for err in ("ADB TIMEOUT", "adb: error:", "adb: device", "logcat: failed") for output in (events, c)):
+        raise RuntimeError("Device disconnected or logcat unavailable; cannot verify crashes or freezes")
+    anr = [l for l in events.splitlines() if "am_anr" in l and PKG in l]
     note("no crash and no freeze", PKG not in c and not anr, (c[-4000:] if PKG in c else "") + "\n".join(anr))
 def clean(): adb("logcat", "-G", "16M"); adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
 def stream():
@@ -76,7 +83,7 @@ def canon():
         shot("no-internet-later"); print("STATE pid=%s front=%s" % (pid(), front())); print(sh("cat /proc/net/unix | grep -i devtools"))
         print(*[l[:260] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines() if re.search(r"canon|chromium|WebView|cr_|AndroidRuntime", l)][-60:], sep="\n", flush=True)
     note("starts with no internet", v == 2); w = whole(); note("offline: every page of the book opens", w and w.endswith(" []") and int(w.split(" ")[1]) >= 123, str(w)[:300])
-    shot("offline"); sh("cmd connectivity airplane-mode disable"); sh("svc wifi enable"); sh("svc data enable"); time.sleep(8); common()
+    shot("offline"); sh("cmd connectivity airplane-mode disable"); sh("svc wifi enable"); sh("svc data enable"); time.sleep(8); stop(); time.sleep(5); common()
 try: canon() if WHAT == "canon" else stream()
 except Exception as e: note("test run", False, repr(e))
 (OUT / "logcat.txt").write_text(adb("logcat", "-d")[-2_000_000:])
