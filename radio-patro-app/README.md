@@ -62,3 +62,15 @@ patch versionCode 16 to 17 and versionName 1.5.5 to 1.6.0 in the binary manifest
 website (plus `site-navigation.css` and `.js`) and `assets/patro.txt`; zipalign and sign with the nepalfm key.
 Tested on an Android 15 emulator: installs over 1.5.4, plays Radio Kantipur through RadioService, keeps playing with
 the screen off, media Next key changes station and the page follows, Stop ends the service.
+
+## Build 18 (1.6.1)
+
+Security update. Only `https://santoshkumaradhikari.com.np` opens inside the app; before, any host name that ended in that text did, and
+so could use the app's own functions. http and www forms are changed to the https address. Other sites never open in a frame, mixed content
+and file access are off, and everything a page hands to the app is checked (`SitePolicy`). Late callbacks of a station you already left are ignored.
+
+The address of the app's page is unchanged on purpose, so favourites, saved days, theme and language stay. The 27 December "security candidate"
+patch in `/radio/` moved the pages to a new address, which would have hidden all of these from people who update; it is not used here.
+
+Build and tests: `.github/workflows/radio-patro-161.yml` (`build161.py`, `tests/SitePolicyTest.java`, `tests/upgrade.py` on an Android 14 emulator).
+The result is unsigned; sign it on the Mac with the nepalfm key.

@@ -63,7 +63,8 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     PowerManager.WakeLock wake;
     WifiManager.WifiLock wifi;
     final Handler h = new Handler(Looper.getMainLooper());
-    int tried = 0, retries = 0;
+    int tried = 0, retries = 0, generation = 0;
+    Runnable retryPending;
     boolean everPlayed = false, noisyOn = false, ducked = false, foreground = false;
     Bitmap art;
 
@@ -209,6 +210,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     }
 
     void play(Station s, int startLink) {
+        if (s == null || !SitePolicy.stationLine(s.line())) { stopAll(true); return; }
         release();
         cur = s;
         noNet = false;
@@ -223,7 +225,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
         everPlayed = false;
         art = s.art(256);
         MainActivity.emit("station", s.id);
-        requestFocus();
+        if (!requestFocus()) { state=FAILED; lastError="audio focus"; MainActivity.emit("failed",lastError); release(); refresh(); finishIfIdle(); return; }
         if (!noisyOn) { registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); noisyOn = true; }
         wake.acquire();
         if (wifi != null) wifi.acquire();
@@ -240,6 +242,8 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     void startLink() {
         releasePlayer();
         h.removeCallbacks(timeout);
+        if (retryPending != null) h.removeCallbacks(retryPending);
+        retryPending = null;
         state = BUFFERING;
         MainActivity.emit("link", String.valueOf(link));
         refresh();
@@ -255,12 +259,14 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
             mp.setOnCompletionListener(this);
             Map<String, String> hd = new HashMap<String, String>();
             hd.put("User-Agent", "NepalRadioPatro/" + MainActivity.VERSION + " (Android)");
+            if (cur==null || link<0 || link>=cur.links.length || !SitePolicy.https(cur.links[link])) throw new IllegalArgumentException("not HTTPS");
             mp.setDataSource(getApplicationContext(), Uri.parse(cur.links[link]), hd);
             mp.prepareAsync();
             h.postDelayed(timeout, 15000);
         } catch (Exception e) {
             lastError = "format";
-            h.post(new Runnable() { public void run() { failLink(); } });
+            final int token=generation;
+            h.post(new Runnable() { public void run() { if (generation==token && state==BUFFERING) failLink(); } });
         }
     }
 
@@ -321,7 +327,9 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
             state = BUFFERING;
             refresh();
             releasePlayer();
-            h.postDelayed(new Runnable() { public void run() { if (cur != null && state == BUFFERING) startLink(); } }, 2000L * retries);
+            final int token=generation;
+            retryPending=()->{retryPending=null;if(generation==token && cur!=null && state==BUFFERING)startLink();};
+            h.postDelayed(retryPending,2000L*retries);
             return;
         }
         tried++;
@@ -377,7 +385,9 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     }
 
     void release() {
+        generation++;
         h.removeCallbacks(timeout);
+        if (retryPending!=null) { h.removeCallbacks(retryPending); retryPending=null; }
         releasePlayer();
         if (am != null) am.abandonAudioFocus(this);
         if (noisyOn) { try { unregisterReceiver(noisy); } catch (Exception ignored) { } noisyOn = false; }
@@ -395,8 +405,8 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
 
     // ---------- audio focus: calls, other apps, headphones ----------
 
-    void requestFocus() {
-        if (am != null) am.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+    boolean requestFocus() {
+        return am != null && am.requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 
     @Override
@@ -414,6 +424,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     }
 
     public static void setVolume(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return;
         volume = Math.max(0f, Math.min(1f, v));
         RadioService s = inst;
         if (s != null && s.mp != null) try { s.mp.setVolume(volume, volume); } catch (Exception ignored) { }
@@ -422,6 +433,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
     void setSleep(int min) {
         h.removeCallbacks(sleep);
         if (min <= 0) { sleepAt = 0; refresh(); return; }
+        min = Math.min(min,720);
         sleepAt = System.currentTimeMillis() + min * 60000L;
         h.postDelayed(sleep, min * 60000L);
         refresh();

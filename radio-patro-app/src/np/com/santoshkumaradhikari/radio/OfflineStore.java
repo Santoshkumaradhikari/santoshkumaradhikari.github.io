@@ -149,6 +149,7 @@ public final class OfflineStore {
             con.setConnectTimeout(10000);
             con.setReadTimeout(20000);
             con.setUseCaches(false);
+            con.setInstanceFollowRedirects(false);          // only the website itself fills the phone copy
             File dest = new File(c.getFilesDir(), "site-v16/" + rel);
             String tag = sp.getString("etag_v14_" + rel, null);
             if (tag != null && dest.exists()) con.setRequestProperty("If-None-Match", tag);
@@ -162,7 +163,7 @@ public final class OfflineStore {
             byte[] buf = new byte[16384];
             int r;
             long total = 0;
-            while ((r = in.read(buf)) > 0) { out.write(buf, 0, r); total += r; }
+            while ((r = in.read(buf)) > 0) { total += r; if (total > 8L * 1024 * 1024) { out.close(); tmp.delete(); return false; } out.write(buf, 0, r); }
             out.close();
             in.close();
             long want = con.getContentLength();

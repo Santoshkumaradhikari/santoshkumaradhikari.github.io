@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.6.0";
+    public static final String VERSION = "1.6.1";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -78,7 +78,10 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setUserAgentString(s.getUserAgentString() + " NepalRadioPatro/" + VERSION);
         web.addJavascriptInterface(new Bridge(), "NRPApp");
         web.setWebViewClient(new Client());
@@ -233,6 +236,7 @@ public class MainActivity extends Activity {
 
         /** Play a station: one line (see Station.parse) and the link to start with. */
         @JavascriptInterface public void playStation(String line, int link) {
+            if (!SitePolicy.stationLine(line) || link < -1) return;
             Intent i = RadioService.cmd(MainActivity.this, RadioService.A_PLAY);
             i.putExtra("station", line);
             i.putExtra("link", link);
@@ -245,10 +249,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void next() { RadioService.send(MainActivity.this, RadioService.cmd(MainActivity.this, RadioService.A_NEXT)); }
         @JavascriptInterface public void prev() { RadioService.send(MainActivity.this, RadioService.cmd(MainActivity.this, RadioService.A_PREV)); }
-        @JavascriptInterface public void setVolume(float v) { RadioService.setVolume(v); }
+        @JavascriptInterface public void setVolume(float v) { if (!Float.isNaN(v) && !Float.isInfinite(v)) RadioService.setVolume(v); }
 
         /** The list the page is showing, so Next and Previous work from the notification and widget. */
-        @JavascriptInterface public void setStations(String text) { Station.saveList(MainActivity.this, text); }
+        @JavascriptInterface public void setStations(String text) { String good = SitePolicy.stationList(text); if (good.length() > 0) Station.saveList(MainActivity.this, good); }
 
         /** "state|stationId|link|sleepMinutesLeft" */
         @JavascriptInterface public String state() {
@@ -259,14 +263,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void setSleep(int min) {
             Intent i = RadioService.cmd(MainActivity.this, RadioService.A_SLEEP);
-            i.putExtra("min", min);
+            i.putExtra("min", Math.max(0, Math.min(720, min)));
             if (RadioService.active()) RadioService.send(MainActivity.this, i);
         }
 
         /** Settings: bg_play (default on), date_notif (default on), nepal_time (default off). */
-        @JavascriptInterface public boolean getBool(String key, boolean def) { return Patro.prefs(MainActivity.this).getBoolean(key, def); }
+        @JavascriptInterface public boolean getBool(String key, boolean def) { return SitePolicy.preference(key) ? Patro.prefs(MainActivity.this).getBoolean(key, def) : def; }
 
         @JavascriptInterface public void setBool(String key, boolean v) {
+            if (!SitePolicy.preference(key)) return;
             Patro.prefs(MainActivity.this).edit().putBoolean(key, v).apply();
             runOnUiThread(new Runnable() { public void run() { DateNotify.refresh(MainActivity.this); Widgets.updateAll(MainActivity.this); MorningNotify.schedule(MainActivity.this); } });
         }
@@ -274,6 +279,7 @@ public class MainActivity extends Activity {
         // ---- morning notification and "My days" from the Patro page ----
         @JavascriptInterface public void setMyDays(String json) {
             if (json == null || json.length() > 20000) return;
+            try { new org.json.JSONArray(json); } catch (org.json.JSONException bad) { return; }
             Patro.prefs(MainActivity.this).edit().putString("my_days", json).apply();
         }
         @JavascriptInterface public String getMyDays() { return Patro.prefs(MainActivity.this).getString("my_days", "[]"); }
@@ -336,7 +342,7 @@ public class MainActivity extends Activity {
 
         /** Put a widget on the home screen (Android 8 and newer, on launchers that allow it). */
         @JavascriptInterface public boolean pinWidget(String kind) {
-            if (Build.VERSION.SDK_INT < 26) return false;
+            if (Build.VERSION.SDK_INT < 26 || !java.util.Arrays.asList("today", "strip", "month", "events", "radio").contains(kind)) return false;
             Class<?> c = Widgets.provider(kind);
             if (c == null) return false;
             AppWidgetManager m = AppWidgetManager.getInstance(MainActivity.this);
@@ -365,6 +371,7 @@ public class MainActivity extends Activity {
 
     /** Opens a link in the phone's own browser (other websites, and downloads such as APK files). */
     void openOutside(String url) {
+        if (!SitePolicy.outside(url)) return;
         if (StationPanel.maybeShow(this, url)) return;     // a listed station page opens in the in-app station panel
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
         catch (Exception e) {
@@ -376,17 +383,21 @@ public class MainActivity extends Activity {
         /** App, radio list and Nepali Patro open from the copy on the phone: instant, and they work offline. */
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest r) {
+            // Another website never opens in a frame here: it could use the app's own functions.
+            String accept = r.getRequestHeaders() == null ? null : r.getRequestHeaders().get("Accept");
+            if (!SitePolicy.own(r.getUrl().toString()) && (r.isForMainFrame() || (accept != null && accept.contains("text/html"))))
+                return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
             return OfflineStore.intercept(MainActivity.this, r.getUrl(), r.isForMainFrame());
         }
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
-            return route(r.getUrl().toString(), r.hasGesture() || r.isRedirect());
+            return route(view, r.getUrl().toString(), r.hasGesture() || r.isRedirect(), r.isForMainFrame());
         }
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, String url) {
-            return route(url, true);      // Android 6 and older: no tap information
+            return route(view, url, true, true);      // Android 6 and older: no tap information
         }
 
         /**
@@ -394,12 +405,12 @@ public class MainActivity extends Activity {
          * websites open in the phone's browser only when you tapped a link. Automatic jumps (a failing stream,
          * a redirect, a script) are stopped, and radio streams never leave the app.
          */
-        boolean route(String url, boolean tapped) {
-            Uri u = Uri.parse(url);
-            String host = u.getHost();
-            String path = u.getPath();
+        boolean route(WebView view, String url, boolean tapped, boolean main) {
+            String path = Uri.parse(url).getPath();
             boolean apk = path != null && path.toLowerCase().endsWith(".apk");
-            if (!apk && host != null && host.endsWith("santoshkumaradhikari.com.np")) return false;
+            if (!apk && SitePolicy.own(url)) return false;
+            String safe = apk ? null : SitePolicy.upgraded(url);       // http:// or www. form of the website
+            if (safe != null) { if (main) view.loadUrl(safe); return true; }
             if (isStream(url, null)) { note("Stations play inside the app."); return true; }
             if (!tapped && !apk) return true;
             openOutside(url);
