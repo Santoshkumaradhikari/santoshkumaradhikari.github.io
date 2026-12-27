@@ -181,7 +181,32 @@ jobs:
         with:
           gradle-version: '9.3.1'
       - name: Install Android platform and build tools
-        run: sdkmanager "platforms;android-${{ matrix.sdk }}" "build-tools;${{ matrix.tools }}"
+        run: |
+          set -euo pipefail
+          sdkroot="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$sdkroot"
+          export ANDROID_HOME="$sdkroot" ANDROID_SDK_ROOT="$sdkroot"
+          printf '%s\n' "ANDROID_HOME=$sdkroot" "ANDROID_SDK_ROOT=$sdkroot" >> "$GITHUB_ENV"
+          manager="$sdkroot/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdkroot/cmdline-tools" -type f -path '*/bin/sdkmanager' -executable -print | sort -V | tail -1)"
+          fi
+          if [[ ! -x "$manager" ]]; then
+            echo 'Android command-line tools missing at SDK root' >&2; exit 1
+          fi
+          "$manager" --sdk_root="$sdkroot" --version
+          # yes can receive SIGPIPE once sdkmanager finishes; preserve sdkmanager's exit status.
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdkroot" --licenses >/dev/null)
+          platform="platforms;android-${{ matrix.sdk }}"
+          channel=0
+          if [[ "${{ matrix.sdk }}" == 37 ]]; then
+            platform="platforms;android-37.0"
+            channel=3
+          fi
+          "$manager" --sdk_root="$sdkroot" --channel="$channel" "$platform" "build-tools;${{ matrix.tools }}"
+          test -f "$sdkroot/${platform/;/\/}/android.jar"
+          test -x "$sdkroot/build-tools/${{ matrix.tools }}/aapt2"
+          test -x "$sdkroot/build-tools/${{ matrix.tools }}/apksigner"
       - name: All JVM tests, complete release lint and unsigned APK
         working-directory: parent/${{ matrix.project }}
         run: |

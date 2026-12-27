@@ -27,7 +27,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
@@ -57,13 +56,33 @@ jobs:
           sha256sum "$gradlefile" > "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
           patch --dry-run --batch --forward -p1 < repair.patch
           patch --batch --forward -p1 < repair.patch
+          if [ "$APP" = print ]; then
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('web/app.mjs')
+          lines=p.read_text().splitlines(keepends=True)
+          assert lines[126].strip() == '' and lines[126].rstrip('\n') != ''
+          assert "$('paperInfo').textContent=" in lines[217] and lines[217].endswith(' \n')
+          for i in (126,217): lines[i]=lines[i].rstrip()+'\n'
+          p.write_text(''.join(lines))
+          PY
+          fi
           sha256sum -c "$RUNNER_TEMP/native-report/ORIGINAL-GRADLE-SHA256.txt"
           cp repair.patch PORTFOLIO-REPAIR-INSTRUCTIONS.md "$RUNNER_TEMP/native-report/"
           printf 'Base: %s\nSHA256: %s\nRepair patch SHA256: %s\n' "$base" "$sha" "$patchsha" > "$RUNNER_TEMP/native-report/provenance.txt"
       - name: Install verification dependencies
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$sdk/cmdline-tools/latest/bin/sdkmanager"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          sm="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          printf 'y\n%.0s' {1..200} > "$RUNNER_TEMP/android-license-answers.txt"
+          "$sm" --sdk_root="$sdk" --licenses < "$RUNNER_TEMP/android-license-answers.txt"
+          "$sm" --sdk_root="$sdk" "platforms;android-35" "build-tools;36.0.0"
+          test -f "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/36.0.0/apksigner"
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/apache/pdfbox/pdfbox-app/2.0.27/pdfbox-app-2.0.27.jar -o "$RUNNER_TEMP/pdfbox-app.jar"
           echo "2c9e46fdc92328361b21b04921f3bd26435b4c472234e283bce278f66c4c2fbc  $RUNNER_TEMP/pdfbox-app.jar" | sha256sum -c -
           command -v pdftotext >/dev/null || (sudo apt-get update -q && sudo apt-get install -y poppler-utils)

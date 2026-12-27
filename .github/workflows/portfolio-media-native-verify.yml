@@ -1,0 +1,173 @@
+name: Portfolio media candidate verification (no release)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/portfolio-media-native-verify.yml']
+permissions:
+  contents: read
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: video-player/Nepal-Video-Player-0.8.2-Safety-Candidate-Source.zip
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Verify candidate and run JVM tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence candidate
+          echo '67546ce8b5527a44bbac72fc9cb1501d81301ad4e4fee15af4063e8a001e66f0  video-player/Nepal-Video-Player-0.8.2-Safety-Candidate-Source.zip' | sha256sum -c
+          unzip -q video-player/Nepal-Video-Player-0.8.2-Safety-Candidate-Source.zip -d candidate
+          bash candidate/nepal-video-player-app/tests/run.sh | tee evidence/video-jvm-tests.txt
+      - name: Android compile and lint (unsigned, no APK delivery)
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          gradle -p candidate/nepal-video-player-app --no-daemon :app:assemblePublicPreview :app:lintPublicPreview 2>&1 | tee evidence/video-gradle.txt
+          find candidate/nepal-video-player-app/app/build/outputs/apk -name '*.apk' -print0 | while IFS= read -r -d '' f; do sha256sum "$f"; done > evidence/video-unsigned-sha256.txt
+          test -s evidence/video-unsigned-sha256.txt
+          BT="$ANDROID_HOME/build-tools/37.0.0"
+          while IFS= read -r f; do
+            "$BT/aapt" dump badging "$f" >> evidence/video-manifest.txt
+            "$BT/aapt" dump badging "$f" | grep -F "package: name='np.com.santoshkumaradhikari.videoplayer.nepalpreview' versionCode='10' versionName='0.8.2-public-preview'"
+            if "$BT/apksigner" verify "$f"; then echo "Unexpected signed candidate"; exit 1; fi
+          done < <(find candidate/nepal-video-player-app/app/build/outputs/apk -name '*.apk')
+          cp -r candidate/nepal-video-player-app/app/build/reports/lint-results-publicPreview* evidence/ || true
+          printf '%s\n' 'No signing key supplied. No release or website change. Physical playback, cast, subtitle and upgrade tests remain required. LGPL exact-source and dependency release compliance remain open.' > evidence/video-limitations.txt
+      - name: Archive verification evidence only
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-082-verification-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
+  radio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            radio/Nepal-Radio-Patro-1.6.1-Security-Candidate-Patch.zip
+            radio-patro-app/src/
+            app/versions/nepal-radio-patro-1.6.0.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify source and base APK
+        run: |
+          set -euo pipefail
+          mkdir -p evidence candidate
+          echo 'e377f1f99f1cb9b15b7241c614d017b9c88b0cfa5bf96b46d0f5fcb4655009e3  radio/Nepal-Radio-Patro-1.6.1-Security-Candidate-Patch.zip' | sha256sum -c
+          echo 'b1269fb0c0807cacc99b1a9d3d3447ebf3c56deb01aa2d2ac07ab1f2ddf708d3  app/versions/nepal-radio-patro-1.6.0.apk' | sha256sum -c
+          mkdir -p candidate/radio-patro-app/src
+          cp -a radio-patro-app/src/. candidate/radio-patro-app/src/
+          python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          expected={
+            'CrashLog.java':'d74a9cd54e0ffed5949aefcde84eaca22fd02f08',
+            'DailyData.java':'d6ccc84db9443faae98439ead21f8945e481da7d',
+            'DateNotify.java':'9515e7d20dfb4ce20d0fdd13bbb75d412268a9fa',
+            'DateReceiver.java':'2407d4ee1729dc757f5f2857762223ea3980c7f4',
+            'MorningNotify.java':'c800fd33907d66a3b45343572f23e3b43bc469a8',
+            'Patro.java':'817374b317e801057917dbe5a46e47eee98a4914',
+            'MainActivity.java':'a778992bf1cc82b1eab00cd65f9df1acc813d629',
+            'OfflineStore.java':'5dbd2ce9f8f4b5b27563d98bfa24aa3b21195228',
+            'RadioService.java':'d533a5b4fb4bc3a7f0c8e90e09c590bf88c9f4de',
+          }
+          base=Path('candidate/radio-patro-app/src/np/com/santoshkumaradhikari/radio')
+          assert {x.name for x in base.glob('*.java')}==set(expected)
+          for n,h in expected.items():
+            b=(base/n).read_bytes(); assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==h,n
+          PY
+          unzip -qo radio/Nepal-Radio-Patro-1.6.1-Security-Candidate-Patch.zip -d candidate
+          pkg=np/com/santoshkumaradhikari/radio
+          mkdir -p jvm
+          javac -d jvm candidate/radio-patro-app/src/$pkg/SitePolicy.java candidate/radio-patro-app/tests/SitePolicyTest.java
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          raw=Path('candidate/radio/index.html').read_text()
+          catalogue=json.loads(re.search(r'^const ST = (.*?);$',raw,re.M).group(1))
+          assert len(catalogue)==215
+          rows=['\t'.join([v['id'], v['n'], v.get('p',''), '12', '72', 'AA', '\x1f'.join(v['s'])]) for v in catalogue]
+          Path('radio-catalogue-fixture.txt').write_text('\n'.join(rows))
+          PY
+          java -cp jvm np.com.santoshkumaradhikari.radio.SitePolicyTest radio-catalogue-fixture.txt | tee evidence/radio-jvm-tests.txt
+      - name: Verify original signer and compile maintained Java against Android SDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          ANDROID="$ANDROID_HOME/platforms/android-35/android.jar"
+          "$BT/apksigner" verify --print-certs app/versions/nepal-radio-patro-1.6.0.apk | tee evidence/radio-existing-signer.txt
+          grep -Fq 'Signer #1 certificate SHA-256 digest: 1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5' evidence/radio-existing-signer.txt
+          "$BT/aapt" dump badging app/versions/nepal-radio-patro-1.6.0.apk | tee evidence/radio-existing-manifest.txt
+          grep -Fq "package: name='np.com.santoshkumaradhikari.radio' versionCode='17' versionName='1.6.0'" evidence/radio-existing-manifest.txt
+          mkdir -p stubs/np/com/santoshkumaradhikari/radio stubclasses classes out
+          cat > stubs/np/com/santoshkumaradhikari/radio/Station.java <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          import android.content.Context; import android.graphics.Bitmap; import java.util.List;
+          final class Station {
+            String id,name,sub; String[] links;
+            static Station parse(String line){throw new AssertionError();}
+            static List<Station> loadList(Context c){throw new AssertionError();}
+            static void saveList(Context c,String text){throw new AssertionError();}
+            String line(){throw new AssertionError();} Bitmap art(int size){throw new AssertionError();}
+          }
+          JAVA
+          cat > stubs/np/com/santoshkumaradhikari/radio/Widgets.java <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          import android.content.Context;
+          final class Widgets {
+            static void updateAll(Context c){throw new AssertionError();}
+            static void updateRadio(Context c){throw new AssertionError();}
+            static Class<?> provider(String kind){throw new AssertionError();}
+          }
+          JAVA
+          cat > stubs/np/com/santoshkumaradhikari/radio/Res.java <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          import android.content.Context;
+          final class Res {static int id(Context c,String t,String n){throw new AssertionError();}}
+          JAVA
+          javac --release 8 -cp "$ANDROID" -d stubclasses $(find stubs -name '*.java')
+          jar cf stub-api.jar -C stubclasses .
+          javac --release 8 -Xlint:all,-deprecation -cp "$ANDROID:stub-api.jar" -d classes $(find candidate/radio-patro-app/src -name '*.java') 2>&1 | tee evidence/radio-javac.txt
+          jar cf maintained.jar -C classes .
+          "$BT/d8" --release --min-api 21 --lib "$ANDROID" --classpath stub-api.jar --output out maintained.jar 2>&1 | tee evidence/radio-d8.txt
+          test -s out/classes.dex
+          sha256sum out/classes.dex > evidence/radio-maintained-dex-sha256.txt
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          p='candidate/radio-patro-app/app/AndroidManifest.xml'
+          r=E.parse(p).getroot(); a='{http://schemas.android.com/apk/res/android}'
+          assert r.attrib['package']=='np.com.santoshkumaradhikari.radio'
+          assert r.find('application').attrib[a+'usesCleartextTraffic']=='false'
+          assert r.find('application').attrib[a+'allowBackup']=='false'
+          print('Candidate manifest XML and security flags validated')
+          PY
+          printf '%s\n' 'Maintained Java Android SDK type-check and D8, against compile-only signatures for opaque Station/Widgets/Res. No stub is shipped. Not a complete APK: original opaque DEX classes/resources must be reconciled and linked, assets generated, final XML manifest compiled; integrated Android lint cannot run on absent complete Gradle project. Original signer and hardware validation required. No release, signing or website change.' > evidence/radio-limitations.txt
+      - name: Archive verification evidence only
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radio-161-verification-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14

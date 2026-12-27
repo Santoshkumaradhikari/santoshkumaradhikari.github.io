@@ -90,7 +90,14 @@ jobs:
         with:
           packages: platform-tools
       - name: Install required Android SDK
-        run: sdkmanager "platforms;android-${{ matrix.sdk }}" "build-tools;36.0.0"
+        env:
+          SDK: ${{ matrix.sdk }}
+        run: |
+          if [ "$SDK" = 37 ]; then
+            sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          else
+            sdkmanager "platforms;android-$SDK" "build-tools;36.0.0"
+          fi
       - name: Glass Home model regressions
         if: matrix.project == 'glass-home-source'
         working-directory: exact-source/glass-home-source

@@ -1,0 +1,135 @@
+name: Canon native 1.0.1 unsigned verification candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/canon-native-1.0.1-candidate.yml']
+permissions:
+  contents: read
+concurrency:
+  group: canon-native-candidate
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact audited source and apply candidate in runner only
+        run: |
+          set -euo pipefail
+          base=956663a1484b171bab4878d85c50ae805eccd93e
+          git diff --exit-code "$base" HEAD -- canon-android
+          git show "$GITHUB_SHA:.github/workflows/canon-native-1.0.1-candidate.b64" | base64 -d > "$RUNNER_TEMP/canon-payload.zip"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,zipfile,re
+          p=pathlib.Path
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def current(name):
+              f=p(name)
+              assert not f.is_symlink(),name
+              return sha(f.read_bytes()) if f.is_file() else None
+          allowed=set('canon-android/build.sh canon-android/src/np/com/santoshkumaradhikari/canon/MainActivity.java canon-android/src/np/com/santoshkumaradhikari/canon/Site.java canon-android/test/SiteSelfTest.java tools/build-app.py investors-canon/app/book.json'.split())
+          with zipfile.ZipFile(p(os.environ['RUNNER_TEMP'])/'canon-payload.zip') as z:
+              m=json.loads(z.read('manifest.json'))
+              assert m['base']=='956663a1484b171bab4878d85c50ae805eccd93e'
+              assert len(z.namelist())==len(allowed)+1 and set(z.namelist())==allowed|{'manifest.json'}
+              assert set(m['entries'])==allowed
+              assert current('app/investors-canon.apk')==m['original_apk_sha256']=='e4c0bcc7a0ff778de435d95b367373c7d29516c39fd04a83542ee04cd8646586', 'Existing released APK differs'
+              assert len(m['web_source_sha256'])==183
+              for name,h in m['web_source_sha256'].items():
+                  assert re.fullmatch(r'[\w./-]+',name) and not name.startswith('/') and '..' not in name.split('/')
+                  assert current(name)==h,'Batch 2 website not exact; run only after validated website commit: '+name
+              for name,e in m['entries'].items():
+                  body=z.read(name)
+                  assert len(body)==e['size'] and sha(body)==e['new'],name
+                  assert current(name)==e['old'],'Native source guard failed: '+name
+              for name in sorted(allowed):
+                  dest=p(name); dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
+          (p(os.environ['RUNNER_TEMP'])/'canon-source-manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          print('Released APK, native source, and 183 reviewed website files match. Candidate exists in runner only.')
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run native snapshot tests and regenerate exact book
+        run: |
+          set -euo pipefail
+          javac -d "$RUNNER_TEMP/unit" canon-android/src/np/com/santoshkumaradhikari/canon/Site.java canon-android/test/SiteSelfTest.java
+          java -cp "$RUNNER_TEMP/unit" np.com.santoshkumaradhikari.canon.SiteSelfTest
+          node tools/test-canon-checklist.js
+          node tools/test-canon-engine.js
+          node tools/test-canon-release-candidate.js
+          python3 tools/build-app.py
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path
+          def sha(f):return hashlib.sha256(p(f).read_bytes()).hexdigest()
+          m=json.loads((p(os.environ['RUNNER_TEMP'])/'canon-source-manifest.json').read_text())
+          book=json.loads(p('investors-canon/app/book.json').read_text())
+          assert len(book['chapters'])==m['chapter_count']==123 and book['version']==m['book_version'] and book['android']==2
+          assert sha('investors-canon/app/book.json')==m['entries']['investors-canon/app/book.json']['new'], 'Book generator did not reproduce reviewed candidate manifest'
+          for f,h in m['web_source_sha256'].items():
+              if f!='investors-canon/app/book.json':
+                  assert sha(f)==h,'Unexpected regeneration: '+f
+          print('123-chapter manifest regenerated; exact reviewed content preserved.')
+          PY
+      - name: Compile Android candidate and verify package and content
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          BT="$SDK/build-tools/35.0.0"
+          out="$RUNNER_TEMP/canon-artifact"
+          mkdir -p "$out"
+          apk="$out/Canon-1.0.1-build2-UNSIGNED-CANDIDATE.apk"
+          bash canon-android/build.sh "$apk"
+          "$BT/aapt" dump badging "$apk" > "$out/android-badging.txt"
+          grep -F "package: name='np.com.santoshkumaradhikari.canon' versionCode='2' versionName='1.0.1'" "$out/android-badging.txt"
+          grep -Fx "sdkVersion:'24'" "$out/android-badging.txt"
+          grep -Fx "targetSdkVersion:'35'" "$out/android-badging.txt"
+          ! grep -F "application-debuggable" "$out/android-badging.txt"
+          "$BT/zipalign" -c 4 "$apk"
+          if "$BT/apksigner" verify "$apk"; then echo 'Unexpected signature; stop'; exit 1; fi
+          python3 - "$apk" <<'PY'
+          import hashlib,json,pathlib,re,sys,zipfile
+          p=pathlib.Path
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          book=json.loads(p('investors-canon/app/book.json').read_text())
+          names={r[0] for r in book['files']+book['web']}
+          names|={'/'+f.as_posix() for f in p('investors-canon/app').rglob('*') if f.is_file() and f.suffix in {'.html','.css','.js','.json','.woff2','.png','.txt','.webmanifest','.svg'}}
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              assert 'classes.dex' in z.namelist() and z.read('classes.dex').startswith(b'dex\n')
+              assert not any(n.startswith('META-INF/') and re.search(r'\.(RSA|DSA|EC|SF)$',n,re.I) for n in z.namelist())
+              reg={}
+              for line in z.read('assets/files.txt').decode().splitlines():
+                  h,n=line.split(' ',1)
+                  assert re.fullmatch('[0-9a-f]{64}',h) and n not in reg
+                  reg[n]=h
+              assert set(reg)==names
+              assert {n.removeprefix('assets/site') for n in z.namelist() if n.startswith('assets/site/') and not n.endswith('/')}==names
+              for n,h in reg.items():
+                  asset=z.read('assets/site'+n)
+                  assert sha(asset)==h==sha(p(n.lstrip('/')).read_bytes()),n
+              assert json.loads(z.read('assets/site/investors-canon/app/book.json'))==book
+              print('Verified',len(reg),'embedded whole-file SHA-256 digests and exact package entries')
+          PY
+          cp "$RUNNER_TEMP/canon-source-manifest.json" "$out/source-manifest.json"
+          (cd "$out"; sha256sum ./*.apk > SHA256SUMS.txt)
+          printf 'Unsigned candidate only. Not installable. NOT a release.\nOriginal Canon release signing key required for a compatible update.\nPhysical Android testing and signer SHA-256 verification mandatory before publication.\nWebsite version remains 1.0.0.\nCommit: %s\n' "$GITHUB_SHA" > "$out/README.txt"
+          cat "$out/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canon-native-1.0.1-UNSIGNED-CANDIDATE
+          path: ${{ runner.temp }}/canon-artifact/
+          if-no-files-found: error
+          retention-days: 14

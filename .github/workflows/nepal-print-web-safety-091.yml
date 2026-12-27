@@ -41,6 +41,15 @@ jobs:
           Path('PORTFOLIO-REPAIR-INSTRUCTIONS.md').write_bytes(base64.b64decode(data['note']))
           PY
           patch --batch --forward -p1 < repair.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('web/app.mjs')
+          lines=p.read_text().splitlines(keepends=True)
+          assert lines[126].strip() == '' and lines[126].rstrip('\n') != ''
+          assert "$('paperInfo').textContent=" in lines[217] and lines[217].endswith(' \n')
+          for i in (126,217): lines[i]=lines[i].rstrip()+'\n'
+          p.write_text(''.join(lines))
+          PY
           npm ci --ignore-scripts --no-audit --no-fund
       - name: Run local and actual browser regression gates
         run: |
