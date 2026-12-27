@@ -72,8 +72,8 @@ jobs:
               global source
               assert source.count(old)==1,old
               source=source.replace(old,new)
-          replace_once("if(!ok)throw Error('Import not committed');await requestNative({type:'releaseIncoming'", "if(!ok)return;try{await requestNative({type:'releaseIncoming'")
-          replace_once("new URL(url).pathname.split('/').pop()});}", "new URL(url).pathname.split('/').pop()});}catch{status('Document opened. Android could not confirm recovery. Keep the original file.');}}")
+          replace_once("new URL(url).pathname.split('/').pop()});}", "new URL(url).pathname.split('/').pop()}).catch(()=>status('Document opened. Android could not confirm recovery. Keep the original file.'));}")
+          replace_once("catch{status('Could not complete the shared import.", "catch(error){if(error?.message==='Import not committed')return;status('Could not complete the shared import.")
           replace_once("status((err?.message?.startsWith('This ')?err.message:", "if(err instanceof SyntaxError || err instanceof TypeError){status('Could not read this file ('+err.name+'). Check the file and Android System WebView version. Previous document retained.');return false;}status((err?.message?.startsWith('This ')?err.message:")
           p.write_text(source)
           PY
