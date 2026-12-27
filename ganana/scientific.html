@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Ganana · Scientific Calculator</title>
 <style>
 *{box-sizing:border-box}
@@ -129,10 +129,48 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-
 <p><strong>Remainder:</strong> rem(17,5) = 2. The result follows the sign of the first number; rem(−17,5) = −2. The divisor cannot be zero.</p>
 <p><strong>Percent:</strong> 12% means 0.12. For a 12% increase enter 250 × (1 + 12%), not 250 + 12%. EXP enters a power of ten: 1.2 EXP 6 means 1.2 × 10⁶.</p>
 <p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. The copy button copies the displayed result. Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
-<p><strong>Limits:</strong> This is a real-number floating-point calculator, not a symbolic solver. Displayed answers are approximate, with up to 15 significant digits. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
+<p><strong>Limits:</strong> Whole-number arithmetic and combinations are exact (up to 1,024 digits). Decimal and scientific functions are floating-point approximations, with up to 15 significant digits. Large exact integers are displayed in full in DEC mode; SCI/ENG shorten them. Nonzero values below the numeric range are rejected. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
 </dialog></main>
 <script>
 'use strict';
+const MAX_INTEGER_DIGITS=1024;
+const whole=v=>typeof v==='bigint';
+const validValue=v=>whole(v)?v.toString().replace('-','').length<=MAX_INTEGER_DIGITS:typeof v==='number'&&Number.isFinite(v);
+const normalize=v=>whole(v)&&v>=BigInt(Number.MIN_SAFE_INTEGER)&&v<=BigInt(Number.MAX_SAFE_INTEGER)?Number(v):v;
+const integer=v=>whole(v)?v:Number.isSafeInteger(v)?BigInt(v):null;
+const real=v=>{
+  if(whole(v)&&integer(Number(v))!==v)throw Error('This large exact integer cannot be converted to a real number without precision loss.');
+  return Number(v);
+};
+const cap=v=>{
+  if(whole(v)){if(!validValue(v))throw Error('Exact integer exceeds 1,024 digits.');return v;}
+  if(Number.isNaN(v))throw Error('No real-number result for these inputs.');
+  if(!Number.isFinite(v))throw Error('Number is outside the supported range.');
+  return v;
+};
+function op(a,b,k){
+  const x=integer(a),y=integer(b);
+  if(x!==null&&y!==null){
+    if(k==='+')return cap(x+y);
+    if(k==='-')return cap(x-y);
+    if(k==='*')return cap(x*y);
+    if(k==='/'){if(y===0n)throw Error('Cannot divide by zero.');if(x%y===0n)return cap(x/y);}
+    if(k==='rem'){if(y===0n)throw Error('Remainder needs a nonzero divisor.');return x%y;}
+    if(k==='^'&&y>=0n){
+      if(x===0n&&y===0n)throw Error('Zero to zero is undefined here.');
+      if(y>4096n&&x!==0n&&x!==1n&&x!==-1n)throw Error('Exact integer power is too large.');
+      if(x===0n)return 0n;if(x===1n)return 1n;if(x===-1n)return y%2n===0n?1n:-1n;
+      if(BigInt(x.toString().replace('-','').length)*y>BigInt(MAX_INTEGER_DIGITS*2))throw Error('Exact integer power is too large.');
+      return cap(x**y);
+    }
+  }
+  const u=real(a),v=real(b);
+  if((k==='/'||k==='rem')&&v===0)throw Error('Cannot divide by zero.');
+  if(k==='^'&&u===0&&v<=0)throw Error('Zero to a zero or negative power is undefined here.');
+  const result=k==='+'?u+v:k==='-'?u-v:k==='*'?u*v:k==='/'?u/v:k==='rem'?u%v:u**v;
+  if((k==='*'||k==='/'||k==='^')&&u!==0&&v!==0&&result===0)throw Error('Nonzero result underflows the numeric range.');
+  return cap(result);
+}
 function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
   const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
@@ -173,62 +211,76 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
     log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
   };
   function combos(n,r,ordered){
-    if(!Number.isInteger(n)||!Number.isInteger(r)||n<0||r<0||r>n||n>170)
+    const a=integer(n),b=integer(r);
+    if(a===null||b===null||a<0n||b<0n||b>a||a>170n)
       throw Error('Use whole numbers with 0 ≤ r ≤ n ≤ 170.');
-    if(!ordered)r=Math.min(r,n-r);
-    let v=1;
-    for(let j=1;j<=r;j++)v*=ordered?n-j+1:(n-j+1)/j;
-    return Math.round(v);
+    let k=b;if(!ordered&&a-b<k)k=a-b;
+    let v=1n;
+    for(let j=1n;j<=k;j++)v=ordered?v*(a-j+1n):v*(a-j+1n)/j;
+    return cap(v);
   }
   const binary={
     ncr:(n,r)=>combos(n,r,false),npr:(n,r)=>combos(n,r,true),
-    rem:(x,y)=>{if(y===0)throw Error('Remainder needs a nonzero divisor.');return x%y;}
+    rem:(x,y)=>op(x,y,'rem')
   };
   function primary(){
     if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
-    const a=t[i++]; if(a && num.test(a)) return check(Number(a));
+    const a=t[i++]; if(a && num.test(a)){
+      if(/^\d+$/.test(a))return cap(BigInt(a));
+      if(/^(?:\d+\.0*|\.0+)$/.test(a))return cap(BigInt(a.split('.')[0]||'0'));
+      const v=check(Number(a));
+      if(v===0&&/[1-9]/.test(a.split('e')[0]))throw Error('Nonzero input underflows the numeric range.');
+      return v;
+    }
     if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
     if(a && Object.prototype.hasOwnProperty.call(binary,a)){
       if(!take('('))throw Error('Use parentheses after '+a+'.');
       const x=sum();if(!take(','))throw Error('Separate the two arguments with a comma.');
       const y=sum();if(!take(')'))throw Error('Close the parenthesis.');
-      return check(binary[a](x,y));
+      return cap(binary[a](x,y));
     }
     if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
       if(!take('(')) throw Error('Use parentheses after '+a+'.');
       const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
-      return check(funcs[a](x));
+      return cap(funcs[a](real(x)));
     }
     throw Error('Expected a number, function or opening parenthesis.');
   }
   function postfix(){
     let v=primary();
     for(;;){
-      if(take('%'))v/=100;
+      if(take('%'))v=op(v,100n,'/');
       else if(take('!')){
-        if(!Number.isInteger(v)||v<0)throw Error('Factorial requires a nonnegative whole number.');
-        if(v>170)throw Error('Factorial supports 0 to 170.');
-        let f=1;for(let j=2;j<=v;j++)f*=j;v=f;
+        const a=integer(v);
+        if(a===null||a<0n)throw Error('Factorial requires a nonnegative whole number.');
+        if(a>170n)throw Error('Factorial supports 0 to 170.');
+        let f=1n;for(let j=2n;j<=a;j++)f*=j;v=cap(f);
       } else return v;
     }
   }
-  function pow(){const a=postfix();if(!take('^'))return a;const b=unary();if(a===0&&b<=0)throw Error('Zero to a zero or negative power is undefined here.');return check(a**b);}
+  function pow(){const a=postfix();if(!take('^'))return a;return op(a,unary(),'^');}
   function unary(){if(take('-'))return -unary();if(take('+'))return unary();return pow();}
   function product(){
     let v=unary();
     for(;;){
-      if(take('*'))v=check(v*unary());
-      else if(take('/')){const d=unary();if(d===0)throw Error('Cannot divide by zero.');v=check(v/d);}
-      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=check(v*unary());
+      if(take('*'))v=op(v,unary(),'*');
+      else if(take('/'))v=op(v,unary(),'/');
+      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=op(v,unary(),'*');
       else return v;
     }
   }
-  function sum(){let v=product();for(;;){if(take('+'))v=check(v+product());else if(take('-'))v=check(v-product());else return v;}}
+  function sum(){let v=product();for(;;){if(take('+'))v=op(v,product(),'+');else if(take('-'))v=op(v,product(),'-');else return v;}}
   const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
-  return v===0?0:v;
+  return normalize(v===0?0:v);
 }
 function format(x,notation='DEC'){
-  if(notation==='DEC')return String(Number(x.toPrecision(15)));
+  if(whole(x)){
+    if(notation==='DEC'||x===0n)return String(x);
+    const sign=x<0n?'-':'',d=(x<0n?-x:x).toString(),power=d.length-1,exp=notation==='ENG'?Math.floor(power/3)*3:power;
+    const k=power-exp+1,head=d.slice(0,k),tail=d.slice(k,15).replace(/0+$/,'');
+    return sign+head+(tail?'.'+tail:'')+'e+'+exp+(d.length>15?' (approx.)':'');
+  }
+  if(notation==='DEC')return Number.isSafeInteger(x)?String(x):String(Number(x.toPrecision(15)));
   if(x===0)return '0e+0';
   const parts=x.toExponential(14).split('e'), power=Number(parts[1]);
   const exponent=notation==='ENG'?Math.floor(power/3)*3:power;
@@ -245,10 +297,10 @@ const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientifi
 const modes=['DEG','RAD'], notations=['DEC','SCI','ENG'];
 let state={mode:'DEG',ans:0,mem:0,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
 try {
-  const s=JSON.parse(localStorage.getItem(key));
-  if(s && modes.includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
+  const s=JSON.parse(localStorage.getItem(key),(k,v)=>v&&typeof v==='object'&&typeof v.exactInteger==='string'&&/^-?\d{1,1024}$/.test(v.exactInteger)?BigInt(v.exactInteger):v);
+  if(s && modes.includes(s.mode) && validValue(s.ans) && validValue(s.mem) && Array.isArray(s.history)){
     state.mode=s.mode; state.ans=s.ans;state.mem=s.mem;
-    state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&modes.includes(h.mode)).slice(0,30);
+    state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&validValue(h.value)&&modes.includes(h.mode)).slice(0,30);
     if(typeof s.draft==='string'&&s.draft.length<=240){state.draft=s.draft;state.done=s.done===true&&s.draft.length>0;}
     if(s.theme==='light')state.theme='light';
     if(notations.includes(s.notation))state.notation=s.notation;
@@ -261,11 +313,11 @@ let after=state.done, displayed=state.done?state.ans:null, bad=false;
 entry.value=state.draft; entry.setSelectionRange(entry.value.length,entry.value.length);
 function save(){
   state.draft=entry.value;state.done=after;
-  try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}
+  try{localStorage.setItem(key,JSON.stringify(state,(k,v)=>whole(v)?{exactInteger:v.toString()}:v));}catch(e){}
 }
 function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
 function flags(){
-  $('indicators').textContent=state.mode+(state.mem!==0?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
+  $('indicators').textContent=state.mode+(state.mem!==0&&state.mem!==0n?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
   $('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');
   $('formatLabel').textContent=state.notation+' · REAL';$('formatButton').textContent=state.notation;
   $('formatButton').setAttribute('aria-label','Result notation '+state.notation+'. Change notation');
@@ -293,8 +345,7 @@ function run(mem){
   try{
     const v=(after || (mem&&!expr))?state.ans:calculate(expr,state);
     if(mem){
-      const updated=state.mem+v;
-      if(!Number.isFinite(updated))throw Error('Memory total is outside the supported range.');
+      const updated=normalize(op(state.mem,v,'+'));
       state.mem=updated;status('Memory: '+format(state.mem,state.notation));
     }else{
       const previous=state.history[0];

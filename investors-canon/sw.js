@@ -9,13 +9,13 @@
       copy on the device is used.
 
    tools/build-app.py rewrites the next two lines. */
-const SHELL_VERSION = "0a329b5063";
+const SHELL_VERSION = "c9d5add791";
 const SHELL_FILES = ["app.css", "app.js", "base.css", "charts.js", "content.css", "manifest.webmanifest", "fonts/mukta-devanagari-400-normal.woff2", "fonts/mukta-devanagari-600-normal.woff2", "fonts/mukta-latin-400-normal.woff2", "fonts/mukta-latin-600-normal.woff2", "fonts/mukta-latin-700-normal.woff2", "fonts/source-serif-4-italic.woff2", "fonts/source-serif-4-normal.woff2", "icons/apple-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png"];
 
 const BASE = new URL("./", self.location).pathname;      // /investors-canon/
 const APP = BASE + "app/";
 const SHELL = "canon-app-" + SHELL_VERSION;
-const BOOK = "canon-book";          // saved by the reader, by fingerprint
+const BOOK = "canon-book-verified-v2";          // saved by the reader, by fingerprint
 const SEEN = "canon-seen";          // kept while reading the website
 const WAIT = 5000;
 
@@ -53,6 +53,23 @@ async function netFirst(req, find, save) {
   }
 }
 
+async function verified(req, mark) {
+  if (!/^[0-9a-f]{10}$/.test(mark || "")) return new Response("Invalid book fingerprint", {status:400});
+  const c = await caches.open(BOOK);
+  const matches = async r => {
+    if (!r || !r.ok) return false;
+    const a = new Uint8Array(await crypto.subtle.digest("SHA-256", await r.clone().arrayBuffer()));
+    return Array.from(a, x => ("0"+x.toString(16)).slice(-2)).join("").slice(0,10) === mark;
+  };
+  const saved = await c.match(req);
+  if (await matches(saved)) return saved;
+  if (saved) await c.delete(req);
+  try {
+    const fresh = await fetch(req);
+    if (await matches(fresh)) return fresh;
+  } catch (e) {}
+  return new Response("This exact book revision is unavailable", {status:503,headers:{"Content-Type":"text/plain"}});
+}
 async function newestCopy(p) {
   const found = await Promise.all([BOOK, SEEN].map((n) => caches.open(n).then((c) => c.match(p, { ignoreSearch: true }))));
   const when = (r) => Date.parse(r.headers.get("date") || "") || 0;
@@ -82,7 +99,7 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.searchParams.has("h")) {
-    e.respondWith(caches.open(BOOK).then((c) => c.match(req)).then((r) => r || fetch(req)));
+    e.respondWith(verified(req, url.searchParams.get("h")));
     return;
   }
   if (!p.startsWith(BASE) && !/^\/site-navigation\.(css|js)$/.test(p)) return;

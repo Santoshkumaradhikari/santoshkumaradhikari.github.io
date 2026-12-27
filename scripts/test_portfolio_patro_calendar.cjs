@@ -1,0 +1,6 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');const c={window:{},localStorage:{getItem(){return null}}};vm.createContext(c);vm.runInContext(fs.readFileSync('patro/data.js','utf8'),c);const src=fs.readFileSync('patro/index.html','utf8');const a=src.indexOf('const PD = window.PD;'),b=src.indexOf('const OFFD ='),c2=src.indexOf('\n',b);vm.runInContext(src.slice(a,c2)+src.slice(src.indexOf('function eventsOf('),src.indexOf('function dayKind('))+src.slice(src.indexOf('function bsDiff('),src.indexOf('function paintAge('))+ `
+let failures=0,checked=0,ageTests=0;
+for(let n=0;n<=MAXN;n++){const p=nToBs(n);if(bsToN(p.y,p.m,p.d)!==n)failures++;checked++}
+for(let y=2083;y<=2085;y++)for(let m=1;m<13;m++)for(let d=1;d<=len(y,m);d++)for(let z=0;z<120;z++){const a={y,m,d},b=nToBs(bsToN(y,m,d)+z),diff=bsDiff(a,b);if(diff.d<0||diff.m<0||diff.y<0||diff.m>11)failures++;ageTests++}
+window.result={failures,checked,ageTests,age:bsDiff({y:2083,m:5,d:31},{y:2083,m:9,d:1}),events:eventsOf(bsToN(2083,5,29),true).map(e=>({event:e.f?.en||e.off[3],official:!!e.off}))};
+`,c);assert.equal(c.window.result.failures,0);assert.equal(JSON.stringify(c.window.result.events.filter(e=>e.official).map(e=>e.event)),JSON.stringify(['Haritalika Teej']));console.log(JSON.stringify(c.window.result));

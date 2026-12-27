@@ -2,7 +2,7 @@
    this file finds, shows, saves and remembers them. Everything the reader does is kept on their own device. */
 (function () {
   "use strict";
-  var BASE = "/investors-canon/", STORE = "canon-app", BOOK = "canon-book";
+  var BASE = "/investors-canon/", STORE = "canon-app", BOOK = "canon-book-verified-v2";
   var $ = function (id) { return document.getElementById(id); };
   var view = $("view"), bar = $("bar"), sheet = $("sheet"), toastBox = $("toast"), root = document.documentElement;
   var book, bySlug = {}, hash = {}, find, S;
@@ -76,7 +76,15 @@
   /* ---------- book files, from the device first ---------- */
   function cache() { return window.caches ? caches.open(BOOK) : Promise.resolve(null); }
   function key(path) { return path + "?h=" + hash[path]; }
+  async function verified(r, mark) {
+    if (!r || !r.ok || !/^[0-9a-f]{10}$/.test(mark || "") || !window.crypto || !crypto.subtle) return false;
+    var bytes = await r.clone().arrayBuffer();
+    var a = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    var h = Array.from(a, function(x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+    return h.slice(0,10) === mark;
+  }
   async function keep(c, path, res) {
+    if (!await verified(res, hash[path])) throw new Error("Book fingerprint mismatch");
     await c.put(key(path), res);
     var old = await c.keys(path, { ignoreSearch: true });
     for (var i = 0; i < old.length; i++) if (old[i].url !== new URL(key(path), location.href).href) await c.delete(old[i]);
@@ -84,15 +92,15 @@
   async function pageText(path) {
     if (N) { var n = await fetch(key(path)); if (!n.ok) throw new Error(n.status); return n.text(); }
     var c = await cache().catch(function () { return null; }), r = c && await c.match(key(path));
-    if (r) return r.text();
+    if (r && await verified(r, hash[path])) return r.text();
+    if (r && c) await c.delete(key(path));
     try {
       r = await fetch(key(path));
-      if (!r.ok) throw new Error(r.status);
-      if (c) await keep(c, path, r.clone()).catch(function () {});
+      if (!await verified(r, hash[path])) throw new Error("Book fingerprint mismatch");
+      if (c) await keep(c, path, r.clone());
       return r.text();
     } catch (e) {
-      r = c && await c.match(path, { ignoreSearch: true });
-      if (r) return r.text();
+      // Never substitute an earlier hash for the exact version requested.
       throw e;
     }
   }
@@ -151,6 +159,7 @@
   function saveHtml(small) {
     if (save.none) return "<b>Saving is not available here</b><p>This browser blocks saved pages, often because it is a private window. Open the app in a normal window.</p>";
     if (N && !save.on) {
+      if (N.version() >= 2) return small ? "" : '<b>Verified offline edition</b><p>The signed app contains this book snapshot (updated ' + esc(book.updated) + '). To receive corrections, open the official website and install a verified newer APK. It never executes downloaded book pages in the Android reader.</p><div class="btn-row"><a class="btn" href="' + BASE + 'android.html">Check official download</a></div>';
       if (saved()) return small ? "" : "<b>The whole book is inside this app</b><p>All chapters, the calculator, the checklist and the glossary open without internet. When the author changes a page, the new version downloads by itself the next time you are online.</p>";
       return "<b>" + plural(save.missing.length, "changed page") + " to download</b><p>" + (save.error ? "The download stopped because the internet connection failed. " : "") +
         'The earlier version still opens without internet.</p><div class="btn-row"><button class="btn" type="button" data-act="save">Download changes</button></div>';
@@ -684,7 +693,7 @@
     await count().catch(function () {});
     addEventListener("hashchange", route);
     await route();
-    if (N) { if (navigator.onLine) refresh(); return; }
+    if (N) { if (N.version() < 2 && navigator.onLine) refresh(); return; }
     var lean = navigator.connection && navigator.connection.saveData;
     if (navigator.onLine && !saved() && !save.none) {
       if (S.keep) saveBook("update");

@@ -117,11 +117,18 @@
   function down(v) { return 'Rs ' + Math.floor(v + 1e-6).toLocaleString('en-IN'); }
   /* buying cost on small orders: commission 0.36% (Rs 10 at least) + SEBON fee 0.015%; larger orders cost a little less */
   function buyCost(v) { return Math.max(10, v * 0.0036) + v * 0.00015; }
+  /* Use safe integer share counts and bounded binary search; never decrement indefinitely. */
   function wholeShares(limit, cash, price) {
-    var n = Math.floor(limit / price + 1e-9);
-    n = Math.min(n, Math.floor(cash / price + 1e-9));
-    while (n > 0 && n * price + buyCost(n * price) > cash + 1e-9) { n--; }
-    return n;
+    if (![limit, cash, price].every(Number.isFinite) || price <= 0 || limit < 0 || cash < 0) return null;
+    var hi = Math.floor(Math.min(limit, cash) / price + 1e-9);
+    if (!Number.isSafeInteger(hi)) return null;
+    var lo = 0;
+    while (lo < hi) {
+      var mid = lo + Math.ceil((hi-lo)/2), value = mid*price;
+      if (Number.isFinite(value) && value + buyCost(value) <= cash + 1e-9) lo=mid;
+      else hi=mid-1;
+    }
+    return lo;
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -168,7 +175,7 @@
     if (phase === '2') { notes.push('Phase 2: the active part buys nothing new, however good the score.'); }
     if (phase === '3' && shown < 70) { notes.push('Phase 3: only scores of 70 or more, at low prices.'); }
     var value = num('value'), price = num('price'), mos = null;
-    if (value !== null && price !== null && value > 0 && price > 0) {
+    if (value !== null && price !== null && value > 0 && price >= 0.01 && value <= Number.MAX_SAFE_INTEGER && price <= Number.MAX_SAFE_INTEGER) {
       mos = (value - price) / value;
       notes.push('Margin of safety: (' + value + ' − ' + price + ') ÷ ' + value + ' = ' + Math.round(mos * 1000) / 10 + '%. The most you pay at a 35% margin is Rs ' + (Math.floor(value * 0.65 * 100 + 1e-6) / 100) + '.' + (mos >= 0.35 - 1e-12 ? ' Passes.' : ' Fails: Wait.'));
     }
@@ -203,7 +210,8 @@
     if (mos === null) { blocks.push('the price check needs your value estimate and today\'s price'); } else if (mos < 0.35 - 1e-12) { blocks.push('the price is not 35% below your value'); }
     if (!sizingComplete) { blocks.push('the money and turnover boxes are not complete'); }
     if (openChecks) { blocks.push(openChecks + ' check' + (openChecks > 1 ? 's are' : ' is') + ' not ticked'); }
-    var shares = sizingComplete && price > 0 ? wholeShares(max, cash, price) : null;
+    var shares = sizingComplete && mos !== null ? wholeShares(max, cash, price) : null;
+    if (sizingComplete && price > 0 && shares === null) { blocks.push('share count is outside the safe calculation range; check the price and money entries'); }
     if (sizingComplete && max <= 0 && !seasonBlock) { blocks.push('no room is left under your limits'); }
     else if (shares === 0) { blocks.push('the room is smaller than one share'); }
     var executable = blocks.length ? 0 : max;

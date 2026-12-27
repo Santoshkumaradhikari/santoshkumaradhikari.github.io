@@ -48,3 +48,9 @@ assert.match(test({price:65.01}).text,/margin of safety/);
 {const c=test({fin:20,gov:15,dur:15,gro:15,div:10,liq:10,val:15,cap:true}).calc;assert.deepEqual([c.before,c.total],[100,54]);}
 console.log('Checklist audit cases C01 to C06 pass');
 console.log('18 checklist regression assertions pass');
+
+// Bounded arithmetic: impossible precision and overflow do not hang the calculator.
+assert.equal(test({price:1e-9}).calc.executable,0);
+assert.equal(test({value:1e308,price:1}).calc.executable,0);
+assert.equal(test({money:1e308,active:1e308,cash:1e308,adv:1e308,price:0.01,value:100}).calc.executable,0);
+console.log("bounded shares / overflow regression passed");

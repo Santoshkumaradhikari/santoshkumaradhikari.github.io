@@ -3,7 +3,7 @@
    Nothing is downloaded until the reader asks. sw.js serves the saved pages. */
 (function () {
   "use strict";
-  var box = document.getElementById("offline-box"), BOOK = "canon-book", STORE = "canon-app";
+  var box = document.getElementById("offline-box"), BOOK = "canon-book-verified-v2", STORE = "canon-app";
   if (!box || !("serviceWorker" in navigator) || !window.caches || window.top !== window) return;
   var files = [], missing = [], total = 0, have = 0, busy = false, error = "", fresh = "";
 
@@ -15,6 +15,13 @@
   function key(f) { return f[0] + "?h=" + f[1]; }
   function mb(n) { return (n / 1e6).toFixed(1) + " MB"; }
 
+  async function verified(r, mark) {
+    if (!r || !r.ok || !/^[0-9a-f]{10}$/.test(mark || "") || !window.crypto || !crypto.subtle) return false;
+    var bytes = await r.clone().arrayBuffer();
+    var a = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    var h = Array.from(a, function(x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+    return h.slice(0,10) === mark;
+  }
   async function count() {
     var got = {}, c = await caches.open(BOOK);
     (await c.keys()).forEach(function (r) { var u = new URL(r.url); got[u.pathname + u.search] = 1; });
@@ -52,7 +59,7 @@
       await Promise.all([1, 2, 3, 4, 5, 6].map(async function () {
         while (queue.length) {
           var f = queue.shift(), r = await fetch(key(f));
-          if (!r.ok) throw new Error("http");
+          if (!await verified(r, f[1])) throw new Error("Book fingerprint mismatch");
           await c.put(key(f), r); have += f[2]; if (!update) paint();
         }
       }));
@@ -64,7 +71,7 @@
     } catch (e) {
       error = e && e.name === "QuotaExceededError"
         ? "This device has no space left for the book. Free about 15 MB, then save again."
-        : "The download stopped because the internet connection failed. Save again to continue from where it stopped.";
+        : "The download stopped because the connection failed or a file did not match the published fingerprint. Save again to retry.";
     }
     busy = false; await count(); paint();
   }
