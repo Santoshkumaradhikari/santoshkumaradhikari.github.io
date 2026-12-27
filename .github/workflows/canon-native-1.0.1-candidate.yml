@@ -85,9 +85,23 @@ jobs:
       - name: Compile Android candidate and verify package and content
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          manager="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$SDK/cmdline-tools" -type f -path '*/bin/sdkmanager' -executable -print | sort -V | tail -1)"
+          fi
+          if [[ ! -x "$manager" ]]; then
+            echo 'Android SDK command-line tools missing at SDK root' >&2; exit 1
+          fi
+          "$manager" --sdk_root="$SDK" --version
+          # yes can receive SIGPIPE after sdkmanager finishes. Preserve sdkmanager's exit code.
+          (set +o pipefail; yes | "$manager" --sdk_root="$SDK" --licenses >/dev/null)
+          "$manager" --sdk_root="$SDK" --install "platforms;android-35" "build-tools;35.0.0"
           BT="$SDK/build-tools/35.0.0"
+          test -f "$SDK/platforms/android-35/android.jar"
+          for tool in aapt d8 zipalign apksigner; do test -x "$BT/$tool"; done
           out="$RUNNER_TEMP/canon-artifact"
           mkdir -p "$out"
           apk="$out/Canon-1.0.1-build2-UNSIGNED-CANDIDATE.apk"
@@ -96,7 +110,7 @@ jobs:
           grep -F "package: name='np.com.santoshkumaradhikari.canon' versionCode='2' versionName='1.0.1'" "$out/android-badging.txt"
           grep -Fx "sdkVersion:'24'" "$out/android-badging.txt"
           grep -Fx "targetSdkVersion:'35'" "$out/android-badging.txt"
-          ! grep -F "application-debuggable" "$out/android-badging.txt"
+          if grep -F "application-debuggable" "$out/android-badging.txt"; then echo "Debuggable APK refused"; exit 1; fi
           "$BT/zipalign" -c 4 "$apk"
           if "$BT/apksigner" verify "$apk"; then echo 'Unexpected signature; stop'; exit 1; fi
           python3 - "$apk" <<'PY'
