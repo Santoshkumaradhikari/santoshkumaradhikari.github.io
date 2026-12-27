@@ -59,7 +59,9 @@ def taps(seed):
     """1,500 random taps. If Android itself (not the app) stops on the emulator, its reason is printed and the same taps are repeated once."""
     for turn in (1, 2):
         start(); o = sh("monkey", "-p", PKG, "-s", str(seed), "--throttle", "100", "--pct-syskeys", "0", "--pct-appswitch", "4", "-v", "1500", t=720)
-        if o == "ADB TIMEOUT": raise RuntimeError("Input test timed out, seed %d" % seed)
+        if o == "ADB TIMEOUT":
+            print("Timed out", sh("dumpsys", "activity", "top", t=10)[:250], flush=True)
+            raise RuntimeError("Input test timed out, seed %d" % seed)
         if "Events injected: 1500" in o: return note("1,500 random taps, run %d" % seed, True, "" if turn == 1 else "on the second try; Android itself stopped in the first")
         lines = [l[:230] for l in adb("logcat", "-d", "-b", "crash,main,system").splitlines()]
         why = [i for i, l in enumerate(lines) if re.search(r"FATAL EXCEPTION|Fatal signal|WATCHDOG|System server|am_crash|Abort message", l)]
@@ -118,11 +120,23 @@ def main():
     start()
     note("comes back after Android closed it", bool(until(alive, 10)) and bool(until(lambda: len(texts()) > 5, 40))); shot("after-kill")
     sh("am", "force-stop", PKG); sh("cmd", "uimode", "night", "yes"); sh("settings", "put", "system", "font_scale", "1.3"); start()
-    note("dark mode and large text", until(has(*WORDS), 60)); shot("dark-large")
+    def home_after_restore():
+        screen = texts()
+        if APP == "scan" and "Back to documents" in screen and any("of 2" in t for t in screen):
+            print("Restored sample PDF, returning to documents", flush=True)
+            sh("input", "keyevent", "KEYCODE_BACK")
+            return False
+        return any(q.lower() in t.lower() for q in WORDS for t in screen)
+    visible = until(home_after_restore, 60)
+    note("dark mode and large text", visible and sh("settings", "get", "system", "font_scale").strip() == "1.3", "" if visible else str(texts()[:12]))
+    shot("dark-large")
     sh("cmd", "uimode", "night", "no"); sh("settings", "put", "system", "font_scale", "1.0")
     sh("settings", "put", "system", "accelerometer_rotation", "0"); sh("settings", "put", "system", "user_rotation", "1"); time.sleep(5); shot("sideways")
     note("turning the phone", alive() and until(lambda: len(texts()) > 5, 30)); sh("settings", "put", "system", "user_rotation", "0"); time.sleep(3)
     note("an update installs over it", "Success" in adb("install", "-r", "-g", APK, t=300))
+    for line in adb("logcat", "-d").splitlines():
+        if "WebViewFactory: Loading" in line or "Uncaught SyntaxError" in line or "Uncaught TypeError" in line:
+            print(line[:230], flush=True)
     for seed in (11, 23, 47):
         taps(seed)
     events = adb("logcat", "-b", "events", "-d")
