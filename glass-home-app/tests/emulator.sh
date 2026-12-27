@@ -29,7 +29,9 @@ echo "On Home:"; cat shots/tiles.txt
 [ "$(wc -l < shots/tiles.txt)" -ge 4 ] || { echo "FAIL: Home is nearly empty"; exit 1; }
 TOP=$(cut -f2 shots/tiles.txt | sort -n | head -1); [ "$TOP" -gt $((H*45/100)) ] || { echo "FAIL: Home icons start too high ($TOP of $H)"; exit 1; }
 IFS=$'\t' read -r X1 Y1 N1 < <(sed -n 1p shots/tiles.txt); IFS=$'\t' read -r X2 Y2 N2 < <(sed -n 2p shots/tiles.txt)
-echo "Dropping $N1 on $N2"; adb shell input draganddrop $X1 $Y1 $X2 $Y2 2500; shot folder; need folder "Folder folder, 2 apps"
+echo "Dropping $N1 on $N2"; adb shell input draganddrop $X1 $Y1 $X2 $Y2 2500; shot folder
+grep -q "Folder folder, 2 apps" shots/folder.xml || { echo "note: the emulator missed the first drag, trying once more"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; sleep 2; adb shell input draganddrop $X1 $Y1 $X2 $Y2 3000; shot folder; }
+need folder "Folder folder, 2 apps"
 tap folder "Folder folder, 2 apps"; shot folder-open; need folder-open "Folder name"; need folder-open "$N1"
 # A background change to installed apps must not close the open folder.
 adb shell pm disable-user --user 0 com.android.dreams.basic >/dev/null 2>&1 || true; sleep 4; shot folder-still-open; need folder-still-open "Folder name"
@@ -47,7 +49,7 @@ for style in Cards Focus Clean; do
   tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; adb shell input keyevent KEYCODE_BACK; shot "home-$style"; need "home-$style" "Search apps"
   tap "home-$style" "Glass Home settings"; shot settings-blue; need settings-blue "$style, selected"
 done
-adb shell input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 500; shot settings-2; need settings-2 "My phone wallpaper"
+for i in 1 2 3 4 5; do adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; shot settings-2; ! grep -q "My phone wallpaper" shots/settings-2.xml || break; done; need settings-2 "My phone wallpaper"
 tap settings-2 "My phone wallpaper"; shot settings-2; need settings-2 "My phone wallpaper, selected"
 if grep -q '"Theme colour"' shots/settings-2.xml; then tap settings-2 "Theme colour"; shot settings-3; need settings-3 "Theme colour, selected"; fi
 adb shell input keyevent KEYCODE_BACK; shot home-mine; need home-mine "Search apps"

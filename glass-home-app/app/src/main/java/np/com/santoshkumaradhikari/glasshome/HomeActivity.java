@@ -46,7 +46,7 @@ public final class HomeActivity extends Activity {
     private List<Item> apps=new ArrayList<>();
     private Map<String,String> kinds=new HashMap<>();
     private String shownApps="",drawerQuery="";
-    private boolean loaded,refreshFailed,packagesChanged,dragging,redrawLater;
+    private boolean loaded,refreshFailed,packagesChanged,dragging,touching,redrawLater;
     private int screen=HOME,generation;
 
     // choices
@@ -185,7 +185,7 @@ public final class HomeActivity extends Activity {
     /** Rebuilds Home after apps change, waiting if a folder is open, an app is being dragged or the screen is moving. */
     private void homeChanged(){
         if(isDestroyed()||root==null)return;
-        if(dragging||openFolder!=null||sliding||slide!=null){redrawLater=true;return;}
+        if(dragging||touching||openFolder!=null||sliding||slide!=null){redrawLater=true;return;}
         redrawLater=false;buildHome();
     }
     private void settle(){if(redrawLater)ui.post(this::homeChanged);}
@@ -391,7 +391,7 @@ public final class HomeActivity extends Activity {
         if(root==null)return super.dispatchTouchEvent(e);
         int act=e.getActionMasked();
         if(act==MotionEvent.ACTION_DOWN){
-            downX=e.getX();downY=e.getY();sliding=false;
+            downX=e.getX();downY=e.getY();sliding=false;touching=true;
             maySlide=slide==null&&e.getPointerCount()==1&&(screen==HOME?homeScroll!=null&&!homeScroll.canScrollVertically(1)
                 :screen==DRAWER&&!drawerGrid.canScrollVertically(-1)&&!touches(letters,e)&&!touches(search,e));
             if(speed!=null)speed.recycle();speed=VelocityTracker.obtain();
@@ -418,8 +418,10 @@ public final class HomeActivity extends Activity {
                 glide(open?1:0,null);
             }
         }
-        if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){if(speed!=null){speed.recycle();speed=null;}}
-        return ours||super.dispatchTouchEvent(e);
+        if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){if(speed!=null){speed.recycle();speed=null;}touching=false;}
+        boolean done=ours||super.dispatchTouchEvent(e);
+        if(!touching)settle();
+        return done;
     }
 
     // ---------------------------------------------------------------- home

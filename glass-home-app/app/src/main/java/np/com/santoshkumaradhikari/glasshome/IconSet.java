@@ -115,11 +115,11 @@ final class IconSet {
     }
     /** Maps dark parts of an icon to a deep version of the colour and light parts to near white. */
     private static ColorMatrix tones(int colour){
-        int deep=Tones.mix(colour,Color.BLACK,.28f),pale=Tones.mix(colour,Color.WHITE,.93f);
+        int deep=Tones.mix(colour,Color.BLACK,.42f),pale=Tones.mix(colour,Color.WHITE,.93f);
         float[] m=new float[20];int[] shift={16,8,0};
         for(int c=0;c<3;c++){
-            float lo=(deep>>shift[c])&255,hi=(pale>>shift[c])&255,k=(hi-lo)/255f;
-            m[c*5]=.299f*k;m[c*5+1]=.587f*k;m[c*5+2]=.114f*k;m[c*5+4]=lo;
+            float lo=(deep>>shift[c])&255,hi=(pale>>shift[c])&255,k=(hi-lo)/255f*1.3f;      // a little extra contrast, or mid tones look faded
+            m[c*5]=.299f*k;m[c*5+1]=.587f*k;m[c*5+2]=.114f*k;m[c*5+4]=lo-(hi-lo)*.24f;
         }
         m[18]=1;return new ColorMatrix(m);
     }
