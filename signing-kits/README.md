@@ -16,3 +16,10 @@ so the result always updates installed copies. Run each kit's phone checks befor
 Built 21 Dec 2026. Browser: `browser-app/build-beta35.sh`, all of its checks passed; launched on an Android 15
 emulator with a throwaway key. Radio: `kit-r4/build.sh` with Apktool 2.11.1 (SHA-256 matches Homebrew's pin),
 24 station URL checks passed. Neither has been installed on a physical phone.
+
+## Nepal Apps key (Scan, Print, Flight Finder, Video Player)
+
+These four never had a permanent key, so no version could update the one before it. `nepal-apps/make-key.sh` makes one, once, on the owner's
+Mac (`~/nepal-app-keys/nepal-apps.keystore`, alias `nepal-apps`); `nepal-apps/sign-on-mac.sh` signs the kits. The key and password stay there.
+From 1.0.0-rc1 the app ids are permanent: `np.com.santoshkumaradhikari.scan` and `np.com.santoshkumaradhikari.print`. The older test apps have
+other ids and stay on the phone; save their files before removing them.
