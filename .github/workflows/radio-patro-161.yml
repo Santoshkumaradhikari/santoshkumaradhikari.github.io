@@ -125,7 +125,12 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 radio-patro-app/tests/upgrade.py emu/old.apk emu/new.apk out
+          script: |
+            # Allow Play services to finish first-boot provider updates.
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            python3 radio-patro-app/tests/upgrade.py emu/old.apk emu/new.apk out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
