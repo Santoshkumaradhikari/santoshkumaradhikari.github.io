@@ -7,7 +7,7 @@ mkdir -p shots; adb logcat -c
 calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*responding" "shots/$1.xml"; then echo "note: closing an Android system pop-up"; tap "$1" "Wait" || true; sleep 3; return 0; fi; return 1; }
 shot(){ snap "$1"; if calm "$1"; then snap "$1"; fi; }
 snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
-need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; tail -c 1500 "shots/$1.xml"; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
+need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; grep -oE '(text|content-desc)="[^"]+"' "shots/$1.xml" | sort -u | head -60 | tr "\n" " "; echo; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
 centre(){ python3 - "$1" "$2" <<'PY'
 import re,sys
 for m in re.finditer(r'<node [^>]*>',open(f'shots/{sys.argv[1]}.xml').read()):
@@ -55,7 +55,7 @@ adb shell dumpsys appwidget | grep -A12 "^Hosts" | grep -i glasshome | head -2 |
 adb shell am start -n $A; sleep 1; shot widgets-2; need widgets-2 "Nepal FM Radio"
 for i in 1 2 3 4 5 6; do shot cal; ! grep -q "Next month" shots/cal.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*35/100)) 600; done; need cal "Nepali calendar, "
 tap cal "Next month"; shot cal-next; need cal-next "Tap to return to this month"; tap cal-next "Previous month"
-adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 600; shot cal-day; DAY=$(grep -oE 'content-desc="[^"]*, today[^"]*"' shots/cal-day.xml | head -1 | sed 's/^content-desc="//;s/"$//'); echo "Today: $DAY"; tap cal-day "$DAY"; shot day; need day "Nakshatra"; need day "Next day"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
+adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 600; shot cal-day; DAY=$(grep -oE 'content-desc="[^" ]+, today[^"]*"' shots/cal-day.xml | head -1 | sed 's/^content-desc="//;s/"$//'); echo "Today: $DAY"; tap cal-day "$DAY"; shot day; need day "Nakshatra"; need day "Next day"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
 adb shell input swipe $((W/2)) $((H*25/100)) $((W/2)) $((H*55/100)) 300; sleep 1; adb shell dumpsys window | grep -m1 -i mCurrentFocus || true; adb shell cmd statusbar collapse; sleep 1
 tap home-3 "Glass Home settings"; shot settings; need settings "Nepal Red colour, selected"
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
