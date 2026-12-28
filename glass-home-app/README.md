@@ -1,25 +1,36 @@
-# Glass Home 0.6.0 Public Preview
-An independent Android home launcher inspired by frosted glass. Original design and icon; not affiliated with OnePlus or Samsung. No Google account, ads, internet permission, overlaid screens, accessibility service, or unrestricted app-list permission. App titles, icons and pinned choices stay on-device and current profile only.
+# Glass Home 0.7.0 Public Preview
+An independent Android home launcher inspired by frosted glass. Original design and icons; not affiliated with OnePlus or Samsung. No Google account, ads, internet permission, overlaid screens or unrestricted app-list permission. App titles, icons and choices stay on the phone and in the current profile.
 
-- Home shows the time, date, up to 15 apps or folders, a five-app dock and search. Three styles: Clean, Cards and Focus.
-- Eight colour themes led by Nepal Red. Each colours the search bar, buttons, panels and the plain screens, and has a matching original wallpaper. Your own phone wallpaper can be used instead.
-- Icons: original artwork for the phone's own apps, a theme-colour version of every icon, or each app's original; circle, rounded or leaf shape; three sizes.
-- All apps follows the finger. Swipe up to open, down from the top of the list to close. Grid or list, with an alphabet bar. Hold an app to add, pin, hide, uninstall or see App info.
-- On Home, hold an app and drop it on another to make a folder. Hold an empty area for settings.
-- Widgets: any installed widget, plus Glass Home's own Nepali date, Nepali calendar, battery, quick tools, most used apps and note cards. Place them on Home or on the widget page (swipe right). Nepali dates cover 2080 to 2110 BS and work offline.
-- The calendar shows any month, festivals, holidays and, for each day from 2080 to 2095 BS, everything on the website's Patro page: tithi, nakshatra, yoga, sun and moon times, Rahu Kaal, choghadiya and saait. tools/almanac.py makes that file from the page itself; run it again after the website's Patro changes.
-- My website opens each section of santoshkumaradhikari.com.np, or the matching app if installed. Canon chapter suggests one chapter a day.
-- All apps as side-swiping Pages, Grid, List, Compact, Categories or A to Z, with optional suggestions counted on the phone only.
-- Icon packs in the common launcher format, read from the installed pack. Nothing is copied into this app.
-- Swipe down on Home for notifications or search. Drag an app to the side of another to reorder, or onto it for a folder.
-- Icons are made on a background thread and kept in memory; Home and All apps stay built, so moving between them only slides views.
-- Artwork comes from tools/artwork.py. Run it from this folder after changing a shape or colour.
-- No Quick Settings replacement, lock screen change, notification dots or private profile support.
-- Built and checked on Android 10 and 14 emulators; not yet confirmed on a physical phone.
+## Home
+- As many pages as the owner wants. Swipe left; after the last page there is always one more to add to. Only the pages near the one on screen are built, so many pages cost little. Empty pages disappear.
+- Each page is a grid (4 × 5, 4 × 6, 5 × 6 or 5 × 7) where anything can go in any cell. Apps can cover up to 2 × 2 cells, folders up to 4 rows, widgets any size. Large folders open their apps directly. `Desk.java` holds this logic without Android, and `tests/ModelTest.java` runs thousands of random changes on it.
+- Hold something for its menu. Keep the finger down and move to drag it: to another cell, onto an app for a folder, to the dock, to Remove, or to the screen edge for the next page. Apps can be dragged out of All apps and out of folders.
+- Hold an empty place for apps, widgets, wallpaper, style, layout lock and page order.
+- App menus show the app's own shortcuts, once Glass Home is the chosen Home app. "Add to Home screen" in browsers works through `PinActivity`.
+- Three styles, eight colours led by Nepal Red, eight original wallpapers or the phone's own, five page effects, three speeds.
+- An app keeps its place while it is being updated, and is only forgotten when it is removed or missing for ten minutes.
+
+## All apps
+- Swipe up. Pages, Grid, List, Compact, Categories or A to Z; 4, 5 or 6 across; by name, most used or newest. Suggestions are counted on the phone only.
+- Search finds apps and phone settings, and offers the web and Google Play. The words go only to the browser or Play, and only when that button is tapped.
+- Icons: original artwork for the phone's own apps, theme colour (using the maker's one-colour icon where there is one), each app's original, or an installed icon pack in the common format. Any app can have its own name and icon.
+
+## Widgets
+- Any installed widget, plus Glass Home's own: clock with next alarm, Nepali date, Nepali calendar, festivals, two clocks, website, Canon chapter, battery, quick tools, most used, note. On any Home page or on the widget page (swipe right).
+- Nepali dates cover 2080 to 2110 BS. From 2080 to 2095 BS each day has everything on the website's Patro page. `tools/almanac.py` makes that file from the page itself; run it again after the website's Patro changes.
+
+## Permissions
+- `EXPAND_STATUS_BAR`: swipe down for notifications or Quick Settings. `REQUEST_DELETE_PACKAGES`: opens Android's own uninstall question; without it Uninstall does nothing. `SET_WALLPAPER`: "Use on my lock screen too".
+- Off until the owner turns them on in Android Settings: notification access for dots (`Dots`, which keeps app names only) and an accessibility service for double tap to lock (`LockService`, which asks for no events and cannot read the screen). **Google Play asks for a declaration for the accessibility service.** Remove `LockService` from the manifest, and Lock screen from Gestures, if that is not wanted in a Play release.
+
+## Not possible or not done
+- A Home app cannot change Quick Settings, the notification shade, the lock screen clock, Always-On Display, recent apps or side buttons.
+- Work profile and private space apps are not shown. Widgets cannot be stacked. Weather needs another app's widget, as there is no internet permission.
+- Built and checked on Android 10 and 14 emulators, dragging by slow touches on Android 14 only.
 
 ## Build
 JDK 17, Gradle 9.3.1, AGP 9.1.1, Android SDK platform 37. Android 8 and newer; target 35.
-`gradle :app:assembleRelease :app:lintRelease` produces an unsigned non-debug APK. `bash tests/run.sh` checks matching, grids and pins on the JVM.
+`gradle :app:assembleRelease :app:lintRelease` produces an unsigned non-debug APK. `bash tests/run.sh` checks matching, page layouts and the calendar on the JVM.
 Preview package `np.com.santoshkumaradhikari.glasshome.publicpreview` is separate from any eventual stable app. Do not distribute an unsigned build.
 
 ## Phone checks before calling it device-tested

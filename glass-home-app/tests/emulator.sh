@@ -33,10 +33,21 @@ for m in re.finditer(r'<node [^>]*>',t):
 PY
 }
 section(){ tap "$1" "Glass Home settings"; shot section; need section "$2"; tap section "$2"; sleep 1; }
+# Newer Android runs at the size of a Samsung Galaxy S24, the older one at the emulator's own.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 34 ]; then adb shell wm size 1080x2340; adb shell wm density 480; sleep 4; fi
+# Where everything is on a screen, for checking the layout from the log
+boxes(){ python3 - "$1" <<'PY'
+import re,sys
+for m in re.finditer(r'<node [^>]*>',open(f'shots/{sys.argv[1]}.xml').read()):
+    g=lambda k:(re.search(k+r'="([^"]*)"',m[0]) or ['',''])[1]
+    b=re.findall(r'\d+',g('bounds'))
+    if len(b)==4 and (g('text') or g('content-desc') or g('class').endswith('ImageView')) and 'glasshome' in m[0]: print('BOX',sys.argv[1],*b,g('class').split('.')[-1],'|',g('text') or '@'+g('content-desc'))
+PY
+}
 read -r W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
 adb install -r "$1"
 adb shell am start -W -n $A; sleep 6
-shot home; need home "Nepali date: "; need home "Search apps"; need home "Glass Home settings"
+shot home; boxes home; need home "Nepali date: "; need home "Search apps"; need home "Glass Home settings"
 # The home screen must really be filled, and one app dropped on another must make a folder.
 python3 - > shots/tiles.txt <<'PY'
 import re
@@ -68,7 +79,7 @@ left; shot spare; need spare "New page"; tap spare "Add apps"; shot picker; need
 mapfile -t MORE < <(after picker "Search apps to add" | grep -vxF -f <(cut -f3 shots/tiles.txt)); echo "Can add: ${MORE[*]}"; [ "${#MORE[@]}" -ge 3 ] || { echo "FAIL: too few apps to add"; exit 1; }
 tap picker "${MORE[0]}"; tap picker "${MORE[1]}"; shot picker-2; need picker-2 "Add 2"; need picker-2 "${MORE[0]}, chosen"; tap picker-2 "Add 2"; shot page-2
 need page-2 "Home page 2 of 2"; need page-2 "${MORE[0]}"; need page-2 "${MORE[1]}"
-left; shot spare-2; need spare-2 "New page"; tap spare-2 "Put all my apps on Home"; shot all-on-home; need all-on-home "${MORE[2]}"
+left; shot spare-2; need spare-2 "New page"; tap spare-2 "Put all my apps on Home"; shot all-on-home; need all-on-home "${MORE[2]}"; boxes all-on-home; boxes picker-2; boxes spare-2; boxes folder-open
 for i in 1 2 3; do left; done; shot spare-3; need spare-3 "New page"; echo "ok: there is always another page"
 adb shell input keyevent KEYCODE_BACK; shot first; need first "Clock and date"
 echo "Frames while turning Home pages (emulator, for comparison only):"; adb shell dumpsys gfxinfo $P reset >/dev/null
@@ -77,8 +88,8 @@ shot first; need first "Clock and date"
 
 # Hold an app for its menu, then make it bigger and small again.
 tap_hold(){ local at; at=$(centre "$1" "$2"); hold $at; }
-left; shot page-2; APP="${MORE[0]}"; tap_hold page-2 "$APP"; shot menu; need menu "Remove"; need menu "Size"; need menu "Edit"; need menu "App info"
-tap menu "Size"; shot size; need size "1 × 1"; tap size "Wider"; sleep 1; shot size-2; need size-2 "2 × 1"; tap size-2 "Taller"; sleep 1; shot size-3; need size-3 "2 × 2"
+left; shot page-2; APP="${MORE[0]}"; tap_hold page-2 "$APP"; shot menu; need menu "Remove"; need menu "Size"; need menu "Edit"; need menu "App info"; boxes menu
+tap menu "Size"; shot size; need size "1 × 1"; tap size "Wider"; sleep 1; shot size-2; need size-2 "2 × 1"; tap size-2 "Taller"; sleep 1; shot size-3; need size-3 "2 × 2"; boxes size-3
 python3 - "$APP" <<'PY'
 import re,sys
 def box(f):
@@ -112,8 +123,8 @@ if adb shell input 2>&1 | grep -q motionevent; then
 else echo "note: this Android cannot send slow touches, so dragging between pages is not tested here"; fi
 
 # Hold an empty place for the Home menu, and add a card from it.
-adb shell am start -n $A >/dev/null; for i in 1 2 3 4 5 6; do left; done; shot spare-4; need spare-4 "New page"; tap_hold spare-4 "New page"; shot home-menu; need home-menu "Lock layout"; need home-menu "Wallpaper"; tap home-menu "Widgets"; shot home-widgets; need home-widgets "Two clocks"; need home-widgets " × "
-tap home-widgets "Two clocks"; shot clocks; need clocks "Time in Kathmandu"
+adb shell am start -n $A >/dev/null; for i in 1 2 3 4 5 6; do left; done; shot spare-4; need spare-4 "New page"; tap_hold spare-4 "New page"; shot home-menu; need home-menu "Lock layout"; need home-menu "Wallpaper"; boxes home-menu; tap home-menu "Widgets"; shot home-widgets; need home-widgets "Two clocks"; need home-widgets " × "; boxes home-widgets
+tap home-widgets "Two clocks"; shot clocks; need clocks "Time in Kathmandu"; boxes clocks
 adb shell input keyevent KEYCODE_BACK; sleep 1; shot home-3; need home-3 "Clock and date"
 right 30; shot widgets; need widgets "Add a widget"; need widgets "My website\|santoshkumaradhikari.com.np"; need widgets "Nepal FM Radio"; need widgets "Canon book"
 tap widgets "Add a widget"; shot widget-list; need widget-list "Add to the widget page"; need widget-list " · "
@@ -126,11 +137,11 @@ for i in 1 2 3 4 5 6; do shot cal; ! grep -q "Next month" shots/cal.xml || break
 tap cal "Next month"; shot cal-next; need cal-next "Tap to return to this month"; tap cal-next "Previous month"
 adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 600; shot cal-day; DAY=$(grep -oE 'content-desc="[^" ]+, today[^"]*"' shots/cal-day.xml | head -1 | sed 's/^content-desc="//;s/"$//'); echo "Today: $DAY"; tap cal-day "$DAY"; shot day; need day "Nakshatra"; need day "NEXT DAY"; adb shell input keyevent KEYCODE_BACK; sleep 1; left 20; shot home-3b; need home-3b "Glass Home settings"
 adb shell input swipe $((W/2)) $((H*25/100)) $((W/2)) $((H*55/100)) 300; sleep 1; adb shell dumpsys window | grep -m1 -i mCurrentFocus || true; adb shell cmd statusbar collapse; sleep 1
-section home-3b "Colour and style"; shot settings; need settings "Nepal Red colour, selected"
+section home-3b "Colour and style"; shot settings; need settings "Nepal Red colour, selected"; boxes section; boxes settings
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
 home(){ adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot "$1"; need "$1" "Search apps"; }
 for style in Cards Focus Clean; do
-  shot settings-blue; tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; home "home-$style"; need "home-$style" "Clock and date"
+  shot settings-blue; tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; home "home-$style"; need "home-$style" "Clock and date"; boxes "home-$style"
   section "home-$style" "Colour and style"; shot settings-blue; need settings-blue "$style, selected"
 done
 adb shell input keyevent KEYCODE_BACK; shot list; tap list "Wallpaper"; shot settings-2; need settings-2 "My phone wallpaper"; tap settings-2 "My phone wallpaper"; shot settings-2; need settings-2 "My phone wallpaper, selected"
@@ -143,7 +154,7 @@ for kind in Cube Depth Fade Zoom Slide; do
   if [ $kind = Cube ]; then home cube; left; left; right; shot cube; need cube "Search apps"; adb shell input keyevent KEYCODE_BACK; shot cube; section cube "Home screen"; fi
 done
 home home-mine
-tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"; need search "Search the web"; need search "Google Play"
+tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"; need search "Search the web"; need search "Google Play"; boxes search
 # Every All apps layout, changed in settings and then opened.
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now
 grep -q "Glass Home settings" shots/now.xml || { adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now; }
@@ -165,7 +176,7 @@ home now
 
 # As the chosen Home app: the Home button goes back to the first page, and apps offer their shortcuts.
 adb shell cmd package set-home-activity $A >/dev/null 2>&1 || true; adb shell cmd role add-role-holder --user 0 android.app.role.HOME $P >/dev/null 2>&1 || true; sleep 2
-adb shell input keyevent KEYCODE_HOME; sleep 1; left; left; adb shell input keyevent KEYCODE_HOME; shot as-home; need as-home "Clock and date"
+adb shell input keyevent KEYCODE_HOME; sleep 1; left; left; adb shell input keyevent KEYCODE_HOME; shot as-home; need as-home "Clock and date"; boxes as-home
 adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*15/100)) 300; shot drawer; FOUND=
 for app in Settings Contacts Messages Clock Chrome Calendar; do
   grep -q "content-desc=\"$app\"" shots/drawer.xml || continue; tap_hold drawer "$app"; shot shortcuts; need shortcuts "App info"
