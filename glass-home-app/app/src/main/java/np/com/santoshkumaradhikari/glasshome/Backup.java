@@ -8,9 +8,9 @@ import org.json.*;
 final class Backup {
     static final int LIMIT=2_000_000;
     private static final String KIND="Glass Home layout";
-    private static final Set<String> NUMBERS=new HashSet<>(Arrays.asList("layout","tone","scene","theme","style","look","shape","size","allApps","pull","grid","rows","effect","pace","twice","nameSize","sort","canonSkip"));
+    private static final Set<String> NUMBERS=new HashSet<>(Arrays.asList("layout","tone","scene","theme","style","look","shape","size","allApps","pull","grid","rows","effect","pace","twice","nameSize","sort","canonSkip","mode","ownColour"));
     private static final Set<String> SWITCHES=new HashSet<>(Arrays.asList("names","suggest","arranged","locked","autoAdd","dots","bar","hiddenLock"));
-    private static final Set<String> WORDS=new HashSet<>(Arrays.asList("pins","desk","hidden","board1","pack","note"));
+    private static final Set<String> WORDS=new HashSet<>(Arrays.asList("pins","desk","hidden","board1","pack","note","favs"));
 
     static String write(SharedPreferences main,SharedPreferences edits) throws JSONException{
         JSONObject out=new JSONObject().put("kind",KIND).put("version",1),a=new JSONObject(),b=new JSONObject();

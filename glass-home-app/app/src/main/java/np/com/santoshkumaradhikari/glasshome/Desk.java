@@ -47,10 +47,11 @@ final class Desk {
         if(d.pages.isEmpty())d.pages.add(new ArrayList<>());
         d.mend();return d;
     }
-    /** For a phone held sideways: every page in reading order, on as many shorter pages as it needs. Never saved. */
-    Desk flow(int newCols,int newRows){
-        Desk d=new Desk(newCols,newRows);int from=0;
-        for(List<Tile> page:pages){
+    Desk flow(int newCols,int newRows){return flow(newCols,newRows,false);}
+    /** For a phone held sideways: every page in reading order, on as many shorter pages as it needs. Never saved. The first page can be left empty, for styles that draw it themselves. */
+    Desk flow(int newCols,int newRows,boolean skipFirst){
+        Desk d=new Desk(newCols,newRows);int from=skipFirst?1:0;
+        for(List<Tile> page:pages.subList(skipFirst?1:0,pages.size())){
             if(page.isEmpty())continue;
             for(Tile t:ordered(page))d.place(t.copy(),from);
             from=d.pages.size();

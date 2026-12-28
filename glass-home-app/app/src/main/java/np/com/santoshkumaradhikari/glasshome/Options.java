@@ -13,24 +13,26 @@ import java.util.*;
 
 /** Everything in Glass Home settings: a short list of sections, then one section at a time. */
 final class Options {
-    static final String[] NAMES={"Colour and style","Wallpaper","Icons","Home screen","Widgets","All apps","Gestures","Hidden apps","Backup and reset","Home app and about"};
-    private static final int[] ICONS={R.drawable.ic_style,R.drawable.ic_wallpaper,R.drawable.ic_apps,R.drawable.ic_home,R.drawable.ic_widget,R.drawable.ic_grid,R.drawable.ic_touch,R.drawable.ic_hide,R.drawable.ic_save,R.drawable.ic_info};
+    static final String[] NAMES={"Launcher style","Colour and style","Wallpaper","Icons","Home screen","Widgets","All apps","Gestures","Hidden apps","Backup and reset","Home app and about"};
+    private static final int[] ICONS={R.drawable.ic_modes,R.drawable.ic_style,R.drawable.ic_wallpaper,R.drawable.ic_apps,R.drawable.ic_home,R.drawable.ic_widget,R.drawable.ic_grid,R.drawable.ic_touch,R.drawable.ic_hide,R.drawable.ic_save,R.drawable.ic_info};
+    private static final int HIDDEN=8;
     private final HomeActivity h;int section=-1;
     Options(HomeActivity h){this.h=h;}
     int find(String name){for(int i=0;i<NAMES.length;i++)if(NAMES[i].equals(name))return i;return -1;}
 
     void fill(LinearLayout c){
         switch(section){
-            case 0:style(c);break;
-            case 1:wallpaper(c);break;
-            case 2:icons(c);break;
-            case 3:home(c);break;
-            case 4:widgets(c);break;
-            case 5:drawer(c);break;
-            case 6:gestures(c);break;
-            case 7:hidden(c);break;
-            case 8:backup(c);break;
-            case 9:about(c);break;
+            case 0:kinds(c);break;
+            case 1:style(c);break;
+            case 2:wallpaper(c);break;
+            case 3:icons(c);break;
+            case 4:home(c);break;
+            case 5:widgets(c);break;
+            case 6:drawer(c);break;
+            case 7:gestures(c);break;
+            case HIDDEN:hidden(c);break;
+            case 9:backup(c);break;
+            case 10:about(c);break;
             default:list(c);break;
         }
     }
@@ -41,12 +43,12 @@ final class Options {
             TextView go=h.text("Set Glass Home as Home",14,h.colour,true);go.setGravity(Gravity.CENTER);go.setMinHeight(h.d(46));go.setBackground(h.pressable(h.glass(0xFFFFFFFF,23,0),23));go.setTextColor(Tones.readable(h.colour,0xFFFFFFFF));go.setOnClickListener(v->h.homeSettings(true));h.add(b,go,12);h.add(c,b,14);
         }
         int hidden=h.find(h.saved("hidden")).size();int[] g=Model.grid(h.grid);
-        String[] now={Tones.NAMES[h.theme]+" · "+HomeActivity.STYLES[h.style],h.scene==HomeActivity.OWN_WALLPAPER?"My phone wallpaper":Scenes.NAMES[h.scene],HomeActivity.LOOKS[h.look]+" · "+IconSet.SHAPES[h.shape],
+        String[] now={Modes.NAMES[h.mode],Tones.NAMES[h.theme]+" · "+HomeActivity.STYLES[h.style],h.scene==HomeActivity.OWN_WALLPAPER?"My phone wallpaper":Scenes.NAMES[h.scene],HomeActivity.LOOKS[h.look]+" · "+IconSet.SHAPES[h.shape],
             g[0]+" × "+g[1]+" · "+h.desk.pages.size()+(h.desk.pages.size()==1?" page":" pages")+(h.locked?" · Locked":""),"Add to Home or the widget page",HomeActivity.DRAWERS[h.drawerStyle]+" · "+Model.cols(h.layout)+" across",
             "Swipe down: "+HomeActivity.PULLS[h.pull].toLowerCase(Locale.ENGLISH),hidden==0?"None":hidden==1?"1 app":hidden+" apps","Save your layout to a file","Version "+version()};
         LinearLayout box=h.column();box.setPadding(h.d(6),h.d(6),h.d(6),h.d(6));box.setBackground(h.glass(h.panelFill(),26,h.edge()));
         for(int i=0;i<NAMES.length;i++){
-            final int n=i;android.graphics.drawable.Drawable d=h.getDrawable(ICONS[i]).mutate();d.setTint(h.accent());View r=Panel.line(h,d,26,NAMES[i],now[i],()->{if(n==7&&h.prefs.getBoolean("hiddenLock",false))h.unlock(()->h.section(n));else h.section(n);});r.setMinimumHeight(h.d(60));box.addView(r);
+            final int n=i;android.graphics.drawable.Drawable d=h.getDrawable(ICONS[i]).mutate();d.setTint(h.accent());View r=Panel.line(h,d,26,NAMES[i],now[i],()->{if(n==HIDDEN&&h.prefs.getBoolean("hiddenLock",false))h.unlock(()->h.section(n));else h.section(n);});r.setMinimumHeight(h.d(60));box.addView(r);
         }
         h.add(c,box,14);
     }
@@ -68,11 +70,30 @@ final class Options {
     private void saved(LinearLayout c,String key,String[] labels,int now){choices(c,labels,now,n->set(key,n));}
     private void yes(LinearLayout c,String key,String on,String off,boolean now){choices(c,new String[]{on,off},now?0:1,n->set(key,n==0));}
 
+    private void kinds(LinearLayout c){
+        note(c,"Five ways for Home to work. Your pages, dock and folders are kept when you change.");
+        for(int i=0;i<Modes.NAMES.length;i++){
+            final int n=i;boolean on=h.mode==i;LinearLayout r=h.horiz();r.setPadding(h.d(14),h.d(14),h.d(14),h.d(14));GradientDrawable g=h.glass(h.panelFill(),26,h.edge());if(on)g.setStroke(h.d(3),h.accent());r.setBackground(h.pressable(g,26));
+            View pic=new View(h);pic.setBackground(new Modes.Sketch(i,h.colour,h.d(1)));r.addView(pic,new LinearLayout.LayoutParams(h.d(66),h.d(124)));
+            LinearLayout t=h.column();t.addView(h.text(Modes.NAMES[i]+(on?"  ✓":""),19,h.ink(),true));h.add(t,h.text(Modes.ABOUT[i],14,h.sub(),false),4);
+            LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(0,-2,1);q.setMarginStart(h.d(16));r.addView(t,q);
+            r.setContentDescription(Modes.NAMES[i]+" style"+(on?", selected":""));r.setFocusable(true);r.setOnClickListener(v->{if(h.mode==n)h.show(HomeActivity.HOME);else{set("mode",n);h.changed();h.say(Modes.NAMES[n]+" is on. Press Home to see it.");}});h.add(c,r,10);
+        }
+        if(!h.docked()){title(c,"Favourites");h.add(c,h.button("Choose favourites",h::chooseFavs),8);note(c,"They show in the order you tap them. Hold one on Home to move it up or take it out.");}
+    }
+    /** Takes the main colour of the phone's own wallpaper, kept away from near black and near white. */
+    private void ownColour(){
+        if(Build.VERSION.SDK_INT<27){h.say("This needs Android 8.1 or newer");return;}
+        android.app.WallpaperColors w=null;try{w=WallpaperManager.getInstance(h).getWallpaperColors(WallpaperManager.FLAG_SYSTEM);}catch(RuntimeException ignored){}
+        if(w==null){h.say("This wallpaper does not share its colours");return;}
+        int found=w.getPrimaryColor().toArgb()|0xFF000000;if(Tones.contrast(found,0xFFFFFFFF)<1.6)found=Tones.mix(found,0xFF000000,.4f);else if(Tones.contrast(found,0xFF000000)<2)found=Tones.mix(found,0xFFFFFFFF,.3f);
+        set("ownColour",found);set("theme",Tones.OWN);h.changed();h.say("Colour taken from your wallpaper");
+    }
     private void style(LinearLayout c){
         title(c,"Colour");
-        for(int i=0;i<Tones.NAMES.length;i+=4){
+        for(int i=0;i<Tones.OWN;i+=4){
             LinearLayout row=h.horiz();row.setGravity(Gravity.TOP);
-            for(int k=i;k<i+4&&k<Tones.NAMES.length;k++){
+            for(int k=i;k<i+4&&k<Tones.OWN;k++){
                 final int n=k;boolean on=h.theme==k;LinearLayout b=h.column();b.setGravity(Gravity.CENTER_HORIZONTAL);b.setPadding(0,h.d(6),0,h.d(6));
                 TextView dot=h.text(on?"✓":"",22,Tones.on(Tones.COLOURS[k]),true);dot.setGravity(Gravity.CENTER);
                 GradientDrawable g=h.glass(Tones.COLOURS[k],28,0);if(on)g.setStroke(h.d(3),h.ink());dot.setBackground(g);
@@ -83,8 +104,9 @@ final class Options {
             }
             h.add(c,row,6);
         }
-        title(c,"Home style");saved(c,"style",HomeActivity.STYLES,h.style);
-        note(c,h.style==HomeActivity.CLEAN?"A light clock with your apps on the wallpaper.":h.style==HomeActivity.CARDS?"A coloured clock card, with your apps on frosted panels.":"The first page shows only a large clock. Your apps are kept, and the other pages stay as they are.");
+        h.add(c,h.pick(h.theme==Tones.OWN?"From my phone wallpaper ✓":"Take it from my phone wallpaper",h.theme==Tones.OWN,this::ownColour),10);
+        if(h.mode==Modes.CLASSIC){title(c,"Home style");saved(c,"style",HomeActivity.STYLES,h.style);
+        note(c,h.style==HomeActivity.CLEAN?"A light clock with your apps on the wallpaper.":h.style==HomeActivity.CARDS?"A coloured clock card, with your apps on frosted panels.":"The first page shows only a large clock. Your apps are kept, and the other pages stay as they are.");}
         title(c,"Light or dark");saved(c,"tone",new String[]{"System","Light","Dark"},h.tone);
     }
     private void wallpaper(LinearLayout c){
@@ -160,9 +182,10 @@ final class Options {
     private void widgets(LinearLayout c){
         LinearLayout row=h.horiz();h.split(row,h.button("Add to Home",()->{h.show(HomeActivity.HOME);h.board.choose(Board.HOME);}));h.split(row,h.button("Add to widget page",()->h.board.choose(Board.PAGE)));h.add(c,row,14);
         h.add(c,h.button("Open the widget page",()->h.show(HomeActivity.SIDE)),8);
-        note(c,"The widget page is one swipe right from the first Home page. Hold any widget to size, move or remove it.");
+        note(c,h.mode==Modes.TEXT?"The Minimal style shows no widgets. They are kept for the other styles.":h.mode==Modes.DASH?"The Dashboard is your widget page. Hold any card to size, move or remove it.":"The widget page is one swipe right from the first Home page. Hold any widget to size, move or remove it.");
     }
     private void drawer(LinearLayout c){
+        if(h.mode==Modes.TEXT){note(c,"The Minimal style shows All apps as a list of names.");return;}
         title(c,"Layout");saved(c,"allApps",HomeActivity.DRAWERS,h.drawerStyle);
         title(c,"Apps in each row");saved(c,"layout",new String[]{"4 across","5 across","6 across"},h.layout);
         title(c,"Order");saved(c,"sort",HomeActivity.SORTS,h.sort);if(h.drawerStyle>HomeActivity.COMPACT)note(c,"Categories and A to Z keep their own order.");

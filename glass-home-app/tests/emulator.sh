@@ -19,6 +19,18 @@ print((at[0]+at[2])//2,(at[1]+at[3])//2)
 PY
 }
 tap(){ local at; at=$(centre "$1" "$2"); adb shell input tap $at; }
+# A full screen really reaches both sides and the bottom edge.
+fills(){ python3 - "$1" "$2" "$W" "$H" <<'PY'
+import re,sys
+f,cls,w,h=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]);best=None
+for m in re.finditer(r'<node [^>]*>',open(f'shots/{f}.xml').read()):
+    if f'class="android.widget.{cls}"' in m[0]:
+        b=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups()))
+        if best is None or (b[2]-b[0])*(b[3]-b[1])>(best[2]-best[0])*(best[3]-best[1]): best=b
+if not best or best[3]<h-2 or best[2]-best[0]<w*.88: sys.exit(f'FAIL: {f} is not full screen: {best} of {w} x {h}')
+print(f'ok: {f} reaches the bottom edge',best)
+PY
+}
 hold(){ adb shell input swipe $1 $2 $1 $2 1000; }
 left(){ adb shell input swipe $((W*85/100)) $((H*${1:-45}/100)) $((W*12/100)) $((H*${1:-45}/100)) 260; }
 right(){ adb shell input swipe $((W*15/100)) $((H*${1:-45}/100)) $((W*88/100)) $((H*${1:-45}/100)) 260; }
@@ -126,8 +138,8 @@ else echo "note: this Android cannot send slow touches, so dragging between page
 adb shell am start -n $A >/dev/null; for i in 1 2 3 4 5 6; do left; done; shot spare-4; need spare-4 "New page"; tap_hold spare-4 "New page"; shot home-menu; need home-menu "Lock layout"; need home-menu "Wallpaper"; boxes home-menu; tap home-menu "Widgets"; shot home-widgets; need home-widgets "Two clocks"; need home-widgets " × "; boxes home-widgets
 tap home-widgets "Two clocks"; shot clocks; need clocks "Time in Kathmandu"; boxes clocks
 adb shell input keyevent KEYCODE_BACK; sleep 1; shot home-3; need home-3 "Clock and date"
-right 30; shot widgets; need widgets "Add a widget"; need widgets "My website\|santoshkumaradhikari.com.np"; need widgets "Nepal FM Radio"; need widgets "Canon book"
-tap widgets "Add a widget"; shot widget-list; need widget-list "Add to the widget page"; need widget-list " · "
+right 30; shot widgets; boxes widgets; fills widgets ScrollView; need widgets "Add a widget"; need widgets "My website\|santoshkumaradhikari.com.np"; need widgets "Nepal FM Radio"; need widgets "Canon book"
+tap widgets "Add a widget"; shot widget-list; fills widget-list ListView; need widget-list "Add to the widget page"; need widget-list " · "
 W1=$(grep -oE 'text="[^"]* · [^"]*"' shots/widget-list.xml | grep -v 'text="Glass Home' | head -1 | sed 's/^text="//;s/"$//'); echo "Adding widget: $W1"
 tap widget-list "$W1"; shot allow
 if grep -q '"Create"' shots/allow.xml; then tap allow "Create"; sleep 2; elif grep -q '"CREATE"' shots/allow.xml; then tap allow "CREATE"; sleep 2; fi
@@ -167,6 +179,21 @@ if a!=b: raise SystemExit(f'FAIL: trying other grids moved something: {set(a.ite
 print('ok: every app is back in its place after trying four grids:',len(a))
 PY
 tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"; need search "Search the web"; need search "Google Play"; boxes search
+# The other four Launcher styles
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A >/dev/null; shot now
+style(){ section now "Launcher style"; for i in 1 2 3 4; do shot kinds; ! grep -q "\"$1 style" shots/kinds.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done; tap kinds "$1 style" 2>/dev/null || tap kinds "$1 style, selected"; shot kinds-2; need kinds-2 "$1 style, selected"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot "$2"; boxes "$2"; }
+style "One hand" one-hand; need one-hand "Clock and date"; need one-hand "Phone"; need one-hand "Settings"; need one-hand "Search apps"
+adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*20/100)) 300; sleep 1; shot one-hand-2; boxes one-hand-2; need one-hand-2 "Calendar"; adb shell input tap $((W*97/100)) $((H*78/100)); shot one-hand-3; boxes one-hand-3; need one-hand-3 "Search apps"
+adb shell am start -n $A -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; shot one-hand-4; need one-hand-4 "Clock and date"
+left; shot one-hand-5; need one-hand-5 "Home page 2 of"; adb shell input keyevent KEYCODE_BACK; sleep 1; right; shot one-hand-6; need one-hand-6 "Add a widget"; left 20; shot now; need now "Clock and date"
+style Smart smart; need smart "Phone basics, "; need smart "Work \&amp; tools, \|Social \&amp; messages, "; tap smart "$(grep -oE 'content-desc="Phone basics, [0-9]+ apps"' shots/smart.xml | cut -d'"' -f2)"; shot smart-open; adb shell input keyevent KEYCODE_BACK; sleep 1; shot now; need now "Clock and date"
+style Dashboard dashboard; need dashboard "Good "; need dashboard "My website\|santoshkumaradhikari.com.np"; ! grep -q "Open the widget page" shots/dashboard.xml || { echo "FAIL: the dashboard should not have a second widget page"; exit 1; }; cp shots/dashboard.xml shots/now.xml
+style Minimal minimal; need minimal "Clock and date"; need minimal "All apps"; need minimal "Settings"; ! grep -q 'android.widget.ImageView' shots/minimal.xml || { echo "FAIL: icons in the Minimal style"; exit 1; }
+tap minimal "All apps"; shot minimal-apps; boxes minimal-apps; need minimal-apps "Search installed apps"; adb shell input keyevent KEYCODE_BACK; sleep 1; shot minimal
+SX=$(centre minimal "Settings"); hold $SX; shot minimal-menu; boxes minimal-menu; need minimal-menu "Not a favourite"; adb shell input keyevent KEYCODE_BACK; sleep 1
+hold $((W/2)) $((H*30/100)); shot home-menu-2; boxes home-menu-2; need home-menu-2 "Launcher style"; need home-menu-2 "Favourites"; tap home-menu-2 "Launcher style"; shot kinds; boxes kinds; for i in 1 2 3 4; do ! grep -q '"Classic style' shots/kinds.xml || break; adb shell input swipe $((W/2)) $((H*45/100)) $((W/2)) $((H*75/100)) 700; shot kinds; done; tap kinds "Classic style"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot classic; need classic "Home page 1 of"; need classic "Nepali date: "; need classic "Glass Home settings"
+if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
+
 # Every All apps layout, changed in settings and then opened.
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now
 grep -q "Glass Home settings" shots/now.xml || { adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now; }

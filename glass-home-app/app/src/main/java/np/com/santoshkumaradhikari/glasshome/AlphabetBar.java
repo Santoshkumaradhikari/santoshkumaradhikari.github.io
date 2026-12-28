@@ -16,11 +16,17 @@ final class AlphabetBar extends View {
     private final float text;
     private List<String> letters=new ArrayList<>();
     private int now=-1;
+    interface Touch{void at(String letter,float y);}
+    private Touch touch;
+    /** Told which letter is under the finger, and nothing when it lifts. */
+    void onTouch(Touch t){touch=t;}
     AlphabetBar(Context c,int quiet,int strong,float textPx,IntConsumer jump){
         super(c);this.quiet=quiet;this.strong=strong;this.text=textPx;this.jump=jump;
         paint.setTextAlign(Paint.Align.CENTER);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
+    /** For letters over a wallpaper. */
+    void shade(){paint.setShadowLayer(text*.25f,0,1,0xB3000000);}
     void setLetters(List<String> next){letters=next;now=-1;setVisibility(next.size()>2?VISIBLE:INVISIBLE);invalidate();}
     private float step(){return Math.min(text*1.9f,(getHeight()-getPaddingTop()-getPaddingBottom())/(float)Math.max(1,letters.size()));}
     private float top(){return (getHeight()-step()*letters.size())/2f;}
@@ -37,8 +43,10 @@ final class AlphabetBar extends View {
     @SuppressLint("ClickableViewAccessibility") @Override public boolean onTouchEvent(MotionEvent e){
         if(letters.isEmpty()||getVisibility()!=VISIBLE)return false;
         int a=e.getActionMasked();
-        if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){now=-1;invalidate();return true;}
+        if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL){now=-1;invalidate();if(touch!=null)touch.at(null,0);return true;}
+        if(a==MotionEvent.ACTION_DOWN&&getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true);
         int i=Math.max(0,Math.min(letters.size()-1,(int)((e.getY()-top())/step())));
+        if(touch!=null)touch.at(letters.get(i),e.getY());
         if(i!=now){now=i;performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);jump.accept(i);invalidate();}
         return true;
     }

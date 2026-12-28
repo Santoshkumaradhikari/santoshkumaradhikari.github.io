@@ -39,7 +39,7 @@ public final class HomeActivity extends Activity {
     SharedPreferences prefs,edits;
 
     private FrameLayout root;
-    private LinearLayout homePane,drawerPane,optionsPane,sidePane;
+    private LinearLayout homePane,drawerPane,optionsPane;private Bleed sidePane;
     private ScrollView optionsScroll;
     private AbsListView drawerGrid;
     private LinearLayout suggested,dots;
@@ -48,6 +48,8 @@ public final class HomeActivity extends Activity {
     private String pagesShown="";
     Board board;
     private Options options;
+    /** Which kind of first page, from Modes. */
+    int mode;private Modes modes;
     private volatile IconPack pack;
     private volatile String packLoaded="";
     String packName="";
@@ -99,7 +101,8 @@ public final class HomeActivity extends Activity {
         scene=Math.max(OWN_WALLPAPER,Math.min(Scenes.NAMES.length-1,prefs.getInt("scene",Tones.SCENE[theme])));
         style=choice("style",CLEAN,STYLES.length);shape=choice("shape",0,IconSet.SHAPES.length);iconSize=choice("size",1,SIZES.length);
         look=choice("look",prefs.getBoolean("ownIcons",true)?IconSet.COLOURFUL:IconSet.ORIGINAL,LOOKS.length);
-        names=prefs.getBoolean("names",true);nameSize=choice("nameSize",1,NAME_SP.length);drawerStyle=choice("allApps",PAGES,DRAWERS.length);sort=choice("sort",0,SORTS.length);
+        mode=choice("mode",Modes.CLASSIC,Modes.NAMES.length);Tones.COLOURS[Tones.OWN]=prefs.getInt("ownColour",0xFF5B6CB0)|0xFF000000;
+        names=prefs.getBoolean("names",true);nameSize=choice("nameSize",1,NAME_SP.length);drawerStyle=mode==Modes.TEXT?LIST:choice("allApps",PAGES,DRAWERS.length);sort=choice("sort",0,SORTS.length);
         pull=choice("pull",0,PULLS.length);twice=choice("twice",0,TWICE.length);suggest=prefs.getBoolean("suggest",true);packName=prefs.getString("pack","");
         grid=choice("grid",1,Model.GRIDS.length);effect=choice("effect",0,Pager.EFFECTS.length);pace=choice("pace",1,PACES.length);
         locked=prefs.getBoolean("locked",false);autoAdd=prefs.getBoolean("autoAdd",false);notes=prefs.getBoolean("dots",true);bar=prefs.getBoolean("bar",true);
@@ -110,7 +113,7 @@ public final class HomeActivity extends Activity {
     @Override public void onCreate(Bundle s){
         super.onCreate(s);
         prefs=getSharedPreferences("glass",MODE_PRIVATE);edits=getSharedPreferences("edits",MODE_PRIVATE);readChoices();
-        board=new Board(this);options=new Options(this);worker.execute(board::read);
+        board=new Board(this);options=new Options(this);modes=new Modes(this);worker.execute(board::read);
         if(s!=null){screen=Math.max(HOME,Math.min(SIDE,s.getInt("screen",HOME)));drawerQuery=s.getString("query","");homeAt=s.getInt("page",0);options.section=s.getInt("section",-1);}
         IntentFilter filter=new IntentFilter();
         filter.addAction(Intent.ACTION_PACKAGE_ADDED);filter.addAction(Intent.ACTION_PACKAGE_REMOVED);filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -140,13 +143,14 @@ public final class HomeActivity extends Activity {
         super.onNewIntent(i);setIntent(i);
         if(!i.hasCategory(Intent.CATEGORY_HOME))return;
         letGo(false);closePanel();
-        if(screen!=HOME)show(HOME);else if(homePager!=null)homePager.go(0,true);
+        if(screen!=HOME)show(HOME);else if(homePager!=null){if(homeAt==0)modes.top();homePager.go(0,true);}
     }
     @SuppressWarnings("deprecation") @Override public void onBackPressed(){
         if(panel!=null){closePanel();return;}
         if(screen==OPTIONS&&options.section>=0){section(-1);return;}
         if(screen!=HOME){show(HOME);return;}
         if(homeAt>0&&homePager!=null){homePager.go(0,true);return;}
+        if(mode!=Modes.CLASSIC&&modes.top())return;
         // A normal preview is not the system launcher: Back must leave it.
         // The assigned HOME activity remains on its Home surface instead.
         if(!defaultHome())finish();
@@ -270,7 +274,7 @@ public final class HomeActivity extends Activity {
     }
     /** The usual icon size, made smaller only when that many would not fit across. */
     int iconPx(){android.util.DisplayMetrics m=getResources().getDisplayMetrics();return Math.min(d(SIZE_DP[iconSize]),(Math.min(m.widthPixels,m.heightPixels)-d(24))/Math.max(desk.cols,Model.cols(layout))-d(9));}
-    private String iconKey(Item a,int size){return a.id+"|"+look+(look==PACK?packName:"")+"|"+shape+"|"+size+"|"+(look==IconSet.TINTED?theme:0)+"|"+edits.getString("icon:"+a.id,"");}
+    private String iconKey(Item a,int size){return a.id+"|"+look+(look==PACK?packName:"")+"|"+shape+"|"+size+"|"+(look==IconSet.TINTED?Tones.COLOURS[theme]:0)+"|"+edits.getString("icon:"+a.id,"");}
     private Bitmap makeIcon(Item a,int own,int size,int theShape,boolean tint,int theColour,String usePack){
         try{
             if(!usePack.isEmpty()&&a.link==null){
@@ -307,6 +311,7 @@ public final class HomeActivity extends Activity {
     private boolean followsLight(){return tone==1||(tone==0&&(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)!=Configuration.UI_MODE_NIGHT_YES);}
     /** Sets the colours for what is built next: white over the wallpaper, or the plain screens' colours. */
     void plain(){palette(false);}
+    void overPicture(){palette(true);}
     int surface(){return surface;}
     int edge(){return edge;}
     int ink(){return ink;}
@@ -372,7 +377,9 @@ public final class HomeActivity extends Activity {
     // ---------------------------------------------------------------- screens
     private LinearLayout pane(boolean keyboard){return pane(keyboard,16);}
     /** One full screen, clear of the phone's bars. Pages use a side of 0, so they slide right to the edges. */
-    private LinearLayout pane(boolean keyboard,int side){
+    private LinearLayout pane(boolean keyboard,int side){return pane(keyboard,side,null);}
+    /** What is in under scrolls on behind the bottom bar, so nothing is cut off above it. */
+    private LinearLayout pane(boolean keyboard,int side,ViewGroup under){
         LinearLayout p=column();p.setFocusableInTouchMode(true);p.setPadding(d(side),d(36),d(side),d(20));
         p.setOnApplyWindowInsetsListener((v,w)->{
             int left,top,right,bottom;
@@ -380,7 +387,7 @@ public final class HomeActivity extends Activity {
                 android.graphics.Insets i=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|(keyboard?WindowInsets.Type.ime():0));
                 left=i.left;top=i.top;right=i.right;bottom=i.bottom;
             }else{left=w.getSystemWindowInsetLeft();top=w.getSystemWindowInsetTop();right=w.getSystemWindowInsetRight();bottom=keyboard?w.getSystemWindowInsetBottom():Math.min(w.getSystemWindowInsetBottom(),d(56));}
-            v.setPadding(left+d(side),top+d(12),right+d(side),bottom+d(10));return w;
+            v.setPadding(left+d(side),top+d(12),right+d(side),under!=null?0:bottom+d(10));if(under!=null){under.setClipToPadding(false);under.setPadding(0,0,0,bottom+d(20));}return w;
         });
         return p;
     }
@@ -411,7 +418,7 @@ public final class HomeActivity extends Activity {
         }
     }
     @SuppressWarnings("deprecation") private void bars(){
-        boolean dark=light&&(screen==OPTIONS||reveal>.5f&&drawerStyle!=PAGES);
+        boolean dark=followsLight()&&(screen==OPTIONS||reveal>.5f&&drawerStyle!=PAGES||panel!=null&&panel.full());
         View now=getWindow().getDecorView();if(root!=null&&root.getTag() instanceof Boolean&&(Boolean)root.getTag()==dark)return;
         if(root!=null)root.setTag(dark);
         int flags=dark?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0;
@@ -495,6 +502,7 @@ public final class HomeActivity extends Activity {
             return;
         }
         if(screen==SIDE&&optionsPane==null&&which==HOME){glideSide(false);return;}
+        if(which==SIDE&&mode==Modes.DASH)which=HOME;      // the dashboard is that page already
         if(which==SIDE){if(optionsPane!=null)root.removeView(optionsPane);optionsPane=null;optionsScroll=null;reveal=0;bars();glideSide(true);return;}
         if(screen==OPTIONS&&optionsPane!=null){
             LinearLayout old=optionsPane;optionsPane=null;optionsScroll=null;screen=which;reveal=which==DRAWER?1:0;place();bars();
@@ -533,13 +541,17 @@ public final class HomeActivity extends Activity {
         if(carry!=null){if(act==MotionEvent.ACTION_DOWN)letGo(false);else{carried(act);return true;}}
         if(act==MotionEvent.ACTION_DOWN){
             downX=e.getX();downY=e.getY();sliding=false;swallow=false;touching=true;
-            across=false;upOk=false;downOk=false;
+            across=false;upOk=false;downOk=false;boolean onBar=false;
             if(slide==null&&e.getPointerCount()==1){
                 boolean widget=(screen==HOME||screen==SIDE)&&scrolls(screen==HOME?homePane:sidePane,e);   // a scrolling widget keeps its own swipes
-                if(screen==HOME){upOk=!widget;downOk=!widget&&pull!=2;}
+                if(screen==HOME&&mode!=Modes.CLASSIC&&homeAt==0){
+                    // The first page scrolls by itself. All apps opens from its end, or from below it.
+                    boolean on=touches(modes.inner,e),inside=on&&modes.inner instanceof ScrollView&&scrolls(modes.inner.getChildAt(0),e);onBar=touches(modes.bar,e);
+                    upOk=!onBar&&!inside&&(!on||mode!=Modes.LIST&&!modes.inner.canScrollVertically(1));downOk=!onBar&&!inside&&pull!=2&&(!on||!modes.inner.canScrollVertically(-1));
+                }else if(screen==HOME){upOk=!widget;downOk=!widget&&pull!=2;}
                 else if(screen==DRAWER)downOk=!drawerGrid.canScrollVertically(-1)&&!touches(letters,e)&&!touches(search,e);
             }
-            maySlide=slide==null&&screen!=OPTIONS&&e.getPointerCount()==1;
+            maySlide=slide==null&&screen!=OPTIONS&&e.getPointerCount()==1&&!onBar;
             if(speed!=null)speed.recycle();speed=VelocityTracker.obtain();
         }
         if(speed!=null)speed.addMovement(e);
@@ -548,7 +560,7 @@ public final class HomeActivity extends Activity {
         if((act==MotionEvent.ACTION_MOVE||act==MotionEvent.ACTION_UP)&&maySlide&&!sliding&&panel==null){
             float mx=e.getX()-downX,dx=Math.abs(mx),dy=e.getY()-downY;int slop=ViewConfiguration.get(this).getScaledTouchSlop();
             boolean sideways=dx>slop&&dx>Math.abs(dy)*1.2f;
-            if(sideways&&(screen==HOME?mx>0&&homeAt==0:screen==SIDE&&mx<0)){
+            if(sideways&&(screen==HOME?mx>0&&homeAt==0&&mode!=Modes.DASH&&mode!=Modes.TEXT:screen==SIDE&&mx<0)){
                 takeOver(e);sliding=true;across=true;slideFrom=side;downX+=mx>0?slop:-slop;
                 homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);sidePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
             }else if(sideways)maySlide=false;
@@ -610,8 +622,24 @@ public final class HomeActivity extends Activity {
         notice=column();FrameLayout.LayoutParams n=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);n.setMargins(d(16),0,d(16),0);homeBox.addView(notice,n);
         homeDots=horiz();homeDots.setGravity(Gravity.CENTER);homeDots.setMinimumHeight(d(26));addEdge(p,homeDots,0);
         dock=horiz();addEdge(p,dock,2);
-        if(bar)addEdge(p,searchBar(),8);
+        if(bar&&mode!=Modes.TEXT)addEdge(p,searchBar(),8);
+        dock.setVisibility(docked()?View.VISIBLE:View.GONE);if(mode==Modes.TEXT){homeDots.setVisibility(View.GONE);p.setBackgroundColor(0xBF000000);}
         homePane=p;root.addView(p,0,new FrameLayout.LayoutParams(-1,-1));
+    }
+    /** One hand and Minimal have favourites in place of a dock. */
+    boolean docked(){return mode!=Modes.LIST&&mode!=Modes.TEXT;}
+    /** The first page that apps can be put on. Some styles draw the first page themselves. */
+    int firstPage(){return mode==Modes.CLASSIC&&style!=FOCUS?0:1;}
+    int appsStamp(){return shownApps.hashCode()*31+prefs.getString("hidden","").hashCode();}
+    /** Favourites for the styles that list them. At first, what is in the dock and on the first page. */
+    List<String> favs(){
+        if(prefs.contains("favs"))return saved("favs");
+        List<String> out=new ArrayList<>();for(String e:pins())if(Desk.single(e))out.add(e);
+        for(Desk.Tile t:desk.pages.get(0))if(Desk.single(t.what)&&out.size()<7&&!out.contains(t.what))out.add(t.what);
+        return out;
+    }
+    void chooseFavs(){
+        new Picker(this,"Choose favourites","Save",Collections.emptySet(),favs(),chosen->{save("favs",chosen);if(screen==OPTIONS)buildOptions();homeChanged();});
     }
     private void renderHome(){
         if(homeBox==null)return;
@@ -626,7 +654,7 @@ public final class HomeActivity extends Activity {
     /** How many rows fit is worked out once for each choice of grid and sizes, so a keyboard or a banner never moves apps about. */
     private void countRows(){
         android.util.DisplayMetrics m=getResources().getDisplayMetrics();
-        String key=grid+"|"+iconPx()+"|"+nameHeight()+"|"+bar+"|"+m.heightPixels+"|"+m.density;
+        String key=mode+"|"+grid+"|"+iconPx()+"|"+nameHeight()+"|"+bar+"|"+m.heightPixels+"|"+m.density;
         int[] g=Model.grid(grid);int rows=prefs.getInt("rows",g[1]);
         if(!key.equals(prefs.getString("rowsFor",""))){rows=Math.max(3,Math.min(g[1],homeBox.getHeight()/Math.max(1,rowNeed())));prefs.edit().putInt("rows",rows).putString("rowsFor",key).apply();}
         if(rows==desk.rows&&g[0]==desk.cols)return;
@@ -638,12 +666,12 @@ public final class HomeActivity extends Activity {
         palette(true);boolean wide=wide();
         if(!wide)countRows();
         arrange();if(!wide)shown=desk;
-        else shown=desk.flow(Math.max(desk.cols,Math.min(9,(homeBox.getWidth()-d(24))/Math.max(1,rowNeed()+d(8)))),Math.max(1,homeBox.getHeight()/rowNeed()));
-        boolean spare=!locked&&!wide&&loaded;int count=shown.pages.size()+(spare?1:0);
-        String base=shown.cols+"x"+shown.rows+"|"+homeBox.getWidth()+"x"+homeBox.getHeight()+"|"+style+light+theme+look+packName+shape+iconPx()+names+nameSize+wide+loaded;
+        else shown=desk.flow(Math.max(desk.cols,Math.min(9,(homeBox.getWidth()-d(24))/Math.max(1,rowNeed()+d(8)))),Math.max(1,homeBox.getHeight()/rowNeed()),mode!=Modes.CLASSIC);
+        boolean spare=!locked&&!wide&&loaded&&mode!=Modes.TEXT;int real=mode==Modes.TEXT?1:shown.pages.size(),count=real+(spare?1:0);
+        String base=shown.cols+"x"+shown.rows+"|"+homeBox.getWidth()+"x"+homeBox.getHeight()+"|"+style+light+colour+look+packName+shape+iconPx()+names+nameSize+wide+loaded;
         while(sheets.size()>count){int n=sheets.size()-1;filled.remove(sheets.get(n));homePager.removeViewAt(n);sheets.remove(n);signs.remove(n);}
         for(int n=0;n<count;n++){
-            String sign=base+(n<shown.pages.size()?sign(shown.pages.get(n)):"|spare");
+            String sign=base+(n==0&&mode!=Modes.CLASSIC?modes.sign():n<real?sign(shown.pages.get(n)):"|spare");
             if(n<sheets.size()&&signs.get(n).equals(sign))continue;
             CellPage sheet=new CellPage(this,shown.cols,shown.rows);final int page=n;sheet.onEmpty((x,y)->homeMenu(page),this::tappedTwice);
             sheet.setContentDescription(null);
@@ -671,6 +699,7 @@ public final class HomeActivity extends Activity {
         CellPage s=sheets.get(n);if(!filled.add(s))return;
         palette(true);
         if(n>=shown.pages.size()){s.put(spare(n),0,0,s.cols,s.rows);return;}
+        if(n==0&&mode!=Modes.CLASSIC){s.put(modes.build(homeBox.getHeight()-d(6)),0,0,s.cols,s.rows);return;}
         if(style==CARDS)s.panels(light?0x59FFFFFF:0x59101420);
         float cw=(homeBox.getWidth()-d(24))/(float)s.cols,ch=homeBox.getHeight()/(float)s.rows;
         for(Desk.Tile t:shown.pages.get(n)){
@@ -699,19 +728,19 @@ public final class HomeActivity extends Activity {
         b.setOnLongClickListener(v->{homeMenu(page);return true;});return b;
     }
     private void renderDots(int count,boolean spare){
-        homeDots.removeAllViews();int each=Math.min(d(20),(getResources().getDisplayMetrics().widthPixels-d(40))/(count+1));
-        for(int n=-1;n<count;n++){
+        homeDots.removeAllViews();int first=mode==Modes.DASH?0:-1,each=Math.min(d(20),(getResources().getDisplayMetrics().widthPixels-d(40))/(count+1));
+        for(int n=first;n<count;n++){
             final int to=n;boolean last=spare&&n==count-1;FrameLayout hit=new FrameLayout(this);View dot;
             if(last){ImageView i=new ImageView(this);i.setImageResource(R.drawable.ic_plus);i.setScaleType(ImageView.ScaleType.FIT_CENTER);dot=i;}else dot=new View(this);
             int w=n<0?d(10):last?d(13):d(8);hit.addView(dot,new FrameLayout.LayoutParams(Math.min(w,each-d(1)),n<0?d(5):last?d(13):d(8),Gravity.CENTER));
             hit.setContentDescription(n<0?"Open the widget page":last?"Add a page":"Home page "+(n+1)+" of "+(spare?count-1:count));
-            hit.setOnClickListener(v->{if(to<0)show(SIDE);else homePager.go(to,true);});homeDots.addView(hit,new LinearLayout.LayoutParams(each,d(26)));
+            hit.setOnClickListener(v->{if(to<0)show(SIDE);else homePager.go(to,true);});hit.setTag(n);homeDots.addView(hit,new LinearLayout.LayoutParams(each,d(26)));
         }
         paintHomeDots();
     }
     private void paintHomeDots(){
         for(int i=0;i<homeDots.getChildCount();i++){
-            FrameLayout hit=(FrameLayout)homeDots.getChildAt(i);View dot=hit.getChildAt(0);boolean on=i-1==homeAt;hit.setSelected(on);
+            FrameLayout hit=(FrameLayout)homeDots.getChildAt(i);View dot=hit.getChildAt(0);boolean on=((Integer)hit.getTag())==homeAt;hit.setSelected(on);
             if(dot instanceof ImageView)((ImageView)dot).setColorFilter(on?0xFFFFFFFF:0x80FFFFFF);else dot.setBackground(glass(on?0xFFFFFFFF:0x66FFFFFF,4,0));
         }
     }
@@ -728,17 +757,17 @@ public final class HomeActivity extends Activity {
     private ScrollView sideScroll;
     private void buildSide(){
         palette(true);
-        LinearLayout p=pane(false);p.setBackground(new ColorDrawable(0x40000000));
-        LinearLayout top=horiz();TextView name=text("Widgets",25,ink,true);shade(name);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        // The whole page scrolls, title and all, from the very top of the screen to the very bottom.
+        Bleed p=new Bleed(this);LinearLayout top=horiz();TextView name=text("Widgets",25,ink,true);shade(name);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         ImageView plus=new ImageView(this);plus.setImageResource(R.drawable.ic_plus);plus.setScaleType(ImageView.ScaleType.CENTER);plus.setColorFilter(Tones.on(colour));
         plus.setBackground(pressable(glass(colour,24,0),24));plus.setContentDescription("Add a widget");plus.setOnClickListener(v->board.choose(Board.PAGE));
-        top.addView(plus,new LinearLayout.LayoutParams(d(48),d(48)));add(p,top,0);
+        top.addView(plus,new LinearLayout.LayoutParams(d(48),d(48)));top.setPadding(d(8),0,d(5),0);
         int at=sideScroll==null?0:sideScroll.getScrollY();
         ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout body=board.build();
+        LinearLayout body=mode==Modes.DASH?column():board.build();
         if(body.getChildCount()==0){TextView none=text("Tap + to add a widget.",15,sub,false);shade(none);body.addView(none);}
         else add(body,text("Hold a widget to move, resize or remove it.",13,sub,false),14);
-        scroll.addView(body);p.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));sideScroll=scroll;if(at>0)scroll.post(()->scroll.scrollTo(0,at));
+        body.addView(top,0);scroll.addView(body);p.fill(scroll);sideScroll=scroll;if(at>0)scroll.post(()->scroll.scrollTo(0,at));
         int index=sidePane==null?1:Math.max(0,root.indexOfChild(sidePane));if(sidePane!=null)root.removeView(sidePane);
         sidePane=p;root.addView(p,Math.min(index,root.getChildCount()),new FrameLayout.LayoutParams(-1,-1));
         if(drawerPane!=null){place();p.requestApplyInsets();}
@@ -794,7 +823,8 @@ public final class HomeActivity extends Activity {
         Item a=byId.get(id);if(a!=null||!id.startsWith(Desk.LINK))return a;
         String[] p=Desk.linkParts(id);if(p==null)return null;a=new Item(id,p);byId.put(id,a);return a;
     }
-    private void openKind(String kind){for(Item a:apps)if(kind.equals(kind(a))){launch(a,null);return;}}
+    Item kindItem(String kind){for(Item a:apps)if(kind.equals(kind(a)))return a;return null;}
+    void openKind(String kind){Item a=kindItem(kind);if(a!=null)launch(a,null);}
     /** The first time apps load, fill Home with the phone's own apps, or with what an older version kept. Later it is up to the owner. */
     private void arrange(){
         if(prefs.contains("desk")||!loaded||apps.isEmpty())return;
@@ -831,14 +861,14 @@ public final class HomeActivity extends Activity {
     /** Adds something to the page being looked at, or the next one with room. */
     void addTile(String what,int w,int h){
         if(!Desk.isCard(what)&&desk.has(what))return;
-        int page=desk.place(new Desk.Tile(what,0,0,w,h),wide()?0:homeAt);saveDesk();homeAt=page;
+        int page=desk.place(new Desk.Tile(what,0,0,w,h),Math.max(firstPage(),wide()?0:homeAt));saveDesk();homeAt=page;
         if(Desk.isCard(what))say("Added to Home, page "+(page+1)+". Hold it to move or resize it.");
         homeChanged();
     }
     private void addApps(int page){
         Set<String> there=new HashSet<>(desk.apps());
         new Picker(this,"Add apps to Home","Add",there,chosen->{
-            int first=-1;for(String id:chosen){int at=desk.place(new Desk.Tile(id,0,0,1,1),page);if(first<0)first=at;}
+            int first=-1;for(String id:chosen){int at=desk.place(new Desk.Tile(id,0,0,1,1),Math.max(firstPage(),page));if(first<0)first=at;}
             if(first<0)return;desk.tidy();saveDesk();homeAt=Math.min(first,desk.pages.size()-1);say(chosen.size()==1?"1 app added":chosen.size()+" apps added");homeChanged();
         });
     }
@@ -852,7 +882,7 @@ public final class HomeActivity extends Activity {
     /** Shortcuts that browsers and other apps asked to put on Home. */
     private void arrivals(){
         List<String> in=saved("arriving");if(in.isEmpty()||!prefs.contains("desk"))return;
-        for(String e:in)if(Desk.linkParts(e)!=null&&!desk.has(e))desk.place(new Desk.Tile(e,0,0,1,1),0);
+        for(String e:in)if(Desk.linkParts(e)!=null&&!desk.has(e))desk.place(new Desk.Tile(e,0,0,1,1),firstPage());
         prefs.edit().remove("arriving").apply();saveDesk();homeChanged();
     }
     void startAgain(){
@@ -865,14 +895,18 @@ public final class HomeActivity extends Activity {
         }else if(twice==2)searchApps();else if(twice==3)show(DRAWER);else if(twice==4)show(OPTIONS);
     }
     /** Held on an empty part of Home. */
-    private void homeMenu(int page){
+    void homeMenu(int page){
         LinearLayout box=Panel.box(this,"Home");List<Panel.Act> acts=new ArrayList<>();boolean real=page<desk.pages.size()&&!wide();
+        acts.add(new Panel.Act(R.drawable.ic_modes,"Launcher style",()->openSection("Launcher style")));
+        if(!docked()){acts.add(new Panel.Act(R.drawable.ic_star,"Favourites",this::chooseFavs));}
+        if(mode!=Modes.TEXT){
         acts.add(new Panel.Act(R.drawable.ic_apps,"Add apps",()->addApps(page)));
-        acts.add(new Panel.Act(R.drawable.ic_widget,"Widgets",()->board.choose(Board.HOME)));
+        acts.add(new Panel.Act(R.drawable.ic_widget,"Widgets",()->board.choose(mode==Modes.DASH&&page==0?Board.PAGE:Board.HOME)));}
         acts.add(new Panel.Act(R.drawable.ic_wallpaper,"Wallpaper",()->openSection("Wallpaper")));
-        acts.add(new Panel.Act(R.drawable.ic_style,"Style",()->openSection("Colour and style")));
+        acts.add(new Panel.Act(R.drawable.ic_style,"Colours",()->openSection("Colour and style")));
         acts.add(new Panel.Act(R.drawable.ic_grid,"Layout",()->openSection("Home screen")));
         acts.add(new Panel.Act(R.drawable.ic_lock,locked?"Unlock layout":"Lock layout",()->{locked=!locked;prefs.edit().putBoolean("locked",locked).apply();say(locked?"Layout locked. Nothing can be moved by accident.":"Layout unlocked");homeChanged();}));
+        if(mode==Modes.TEXT)real=false;
         if(real&&page>1)acts.add(new Panel.Act(R.drawable.web_back,"Page left",()->movePage(page,page-1)));
         if(real&&page>0&&page+1<desk.pages.size())acts.add(new Panel.Act(R.drawable.web_next,"Page right",()->movePage(page,page+1)));
         if(real&&page>0)acts.add(new Panel.Act(R.drawable.ic_remove,"Remove page",()->removePage(page)));
@@ -889,10 +923,10 @@ public final class HomeActivity extends Activity {
 
     // ---------------------------------------------------------------- menus and boxes over the screen
     Panel open(View box,Rect beside,int place,Runnable closed){
-        closePanel();hideKeyboard();Panel p=new Panel(this,box,beside,place,closed);panel=p;behind(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);p.open(root);return p;
+        closePanel();hideKeyboard();Panel p=new Panel(this,box,beside,place,closed);panel=p;bars();behind(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);p.open(root);return p;
     }
     void closePanel(){if(panel!=null)panel.close();}
-    void panelClosed(Panel p){if(panel!=p)return;panel=null;behind(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);ui.post(this::settle);}
+    void panelClosed(Panel p){if(panel!=p)return;panel=null;bars();behind(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);ui.post(this::settle);}
     /** While a menu is open, TalkBack reads only the menu. */
     private void behind(int how){for(View v:new View[]{homePane,sidePane,drawerPane,optionsPane})if(v!=null)v.setImportantForAccessibility(how);}
     private static Rect where(View v){int[] at=new int[2];v.getLocationInWindow(at);return new Rect(at[0],at[1],at[0]+v.getWidth(),at[1]+v.getHeight());}
@@ -906,7 +940,7 @@ public final class HomeActivity extends Activity {
     private static final class Carry{String what;Desk.Tile tile;int from;boolean moving,told;View view;float x,y,grabX,grabY;Bitmap picture;ImageView ghost;int w=1,h=1;CellPage over;RectF cell;Desk.Tile onto;int col,row,dockAt=-1,bin=-1;}
     private Carry carry;private float nowX,nowY;private LinearLayout bin;private boolean turning;
     /** Shows the menu for something. Moving the finger before lifting it turns the menu into a drag. */
-    private boolean hold(View v,String what,Desk.Tile tile,int from){
+    boolean hold(View v,String what,Desk.Tile tile,int from){
         if(isFinishing()||isDestroyed()||carry!=null)return true;
         Rect menu=where(v);View pic=from==DRAWER&&v.getWidth()>d(150)&&v instanceof ViewGroup?((ViewGroup)v).getChildAt(0):v;Rect at=where(pic);Carry c=new Carry();c.what=what;c.tile=tile;c.from=from;c.view=v;if(tile!=null){c.w=tile.w;c.h=tile.h;}
         if(touching&&pic.getWidth()>0&&pic.getHeight()>0){
@@ -922,7 +956,8 @@ public final class HomeActivity extends Activity {
         Carry c=carry;
         if(act==MotionEvent.ACTION_MOVE){
             if(!c.moving&&Math.hypot(nowX-c.x,nowY-c.y)>ViewConfiguration.get(this).getScaledTouchSlop()*1.5f&&c.picture!=null){
-                if(locked||wide()||style==FOCUS&&c.from==HOME&&homeAt==0){if(!c.told){c.told=true;say(locked?"Home is locked. Hold an empty area to unlock it.":wide()?"Use the whole screen, upright, to move things":"The Focus style keeps this page clear");}return;}
+                if(mode==Modes.TEXT)return;
+                if(locked||wide()||c.from==HOME&&homeAt<firstPage()){if(!c.told){c.told=true;say(locked?"Home is locked. Hold an empty area to unlock it.":wide()?"Use the whole screen, upright, to move things":"The Focus style keeps this page clear");}return;}
                 lift(c);
             }
             if(c.moving)moved(c);
@@ -944,9 +979,9 @@ public final class HomeActivity extends Activity {
         for(int i=0;i<bin.getChildCount();i++)if(where(bin.getChildAt(i)).contains((int)nowX,(int)nowY))c.bin=i;
         if(was!=c.bin)for(int i=0;i<bin.getChildCount();i++)bin.getChildAt(i).setBackground(glass(i==c.bin?colour:0xB3101420,24,0x40FFFFFF));
         Rect box=where(homeBox),low=where(dock);
-        if(c.bin<0&&nowY>=low.top-d(14)&&!Desk.isCard(c.what)){
+        if(c.bin<0&&dock.isShown()&&nowY>=low.top-d(14)&&!Desk.isCard(c.what)){
             c.dockAt=0;for(int i=0;i<dock.getChildCount();i++)if(where(dock.getChildAt(i)).exactCenterX()<nowX&&dock.getChildAt(i).isClickable())c.dockAt=i+1;
-        }else if(c.bin<0&&homeAt<sheets.size()&&!(style==FOCUS&&homeAt==0)){
+        }else if(c.bin<0&&homeAt<sheets.size()&&homeAt>=firstPage()){
             over=sheets.get(homeAt);float cw=over.cellW(),ch=over.cellH(),mx=left-box.left+c.picture.getWidth()/2f-over.getPaddingLeft(),my=top-box.top+c.picture.getHeight()/2f;
             c.col=Math.max(0,Math.min(desk.cols-c.w,Math.round(mx/cw-c.w/2f)));c.row=Math.max(0,Math.min(desk.rows-c.h,Math.round(my/ch-c.h/2f)));cell=over.rect(c.col,c.row,c.w,c.h);
             if(Desk.single(c.what)&&c.w*c.h==1){
@@ -1100,18 +1135,23 @@ public final class HomeActivity extends Activity {
         LinearLayout box=Panel.box(this,a!=null?a.title:folder?Model.folderName(c.what):"Widget"),quick=column();box.addView(quick);
         if(c.from==DRAWER&&a!=null){
             boolean there=desk.has(a.id),docked=pins().contains(a.id);
-            acts.add(new Panel.Act(there?R.drawable.ic_remove:R.drawable.ic_home,there?"Remove from Home":"Add to Home",()->{if(there){desk.remove(a.id);desk.tidy();saveDesk();say("Removed from Home");homeChanged();}else{int p=desk.place(new Desk.Tile(a.id,0,0,1,1),0);saveDesk();say("Added to Home, page "+(p+1));homeChanged();}}));
-            acts.add(new Panel.Act(R.drawable.ic_dock,docked?"Remove from dock":"Add to dock",()->toDock(a.id)));
+            if(!docked()&&a.link==null){
+                List<String> favs=favs();int at0=favs.indexOf(a.id);
+                acts.add(new Panel.Act(R.drawable.ic_star,at0<0?"Add to favourites":"Not a favourite",()->{if(at0<0)favs.add(a.id);else favs.remove(at0);save("favs",favs);say(at0<0?"Added to favourites":"Removed from favourites");homeChanged();}));
+                if(at0>0)acts.add(new Panel.Act(R.drawable.ic_up,"Move up",()->{Collections.swap(favs,at0,at0-1);save("favs",favs);homeChanged();}));
+            }
+            if(mode!=Modes.TEXT)acts.add(new Panel.Act(there?R.drawable.ic_remove:R.drawable.ic_home,there?"Remove from Home":"Add to Home",()->{if(there){desk.remove(a.id);desk.tidy();saveDesk();say("Removed from Home");homeChanged();}else{int p=desk.place(new Desk.Tile(a.id,0,0,1,1),firstPage());saveDesk();say("Added to Home, page "+(p+1));homeChanged();}}));
+            if(docked())acts.add(new Panel.Act(R.drawable.ic_dock,docked?"Remove from dock":"Add to dock",()->toDock(a.id)));
         }else{
             if(folder)acts.add(new Panel.Act(R.drawable.ic_apps,"Add apps",()->fillFolder(c.what)));
             if(folder)acts.add(new Panel.Act(R.drawable.ic_edit,"Rename",()->showFolder(c.what,true)));
             if(c.tile!=null&&!locked&&!wide())acts.add(new Panel.Act(R.drawable.ic_size,"Size",()->sizes(c.tile)));
-            if(!card&&c.from!=DOCK&&c.from!=DOCK_FOLDER)acts.add(new Panel.Act(R.drawable.ic_dock,"Move to dock",()->{
+            if(!card&&docked()&&c.from!=DOCK&&c.from!=DOCK_FOLDER)acts.add(new Panel.Act(R.drawable.ic_dock,"Move to dock",()->{
                 List<String> next=Model.dockPut(pins(),c.what,Model.MAX_DOCK);if(next==null){say("The dock is full. Take an app out of it first.");return;}
                 desk.remove(c.what);desk.tidy();saveDesk();save("pins",next);homeChanged();}));
             if(card){board.setUpAct(c.what,acts);if(!c.what.equals("c:clock"))acts.add(new Panel.Act(R.drawable.ic_widget,"Move to widget page",()->board.toPage(c.what)));}
             acts.add(new Panel.Act(R.drawable.ic_remove,c.from==FOLDER||c.from==DOCK_FOLDER?"Take out":"Remove",()->{
-                if(c.from==FOLDER||c.from==DOCK_FOLDER){desk.remove(c.what);save("pins",Model.dockRemove(pins(),c.what));desk.place(new Desk.Tile(c.what,0,0,1,1),Math.min(homeAt,desk.pages.size()-1));saveDesk();}else take(c);
+                if(c.from==FOLDER||c.from==DOCK_FOLDER){desk.remove(c.what);save("pins",Model.dockRemove(pins(),c.what));desk.place(new Desk.Tile(c.what,0,0,1,1),Math.max(firstPage(),Math.min(homeAt,desk.pages.size()-1)));saveDesk();}else take(c);
                 homeChanged();}));
         }
         if(a!=null&&a.link==null){
@@ -1153,7 +1193,7 @@ public final class HomeActivity extends Activity {
     private static final String[] ICON_KINDS={"phone","messages","contacts","camera","gallery","clock","calendar","calculator","files","settings","mail","browser","music","weather","recorder"};
     /** An app's own name and icon, as shown here only. */
     private void edit(Item a){
-        LinearLayout box=Panel.box(this,"Edit "+a.title);EditText name=field("Name");name.setText(a.title);name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});add(box,name,2);
+        LinearLayout box=Panel.page(this,"Edit "+a.title);EditText name=field("Name");name.setText(a.title);name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});add(box,name,2);
         TextView t=text("Icon",14,sub,true);t.setPadding(d(8),d(12),0,d(2));box.addView(t);
         String[] chosen={edits.getString("icon:"+a.id,"")};List<View> tiles=new ArrayList<>();List<String> kinds=new ArrayList<>(Arrays.asList("","original"));kinds.addAll(Arrays.asList(ICON_KINDS));
         for(String k:kinds){
@@ -1330,7 +1370,13 @@ public final class HomeActivity extends Activity {
         if(drawerStyle==GROUPS&&(search==null||search.length()==0))return getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE?4:2;
         return drawerStyle==LIST?1:drawerStyle==COMPACT?Math.min(6,Model.cols(layout)+1):Model.cols(layout);
     }
-    private static final class Group{final String title;final List<Item> items=new ArrayList<>();Group(String t){title=t;}}
+    static final class Group{final String title;final List<Item> items=new ArrayList<>();Group(String t){title=t;}}
+    List<Group> groups(List<Item> from){
+        Group[] g=new Group[Model.GROUPS.length];List<Group> out=new ArrayList<>();
+        for(Item a:from){int n=Model.group(kind(a),a.ri.activityInfo.applicationInfo.category,a.cn.getPackageName(),a.title);if(g[n]==null)g[n]=new Group(Model.GROUPS[n]);g[n].items.add(a);}
+        for(Group x:g)if(x!=null)out.add(x);
+        return out;
+    }
     private void renderDrawer(){
         if(search==null||drawerAdapter==null)return;
         boolean searching=search.length()>0;
@@ -1347,7 +1393,7 @@ public final class HomeActivity extends Activity {
         drawerAdapter.shown=shown;
         boolean paged=drawerStyle==PAGES;palette(paged);suggested.removeAllViews();if(searching)elsewhere(search.getText().toString().trim(),words);
         // On pages the suggestions wait until search is tapped, so the pages stay whole.
-        List<Item> top=suggest&&!searching&&(!paged||search.hasFocus())?mostUsed(Model.cols(layout)*(paged?2:1)):new ArrayList<>();
+        List<Item> top=suggest&&mode!=Modes.TEXT&&!searching&&(!paged||search.hasFocus())?mostUsed(Model.cols(layout)*(paged?2:1)):new ArrayList<>();
         if(top.size()>=2){
             LinearLayout box=column();box.setBackground(paged?glass(0x33FFFFFF,24,0):glass(panelFill,24,edge));box.setPadding(d(4),d(8),d(4),d(4));
             TextView t=text("Suggested",13,paged?ink:accent,true);t.setPadding(d(12),0,0,0);box.addView(t);List<View> tiles=new ArrayList<>();
@@ -1358,9 +1404,7 @@ public final class HomeActivity extends Activity {
 
         List<String> found=new ArrayList<>();letterStarts=new ArrayList<>();List<Object> entries=new ArrayList<>();
         if(drawerStyle==GROUPS&&!searching){
-            Group[] g=new Group[Model.GROUPS.length];
-            for(Item a:shown){int n=Model.group(kind(a),a.ri.activityInfo.applicationInfo.category,a.cn.getPackageName(),a.title);if(g[n]==null)g[n]=new Group(Model.GROUPS[n]);g[n].items.add(a);}
-            for(Group x:g)if(x!=null)entries.add(x);
+            entries.addAll(groups(shown));
         }else if(drawerStyle==LETTERS){
             // Sorted by letter first, so each letter appears once whatever language the names are in.
             Map<String,List<Item>> by=new LinkedHashMap<>();for(Item a:shown)by.computeIfAbsent(searching?"":Model.letter(a.title),k->new ArrayList<>()).add(a);
@@ -1405,7 +1449,7 @@ public final class HomeActivity extends Activity {
         @SuppressWarnings("unchecked") @Override public View getView(int position,View old,ViewGroup parent){
             Object o=entries.get(position);palette(false);
             switch(getItemViewType(position)){
-                case 0:{Cell c;if(old!=null)c=(Cell)old.getTag();else{c=cell(true,drawerStyle==LIST);c.view.setTag(c);}bind(c,(Item)o);return c.view;}
+                case 0:{Cell c;if(old!=null)c=(Cell)old.getTag();else{c=cell(true,drawerStyle==LIST);c.view.setTag(c);if(mode==Modes.TEXT){((View)c.icon.getParent()).setVisibility(View.GONE);c.name.setTextSize(21);c.name.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));}}bind(c,(Item)o);return c.view;}
                 case 1:return card((Group)o,old);
                 case 2:{
                     TextView t=old!=null?(TextView)old:text("",17,accent,true);t.setPadding(d(10),d(14),0,d(4));t.setText((String)o);return t;}
@@ -1464,12 +1508,12 @@ public final class HomeActivity extends Activity {
     private int optionsAt;
     void buildOptions(){
         palette(false);int at=optionsScroll==null?optionsAt:optionsScroll.getScrollY();
-        LinearLayout p=pane(false);p.setBackground(glass(surface,0,0));p.setClickable(true);
+        ScrollView scroll=new ScrollView(this);LinearLayout p=pane(false,16,scroll);p.setBackground(glass(surface,0,0));p.setClickable(true);
         LinearLayout row=horiz();
         if(options.section>=0){ImageView back=new ImageView(this);back.setImageResource(R.drawable.web_back);back.setColorFilter(ink);back.setScaleType(ImageView.ScaleType.CENTER);back.setBackground(press(24));back.setContentDescription("All settings");back.setOnClickListener(v->section(-1));row.addView(back,new LinearLayout.LayoutParams(d(44),d(48)));}
         row.addView(text(options.section<0?"Glass Home settings":Options.NAMES[options.section],24,ink,true),new LinearLayout.LayoutParams(0,-2,1));
         row.addView(button("Home",()->show(HOME)),new LinearLayout.LayoutParams(d(82),-2));add(p,row,0);
-        ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);LinearLayout c=column();c.setPadding(0,0,0,d(28));scroll.addView(c);
+        scroll.setVerticalScrollBarEnabled(false);LinearLayout c=column();scroll.addView(c);
         p.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));options.fill(c);
         if(optionsPane!=null)root.removeView(optionsPane);
         optionsPane=p;optionsScroll=scroll;root.addView(p,new FrameLayout.LayoutParams(-1,-1));p.requestApplyInsets();

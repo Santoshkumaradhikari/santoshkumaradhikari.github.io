@@ -2,10 +2,12 @@ package np.com.santoshkumaradhikari.glasshome;
 
 /** Colour themes. Each has a wallpaper that goes with it. */
 final class Tones {
-    static final String[] NAMES={"Nepal Red","Himal Blue","Marigold","Rhododendron","Forest","Lake","Dusk Violet","Night"};
-    static final int[] COLOURS={0xFFC8102E,0xFF1F55BE,0xFFD98200,0xFFD6336C,0xFF1B8A5A,0xFF0E8596,0xFF7048D6,0xFF4A5578};
+    static final String[] NAMES={"Nepal Red","Himal Blue","Marigold","Rhododendron","Forest","Lake","Dusk Violet","Night","My wallpaper"};
+    /** The last colour is taken from the owner's own wallpaper. */
+    static final int OWN=8;
+    static final int[] COLOURS={0xFFC8102E,0xFF1F55BE,0xFFD98200,0xFFD6336C,0xFF1B8A5A,0xFF0E8596,0xFF7048D6,0xFF4A5578,0xFF5B6CB0};
     /** Matching entry in Scenes. */
-    static final int[] SCENE={4,5,6,1,7,2,0,3};
+    static final int[] SCENE={4,5,6,1,7,2,0,3,3};
 
     /** Moves colour a towards b: 0 is all a, 1 is all b. */
     static int mix(int a,int b,float t){

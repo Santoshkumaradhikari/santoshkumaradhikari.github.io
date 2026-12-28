@@ -10,11 +10,13 @@ import java.util.function.Consumer;
 final class Picker {
     private final HomeActivity h;private final List<HomeActivity.Item> all=new ArrayList<>(),shown=new ArrayList<>();private final Set<String> chosen=new LinkedHashSet<>();
     private final String word;private TextView done;
-    Picker(HomeActivity h,String title,String word,Set<String> skip,Consumer<List<String>> then){
-        this.h=h;this.word=word;Set<String> hidden=new HashSet<>(h.saved("hidden"));
+    Picker(HomeActivity h,String title,String word,Set<String> skip,Consumer<List<String>> then){this(h,title,word,skip,Collections.emptyList(),then);}
+    /** Some can be chosen already. They stay in the order they were chosen. */
+    Picker(HomeActivity h,String title,String word,Set<String> skip,List<String> start,Consumer<List<String>> then){
+        this.h=h;this.word=word;chosen.addAll(start);Set<String> hidden=new HashSet<>(h.saved("hidden"));
         for(HomeActivity.Item a:h.apps)if(!skip.contains(a.id)&&!hidden.contains(a.id))all.add(a);
         shown.addAll(all);
-        LinearLayout box=Panel.box(h,title);EditText find=h.field("Search apps to add");h.add(box,find,2);
+        LinearLayout box=Panel.page(h,title);EditText find=h.field("Search apps to add");h.add(box,find,2);
         if(all.isEmpty())h.add(box,h.text("Every app is already here.",15,h.sub(),false),16);
         GridView grid=new GridView(h);grid.setNumColumns(h.getResources().getConfiguration().screenWidthDp>520?6:4);grid.setVerticalScrollBarEnabled(false);grid.setSelector(new android.graphics.drawable.ColorDrawable(0));grid.setVerticalSpacing(h.d(4));
         BaseAdapter tiles=new BaseAdapter(){

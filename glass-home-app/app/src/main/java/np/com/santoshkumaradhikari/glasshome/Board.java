@@ -19,7 +19,7 @@ final class Board {
     static final int HOME=0,PAGE=1,REQ_BIND=402,REQ_SET=403,REQ_AGAIN=404,HOST=7021;
     private static final String[] OWN={"clock","patro","calendar","festivals","world","web","canon","battery","tools","used","note"};
     private static final String[] OWN_NAMES={"Clock and next alarm","Nepali date","Nepali calendar","Coming festivals","Two clocks","My website","Canon chapter","Battery","Quick tools","Most used apps","Quick note"};
-    private static final int[] OWN_ICONS={R.drawable.app_clock,R.drawable.web_calendar,R.drawable.web_calendar,R.drawable.web_flag,R.drawable.web_plane,R.drawable.web_person,R.drawable.web_book,R.drawable.web_battery,R.drawable.ic_torch,R.drawable.web_apps,R.drawable.web_news};
+    private static final int[] OWN_ICONS={R.drawable.ic_clock,R.drawable.web_calendar,R.drawable.web_calendar,R.drawable.web_flag,R.drawable.ic_clocks,R.drawable.web_person,R.drawable.web_book,R.drawable.web_battery,R.drawable.ic_torch,R.drawable.web_apps,R.drawable.ic_edit};
     private static final int[] TALL={96,176,280};
     private final HomeActivity h;
     private final AppWidgetHost host;
@@ -28,7 +28,7 @@ final class Board {
     private final Set<TextView> levels=Collections.newSetFromMap(new WeakHashMap<>()),states=Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<ImageView> torches=Collections.newSetFromMap(new WeakHashMap<>());
     private String battery="",charging="";
-    private long day;
+    private long day;private int hour;
     private volatile Almanac almanac;
     private int shift;          // months away from this month in the calendar card
     private boolean torchOn,listening;
@@ -43,7 +43,7 @@ final class Board {
                 charging=state==BatteryManager.BATTERY_STATUS_FULL?"Full":state==BatteryManager.BATTERY_STATUS_CHARGING?"Charging":level*100/scale<=20?"Low battery":"On battery";
                 for(TextView t:levels)t.setText(battery);for(TextView t:states)t.setText(charging);
             }else if(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(i.getAction()))h.boardsChanged();
-            else if(day!=Patro.today(System.currentTimeMillis()))h.boardsChanged();
+            else if(day!=Patro.today(System.currentTimeMillis())||hour!=(hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)))h.boardsChanged();
         }
     };
     private final CameraManager.TorchCallback torch=new CameraManager.TorchCallback(){
@@ -149,6 +149,11 @@ final class Board {
             case "used":{StringBuilder s=new StringBuilder();for(HomeActivity.Item a:h.mostUsed(5))s.append(a.id);return s.toString();}
             default:return "";
         }
+    }
+    /** Today's Nepali date in one line. */
+    String today(){
+        long now=Patro.today(System.currentTimeMillis());int[] n=Patro.date(now);
+        return n==null?"":Patro.digits(n[2])+" "+Patro.MONTHS[n[1]]+" "+Patro.digits(n[0])+", "+Patro.DAYS[Patro.weekday(now)];
     }
     /** The next alarm set in the phone's clock, if it is within a week. */
     String alarm(){
@@ -485,7 +490,7 @@ final class Board {
         }catch(RuntimeException ignored){}
         all.subList(own,all.size()).sort((a,b)->a.name.compareToIgnoreCase(b.name));
 
-        LinearLayout box=Panel.box(h,where==HOME?"Add to Home":"Add to the widget page");
+        LinearLayout box=Panel.page(h,where==HOME?"Add to Home":h.mode==Modes.DASH?"Add to the dashboard":"Add to the widget page");
         EditText find=h.field("Search widgets");h.add(box,find,2);
         List<Pick> shown=new ArrayList<>(all);ListView list=new ListView(h);list.setDivider(null);list.setVerticalScrollBarEnabled(false);
         Panel[] panel=new Panel[1];

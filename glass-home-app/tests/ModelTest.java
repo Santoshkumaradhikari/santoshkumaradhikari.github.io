@@ -52,7 +52,7 @@ public final class ModelTest {
                 default:if(t!=null&&tiles.size()>40){List<String> in=Model.isFolder(t.what)?Model.folderApps(t.what):List.of(t.what);gone=in.get(0);d.remove(gone);}break;
             }
             d.tidy();sound(d);Set<String> after=new HashSet<>(d.apps());before.remove(gone);if(!after.containsAll(before))throw new AssertionError("lost an app at step "+step);
-            if(step%50==0){Desk turned=d.flow(8,2);sound(turned);eq(after,new HashSet<>(turned.apps()));Desk other=Desk.read(d.write(),5,7).fit(4,5).fit(4,6);sound(other);eq(after,new HashSet<>(other.apps()));}
+            if(step%50==0){Desk turned=d.flow(8,2);sound(turned);eq(after,new HashSet<>(turned.apps()));Desk rest=d.flow(8,2,true);sound(rest);eq(true,rest.pages.get(0).isEmpty());Set<String> first=new HashSet<>();for(Desk.Tile q:d.pages.get(0))if(Model.isFolder(q.what))first.addAll(Model.folderApps(q.what));else if(!Desk.isCard(q.what))first.add(q.what);eq(after.size()-first.size(),rest.apps().size());Desk other=Desk.read(d.write(),5,7).fit(4,5).fit(4,6);sound(other);eq(after,new HashSet<>(other.apps()));}
         }
     }
     public static void main(String[] args){
