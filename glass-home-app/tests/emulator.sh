@@ -142,7 +142,7 @@ else echo "note: this Android cannot send slow touches, so dragging between page
 adb shell am start -n $A >/dev/null; for i in 1 2 3 4 5 6; do left; done; shot spare-4; need spare-4 "New page"; tap_hold spare-4 "New page"; shot home-menu; need home-menu "Lock layout"; need home-menu "Wallpaper"; boxes home-menu; tap home-menu "Widgets"; shot home-widgets; need home-widgets "Two clocks"; need home-widgets " × "; boxes home-widgets
 tap home-widgets "Two clocks"; shot clocks; need clocks "Time in Kathmandu"; boxes clocks
 adb shell input keyevent KEYCODE_BACK; sleep 1; shot home-3; need home-3 "Clock and date"
-right 30; shot widgets; boxes widgets; fills widgets ScrollView; need widgets "Add a widget"; need widgets "My website\|santoshkumaradhikari.com.np"; need widgets "Nepal FM Radio"; need widgets "Canon book"
+right 30; shot widgets; boxes widgets; fills widgets ScrollView; need widgets "Add a widget"; need widgets "Turn on live news and rates"; need widgets "My website\|santoshkumaradhikari.com.np"; need widgets "Nepal FM Radio"; need widgets "Canon book"
 tap widgets "Add a widget"; shot widget-list; fills widget-list ListView; need widget-list "Add to the widget page"; need widget-list " · "
 W1=$(grep -oE 'text="[^"]* · [^"]*"' shots/widget-list.xml | grep -v 'text="Glass Home' | head -1 | sed 's/^text="//;s/"$//'); echo "Adding widget: $W1"
 tap widget-list "$W1"; shot allow
@@ -243,6 +243,35 @@ adb shell "input tap $((W/2)) $((H*42/100)); input tap $((W/2)) $((H*42/100))"; 
 if adb shell dumpsys power | grep -q "mWakefulness=Awake"; then echo "note: the screen stayed on"; else echo "ok: double tap turned the screen off"; fi
 adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard; sleep 2
 adb shell settings put secure accessibility_enabled 0; adb shell settings delete secure enabled_accessibility_services >/dev/null
+
+# Live news: nothing until it is turned on, then real headlines from real publishers.
+adb shell am start -n $A >/dev/null; sleep 1; shot now; section now "Launcher style"; shot kinds; for i in 1 2 3 4; do ! grep -q '"Dashboard style' shots/kinds.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; shot kinds; done; tap kinds "Dashboard style"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot dash; need dash "Turn on live news and rates"
+adb shell run-as $P true 2>/dev/null || true; adb logcat -c; tap dash "Turn on live news and rates"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 4; shot news; ! grep -qE 'text="Updated' shots/news.xml || grep -q "Loading headlines" shots/news.xml || break; done
+boxes news; need news 'text="Updated'; grep -oE 'text="[^"]+ · (found )?(just now|[0-9]+ (min|hours?|days?) ago)"' shots/news.xml | head -8; need news " ago\| · found just now\| · just now"
+for i in 1 2 3 4 5; do ! grep -q 'text="All [0-9]* headlines"' shots/news.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 700; shot news; done; ALL=$(grep -oE 'text="All [0-9]+ headlines"' shots/news.xml | cut -d'"' -f2); echo "$ALL"; tap news "$ALL"; shot news-all; boxes news-all; fills news-all ListView; need news-all "All topics, selected"; need news-all "Search headlines"
+N=$(echo "$ALL" | grep -oE '[0-9]+'); [ "$N" -ge 60 ] || { echo "FAIL: only $N headlines"; exit 1; }; echo "ok: $N live headlines"
+tap news-all "Business"; shot news-business; need news-business "Business, selected"; adb shell input keyevent KEYCODE_BACK; sleep 1
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do shot rates; ! grep -q "Nepal Rastra Bank · 20" shots/rates.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*42/100)) 500; done; need rates "Nepal Rastra Bank · 20"; need rates "1 GBP"; boxes rates; grep -oE 'text="Rs [^"]+"' shots/rates.xml | head -5
+# The phone's own calendar
+adb shell pm grant $P android.permission.READ_CALENDAR; CAL='content://com.android.calendar'; SA='caller_is_syncadapter=true&account_name=glass&account_type=LOCAL'
+adb shell "content insert --uri '$CAL/calendars?$SA' --bind account_name:s:glass --bind account_type:s:LOCAL --bind name:s:glass --bind calendar_displayName:s:glass --bind calendar_access_level:i:700 --bind ownerAccount:s:glass --bind visible:i:1 --bind sync_events:i:1" 2>&1 | tail -1
+CID=$(adb shell "content query --uri $CAL/calendars --projection _id:name" 2>/dev/null | grep "name=glass" | head -1 | grep -oE '_id=[0-9]+' | cut -d= -f2); T0=$(( ($(date +%s)+7200)*1000 ))
+if [ -n "$CID" ]; then adb shell "content insert --uri $CAL/events --bind calendar_id:i:$CID --bind title:s:Momo --bind eventLocation:s:Preston --bind dtstart:l:$T0 --bind dtend:l:$((T0+3600000)) --bind eventTimezone:s:UTC" 2>&1 | tail -1; else echo "note: this emulator did not take a test calendar"; fi
+adb shell input keyevent KEYCODE_HOME; sleep 1; adb shell am start -n $A >/dev/null; shot dash; tap_hold dash "Clock and date"; shot home-menu-3; need home-menu-3 "Widgets"; tap home-menu-3 "Widgets"; shot add; need add "Add to the dashboard"; tap add "My calendar"; sleep 2
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do shot events; ! grep -q "My calendar" shots/events.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*30/100)) 400; done; need events "My calendar"; boxes events; [ -z "$CID" ] || need events "Momo"
+# Sync: this phone makes the file, another phone changes it, this phone takes the change
+adb shell am start -n $A >/dev/null; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1; shot now; section now "Live news and sync"; for i in 1 2 3 4 5 6 7 8 9; do shot sync; ! grep -q "First phone: make" shots/sync.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*30/100)) 500; done; need sync "Another phone: open"; tap sync "First phone: make the sync file"; sleep 3; shot save
+tap save "SAVE" 2>/dev/null || tap save "Save"; sleep 4; for i in 1 2 3; do shot synced; ! grep -q "Last synced" shots/synced.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 500; done; need synced "Last synced"; boxes synced
+F=$(adb shell "ls /sdcard/Download/glass-home-sync*.json" | tr -d '\r' | tail -1); adb shell cat "$F" > shots/sync.json; cat shots/sync.json; python3 - <<'PY'
+import json,time
+d=json.load(open('shots/sync.json'));assert d['kind']=='Glass Home sync' and d['choices']['mode']==3,d
+d['note']='Written on the other phone';d['choices']['theme']=4;d['choicesAt']=int(time.time()*1000)+60000;json.dump(d,open('shots/sync2.json','w'))
+PY
+adb shell "cat > '$F'" < shots/sync2.json; tap synced "Sync now"; sleep 4; shot synced-2; adb shell input keyevent KEYCODE_BACK; sleep 1; shot list; need list "Forest · "; echo "ok: the other phone's colour arrived"
+adb shell input keyevent KEYCODE_BACK; sleep 1; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do shot noted; ! grep -q "Written on the other phone" shots/noted.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*30/100)) 400; done; need noted "Written on the other phone"; echo "ok: the other phone's note arrived"
+adb shell input keyevent KEYCODE_HOME; sleep 1; shot now; section now "Launcher style"; shot kinds; tap kinds "Classic style"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot now; need now "Home page 1 of"
+if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
 
 # Save the layout to a file, reset, and load it back.
 adb shell am start -n $A >/dev/null; shot now; section now "Backup and reset"; shot backup; need backup "Save to a file"; tap backup "Save to a file"; sleep 3; shot save

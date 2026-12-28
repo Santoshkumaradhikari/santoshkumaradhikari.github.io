@@ -3,6 +3,33 @@ import java.util.*;
 public final class ModelTest {
     static int n; static void eq(Object expected,Object actual){n++;if(!Objects.equals(expected,actual))throw new AssertionError(expected+" != "+actual);}
     static List<Integer> box(int[] a){return List.of(a[0],a[1],a[2]);}
+    static void feeds(){
+        long now=java.time.Instant.parse("2026-12-28T08:00:00Z").toEpochMilli();Feeds.Source ok=Feeds.source("onlinekhabar"),en=Feeds.source("kathmandupost");
+        eq(20,Feeds.SOURCES.size());for(Feeds.Source s:Feeds.SOURCES){eq(true,Feeds.theirs(s.feed,s));eq(true,s.lang.equals("ne")||s.lang.equals("en"));}
+        eq("https://www.onlinekhabar.com/2026/12/1?p=3",Feeds.safe(" http://WWW.onlinekhabar.com/2026/12/1?utm_source=rss&p=3&fbclid=z#top ",ok));
+        eq("https://www.onlinekhabar.com/%E0%A4%95",Feeds.safe("https://www.onlinekhabar.com/क",ok));
+        for(String bad:new String[]{null,"","javascript:alert(1)","https://evil.com/onlinekhabar.com","https://onlinekhabar.com.evil.com/a","https://onlinekhabar.com@evil.com/a","https://www.onlinekhabar.com/","https://www.onlinekhabar.com:8443/a","ftp://www.onlinekhabar.com/a","https://user:pw@www.onlinekhabar.com/a"})eq(null,Feeds.safe(bad,ok));
+        eq(java.time.Instant.parse("2026-12-28T01:15:00Z").toEpochMilli(),Feeds.date("Mon, 28 Dec 2026 07:00:00 +0545",now));eq(now,Feeds.date("2026-12-28T13:45:00+05:45",now));eq(-1L,Feeds.date("yesterday",now));eq(-1L,Feeds.date("Mon, 28 Dec 2030 07:00:00 +0000",now));eq(-1L,Feeds.date(null,now));
+        eq("Tom & “Jerry” said it’s ok",Feeds.plain("<b>Tom</b> &amp;amp; &#8220;Jerry&rdquo; said\n it&#x2019;s  ok",220));eq("कखग",Feeds.plain("कखगघ",3));
+        String feed="\ufeff\n<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>Site</title><link>https://www.onlinekhabar.com/</link><image><title>x</title></image>"
+            +"<item><title><![CDATA[सेयर बजार &#8216;उकालो&#8217;]]></title><link>https://www.onlinekhabar.com/2026/12/1</link><pubDate>Mon, 28 Dec 2026 07:00:00 +0545</pubDate><category><![CDATA[अर्थ]]></category></item>"
+            +"<item><title>Cricket win</title><link>https://www.onlinekhabar.com/2026/12/2</link></item><item><title>Copied</title><link>https://www.onlinekhabar.com/2026/12/2</link></item>"
+            +"<item><title>Old</title><link>https://www.onlinekhabar.com/2026/1/2</link><dc:date>2026-01-02T00:00:00Z</dc:date></item><item><title>Elsewhere</title><link>https://ads.example.com/a</link></item><item><title></title><link>https://www.onlinekhabar.com/9</link></item></channel></rss>";
+        try{
+            Feeds.Story was=new Feeds.Story("onlinekhabar","Cricket win","https://www.onlinekhabar.com/2026/12/2","ne","sports",now-3600_000,false);
+            List<Feeds.Story> got=Feeds.rss(feed.getBytes(java.nio.charset.StandardCharsets.UTF_8),ok,now,Map.of(was.url,was));eq(2,got.size());
+            eq("सेयर बजार ‘उकालो’",got.get(0).title);eq("business",got.get(0).topic);eq(true,got.get(0).dated);eq("sports",got.get(1).topic);eq(false,got.get(1).dated);eq(now-3600_000,got.get(1).time);
+            String atom="<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title type=\"html\">New &amp;#8211; road</title><link rel=\"self\" href=\"https://kathmandupost.com/self\"/><link href=\"https://kathmandupost.com/national/1\"/><updated>2026-12-28T06:00:00Z</updated></entry></feed>";
+            List<Feeds.Story> two=Feeds.rss(atom.getBytes(java.nio.charset.StandardCharsets.UTF_8),en,now,Map.of());eq("New – road",two.get(0).title);eq("https://kathmandupost.com/national/1",two.get(0).url);
+            List<Feeds.Story> all=Feeds.merge(now,got,two,got);eq(3,all.size());eq("https://www.onlinekhabar.com/2026/12/2",all.get(0).url);
+            eq(0,Feeds.merge(now+6*86_400_000L,all).size());
+        }catch(java.io.IOException e){throw new AssertionError(e);}
+        for(String bad:new String[]{"<!DOCTYPE rss [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><rss><channel><item><title>&x;</title></item></channel></rss>","<html>not closed","","{}"})try{Feeds.rss(bad.getBytes(),ok,now,Map.of());throw new AssertionError("accepted "+bad);}catch(java.io.IOException expected){n++;}
+        List<Feeds.Story> many=new ArrayList<>();for(int i=0;i<30;i++)many.add(new Feeds.Story(i<20?"setopati":"annapurna","t"+i,"u"+i,"ne","general",now-i,true));eq(4,Feeds.mix(many,7).size());
+        eq("just now",Feeds.ago(now,now));eq("5 min ago",Feeds.ago(now-300_000,now));eq("1 hour ago",Feeds.ago(now-3600_000,now));eq("3 days ago",Feeds.ago(now-3*86_400_000L,now));
+        // Notes changed on two phones
+        eq("new",Model.mergeNote("old","old","new"));eq("new",Model.mergeNote("old","new","old"));eq("theirs\n\nmine",Model.mergeNote("old","mine","theirs"));eq("theirs",Model.mergeNote(null,"","theirs"));eq("mine",Model.mergeNote(null,"mine",""));eq("milk, eggs",Model.mergeNote("old","milk","milk, eggs"));eq("",Model.mergeNote("old","old",""));
+    }
     /** Nothing overlaps, sticks out or appears twice, and no page after the first is empty. */
     static void sound(Desk d){
         Set<String> all=new HashSet<>();
@@ -68,7 +95,7 @@ public final class ModelTest {
         String f=Model.folder(" My\tapps ",List.of("a","b"));
         eq("My apps",Model.folderName(f));eq(List.of("a","b"),Model.folderApps(f));eq("Folder",Model.folderName(Model.folder("  ",List.of("a","b"))));
         eq(List.of("b","c"),Model.dockRemove(List.of(f,"c"),"a"));eq(List.of(f),Model.dockRemove(List.of(f,"c"),"c"));
-        desk();
+        desk();feeds();
         eq("C",Model.letter("café"));eq("E",Model.letter("Éclair"));eq("#",Model.letter("7 days"));eq("#",Model.letter(""));
         eq(Tones.NAMES.length,Tones.COLOURS.length);eq(Tones.NAMES.length,Tones.SCENE.length);
         for(int i=0;i<Tones.COLOURS.length;i++){

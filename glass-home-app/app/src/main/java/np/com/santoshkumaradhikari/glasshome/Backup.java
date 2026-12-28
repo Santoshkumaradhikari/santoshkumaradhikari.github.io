@@ -8,9 +8,9 @@ import org.json.*;
 final class Backup {
     static final int LIMIT=2_000_000;
     private static final String KIND="Glass Home layout";
-    private static final Set<String> NUMBERS=new HashSet<>(Arrays.asList("layout","tone","scene","theme","style","look","shape","size","allApps","pull","grid","rows","effect","pace","twice","nameSize","sort","canonSkip","mode","ownColour"));
-    private static final Set<String> SWITCHES=new HashSet<>(Arrays.asList("names","suggest","arranged","locked","autoAdd","dots","bar","hiddenLock"));
-    private static final Set<String> WORDS=new HashSet<>(Arrays.asList("pins","desk","hidden","board1","pack","note","favs"));
+    private static final Set<String> NUMBERS=new HashSet<>(Arrays.asList("layout","tone","scene","theme","style","look","shape","size","allApps","pull","grid","rows","effect","pace","twice","nameSize","sort","canonSkip","mode","ownColour","newsLang","livePace"));
+    private static final Set<String> SWITCHES=new HashSet<>(Arrays.asList("names","suggest","arranged","locked","autoAdd","dots","bar","hiddenLock","liveOffered"));
+    private static final Set<String> WORDS=new HashSet<>(Arrays.asList("pins","desk","hidden","board1","pack","note","favs","newsOff"));
 
     static String write(SharedPreferences main,SharedPreferences edits) throws JSONException{
         JSONObject out=new JSONObject().put("kind",KIND).put("version",1),a=new JSONObject(),b=new JSONObject();
@@ -39,6 +39,7 @@ final class Backup {
                 else if(SWITCHES.contains(k)&&v instanceof Boolean)m.putBoolean(k,(Boolean)v);
                 else if(WORDS.contains(k)&&v instanceof String)m.putString(k,k.equals("desk")||k.equals("board1")?withoutWidgets((String)v):(String)v);
             }
+            if(!a.has("liveOffered"))m.remove("liveOffered");      // a file from before there were live cards
             m.commit();
             SharedPreferences.Editor n=edits.edit().clear();
             if(b!=null)for(Iterator<String> i=b.keys();i.hasNext();){String k=i.next();Object v=b.get(k);if(v instanceof String&&(k.startsWith("name:")||k.startsWith("icon:")))n.putString(k,(String)v);}

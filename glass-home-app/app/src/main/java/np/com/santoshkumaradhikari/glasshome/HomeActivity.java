@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 /** Home's pages, All apps and the widget page. All three stay built, so moving between them only slides views. */
 public final class HomeActivity extends Activity {
     static final int HOME=0,DRAWER=1,OPTIONS=2,SIDE=3;
-    private static final int REQ_HOME=401,REQ_SAVE=405,REQ_LOAD=406,REQ_UNLOCK=407;
+    private static final int REQ_HOME=401,REQ_SAVE=405,REQ_LOAD=406,REQ_UNLOCK=407,REQ_SYNC_NEW=409,REQ_SYNC_OPEN=410;
     static final int PACK=3,CLEAN=0,CARDS=1,FOCUS=2,OWN_WALLPAPER=-1;
     static final String[] STYLES={"Clean","Cards","Focus"},LOOKS={"Colourful","Theme colour","Original","Icon pack"},SIZES={"Small","Medium","Large","Extra large"},
         DRAWERS={"Pages","Grid","List","Compact","Categories","A to Z"},PULLS={"Notifications","Search","Nothing","Quick settings"},
@@ -46,7 +46,7 @@ public final class HomeActivity extends Activity {
     private Pager pager;
     private FrameLayout pagesBox;
     private String pagesShown="";
-    Board board;
+    Board board;Live live;Sync sync;
     private Options options;
     /** Which kind of first page, from Modes. */
     int mode;private Modes modes;
@@ -113,7 +113,7 @@ public final class HomeActivity extends Activity {
     @Override public void onCreate(Bundle s){
         super.onCreate(s);
         prefs=getSharedPreferences("glass",MODE_PRIVATE);edits=getSharedPreferences("edits",MODE_PRIVATE);readChoices();
-        board=new Board(this);options=new Options(this);modes=new Modes(this);worker.execute(board::read);
+        board=new Board(this);live=new Live(this);sync=new Sync(this);board.offerLive();options=new Options(this);modes=new Modes(this);worker.execute(board::read);
         if(s!=null){screen=Math.max(HOME,Math.min(SIDE,s.getInt("screen",HOME)));drawerQuery=s.getString("query","");homeAt=s.getInt("page",0);options.section=s.getInt("section",-1);}
         IntentFilter filter=new IntentFilter();
         filter.addAction(Intent.ACTION_PACKAGE_ADDED);filter.addAction(Intent.ACTION_PACKAGE_REMOVED);filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -123,10 +123,20 @@ public final class HomeActivity extends Activity {
         build();
     }
     @Override protected void onStart(){super.onStart();board.start();}
-    @Override protected void onStop(){letGo(false);board.stop();super.onStop();}
+    @Override protected void onStop(){letGo(false);board.stop();sync.soon();super.onStop();}
+    @Override public void onRequestPermissionsResult(int request,String[] which,int[] given){
+        super.onRequestPermissionsResult(request,which,given);if(request==LiveCards.REQ_CALENDAR){board.cards.readEvents();homeChanged();}
+    }
+    void syncDone(){if(screen==OPTIONS)buildOptions();}
+    void askSync(boolean fresh){
+        Intent i=new Intent(fresh?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(fresh?"application/json":"*/*").addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if(fresh)i.putExtra(Intent.EXTRA_TITLE,"glass-home-sync.json");
+        try{startActivityForResult(i,fresh?REQ_SYNC_NEW:REQ_SYNC_OPEN);}catch(ActivityNotFoundException|SecurityException e){say("This phone has no file picker");}
+    }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request==REQ_SAVE||request==REQ_LOAD){if(code==RESULT_OK&&data!=null&&data.getData()!=null){if(request==REQ_SAVE)saveTo(data.getData());else loadFrom(data.getData());}}
+        else if(request==REQ_SYNC_NEW||request==REQ_SYNC_OPEN){if(code==RESULT_OK&&data!=null&&data.getData()!=null)sync.start(data.getData());}
         else if(request==REQ_UNLOCK){Runnable go=unlocked;unlocked=null;if(code==RESULT_OK&&go!=null)go.run();}
         else board.result(request,code);
     }
@@ -135,10 +145,10 @@ public final class HomeActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();if(screen==OPTIONS)buildOptions();
         if(usedChanged){usedChanged=false;renderDrawer();homeChanged();}
-        arrivals();paintNotes();refresh();
+        arrivals();paintNotes();refresh();live.tick();board.cards.paint();board.cards.readEvents();sync.soon();
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("screen",screen);out.putInt("page",homeAt);out.putInt("section",options.section);out.putString("query",search==null?drawerQuery:search.getText().toString());}
-    @Override protected void onDestroy(){generation++;Dots.changed=null;if(slide!=null)slide.cancel();worker.shutdownNow();ui.removeCallbacksAndMessages(null);unregisterReceiver(packages);super.onDestroy();}
+    @Override protected void onDestroy(){generation++;Dots.changed=null;live.end();if(slide!=null)slide.cancel();worker.shutdownNow();ui.removeCallbacksAndMessages(null);unregisterReceiver(packages);super.onDestroy();}
     @Override protected void onNewIntent(Intent i){
         super.onNewIntent(i);setIntent(i);
         if(!i.hasCategory(Intent.CATEGORY_HOME))return;
@@ -1548,7 +1558,7 @@ public final class HomeActivity extends Activity {
             final String found=text;ui.post(()->{
                 if(isDestroyed())return;
                 if(found==null||!Backup.read(found,prefs,edits)){say("That is not a Glass Home layout file");return;}
-                homeAt=0;prefs.edit().remove("rowsFor").apply();packagesChanged=true;changed();refresh();say("Layout loaded. Add widgets from other apps again.");
+                homeAt=0;prefs.edit().remove("rowsFor").apply();board.offerLive();packagesChanged=true;changed();refresh();say("Layout loaded. Add widgets from other apps again.");
             });
         });
     }

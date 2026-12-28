@@ -17,12 +17,13 @@ import java.util.*;
 /** Widgets: Glass Home's own cards and those from other apps, on Home and on the widget page. */
 final class Board {
     static final int HOME=0,PAGE=1,REQ_BIND=402,REQ_SET=403,REQ_AGAIN=404,HOST=7021;
-    private static final String[] OWN={"clock","patro","calendar","festivals","world","web","canon","battery","tools","used","note"};
-    private static final String[] OWN_NAMES={"Clock and next alarm","Nepali date","Nepali calendar","Coming festivals","Two clocks","My website","Canon chapter","Battery","Quick tools","Most used apps","Quick note"};
-    private static final int[] OWN_ICONS={R.drawable.ic_clock,R.drawable.web_calendar,R.drawable.web_calendar,R.drawable.web_flag,R.drawable.ic_clocks,R.drawable.web_person,R.drawable.web_book,R.drawable.web_battery,R.drawable.ic_torch,R.drawable.web_apps,R.drawable.ic_edit};
+    private static final String[] OWN={"news","events","rates","clock","patro","calendar","festivals","world","web","canon","battery","tools","used","note"};
+    private static final String[] OWN_NAMES={"Nepali news, live","My calendar","Exchange rates, live","Clock and next alarm","Nepali date","Nepali calendar","Coming festivals","Two clocks","My website","Canon chapter","Battery","Quick tools","Most used apps","Quick note"};
+    private static final int[] OWN_ICONS={R.drawable.web_news,R.drawable.ic_events,R.drawable.ic_money,R.drawable.ic_clock,R.drawable.web_calendar,R.drawable.web_calendar,R.drawable.web_flag,R.drawable.ic_clocks,R.drawable.web_person,R.drawable.web_book,R.drawable.web_battery,R.drawable.ic_torch,R.drawable.web_apps,R.drawable.ic_edit};
     private static final int[] TALL={96,176,280};
     private final HomeActivity h;
     private final AppWidgetHost host;
+    final LiveCards cards;
     private final AppWidgetManager manager;
     // Only for as long as the cards are on screen somewhere.
     private final Set<TextView> levels=Collections.newSetFromMap(new WeakHashMap<>()),states=Collections.newSetFromMap(new WeakHashMap<>());
@@ -43,7 +44,8 @@ final class Board {
                 charging=state==BatteryManager.BATTERY_STATUS_FULL?"Full":state==BatteryManager.BATTERY_STATUS_CHARGING?"Charging":level*100/scale<=20?"Low battery":"On battery";
                 for(TextView t:levels)t.setText(battery);for(TextView t:states)t.setText(charging);
             }else if(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(i.getAction()))h.boardsChanged();
-            else if(day!=Patro.today(System.currentTimeMillis())||hour!=(hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)))h.boardsChanged();
+            else{h.live.tick();cards.paint();}
+            if(Intent.ACTION_TIME_TICK.equals(i.getAction())||Intent.ACTION_TIME_CHANGED.equals(i.getAction()))if(day!=Patro.today(System.currentTimeMillis())||hour!=(hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)))h.boardsChanged();
         }
     };
     private final CameraManager.TorchCallback torch=new CameraManager.TorchCallback(){
@@ -51,7 +53,7 @@ final class Board {
     };
 
     Board(HomeActivity h){
-        this.h=h;host=new AppWidgetHost(h.getApplicationContext(),HOST);manager=AppWidgetManager.getInstance(h);
+        this.h=h;cards=new LiveCards(h);host=new AppWidgetHost(h.getApplicationContext(),HOST);manager=AppWidgetManager.getInstance(h);
         try{
             CameraManager cams=h.getSystemService(CameraManager.class);
             if(cams!=null)for(String id:cams.getCameraIdList())if(Boolean.TRUE.equals(cams.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE))){torchId=id;break;}
@@ -81,8 +83,18 @@ final class Board {
 
     // The widget page. Each entry is kind|height|half. The kind is one of OWN, or w: and a widget number.
     List<String> entries(){
-        if(!h.prefs.contains("board1"))return new ArrayList<>(Arrays.asList("web|0|0","calendar|0|0","festivals|0|0","canon|0|0","tools|0|0","used|0|0","note|0|0"));
+        if(!h.prefs.contains("board1"))return new ArrayList<>(Arrays.asList("news|0|0","web|0|0","calendar|0|0","festivals|0|0","canon|0|0","rates|0|0","tools|0|0","used|0|0","note|0|0"));
         return h.saved("board1");
+    }
+    /** Whether one of Glass Home's own cards is anywhere on Home or the widget page. */
+    boolean uses(String kind){
+        for(String e:entries())if(split(e)[0].equals(kind))return true;
+        return h.desk.exact(Desk.CARD+kind)!=null;
+    }
+    /** Shows the live cards once to someone who already had cards arranged. */
+    void offerLive(){
+        if(h.prefs.getBoolean("liveOffered",false))return;h.prefs.edit().putBoolean("liveOffered",true).apply();
+        if(!h.prefs.contains("board1"))return;List<String> l=entries();if(!uses("rates"))l.add(0,"rates|0|0");if(!uses("news"))l.add(0,"news|0|0");h.save("board1",l);
     }
     private void save(List<String> list){h.save("board1",list);h.boardsChanged();}
     private static String[] split(String e){String[] p=e.split("\\|");return p.length==3?p:new String[]{p[0],"0","0"};}
@@ -143,6 +155,7 @@ final class Board {
         long now=Patro.today(System.currentTimeMillis());
         switch(what.substring(Desk.CARD.length())){
             case "clock":return alarm();
+            case "news":case "rates":case "events":return cards.stamp(what.substring(Desk.CARD.length()));
             case "patro":case "calendar":case "festivals":return now+(almanac==null?"-":"+");
             case "canon":return now+"/"+h.prefs.getInt("canonSkip",0);
             case "note":return h.prefs.getString("note","");
@@ -195,6 +208,9 @@ final class Board {
     private View own(String kind,boolean half){
         switch(kind){
             case "clock":return h.clock(0,0);
+            case "news":return cards.news();
+            case "rates":return cards.rates();
+            case "events":return cards.events();
             case "world":return world();
             case "patro":return date();
             case "calendar":return month();

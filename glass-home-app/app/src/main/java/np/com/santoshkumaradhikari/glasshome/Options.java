@@ -13,9 +13,9 @@ import java.util.*;
 
 /** Everything in Glass Home settings: a short list of sections, then one section at a time. */
 final class Options {
-    static final String[] NAMES={"Launcher style","Colour and style","Wallpaper","Icons","Home screen","Widgets","All apps","Gestures","Hidden apps","Backup and reset","Home app and about"};
-    private static final int[] ICONS={R.drawable.ic_modes,R.drawable.ic_style,R.drawable.ic_wallpaper,R.drawable.ic_apps,R.drawable.ic_home,R.drawable.ic_widget,R.drawable.ic_grid,R.drawable.ic_touch,R.drawable.ic_hide,R.drawable.ic_save,R.drawable.ic_info};
-    private static final int HIDDEN=8;
+    static final String[] NAMES={"Launcher style","Colour and style","Wallpaper","Icons","Home screen","Widgets","Live news and sync","All apps","Gestures","Hidden apps","Backup and reset","Home app and about"};
+    private static final int[] ICONS={R.drawable.ic_modes,R.drawable.ic_style,R.drawable.ic_wallpaper,R.drawable.ic_apps,R.drawable.ic_home,R.drawable.ic_widget,R.drawable.ic_again,R.drawable.ic_grid,R.drawable.ic_touch,R.drawable.ic_hide,R.drawable.ic_save,R.drawable.ic_info};
+    private static final int HIDDEN=9;
     private final HomeActivity h;int section=-1;
     Options(HomeActivity h){this.h=h;}
     int find(String name){for(int i=0;i<NAMES.length;i++)if(NAMES[i].equals(name))return i;return -1;}
@@ -28,11 +28,12 @@ final class Options {
             case 3:icons(c);break;
             case 4:home(c);break;
             case 5:widgets(c);break;
-            case 6:drawer(c);break;
-            case 7:gestures(c);break;
+            case 6:live(c);break;
+            case 7:drawer(c);break;
+            case 8:gestures(c);break;
             case HIDDEN:hidden(c);break;
-            case 9:backup(c);break;
-            case 10:about(c);break;
+            case 10:backup(c);break;
+            case 11:about(c);break;
             default:list(c);break;
         }
     }
@@ -44,7 +45,7 @@ final class Options {
         }
         int hidden=h.find(h.saved("hidden")).size();int[] g=Model.grid(h.grid);
         String[] now={Modes.NAMES[h.mode],Tones.NAMES[h.theme]+" · "+HomeActivity.STYLES[h.style],h.scene==HomeActivity.OWN_WALLPAPER?"My phone wallpaper":Scenes.NAMES[h.scene],HomeActivity.LOOKS[h.look]+" · "+IconSet.SHAPES[h.shape],
-            g[0]+" × "+g[1]+" · "+h.desk.pages.size()+(h.desk.pages.size()==1?" page":" pages")+(h.locked?" · Locked":""),"Add to Home or the widget page",HomeActivity.DRAWERS[h.drawerStyle]+" · "+Model.cols(h.layout)+" across",
+            g[0]+" × "+g[1]+" · "+h.desk.pages.size()+(h.desk.pages.size()==1?" page":" pages")+(h.locked?" · Locked":""),"Add to Home or the widget page",(h.live.on()?"News on":"News off")+" · "+(h.sync.on()?"Sync on":"Sync off"),HomeActivity.DRAWERS[h.drawerStyle]+" · "+Model.cols(h.layout)+" across",
             "Swipe down: "+HomeActivity.PULLS[h.pull].toLowerCase(Locale.ENGLISH),hidden==0?"None":hidden==1?"1 app":hidden+" apps","Save your layout to a file","Version "+version()};
         LinearLayout box=h.column();box.setPadding(h.d(6),h.d(6),h.d(6),h.d(6));box.setBackground(h.glass(h.panelFill(),26,h.edge()));
         for(int i=0;i<NAMES.length;i++){
@@ -184,6 +185,27 @@ final class Options {
         h.add(c,h.button("Open the widget page",()->h.show(HomeActivity.SIDE)),8);
         note(c,h.mode==Modes.TEXT?"The Minimal style shows no widgets. They are kept for the other styles.":h.mode==Modes.DASH?"The Dashboard is your widget page. Hold any card to size, move or remove it.":"The widget page is one swipe right from the first Home page. Hold any widget to size, move or remove it.");
     }
+    private void live(LinearLayout c){
+        title(c,"Live news and exchange rates");choices(c,new String[]{"On","Off"},h.live.on()?0:1,n->{if(n==0)h.live.turnOn();else h.live.off();});
+        note(c,"Headlines come from your website's list and, when that is not fresh, straight from the publishers. Rates are from Nepal Rastra Bank. This is the only thing Glass Home uses the internet for, and it sends nothing about you.");
+        if(h.live.on()){
+            title(c,"Update");for(int i=0;i<Live.PACES.length;i++){final int n=i;h.add(c,h.pick(Live.PACES[i],h.live.pace()==i,()->{set("livePace",n);h.buildOptions();}),6);}
+            note(c,"Only while Glass Home is on the screen.");
+            title(c,"News language");saved(c,"newsLang",new String[]{"All","नेपाली","English"},Math.max(0,Math.min(2,h.prefs.getInt("newsLang",0))));
+            title(c,"Publishers");List<String> off=h.saved("newsOff");
+            for(int i=0;i<Feeds.SOURCES.size();i+=2){LinearLayout row=h.horiz();for(int k=i;k<i+2;k++){if(k>=Feeds.SOURCES.size()){h.gap(row);continue;}final Feeds.Source s=Feeds.SOURCES.get(k);boolean on=!off.contains(s.id);TextView b=h.pick(s.name,on,()->{List<String> l=h.saved("newsOff");if(!l.remove(s.id))l.add(s.id);h.save("newsOff",l);h.buildOptions();h.boardsChanged();});b.setTextSize(13);h.split(row,b);}h.add(c,row,6);}
+        }
+        title(c,"Sync between your phones");
+        if(!h.sync.on()){
+            note(c,"Keeps your quick note, favourites, launcher style, colours and choices the same on each phone. It uses one file that you keep, for example in your own Google Drive. No Glass Home account.");
+            h.add(c,h.button("First phone: make the sync file",()->h.askSync(true)),8);h.add(c,h.button("Another phone: open the sync file",()->h.askSync(false)),6);
+        }else{
+            long at=h.prefs.getLong("syncTime",0);note(c,!h.sync.trouble.isEmpty()?h.sync.trouble:at==0?"On. Not synced yet.":"On. Last synced "+Feeds.ago(at,System.currentTimeMillis())+".");
+            LinearLayout row=h.horiz();h.split(row,h.button("Sync now",()->h.sync.run(true)));h.split(row,h.button("Stop syncing",()->{h.sync.stop();h.buildOptions();}));h.add(c,row,8);
+        }
+        note(c,"Pages, folders and the dock are not synced, as each phone has its own apps and size. Use Backup and reset to copy those.");
+        title(c,"Calendar events");note(c,"Add the My calendar card to see events that Google, Samsung or Outlook already sync to this phone.");
+    }
     private void drawer(LinearLayout c){
         if(h.mode==Modes.TEXT){note(c,"The Minimal style shows All apps as a list of names.");return;}
         title(c,"Layout");saved(c,"allApps",HomeActivity.DRAWERS,h.drawerStyle);
@@ -226,6 +248,6 @@ final class Options {
         h.add(c,h.button("Switch Home app in Android Settings",()->h.homeSettings(false)),8);
         note(c,"To go back on Samsung, choose One UI Home in Default apps → Home app.");
         title(c,"What a Home app cannot change");note(c,"Quick Settings, the notification shade, the lock screen clock, Always-On Display, recent apps, side buttons and fingerprint. These belong to the phone's own system.");
-        TextView foot=h.text("Glass Home "+version()+"\nIndependent preview · No ads, accounts or internet access",13,h.accent(),true);h.add(c,foot,18);
+        TextView foot=h.text("Glass Home "+version()+"\nIndependent preview · No ads or accounts · Internet only for live news and rates, when you turn them on",13,h.accent(),true);h.add(c,foot,18);
     }
 }

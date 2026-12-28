@@ -177,7 +177,7 @@ final class Desk {
             case "tools":case "world":return new int[]{cols,1};
             case "note":return new int[]{cols,1};
             case "canon":case "used":return new int[]{cols,2};
-            case "festivals":return new int[]{cols,3};
+            case "festivals":case "events":case "rates":return new int[]{cols,3};
             default:return new int[]{cols,4};
         }
     }

@@ -54,6 +54,14 @@ final class Model {
         String clean=name==null?"":name.replaceAll("[\\t\\r\\n]+"," ").trim();
         return FOLDER+(clean.isEmpty()?"Folder":clean)+"\t"+String.join("\t",new LinkedHashSet<>(ids));
     }
+    /** What to keep when a note may have changed on both phones: never lose either. */
+    static String mergeNote(String base,String here,String there){
+        if(here.equals(there))return here;
+        if(base!=null){if(here.equals(base))return there;if(there.equals(base))return here;}
+        if(here.isEmpty()||there.contains(here))return there;
+        if(there.isEmpty()||here.contains(there))return here;
+        return there+"\n\n"+here;
+    }
     /** The letter an app is filed under in the side bar. */
     static String letter(String title){
         String t=fold(title);if(t.isEmpty())return "#";
