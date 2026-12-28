@@ -130,3 +130,7 @@ file any time — the book sitemap now owns those URLs.
 ### 28 December 2026 — Chapter 64B v0.4 follow-up
 
 - Connected chapters and companion pages now name v0.4 and link its draft protocol. Chapter 56 no longer gives a ten-day selling time for the checklist rule. Chapters 25 and 64 say the FY 2083/84 counter-cyclical buffer is reported as zero but not confirmed from NRB's notice. Reading time corrected. No rule, score or Record 2 change.
+
+### 28 December 2026 — Historical test of the 64B selling rule
+
+- Rules were written first, then half of the lower of the six-month median day and the 20-session average was tested on 272 shares, 2012 to 2026: 61% sold within 5 days, 93% within 10. In-sample, so not proof. Chapters 64B and 56 now give the measured times. No rule, score or Record 2 change.
