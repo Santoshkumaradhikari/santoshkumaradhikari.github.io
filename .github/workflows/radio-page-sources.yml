@@ -1,0 +1,17 @@
+name: Radio page sources
+# Reads the station pages of other radio directories and lists the stream each one uses. Changes and publishes nothing.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/radio_page_sources.py']
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1, sparse-checkout: "radio\nscripts\nstream/repo/data"}
+      - run: pip install -q requests && python3 scripts/radio_page_sources.py
