@@ -248,6 +248,7 @@ adb shell settings put secure accessibility_enabled 0; adb shell settings delete
 
 fi
 if [ "$PART" != core ]; then
+adb shell cmd package set-home-activity $A >/dev/null 2>&1 || true; adb shell cmd role add-role-holder --user 0 android.app.role.HOME $P >/dev/null 2>&1 || true; sleep 2      # so the Home button comes here
 # Live news: nothing until it is turned on, then real headlines from real publishers.
 adb shell am start -n $A >/dev/null; sleep 1; shot now; style Dashboard dash; need dash "Turn on live news and rates"
 adb shell run-as $P true 2>/dev/null || true; adb logcat -c; tap dash "Turn on live news and rates"
