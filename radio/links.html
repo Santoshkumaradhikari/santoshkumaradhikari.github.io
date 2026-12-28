@@ -143,6 +143,7 @@ footer{background:var(--soft);margin-top:36px;padding-block:26px 40px}footer h2{
 <footer><div class="wrap"><h2>How to read this</h2><ul>
 <li>A source is one independent website or stream server. Several addresses for the same stream count once and sit under “same stream, other addresses”.</li>
 <li>The original catalogue’s direct and official streams were tested on 20 and 21 December 2026. Hamro Patro relays shown here were tested on 23 December 2026; ones that gave no audio are left out.</li>
+<li>Streams marked “not confirmed” were added from the owner’s station lists although they did not answer on 28 December 2026. They may be off air or closed.</li>
 <li>Station pages come from each directory’s live listing. Being listed there does not prove its player works. Station websites were not tested.</li>
 <li>World’s Radio takes its list from Radio Browser, so those two are related.</li>
 <li>A relay is carried by Hamro Patro’s servers, not the station. The player on this site does not use these.</li></ul></div></footer>
@@ -168,8 +169,8 @@ const draw=()=>{const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1,g=c
  for(const o of D)if(o.f){g.fillStyle=o===sel?'#003893':'rgba(200,16,46,.6)';const l=o.src*8.6;g.fillRect(X(o.f,w)-(o===sel?2:1),h-32-l,o===sel?5:2,l)}};
 new ResizeObserver(draw).observe(c);
 c.addEventListener('click',e=>{const b=c.getBoundingClientRect(),f=87+(e.clientX-b.left-18)/(b.width-36)*21;const L=D.filter(o=>o.f).sort((a,b)=>Math.abs(a.f-f)-Math.abs(b.f-f)||b.src-a.src);sel=L[0];if(!sel)return;const same=L.filter(o=>o.f===sel.f);$('pick').textContent=`${sel.f} MHz: ${same.map(o=>o.n).join(', ')}`;$('q').value=sel.f;$('prov').value='';$('min').value='0';show();draw()});
-fetch('station-links.json?v=20261228b').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{D=j;[...new Set(D.map(o=>o.v).filter(Boolean))].sort().forEach(v=>$('prov').add(new Option(v,v)));const n=k=>D.filter(o=>o.src>k).length;
- $('sum').textContent=`Links for ${D.length} entries. ${D.filter(o=>!o.s.length).length} open the Hamro Patro directory. Search there by name if needed. ${n(10)} stations have at least 10 separate sources and ${n(4)} have at least 5. Directory expanded 28 December 2026.`;
+fetch('station-links.json?v=20261229a').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{D=j;[...new Set(D.map(o=>o.v).filter(Boolean))].sort().forEach(v=>$('prov').add(new Option(v,v)));const n=k=>D.filter(o=>o.src>k).length;
+ $('sum').textContent=`Links for ${D.length} entries. ${D.filter(o=>!o.s.length).length} have no stream of their own; most of those are listed on Hamro Patro. ${n(10)} stations have at least 10 separate sources and ${n(4)} have at least 5. Directory expanded 28 December 2026.`;
  show();draw();const f=$('list').firstElementChild;if(f)f.open=true}).catch(()=>{$('count').textContent='The station list did not load. Reload the page to try again.'});
 }
 </script></body></html>
