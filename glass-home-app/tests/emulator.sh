@@ -8,12 +8,14 @@ calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*res
 shot(){ local n; snap "$1"; for n in 1 2 3 4 5; do if calm "$1"; then snap "$1"; else break; fi; done; }
 snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
 need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; grep -oE '(text|content-desc)="[^"]+"' "shots/$1.xml" | sort -u | head -60 | tr "\n" " "; echo; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
+# The last match is the one on top, when a box is open over the screen.
 centre(){ python3 - "$1" "$2" <<'PY'
 import re,sys
+at=None
 for m in re.finditer(r'<node [^>]*>',open(f'shots/{sys.argv[1]}.xml').read()):
-    if f'"{sys.argv[2]}"' in m[0]:
-        a=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2);break
-else: sys.exit('no '+sys.argv[2])
+    if f'"{sys.argv[2]}"' in m[0]: at=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups()))
+if not at: sys.exit('no '+sys.argv[2])
+print((at[0]+at[2])//2,(at[1]+at[3])//2)
 PY
 }
 tap(){ local at; at=$(centre "$1" "$2"); adb shell input tap $at; }
@@ -63,7 +65,7 @@ shot home-3; need home-3 "Glass Home settings"; need home-3 "Home page 1 of 1"
 
 # Swiping left always finds one more page to fill.
 left; shot spare; need spare "New page"; tap spare "Add apps"; shot picker; need picker "Add apps to Home"
-mapfile -t MORE < <(after picker "Search apps to add"); echo "Can add: ${MORE[*]}"; [ "${#MORE[@]}" -ge 3 ] || { echo "FAIL: too few apps to add"; exit 1; }
+mapfile -t MORE < <(after picker "Search apps to add" | grep -vxF -f <(cut -f3 shots/tiles.txt)); echo "Can add: ${MORE[*]}"; [ "${#MORE[@]}" -ge 3 ] || { echo "FAIL: too few apps to add"; exit 1; }
 tap picker "${MORE[0]}"; tap picker "${MORE[1]}"; shot picker-2; need picker-2 "Add 2"; need picker-2 "${MORE[0]}, chosen"; tap picker-2 "Add 2"; shot page-2
 need page-2 "Home page 2 of 2"; need page-2 "${MORE[0]}"; need page-2 "${MORE[1]}"
 left; shot spare-2; need spare-2 "New page"; tap spare-2 "Put all my apps on Home"; shot all-on-home; need all-on-home "${MORE[2]}"
