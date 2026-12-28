@@ -1,0 +1,86 @@
+name: Radio source metadata check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/radio-source-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            radio/station-links.json
+            radio/streams.json
+            stream/repo/data/nepal-radio.json
+      - name: Check HTTPS headers without fetching audio
+        env:
+          PAGES: '["c-fm","mithilanchal-fm","dhadkan-fm","radio-swagatam","radio-salhesh","radio-simara","dhukdhuki-fm","radio-narayani","radio-bandhan","radio-patal-ganga","radio-sonamai","bindash-fm","radio-dhalkebar","radio-janakpur","radio-birgunj","radio-jay-madhesh","radio-today","radio-jaleshwarnath","radio-ekata"]'
+        shell: python
+        run: |
+          import json, re, sys, os, socket, ipaddress, concurrent.futures, requests, collections, urllib.parse as url
+          from html import unescape
+          rows=json.load(open('radio/station-links.json'))
+          legacy=json.load(open('stream/repo/data/nepal-radio.json'))
+          old=json.load(open('radio/streams.json'))
+          key=lambda s:re.sub('[^a-z0-9]','',s.lower())
+          ident=lambda n,f:(key(n),float(f or 0))
+          lookup={ident(x['n'],x.get('f')):x for x in rows}
+          ids={key(x['id'].removeprefix('hp-')):x for x in rows}
+          existing={u[1]:x['id'] for x in rows for u in x['s']}
+          candidates=collections.defaultdict(dict)
+          headers={'Referer':'https://santoshkumaradhikari.com.np/radio/','Origin':'https://santoshkumaradhikari.com.np'}
+          def add(x,u,source):
+           if not x or not isinstance(u,str):return
+           u=unescape(u.strip()).replace('http://','https://',1)
+           if not re.fullmatch(r'https://[a-zA-Z0-9.-]+(?::[0-9]{2,5})?/[a-zA-Z0-9_./;~%-]*',u) or u in existing:return
+           host=url.urlsplit(u).hostname
+           if any(d in host for d in ['hamropatro','radio.garden','nepalipatro','onlineradiobox','tunein','streamtheworld','radioboss.fm/']):return
+           candidates[u][x['id']]=source
+          for o in legacy:
+           x=lookup.get(ident(o['n'],o.get('f')))
+           for u in o.get('l',[]):add(x,u,'archive')
+          for o in old['dropped']:
+           x=ids.get(key(o['station']))
+           add(x,o['url'],'historical')
+          try:
+           rb=requests.get('https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/NP',timeout=12).json()
+           for o in rb:
+            name=re.sub(r'\s*\d{2,3}(?:\.\d+)?\s*(?:mhz)?\s*$','',o['name'],flags=re.I)
+            match=[x for x in rows if key(x['n'])==key(name)]
+            if len(match)==1:add(match[0],o['url'],'radio-browser')
+          except Exception:print('Radio Browser unavailable')
+          def page(slug):
+           try:
+            html=requests.get('https://www.ratopati.com/radio/'+slug,timeout=10).text
+            name,f=re.search(r'<title>\s*Listen to (.*?) - (\d+(?:\.\d+)?)\s*MHz',html,re.I).groups()
+            x=lookup.get(ident(unescape(name),f))
+            for u in re.findall(r'<(?:source|audio)\b[^>]*?src=["\x27]([^"\x27]+)',html,re.I):add(x,u,'ratopati/'+slug)
+           except Exception:pass
+          pages=set(json.loads(os.environ['PAGES']))
+          try:
+           html=requests.get('https://www.ratopati.com/radio',timeout=15).text
+           pages.update(re.findall(r'/radio/([a-z0-9-]+)["\x27]',html))
+          except Exception:pass
+          with concurrent.futures.ThreadPoolExecutor(3) as pool:list(pool.map(page,sorted(pages)[:320]))
+          def test(u):
+           try:
+            host=url.urlsplit(u).hostname
+            if not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(host,None)):return
+            r=requests.head(u,headers=headers,timeout=7,allow_redirects=False)
+            typ=r.headers.get('Content-Type','').lower().split(';')[0]
+            if r.status_code==200 and typ.startswith('audio/') and 'mpegurl' not in typ:
+             return [next(iter(candidates[u])),u,next(iter(candidates[u].values())),typ,r.headers.get('icy-name','')[:80]]
+           except Exception:pass
+          with concurrent.futures.ThreadPoolExecutor(8) as pool:results=list(filter(None,pool.map(test,[u for u in candidates if len(candidates[u])==1])))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+           print('Metadata only. No audio downloaded. Candidates:',len(candidates),'positive HEAD responses:',len(results),file=f)
+           print('\n~~~json',file=f)
+           for item in results:print(json.dumps(item).replace('~','\\u007e').replace('<','\\u003c'),file=f)
+           print('~~~',file=f)
