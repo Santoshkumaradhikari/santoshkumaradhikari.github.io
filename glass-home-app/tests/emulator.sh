@@ -95,14 +95,19 @@ tap_hold page-2 "$APP"; shot menu; tap menu "Edit"; shot edit; need edit "Edit $
 
 # Drag an app to an empty cell, to the dock, and out to another page by waiting at the edge.
 spot(){ centre page-2 "$1"; }
+down(){ adb shell input motionevent DOWN $1 $2; sleep 1.2; adb shell input motionevent MOVE $(($1-40)) $(($2-45)); }
+move(){ adb shell input motionevent MOVE $1 $2; sleep ${3:-1}; }
+up(){ adb shell input motionevent UP $1 $2; }
+where(){ for n in 1 2 3; do shot "$1"; grep -oE 'content-desc="(Home page [0-9]+ of [0-9]+)"[^>]*' "shots/$1.xml" | grep 'selected="true"' | cut -d'"' -f2; grep -q "content-desc=\"$APP\"" "shots/$1.xml" && echo "  $APP is at $(centre "$1" "$APP")"; left; done; right; right; }
 if adb shell input 2>&1 | grep -q motionevent; then
-  read -r AX AY < <(spot "$APP"); adb shell input motionevent DOWN $AX $AY; sleep 1.2; adb shell input motionevent MOVE $((AX-40)) $((AY+40)); adb shell input motionevent MOVE $((W/2)) $((H/2)); shot dragging; need dragging '"Remove"'
-  adb shell input motionevent MOVE 8 $((H*30/100)); sleep 1.1; adb shell input motionevent MOVE $((W/2)) $((H*30/100)); sleep 1; shot dragging-2; need dragging-2 "Clock and date"
-  adb shell input motionevent MOVE $((W*88/100)) $((H*66/100)); sleep 1; adb shell input motionevent UP $((W*88/100)) $((H*66/100)); shot moved; need moved "Clock and date"; need moved "$APP"; echo "ok: dragged to another page"
-  read -r AX AY < <(centre moved "$APP"); adb shell input motionevent DOWN $AX $AY; sleep 1.2; adb shell input motionevent MOVE $((AX-40)) $((AY-40)); adb shell input motionevent MOVE $((W*30/100)) $((H/2)); sleep 1; shot dragging-3
-  RX=$(centre dragging-3 "Remove"); adb shell input motionevent MOVE $RX; sleep 1; adb shell input motionevent UP $RX; shot taken; gone taken "content-desc=\"$APP\""
+  # Reading the screen can itself end a touch, so nothing is read while a finger is down except to find the Remove button.
+  read -r AX AY < <(spot "$APP"); down $AX $AY; move $((W/2)) $((H/2)); shot dragging; need dragging '"Remove"'; RX=$(centre dragging "Remove"); up $((W/2)) $((H/2)); adb shell input keyevent KEYCODE_BACK; sleep 1; left; shot page-2; need page-2 "$APP"
+  read -r AX AY < <(spot "$APP"); down $AX $AY; move 8 $((H*30/100)) 1.2; move $((W/2)) $((H*30/100)); move $((W*88/100)) $((H*50/100)); up $((W*88/100)) $((H*50/100)); shot moved
+  need moved "Clock and date"; grep -q "content-desc=\"$APP\"" shots/moved.xml || { echo "$APP is not on the first page. Looking for it:"; adb shell input keyevent KEYCODE_BACK; sleep 1; where look; }
+  need moved "$APP"; echo "ok: dragged to another page"
+  read -r AX AY < <(centre moved "$APP"); down $AX $AY; move $((W*30/100)) $((H/2)); move $RX; up $RX; shot taken; gone taken "content-desc=\"$APP\""
   # From All apps straight onto Home
-  adb shell input swipe $((W/2)) $((H*60/100)) $((W/2)) $((H*20/100)) 120; shot from; read -r AX AY < <(centre from "$APP"); adb shell input motionevent DOWN $AX $AY; sleep 1.2; adb shell input motionevent MOVE $((AX+30)) $((AY+50)); sleep 1.5; adb shell input motionevent MOVE $((W*88/100)) $((H*66/100)); sleep 1; adb shell input motionevent UP $((W*88/100)) $((H*66/100)); shot from-2; need from-2 "Clock and date"; need from-2 "$APP"; echo "ok: dragged from All apps to Home"
+  adb shell input swipe $((W/2)) $((H*60/100)) $((W/2)) $((H*20/100)) 120; shot from; read -r AX AY < <(centre from "$APP"); down $AX $AY; sleep 1; move $((W*88/100)) $((H*50/100)); up $((W*88/100)) $((H*50/100)); shot from-2; need from-2 "Clock and date"; need from-2 "$APP"; echo "ok: dragged from All apps to Home"
   if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
 else echo "note: this Android cannot send slow touches, so dragging between pages is not tested here"; fi
 
@@ -169,7 +174,7 @@ import re
 t=open('shots/shortcuts.xml').read();i=t.rfind('text="Add to Home"');j=t.rfind('text="Remove from Home"');k=max(i,j);print(len([1 for m in re.finditer(r'<node [^>]*class="android.widget.LinearLayout"[^>]*content-desc="[^"]+"[^>]*>',t[:k])]))
 PY
 )
-  echo "$app menu, rows above the actions: $N: $(grep -oE 'text="[^"]+"' shots/shortcuts.xml | head -12 | tr '\n' ' ')"; adb shell input keyevent KEYCODE_BACK; sleep 1; shot drawer; FOUND=1
+  echo "$app menu, rows above the actions: $N; last words on screen: $(grep -oE 'text="[^"]+"' shots/shortcuts.xml | tail -14 | tr '\n' ' ')"; adb shell input keyevent KEYCODE_BACK; sleep 1; shot drawer; FOUND=1
 done
 adb shell input keyevent KEYCODE_HOME; sleep 1
 
