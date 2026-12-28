@@ -5,7 +5,7 @@ P=np.com.santoshkumaradhikari.glasshome.publicpreview.test; A=$P/np.com.santoshk
 mkdir -p shots; adb logcat -c
 # A slow emulator sometimes shows Android's own "System UI isn't responding" box. Ours must never be excused.
 calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*responding" "shots/$1.xml"; then echo "note: closing an Android system pop-up"; tap "$1" "Wait" || true; sleep 3; return 0; fi; return 1; }
-shot(){ snap "$1"; if calm "$1"; then snap "$1"; fi; }
+shot(){ local n; snap "$1"; for n in 1 2 3 4 5; do if calm "$1"; then snap "$1"; else break; fi; done; }
 snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
 need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; grep -oE '(text|content-desc)="[^"]+"' "shots/$1.xml" | sort -u | head -60 | tr "\n" " "; echo; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
 centre(){ python3 - "$1" "$2" <<'PY'
@@ -71,9 +71,14 @@ tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; nee
 # Every All apps layout, changed in settings and then opened.
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now
 grep -q "Glass Home settings" shots/now.xml || { adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now; }
-adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*15/100)) 300; shot pages; need pages "All apps"; need pages "Page 1 of "
-adb shell input swipe $((W*85/100)) $((H/2)) $((W*15/100)) $((H/2)) 250; shot pages-2; need pages-2 "Page 2 of "; cmp -s shots/pages.png shots/pages-2.png && { echo "FAIL: the page did not turn"; exit 1; }
-adb shell input keyevent KEYCODE_BACK; sleep 1; shot now
+# Sideways the emulator's few apps need more than one page.
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
+for i in 1 2 3; do adb shell input swipe $((H/2)) $((W*80/100)) $((H/2)) $((W*15/100)) 300; shot pages; ! grep -q "All apps settings" shots/pages.xml || break; done; need pages "Page 1 of "
+FIRST=$(grep -oE 'text="[A-Z][a-z]+"' shots/pages.xml | grep -v Search | head -1); echo "First page starts with $FIRST"
+adb shell input swipe $((H*85/100)) $((W/2)) $((H*15/100)) $((W/2)) 250; shot pages-2; need pages-2 "Page 2 of "
+if grep -qF "$FIRST" shots/pages-2.xml; then echo "FAIL: the page did not turn"; exit 1; fi; echo "ok: the page turned"
+adb shell input swipe $((H*15/100)) $((W/2)) $((H*85/100)) $((W/2)) 250; shot pages-3; need pages-3 "${FIRST#text=}"
+adb shell settings put system user_rotation 0; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 1; shot now
 tap now "Glass Home settings"; sleep 1
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do shot opts; ! grep -q '"A to Z' shots/opts.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done; need opts "Categories"
 for kind in Grid List Compact Categories "A to Z"; do
