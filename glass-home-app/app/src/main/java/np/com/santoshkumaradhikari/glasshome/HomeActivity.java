@@ -589,7 +589,8 @@ public final class HomeActivity extends Activity {
     private Pager homePager;private FrameLayout homeBox;private LinearLayout dock,homeDots,notice;
     private final List<CellPage> sheets=new ArrayList<>();private final List<String> signs=new ArrayList<>();private final Set<CellPage> filled=new HashSet<>();
     private int homeAt;
-    private boolean wide(){return getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;}
+    /** Sideways or sharing the screen: pages are repacked to fit and cannot be rearranged. */
+    private boolean wide(){return isInMultiWindowMode()||getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;}
     private int nameHeight(){return names?d(5)+Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,NAME_SP[nameSize]*1.34f,getResources().getDisplayMetrics())):0;}
     private int rowNeed(){return iconPx()+nameHeight()+d(12);}
     /** One cell's width and height in pixels. */
@@ -605,7 +606,8 @@ public final class HomeActivity extends Activity {
         homeBox=new FrameLayout(this);p.addView(homeBox,new LinearLayout.LayoutParams(-1,0,1));
         homeBox.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot||r-l!=or-ol)v.post(this::renderDesk);});
         homePager=new Pager(this,this::turned);homePager.style(effect,PACE[pace]);homeBox.addView(homePager,new FrameLayout.LayoutParams(-1,-1));
-        notice=column();addEdge(p,notice,0);
+        // Messages lie over the page, so they never change how many rows fit.
+        notice=column();FrameLayout.LayoutParams n=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);n.setMargins(d(16),0,d(16),0);homeBox.addView(notice,n);
         homeDots=horiz();homeDots.setGravity(Gravity.CENTER);homeDots.setMinimumHeight(d(26));addEdge(p,homeDots,0);
         dock=horiz();addEdge(p,dock,2);
         if(bar)addEdge(p,searchBar(),8);
@@ -613,7 +615,7 @@ public final class HomeActivity extends Activity {
     }
     private void renderHome(){
         if(homeBox==null)return;
-        palette(true);notice.removeAllViews();
+        palette(true);notice.removeAllViews();notice.setBackground(refreshFailed?glass(0xE6101420,24,0x40FFFFFF):null);notice.setPadding(d(12),d(8),d(12),d(8));
         if(refreshFailed){
             TextView failed=text(loaded?"Couldn't refresh apps. Showing the last known list.":"Couldn't load apps.",14,sub,false);shade(failed);add(notice,failed,4);
             add(notice,button("Retry app refresh",()->refresh()),4);
@@ -919,7 +921,7 @@ public final class HomeActivity extends Activity {
         Carry c=carry;
         if(act==MotionEvent.ACTION_MOVE){
             if(!c.moving&&Math.hypot(nowX-c.x,nowY-c.y)>ViewConfiguration.get(this).getScaledTouchSlop()*1.5f&&c.picture!=null){
-                if(locked||wide()||style==FOCUS&&c.from==HOME&&homeAt==0){if(!c.told){c.told=true;say(locked?"Home is locked. Hold an empty area to unlock it.":wide()?"Turn the phone upright to move things":"The Focus style keeps this page clear");}return;}
+                if(locked||wide()||style==FOCUS&&c.from==HOME&&homeAt==0){if(!c.told){c.told=true;say(locked?"Home is locked. Hold an empty area to unlock it.":wide()?"Use the whole screen, upright, to move things":"The Focus style keeps this page clear");}return;}
                 lift(c);
             }
             if(c.moving)moved(c);

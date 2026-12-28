@@ -24,12 +24,13 @@ final class Picker {
             @Override public View getView(int i,View old,ViewGroup parent){
                 h.plain();HomeActivity.Cell c;
                 if(old!=null)c=(HomeActivity.Cell)old.getTag();
-                else{c=h.cell(true,false);c.view.setTag(c);c.view.setPadding(0,h.d(8),0,h.d(8));c.view.setOnClickListener(null);c.view.setClickable(false);c.view.setOnLongClickListener(null);c.view.setLongClickable(false);c.view.setOnTouchListener(null);c.view.setFocusable(false);}
+                else{c=h.cell(true,false);c.view.setTag(c);c.view.setPadding(0,h.d(8),0,h.d(8));c.view.setOnLongClickListener(null);c.view.setLongClickable(false);
+                    // Each app takes its own tap. A list drops a tap when the next one follows quickly.
+                    c.view.setOnClickListener(v->{HomeActivity.Cell on=(HomeActivity.Cell)v.getTag();if(!chosen.remove(on.item.id))chosen.add(on.item.id);paint(on);count();});}
                 h.bind(c,shown.get(i));paint(c);return c.view;
             }
         };
         grid.setAdapter(tiles);
-        grid.setOnItemClickListener((g,v,i,id)->{String a=shown.get(i).id;if(!chosen.remove(a))chosen.add(a);paint((HomeActivity.Cell)v.getTag());count();});
         find.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){String[] words=Model.fold(s.toString()).split("\\s+");shown.clear();for(HomeActivity.Item x:all)if(Model.matchesKey(words,x.key))shown.add(x);tiles.notifyDataSetChanged();}

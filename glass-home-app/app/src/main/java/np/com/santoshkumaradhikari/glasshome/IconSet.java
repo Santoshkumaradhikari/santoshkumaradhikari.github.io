@@ -95,7 +95,11 @@ final class IconSet {
             AdaptiveIconDrawable a=(AdaptiveIconDrawable)icon;
             // The outer part of each layer is spare room that Android trims away.
             int extra=Math.round(size*AdaptiveIconDrawable.getExtraInsetFraction());
-            for(Drawable layer:new Drawable[]{a.getBackground(),a.getForeground()})
+            Drawable plain=tint&&android.os.Build.VERSION.SDK_INT>=33?a.getMonochrome():null;
+            if(plain!=null){
+                // The maker drew a one-colour version for exactly this.
+                canvas.drawColor(Tones.mix(colour,Color.WHITE,.84f));plain=plain.mutate();plain.setTint(Tones.mix(colour,Color.BLACK,.3f));plain.setBounds(-extra,-extra,size+extra,size+extra);plain.draw(canvas);tint=false;
+            }else for(Drawable layer:new Drawable[]{a.getBackground(),a.getForeground()})
                 if(layer!=null){layer.setBounds(-extra,-extra,size+extra,size+extra);layer.draw(canvas);}
         }else{
             int in=Math.round(size*.15f);
