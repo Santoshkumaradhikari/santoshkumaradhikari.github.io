@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 MAX_BYTES=2_500_000
 MAX_PER_SOURCE=42
+MAX_HISTORY_PER_SOURCE=85
 AGE=dt.timedelta(days=5)
 TAG_RE=re.compile(r'\s+')
 CAT=[
@@ -100,6 +101,19 @@ class Redirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,req,fp,code,msg,headers,newurl):
   if urllib.parse.urlsplit(newurl).scheme!='https' or hostkey(newurl) not in self.hosts:raise ValueError('Feed redirect refused')
   return super().redirect_request(req,fp,code,msg,headers,newurl)
+def retain_history(current,previous,source,now):
+ # Retain recently observed headline metadata after it leaves the publisher feed.
+ # This is bounded catch-up history, not a claim that every article was collected.
+ newest={x['id']:x for x in current}
+ cutoff=iso(now-AGE)
+ older=[x for x in previous.values() if x.get('source')==source['id']
+        and isinstance(x.get('firstSeen'),str) and x['firstSeen']>=cutoff
+        and (not x.get('published') or x['published']>=cutoff)]
+ older.sort(key=lambda x:(x['firstSeen'],x['id']),reverse=True)
+ for x in older:
+  if len(newest)>=MAX_HISTORY_PER_SOURCE:break
+  newest.setdefault(x['id'],x)
+ return list(newest.values())
 def fetch(source,now,previous,prior_status):
  try:
   if urllib.parse.urlsplit(source['feed']).scheme!='https':raise ValueError('HTTPS required')
@@ -109,10 +123,10 @@ def fetch(source,now,previous,prior_status):
    b=r.read(MAX_BYTES+1)
    if len(b)>MAX_BYTES:raise ValueError('Feed size limit')
   items=parse_feed(b,source,now,previous)
+  items=retain_history(items,previous,source,now)
   return items,dict(id=source['id'],state='ok',checkedAt=iso(now),lastSuccess=iso(now),count=len(items))
  except Exception as e:
-  items=[x for x in previous.values() if x.get('source')==source['id'] and isinstance(x.get('firstSeen'),str) and x['firstSeen']>=iso(now-AGE)]
-  items=items[:MAX_PER_SOURCE]
+  items=retain_history([],previous,source,now)
   return items,dict(id=source['id'],state='stale' if items else 'unavailable',checkedAt=iso(now),lastSuccess=prior_status.get(source['id'],{}).get('lastSuccess'),count=len(items),reason=type(e).__name__)
 def run(sources,prior):
  now=dt.datetime.now(dt.timezone.utc);prev={x['id']:x for x in prior.get('items',[]) if isinstance(x,dict) and 'id'in x}
