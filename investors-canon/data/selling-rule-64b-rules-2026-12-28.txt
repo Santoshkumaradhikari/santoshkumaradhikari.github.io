@@ -1,0 +1,41 @@
+The Investor's Canon - Checklist 64B selling rule: test rules written BEFORE the test was run
+Written: 28 December 2026. Nothing above the results line may be changed after the results are seen.
+
+HONESTY NOTE
+This is an in-sample historical check, not independent proof. The new rule was chosen on 24 December 2026 after the
+1 December back-test had already shown, on this same data, that sizing from a median day sells faster than sizing
+from the 20-day average (hypothesis H6 there). So a better result than the old rule is expected and proves little.
+The open questions are how long a position really takes to sell, and how often the rule fails.
+
+RULES COMPARED, on the same share-months
+  NEW   Checklist 64B (versions 0.3 and 0.4): 0.5 x the smaller of the six-month median day and the 20-day average
+  V02   Checklist 64B version 0.2: as NEW, but the six-month average replaces the median unless it is over twice the median
+  OLD   Chapter 56: 0.5 x the 20-day average
+A six-month window is every market day in the six calendar months ending on the sizing day. Days without a trade count as zero.
+
+DATA AND METHOD (as in liquidity_backtest_2012_2026.py unless stated)
+- Open dataset Aabishkar2/nepse-data, commit 0fde53f0 (data to 30 November 2026), ordinary shares only.
+- Size on the last market day before each month, January 2012 to October 2026. At least 250 market days of history.
+- Sell at most 10% of each later day's real traded value. Count market days until the whole position is sold, up to 60.
+- A share whose data end before the sale is finished counts as NOT sold. (The earlier program left out shares whose data
+  ended within 60 days. The result with those left out is also shown, so the two can be compared.)
+- A limit of zero means no position. It is reported as coverage, not counted as a success.
+- Ordinary months and stress months (equal-weight market down 10% or more) are reported separately. Eras: 2012-2018,
+  2019-2021, 2022-2026.
+
+HYPOTHESES (main group: ordinary months, NEW rule limit above zero)
+S1  At least 80% of NEW positions are sold within 10 market days.
+S2  At least 80% of NEW positions are sold within 5 market days.
+S3  S1 also holds in each of the three eras.
+S4  On the same share-months, NEW sells within 5 days, and within 10 days, more often than OLD.
+S5  In stress months at least 80% of NEW positions are sold within 10 market days.
+S6  At least 95% of NEW positions are sold within 20 market days.
+NO pass mark is set for how small the NEW limit is. The typical size compared with OLD is reported, because a rule can always
+sell faster by allowing less.
+
+WHAT THIS TEST CANNOT SEE
+Sellers waiting in a queue at a lower circuit, the price received, block deals, and whether selling 10% of a day's trade
+moves the price. It says nothing about returns or about the other checks. Overlapping months and shares falling together
+mean the share-months are not independent, so the ranges come from resampling whole years.
+
+=====================================================================
