@@ -96,6 +96,15 @@ public final class ModelTest {
         String f=Model.folder(" My\tapps ",List.of("a","b"));
         eq("My apps",Model.folderName(f));eq(List.of("a","b"),Model.folderApps(f));eq("Folder",Model.folderName(Model.folder("  ",List.of("a","b"))));
         eq(List.of("b","c"),Model.dockRemove(List.of(f,"c"),"a"));eq(List.of(f),Model.dockRemove(List.of(f,"c"),"c"));
+        for(int row:new int[]{80,104,150,220}){
+            for(int h=0;h<1200;h++){
+                int rows=Model.drawerRows(h,row);
+                eq(true,rows>=0&&rows<=6&&rows*row<=h);
+                eq(h<row,Model.drawerUsesScroll(false,false,h,row));
+                eq(true,Model.drawerUsesScroll(true,false,h,row));
+                eq(true,Model.drawerUsesScroll(false,true,h,row));
+            }
+        }
         desk();feeds();
         eq("C",Model.letter("café"));eq("E",Model.letter("Éclair"));eq("#",Model.letter("7 days"));eq("#",Model.letter(""));
         eq(Tones.NAMES.length,Tones.COLOURS.length);eq(Tones.NAMES.length,Tones.SCENE.length);

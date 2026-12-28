@@ -67,6 +67,37 @@ adb install -r "$1"
 adb shell am start -W -n $A; sleep 6
 shot home; boxes home; need home "Nepali date: "; need home "Search apps"; need home "Glass Home settings"
 PART=${2:-all}; echo "Part: $PART"
+if [ "$PART" = ime ]; then
+  # Screenshot regression: while the software keyboard is open, the first
+  # complete application row and its text must occupy the scrollable viewport.
+  tap home "Search apps"; shot ime-empty; need ime-empty "Scrollable app results"; need ime-empty "Search installed apps"
+  python3 - <<'PYTEST'
+import xml.etree.ElementTree as ET,re
+root=ET.parse('shots/ime-empty.xml')
+box=lambda n:list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+grid=next(n for n in root.iter('node') if n.get('content-desc')=='Scrollable app results')
+field=next(n for n in root.iter('node') if n.get('content-desc')=='Search installed apps')
+assert field.get('focused')=='true', 'search not focused'
+g,f=box(grid),box(field)
+assert g[3]<=f[1] and g[3]-g[1]>=100, (g,f)
+cells=[n for n in grid.iter('node') if n.get('long-clickable')=='true' and n.get('content-desc')]
+assert any(box(n)[3]-box(n)[1]>=100 and any(c.get('text') for c in n.iter('node')) for n in cells), 'no full labeled app cell'
+print('PASS: focused search has full app cells above the keyboard')
+PYTEST
+  adb shell input text cal; shot ime-query; need ime-query "Search the web"; need ime-query "Google Play"; need ime-query "Scrollable app results"
+  adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2 3; do adb shell input keyevent KEYCODE_DEL; done
+  shot ime-cleared; need ime-cleared "Scrollable app results"
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb shell am start -n $A -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; shot ime-home; need ime-home "Glass Home settings"
+  # A larger system font and landscape are especially prone to fixed-cell clipping.
+  adb shell settings put system font_scale 1.3; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
+  shot ime-land-home; tap ime-land-home "Search apps"; shot ime-land; need ime-land "Search installed apps"; need ime-land "Scrollable app results"
+  adb shell settings put system user_rotation 0; adb shell settings put system font_scale 1.0; sleep 3
+  adb shell am start -n $A -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; shot ime-restored; need ime-restored "Glass Home settings"
+  adb logcat -d > shots/ime-log.txt
+  if grep -A25 "FATAL EXCEPTION" shots/ime-log.txt | grep -q glasshome; then echo "FAIL: Glass Home crashed"; exit 1; fi
+  echo "GLASS_IME_PASS"; exit 0
+fi
 if [ "$PART" != live ]; then
 # The home screen must really be filled, and one app dropped on another must make a folder.
 python3 - > shots/tiles.txt <<'PY'
