@@ -20,6 +20,7 @@ PY
 }
 tap(){ local at; at=$(centre "$1" "$2"); adb shell input tap $at; }
 # A full screen really reaches both sides and the bottom edge.
+export SDK=$(adb shell getprop ro.build.version.sdk | tr -d "\r")
 fills(){ python3 - "$1" "$2" "$W" "$H" <<'PY'
 import re,sys
 f,cls,w,h=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]);best=None
@@ -27,7 +28,9 @@ for m in re.finditer(r'<node [^>]*>',open(f'shots/{f}.xml').read()):
     if f'class="android.widget.{cls}"' in m[0]:
         b=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0]).groups()))
         if best is None or (b[2]-b[0])*(b[3]-b[1])>(best[2]-best[0])*(best[3]-best[1]): best=b
-if not best or best[3]<h-2 or best[2]-best[0]<w*.88: sys.exit(f'FAIL: {f} is not full screen: {best} of {w} x {h}')
+import os
+low=h-2 if int(os.environ.get('SDK','34'))>=30 else h*.94      # Android 10 reports only the part above its button bar
+if not best or best[3]<low or best[2]-best[0]<w*.88: sys.exit(f'FAIL: {f} is not full screen: {best} of {w} x {h}')
 print(f'ok: {f} reaches the bottom edge',best)
 PY
 }
@@ -153,7 +156,9 @@ section home-3b "Colour and style"; shot settings; need settings "Nepal Red colo
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
 home(){ adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot "$1"; need "$1" "Search apps"; }
 for style in Cards Focus Clean; do
-  shot settings-blue; tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; home "home-$style"; need "home-$style" "Clock and date"; boxes "home-$style"
+  shot settings-blue; echo "tapping $style at $(centre settings-blue "$style" 2>/dev/null)"; adb logcat -c; tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; sleep 1; adb logcat -d -v time > shots/tap.log; shot settings-tap
+  if ! grep -q "$style, selected" shots/settings-tap.xml; then echo "TAPLOST $style"; boxes settings-tap; grep -vE "chatty|audio|Gnss|wifi" shots/tap.log | tail -60 | sed 's/^/TAPLOG /'; tap settings-tap "$style"; sleep 1; fi
+  home "home-$style"; need "home-$style" "Clock and date"; boxes "home-$style"
   section "home-$style" "Colour and style"; shot settings-blue; need settings-blue "$style, selected"
 done
 adb shell input keyevent KEYCODE_BACK; shot list; tap list "Wallpaper"; shot settings-2; need settings-2 "My phone wallpaper"; tap settings-2 "My phone wallpaper"; shot settings-2; need settings-2 "My phone wallpaper, selected"
