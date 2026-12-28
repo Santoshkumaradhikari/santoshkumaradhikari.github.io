@@ -41,7 +41,7 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      matrix: { api: [29, 34] }
+      matrix: { api: [29, 34], part: [core, live] }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -59,10 +59,10 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: bash glass-home-app/tests/emulator.sh Glass-Home-0.9.0-test.apk
+          script: bash glass-home-app/tests/emulator.sh Glass-Home-0.9.0-test.apk ${{ matrix.part }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shots-${{ matrix.api }}
+          name: shots-${{ matrix.api }}-${{ matrix.part }}
           path: shots
           if-no-files-found: ignore

@@ -143,7 +143,7 @@ final class Feeds {
                 private void add(){
                     String t=plain(title,220),url=safe(link,s);if(t.isEmpty()||url==null||out.size()>=PER_SOURCE||!seen.add(url))return;
                     long when=date(date,now);if(when>0&&when<now-AGE)return;
-                    Story old=known.get(url);out.add(new Story(s.id,t,url,s.lang,topic(t,tags.toString(),url,s),when>0?when:old!=null?old.time:now,when>0));
+                    Story old=known.get(url);out.add(new Story(s.id,t,url,s.lang,topic(t,tags.toString(),url,s),when>0?when:old!=null?old.time:now-out.size()*1000L,when>0));      // new ones stay in the publisher's order
                 }
             });
         }catch(SAXException|ParserConfigurationException e){throw new IOException("Not a feed",e);}

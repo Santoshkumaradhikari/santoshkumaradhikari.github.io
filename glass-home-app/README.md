@@ -1,5 +1,5 @@
-# Glass Home 0.8.0 Public Preview
-An independent Android home launcher inspired by frosted glass. Original design and icons; not affiliated with OnePlus or Samsung. No Google account, ads, internet permission, overlaid screens or unrestricted app-list permission. App titles, icons and choices stay on the phone and in the current profile.
+# Glass Home 0.9.0 Public Preview
+An independent Android home launcher inspired by frosted glass. Original design and icons; not affiliated with OnePlus or Samsung. No Google account, ads, overlaid screens or unrestricted app-list permission. The internet is used only for live news and exchange rates, and only after the owner turns them on. App titles, icons and choices stay on the phone and in the current profile.
 
 ## Launcher styles
 Settings → Launcher style, or hold an empty part of Home. The first page changes; pages, dock, folders and widgets are kept for when you change back. `Modes.java` holds the four that are not Classic.
@@ -29,13 +29,21 @@ The colour can be taken from the phone's own wallpaper.
 - Any installed widget, plus Glass Home's own: clock with next alarm, Nepali date, Nepali calendar, festivals, two clocks, website, Canon chapter, battery, quick tools, most used, note. On any Home page or on the widget page (swipe right).
 - Nepali dates cover 2080 to 2110 BS. From 2080 to 2095 BS each day has everything on the website's Patro page. `tools/almanac.py` makes that file from the page itself; run it again after the website's Patro changes.
 
+## Live news, rates, calendar and sync
+- `Live.java` is the only code that uses the internet. It is off until the owner taps "Turn on live news and rates", works only while Glass Home is on the screen, and sends nothing about the owner. Turning it off clears what was saved.
+- Headlines: first the website's collected list (`patro-news-data/latest.json`). When that is over 40 minutes old, the 20 publishers' own feeds are read directly (`Feeds.java`, the same publishers and rules as `patro/news/sources.json` and `scripts/patro_news_refresh.py`; keep them in step). Titles and links only. Links must lead to the publisher's own site over HTTPS. A time the publisher did not give is shown as "found", never invented.
+- Exchange rates: `/patro/forex.json` on the website, from Nepal Rastra Bank.
+- My calendar: the coming week from the phone's own calendar, which Google, Samsung or Outlook already syncs. Needs calendar permission, asked for only from that card.
+- `Sync.java` keeps the note, favourites, launcher style, colours and choices the same on several phones through one file the owner picks, for example in Google Drive. The newest choices win. A note changed on both phones keeps both texts. Pages, folders and the dock are not synced. A file that is not a Glass Home sync file is never written to.
+
 ## Permissions
+- `INTERNET`: live news and exchange rates only. `READ_CALENDAR`: the My calendar card only.
 - `EXPAND_STATUS_BAR`: swipe down for notifications or Quick Settings. `REQUEST_DELETE_PACKAGES`: opens Android's own uninstall question; without it Uninstall does nothing. `SET_WALLPAPER`: "Use on my lock screen too".
 - Off until the owner turns them on in Android Settings: notification access for dots (`Dots`, which keeps app names only) and an accessibility service for double tap to lock (`LockService`, which asks for no events and cannot read the screen). **Google Play asks for a declaration for the accessibility service.** Remove `LockService` from the manifest, and Lock screen from Gestures, if that is not wanted in a Play release.
 
 ## Not possible or not done
 - A Home app cannot change Quick Settings, the notification shade, the lock screen clock, Always-On Display, recent apps or side buttons.
-- Work profile and private space apps are not shown. Widgets cannot be stacked. Weather needs another app's widget, as there is no internet permission.
+- Work profile and private space apps are not shown. Widgets cannot be stacked. Weather needs another app's widget.
 - Built and checked on Android 10 and 14 emulators, dragging by slow touches on Android 14 only.
 
 ## Build

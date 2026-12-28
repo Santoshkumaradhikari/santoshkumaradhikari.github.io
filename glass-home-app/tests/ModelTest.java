@@ -19,6 +19,7 @@ public final class ModelTest {
             Feeds.Story was=new Feeds.Story("onlinekhabar","Cricket win","https://www.onlinekhabar.com/2026/12/2","ne","sports",now-3600_000,false);
             List<Feeds.Story> got=Feeds.rss(feed.getBytes(java.nio.charset.StandardCharsets.UTF_8),ok,now,Map.of(was.url,was));eq(2,got.size());
             eq("सेयर बजार ‘उकालो’",got.get(0).title);eq("business",got.get(0).topic);eq(true,got.get(0).dated);eq("sports",got.get(1).topic);eq(false,got.get(1).dated);eq(now-3600_000,got.get(1).time);
+            List<Feeds.Story> fresh=Feeds.rss(feed.getBytes(java.nio.charset.StandardCharsets.UTF_8),ok,now,Map.of());eq(now-1000,fresh.get(1).time);
             String atom="<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title type=\"html\">New &amp;#8211; road</title><link rel=\"self\" href=\"https://kathmandupost.com/self\"/><link href=\"https://kathmandupost.com/national/1\"/><updated>2026-12-28T06:00:00Z</updated></entry></feed>";
             List<Feeds.Story> two=Feeds.rss(atom.getBytes(java.nio.charset.StandardCharsets.UTF_8),en,now,Map.of());eq("New – road",two.get(0).title);eq("https://kathmandupost.com/national/1",two.get(0).url);
             List<Feeds.Story> all=Feeds.merge(now,got,two,got);eq(3,all.size());eq("https://www.onlinekhabar.com/2026/12/2",all.get(0).url);

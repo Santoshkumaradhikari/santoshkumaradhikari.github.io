@@ -35,7 +35,9 @@ if not best or best[3]<low or best[2]-best[0]<w*.88: sys.exit(f'FAIL: {f} is not
 print(f'ok: {f} reaches the bottom edge',best)
 PY
 }
+tap_hold(){ local at; at=$(centre "$1" "$2"); hold $at; }
 hold(){ adb shell input swipe $1 $2 $1 $2 1000; }
+style(){ section now "Launcher style"; for i in 1 2 3 4; do shot kinds; ! grep -q "\"$1 style" shots/kinds.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done; tap kinds "$1 style" 2>/dev/null || tap kinds "$1 style, selected"; shot kinds-2; need kinds-2 "$1 style, selected"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot "$2"; boxes "$2"; }
 left(){ adb shell input swipe $((W*85/100)) $((H*${1:-45}/100)) $((W*12/100)) $((H*${1:-45}/100)) 260; }
 right(){ adb shell input swipe $((W*15/100)) $((H*${1:-45}/100)) $((W*88/100)) $((H*${1:-45}/100)) 260; }
 gone(){ if grep -q "$2" "shots/$1.xml"; then echo "FAIL: '$2' should not be on $1"; exit 1; fi; echo "ok: $1 no longer shows $2"; }
@@ -64,6 +66,8 @@ read -r W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' 
 adb install -r "$1"
 adb shell am start -W -n $A; sleep 6
 shot home; boxes home; need home "Nepali date: "; need home "Search apps"; need home "Glass Home settings"
+PART=${2:-all}; echo "Part: $PART"
+if [ "$PART" != live ]; then
 # The home screen must really be filled, and one app dropped on another must make a folder.
 python3 - > shots/tiles.txt <<'PY'
 import re
@@ -103,7 +107,6 @@ for i in 1 2 3; do left; sleep 1; right; sleep 1; done; adb shell dumpsys gfxinf
 shot first; need first "Clock and date"
 
 # Hold an app for its menu, then make it bigger and small again.
-tap_hold(){ local at; at=$(centre "$1" "$2"); hold $at; }
 left; shot page-2; APP="${MORE[0]}"; tap_hold page-2 "$APP"; shot menu; need menu "Remove"; need menu "Size"; need menu "Edit"; need menu "App info"; boxes menu
 tap menu "Size"; shot size; need size "1 × 1"; tap size "Wider"; sleep 1; shot size-2; need size-2 "2 × 1"; tap size-2 "Taller"; sleep 1; shot size-3; need size-3 "2 × 2"; boxes size-3
 python3 - "$APP" <<'PY'
@@ -187,7 +190,6 @@ PY
 tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"; need search "Search the web"; need search "Google Play"; boxes search
 # The other four Launcher styles
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A >/dev/null; shot now
-style(){ section now "Launcher style"; for i in 1 2 3 4; do shot kinds; ! grep -q "\"$1 style" shots/kinds.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done; tap kinds "$1 style" 2>/dev/null || tap kinds "$1 style, selected"; shot kinds-2; need kinds-2 "$1 style, selected"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot "$2"; boxes "$2"; }
 style "One hand" one-hand; need one-hand "Clock and date"; need one-hand "Phone"; need one-hand "Contacts"; need one-hand "Search apps"
 adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*20/100)) 300; sleep 1; shot one-hand-2; boxes one-hand-2; need one-hand-2 "Clock"; adb shell input tap $((W*98/100)) $((H*78/100)); shot one-hand-3; boxes one-hand-3; need one-hand-3 "YouTube"; echo "ok: the letters at the edge jump down the list"
 adb shell am start -n $A -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; shot one-hand-4; need one-hand-4 "Clock and date"
@@ -244,8 +246,10 @@ if adb shell dumpsys power | grep -q "mWakefulness=Awake"; then echo "note: the 
 adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard; sleep 2
 adb shell settings put secure accessibility_enabled 0; adb shell settings delete secure enabled_accessibility_services >/dev/null
 
+fi
+if [ "$PART" != core ]; then
 # Live news: nothing until it is turned on, then real headlines from real publishers.
-adb shell am start -n $A >/dev/null; sleep 1; shot now; section now "Launcher style"; shot kinds; for i in 1 2 3 4; do ! grep -q '"Dashboard style' shots/kinds.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; shot kinds; done; tap kinds "Dashboard style"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot dash; need dash "Turn on live news and rates"
+adb shell am start -n $A >/dev/null; sleep 1; shot now; style Dashboard dash; need dash "Turn on live news and rates"
 adb shell run-as $P true 2>/dev/null || true; adb logcat -c; tap dash "Turn on live news and rates"
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 4; shot news; ! grep -qE 'text="Updated' shots/news.xml || grep -q "Loading headlines" shots/news.xml || break; done
 boxes news; need news 'text="Updated'; grep -oE 'text="[^"]+ · (found )?(just now|[0-9]+ (min|hours?|days?) ago)"' shots/news.xml | head -8; need news " ago\| · found just now\| · just now"
@@ -273,6 +277,8 @@ adb shell input keyevent KEYCODE_BACK; sleep 1; for i in 1 2 3 4 5 6 7 8 9 10 11
 adb shell input keyevent KEYCODE_HOME; sleep 1; shot now; section now "Launcher style"; shot kinds; tap kinds "Classic style"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot now; need now "Home page 1 of"
 if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
 
+fi
+if [ "$PART" != live ]; then
 # Save the layout to a file, reset, and load it back.
 adb shell am start -n $A >/dev/null; shot now; section now "Backup and reset"; shot backup; need backup "Save to a file"; tap backup "Save to a file"; sleep 3; shot save
 if tap save "SAVE" 2>/dev/null || tap save "Save" 2>/dev/null; then
@@ -280,5 +286,6 @@ if tap save "SAVE" 2>/dev/null || tap save "Save" 2>/dev/null; then
   if tap load "glass-home-layout.json" 2>/dev/null; then sleep 3; shot loaded; adb shell am start -n $A >/dev/null; sleep 1; shot loaded; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; shot loaded; need loaded "Home page 1 of [2-9]"; echo "ok: the layout came back from the file"
   else echo "note: the file was not listed: $(grep -oE 'text="[^"]+"' shots/load.xml | head -12 | tr '\n' ' ')"; fi
 else echo "note: no save button: $(grep -oE 'text="[^"]+"' shots/save.xml | head -12 | tr '\n' ' ')"; fi
+fi
 if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
 adb shell pidof $P; echo "All emulator checks passed"

@@ -41,7 +41,7 @@ final class Live {
     private void work(){
         boolean any=false;
         try{
-            long now=System.currentTimeMillis(),made=0;Map<String,Feeds.Story> known=new HashMap<>();for(Feeds.Story s:stories)known.put(s.url,s);
+            long now=System.currentTimeMillis(),made=0;
             try{
                 JSONObject in=new JSONObject(new String(get(COLLECTED,null),StandardCharsets.UTF_8));List<Feeds.Story> got=new ArrayList<>();made=time(in.optString("updatedAt"));
                 JSONArray items=in.getJSONArray("items");
@@ -50,6 +50,8 @@ final class Live {
             }catch(IOException|JSONException|RuntimeException ignored){}
             // The website's list can be hours old. Then the publishers are asked directly, so the news is live either way.
             if(now-made>40*60_000L){
+                // Known by now from the website's list too, so a headline without a time keeps the time it was first seen.
+                Map<String,Feeds.Story> known=new HashMap<>();for(Feeds.Story s:stories)known.put(s.url,s);
                 Set<String> off=new HashSet<>(h.saved("newsOff"));int lang=h.prefs.getInt("newsLang",0);List<Future<List<Feeds.Story>>> asked=new ArrayList<>();
                 for(Feeds.Source s:Feeds.SOURCES)if(!off.contains(s.id)&&(lang==0||s.lang.equals(lang==1?"ne":"en")))asked.add(pool.submit(()->Feeds.rss(get(s.feed,s),s,now,known)));
                 List<Feeds.Story> got=new ArrayList<>();long until=SystemClock.elapsedRealtime()+40_000;int good=0;

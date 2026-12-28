@@ -35,7 +35,7 @@ final class LiveCards {
         switch(kind){
             case "news":return h.live.on()+"/"+h.live.version+"/"+lang()+"/"+h.prefs.getString("newsOff","");
             case "rates":return h.live.on()+"/"+h.live.version;
-            default:return allowed()+"/"+events.hashCode();
+            default:return allowed()+"/"+(events==null?0:events.hashCode()+1);
         }
     }
     private String line(){
@@ -138,7 +138,7 @@ final class LiveCards {
     private static final class Event{final long id,begin,end;final String title,place;final boolean day;Event(long i,long b,long e,String t,String p,boolean d){id=i;begin=b;end=e;title=t;place=p;day=d;}
         @Override public int hashCode(){return Objects.hash(id,begin,end,title,place,day);}
         @Override public boolean equals(Object o){return o instanceof Event&&((Event)o).id==id&&((Event)o).begin==begin&&((Event)o).end==end&&((Event)o).title.equals(title)&&((Event)o).place.equals(place)&&((Event)o).day==day;}}
-    private List<Event> events=Collections.emptyList();private boolean asked;
+    private List<Event> events;private boolean asked;       // events is null until the calendar has been read
     boolean allowed(){return h.checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED;}
     /** Reads the coming week again. The card is redrawn only if something is different. */
     void readEvents(){
@@ -169,6 +169,7 @@ final class LiveCards {
         }
         ImageView plus=new ImageView(h);plus.setImageResource(R.drawable.ic_plus);plus.setColorFilter(Color.WHITE);plus.setScaleType(ImageView.ScaleType.CENTER);plus.setContentDescription("New event");plus.setFocusable(true);
         plus.setOnClickListener(v->{try{h.startActivity(new Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI));}catch(ActivityNotFoundException|SecurityException e){h.say("No calendar app found");}});top.addView(plus,new LinearLayout.LayoutParams(h.d(44),h.d(40)));b.addView(top);
+        if(events==null){h.add(b,text("Reading your calendar…",14,0xE6FFFFFF,false),4);readEvents();return b;}
         if(events.isEmpty())h.add(b,text("Nothing in the coming week.",14,0xE6FFFFFF,false),4);
         String last="";
         for(Event e:events){
