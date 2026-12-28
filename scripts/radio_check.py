@@ -207,11 +207,13 @@ def review(out):
     """Only test the links a person picked by hand (scripts/radio_review.json)."""
     import os
     byid = {r['id']: r for r in ROWS}; todo = json.load(open(os.path.join(os.path.dirname(__file__), 'radio_review.json')))
+    gate = collections.defaultdict(lambda: threading.Semaphore(6))
     def run(x):
-        r = listen(x[1], plain=True)
-        if not r['ok']: time.sleep(3); r = listen(x[1], plain=True)
+        with gate[up.urlsplit(x[1]).hostname]:
+            r = listen(x[1], plain=True)
+            if not r['ok']: time.sleep(3); r = listen(x[1], plain=True)
         r.update(id=x[0], identity=identity(byid[x[0]], r['icy']) if x[0] in byid else 'unknown'); return r
-    with cf.ThreadPoolExecutor(8) as p: rows = list(p.map(run, todo))
+    with cf.ThreadPoolExecutor(20) as p: rows = list(p.map(run, todo))
     json.dump(dict(checked=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), rows=rows), open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
     print('working', sum(r['ok'] for r in rows), 'of', len(rows))
 
