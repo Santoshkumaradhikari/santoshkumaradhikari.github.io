@@ -35,6 +35,8 @@ SERVER = collections.defaultdict(set)              # host:port -> stations alrea
 for u, i in HAVE.items():
     p = up.urlsplit(u)
     if p.port: SERVER[p.netloc].add(i)
+MISSED = {}   # directory entries that matched no station, for a person to look at
+HTTP = collections.defaultdict(set)   # stations whose stream was listed with http://
 CAND = collections.defaultdict(dict); LOCK = threading.Lock(); NOTES = collections.Counter()
 
 def match(name, f):
@@ -52,9 +54,13 @@ def match(name, f):
         return None
     return m[0] if len(m) == 1 else None
 
-def add(r, u, src):
-    if not r or not isinstance(u, str): return
+def add(r, u, src, name=''):
+    if not isinstance(u, str): return
     u = html.unescape(u.strip())
+    if not r:
+        if name and not any(b in u for b in BLOCK) and len(MISSED) < 2500: MISSED[src + '|' + name] = u
+        return
+    if u.startswith('http://') and not any(b in u for b in BLOCK): HTTP[r['id']].add(u)
     if u.startswith('http://'): u = 'https://' + u[7:]
     u = re.sub(r'^https://([^/]+):80/', r'https://\1/', u)
     try: p = up.urlsplit(u); host = (p.hostname or '').lower(); p.port
@@ -86,7 +92,7 @@ def from_browser():
             for path in ('bycountrycodeexact/NP', 'bylanguage/nepali'):
                 for o in requests.get(f'https://{host}.api.radio-browser.info/json/stations/{path}', headers={'User-Agent': BOT}, timeout=25).json():
                     r = match(o['name'], None); NOTES['radio-browser listed'] += 1
-                    for u in {o.get('url'), o.get('url_resolved')}: add(r, u, 'Radio Browser')
+                    for u in {o.get('url'), o.get('url_resolved')}: add(r, u, 'Radio Browser', o['name'])
             return
         except Exception as e: NOTES['radio-browser ' + type(e).__name__] += 1
 def from_orb():
@@ -95,7 +101,7 @@ def from_orb():
         t = s.get(f'/np/?cs=&p={page}' if page else '/np/')
         found = re.findall(r'<button[^>]*?\bstream="([^"]+)"[^>]*?\bradioName="([^"]+)"', t) + [(b, a) for a, b in re.findall(r'\bradioName="([^"]+)"[^>]*?\bstream="([^"]+)"', t)]
         if not found: break
-        for u, n in found: NOTES['orb listed'] += 1; add(match(n, None), u, 'OnlineRadioBox')
+        for u, n in found: NOTES['orb listed'] += 1; add(match(n, None), u, 'OnlineRadioBox', n)
 def from_live():
     s = Site('https://liveonlineradio.net'); seen = set()
     for page in range(1, 40):
@@ -106,9 +112,8 @@ def from_live():
     for l in sorted(seen)[:420]:
         slug = l.rsplit('/', 1)[1]; name = re.sub(r'-(\d+)-(\d)$', r' \1.\2', slug).replace('-', ' ')
         r = match(name, None)
-        if not r: continue
-        NOTES['liveonlineradio matched'] += 1
-        for u in set(re.findall(STREAM, s.get(l).replace('\\/', '/'))): add(r, u, 'Live Online Radio')
+        NOTES['liveonlineradio matched' if r else 'liveonlineradio unmatched'] += 1
+        for u in set(re.findall(STREAM, s.get(l).replace('\\/', '/'))): add(r, u, 'Live Online Radio', name)
 def from_ratopati():
     s = Site('https://www.ratopati.com'); t = s.get('/radio'); slugs = set(re.findall(r'/radio/([a-z0-9-]+)["\'?]', t))
     for page in range(2, 40):
@@ -121,7 +126,7 @@ def from_ratopati():
         t = s.get('/radio/' + slug); m = re.search(r'<title>\s*(?:Listen to\s+)?(.*?)(?:\s*-\s*(\d+(?:\.\d+)?)\s*MHz|\s*[-|])', t, re.I | re.S)
         if not m: continue
         r = match(m.group(1), float(m.group(2)) if m.group(2) else None)
-        for u in set(re.findall(r'<(?:source|audio)\b[^>]*?src=["\']([^"\']+)', t, re.I)): add(r, u, 'Ratopati page')
+        for u in set(re.findall(r'<(?:source|audio)\b[^>]*?src=["\']([^"\']+)', t, re.I)): add(r, u, 'Ratopati page', m.group(1) + ' ' + (m.group(2) or ''))
 def from_nepalradio():
     s = Site('https://nepalradio.com'); seen = set()
     for page in ['/'] + [f'/page/{i}' for i in range(2, 40)]:
@@ -129,9 +134,9 @@ def from_nepalradio():
         if not links and page != '/': break
         seen |= links
     for l in sorted(seen)[:500]:
-        r = match(l.split('-', 1)[1][:-5].replace('-', ' '), None)
-        if r:
-            for u in set(re.findall(STREAM, s.get('/' + l).replace('\\/', '/'))): add(r, u, 'NepalRadio.com')
+        name = l.split('-', 1)[1][:-5].replace('-', ' '); r = match(name, None); NOTES['nepalradio pages'] += 1
+        if True:
+            for u in set(re.findall(STREAM, s.get('/' + l).replace('\\/', '/'))): add(r, u, 'NepalRadio.com', name)
 def from_archive():
     for o in json.load(open('stream/repo/data/nepal-radio.json', encoding='utf-8')):
         r = match(o['n'], float(o['f']) if o.get('f') else None)
@@ -146,13 +151,13 @@ def variants(u):
         for path in ('/stream', '/live', '/;'): out.append(f'https://{p.netloc}{path}')
     if 'zeno.fm' in p.hostname and re.fullmatch(r'/[a-z0-9]{10,}/?', p.path) is None and p.path.endswith('/source'): out.append(u[:-7])
     return list(dict.fromkeys(out))
-def listen(u, seconds=12, hop=0):
+def listen(u, seconds=12, plain=False):
     """Returns a dict; ok only when decoded audio has sound."""
     res = dict(url=u, ok=False, why='', icy='', kbps=0, type='', db=None); cur = u
     try:
         for _ in range(6):
             p = up.urlsplit(cur)
-            if p.scheme != 'https': res['why'] = 'redirects to HTTP'; return res
+            if p.scheme != 'https' and not (plain and p.scheme == 'http'): res['why'] = 'redirects to HTTP'; return res
             if any(b in p.hostname for b in BLOCK): res['why'] = 'relay of another app'; return res
             if not public(p.hostname): res['why'] = 'address'; return res
             r = requests.get(cur, headers={'User-Agent': UA, 'Referer': SITE + '/', 'Origin': SITE, 'Accept': '*/*'}, timeout=(8, 10), stream=True, allow_redirects=False)
@@ -227,7 +232,14 @@ def main(out):
     old = []
     for u, i in HAVE.items():
         r = res[u]; r.update(id=i, identity=identity(byid[i], r['icy'])); old.append(r)
-    json.dump(dict(checked=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), notes=NOTES, new=new, old=old), open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+    none = {r['id'] for r in ROWS if not r['s']} - {r['id'] for r in new if r['ok']}
+    plain = [(i, u) for i in none for u in sorted(HTTP[i])[:4]]
+    def run2(x):
+        with gate[up.urlsplit(x[1]).hostname]: r = listen(x[1], plain=True)
+        r.update(id=x[0], identity=identity(byid[x[0]], r['icy'])); return r
+    with cf.ThreadPoolExecutor(24) as p: insecure = list(p.map(run2, plain))
+    print('stations that only work without HTTPS', len({r['id'] for r in insecure if r['ok']}))
+    json.dump(dict(missed=MISSED, insecure=insecure, checked=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), notes=NOTES, new=new, old=old), open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
     good = [r for r in new if r['ok'] and r['identity'] != 'other']
     print('new working', len(good), 'for', len({r['id'] for r in good}), 'stations;', len({r['id'] for r in good if not byid[r['id']]['s']}), 'had none; existing working', sum(r['ok'] for r in old), 'of', len(old), 'stations with a working link', len({r['id'] for r in old + good if r['ok']}))
 if __name__ == '__main__': main(sys.argv[1])
