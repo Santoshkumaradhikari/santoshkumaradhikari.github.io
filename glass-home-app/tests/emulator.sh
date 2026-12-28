@@ -46,13 +46,16 @@ adb shell dumpsys gfxinfo $P reset >/dev/null
 for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*20/100)) 400; sleep 1; adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*85/100)) 400; sleep 1; done
 echo "Frames (emulator, for comparison only):"; adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th|90th" || true
 shot home-3; need home-3 "Glass Home settings"
-adb shell input swipe $((W*30/100)) $((H*30/100)) $((W*85/100)) $((H*30/100)) 350; shot widgets; need widgets "Add a widget"; need widgets "Nepali calendar, "; need widgets "Quick note"
+adb shell input swipe $((W*30/100)) $((H*30/100)) $((W*85/100)) $((H*30/100)) 350; shot widgets; need widgets "Add a widget"; need widgets "My website\|santoshkumaradhikari.com.np"; need widgets "Nepal FM Radio"; need widgets "Canon book"
 tap widgets "Add a widget"; shot widget-list; need widget-list "Add to the widget page"; need widget-list " · "
 W1=$(grep -oE 'text="[^"]* · [^"]*"' shots/widget-list.xml | head -1 | sed 's/^text="//;s/"$//'); echo "Adding widget: $W1"
 tap widget-list "$W1"; shot allow
 if grep -q '"Create"' shots/allow.xml; then tap allow "Create"; sleep 2; elif grep -q '"CREATE"' shots/allow.xml; then tap allow "CREATE"; sleep 2; fi
 adb shell dumpsys appwidget | grep -A12 "^Hosts" | grep -i glasshome | head -2 || true
-adb shell am start -n $A; sleep 1; shot widgets-2; need widgets-2 "Quick note"; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
+adb shell am start -n $A; sleep 1; shot widgets-2; need widgets-2 "Nepal FM Radio"
+for i in 1 2 3 4 5 6; do shot cal; ! grep -q "Next month" shots/cal.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*35/100)) 600; done; need cal "Nepali calendar, "
+tap cal "Next month"; shot cal-next; need cal-next "Tap to return to this month"; tap cal-next "Previous month"
+adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 600; shot cal-day; DAY=$(grep -oE 'content-desc="[^"]*, today[^"]*"' shots/cal-day.xml | head -1 | sed 's/^content-desc="//;s/"$//'); echo "Today: $DAY"; tap cal-day "$DAY"; shot day; need day "Nakshatra"; need day "Next day"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
 adb shell input swipe $((W/2)) $((H*25/100)) $((W/2)) $((H*55/100)) 300; sleep 1; adb shell dumpsys window | grep -m1 -i mCurrentFocus || true; adb shell cmd statusbar collapse; sleep 1
 tap home-3 "Glass Home settings"; shot settings; need settings "Nepal Red colour, selected"
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
@@ -68,9 +71,12 @@ tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; nee
 # Every All apps layout, changed in settings and then opened.
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now
 grep -q "Glass Home settings" shots/now.xml || { adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now; }
+adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*15/100)) 300; shot pages; need pages "All apps"; need pages "Page 1 of "
+adb shell input swipe $((W*85/100)) $((H/2)) $((W*15/100)) $((H/2)) 250; shot pages-2; need pages-2 "Page 2 of "; cmp -s shots/pages.png shots/pages-2.png && { echo "FAIL: the page did not turn"; exit 1; }
+adb shell input keyevent KEYCODE_BACK; sleep 1; shot now
 tap now "Glass Home settings"; sleep 1
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do shot opts; ! grep -q '"A to Z' shots/opts.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done; need opts "Categories"
-for kind in List Compact Categories "A to Z"; do
+for kind in Grid List Compact Categories "A to Z"; do
   shot opts; tap opts "$kind"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*15/100)) 300; shot "drawer"; need drawer "All apps"
   if [ "$kind" = Categories ]; then need drawer "Phone basics, "; fi
   adb shell input keyevent KEYCODE_BACK; sleep 1; shot now; tap now "Glass Home settings"; sleep 1

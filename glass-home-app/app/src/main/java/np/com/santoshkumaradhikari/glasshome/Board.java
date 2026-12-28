@@ -17,8 +17,8 @@ import java.util.*;
 /** Widgets: Glass Home's own cards and those from other apps, on Home and on the widget page. */
 final class Board {
     static final int HOME=0,PAGE=1,REQ_BIND=402,REQ_SET=403,HOST=7021;
-    private static final String[] OWN={"patro","calendar","battery","tools","used","note"};
-    private static final String[] OWN_NAMES={"Nepali date","Nepali calendar","Battery","Quick tools","Most used apps","Quick note"};
+    private static final String[] OWN={"patro","calendar","festivals","web","canon","battery","tools","used","note"};
+    private static final String[] OWN_NAMES={"Nepali date","Nepali calendar","Coming festivals","My website","Canon chapter","Battery","Quick tools","Most used apps","Quick note"};
     private static final int[] TALL={96,176,280};
     private final HomeActivity h;
     private final AppWidgetHost host;
@@ -27,6 +27,8 @@ final class Board {
     private final List<ImageView> torches=new ArrayList<>();
     private String battery="",charging="";
     private long day;
+    private volatile Almanac almanac;
+    private int shift;          // months away from this month in the calendar card
     private boolean torchOn,listening;
     private String torchId;
 
@@ -52,6 +54,13 @@ final class Board {
             if(cams!=null)for(String id:cams.getCameraIdList())if(Boolean.TRUE.equals(cams.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE))){torchId=id;break;}
         }catch(CameraAccessException|RuntimeException ignored){}
     }
+    /** Reads the calendar file. Called on the worker thread. */
+    void read(){
+        if(almanac!=null)return;
+        try{almanac=new Almanac(h.getAssets().open("almanac.txt"));}catch(java.io.IOException|RuntimeException e){return;}      // cards then show dates only
+        new Handler(Looper.getMainLooper()).post(()->{if(!h.isDestroyed())h.boardsChanged();});
+    }
+    private Almanac.Day about(long n){Almanac a=almanac;return a==null?null:a.day(n);}
     void start(){
         if(listening)return;listening=true;
         try{host.startListening();}catch(RuntimeException ignored){}      // one broken widget must not stop the launcher
@@ -69,7 +78,7 @@ final class Board {
 
     // Each entry is kind|height|half. The kind is one of OWN, or w: and a widget number.
     List<String> entries(int where){
-        if(!h.prefs.contains("board"+where))return new ArrayList<>(where==HOME?Arrays.asList("patro|0|1","battery|0|1"):Arrays.asList("calendar|0|0","tools|0|0","used|0|0","note|0|0"));
+        if(!h.prefs.contains("board"+where))return new ArrayList<>(where==HOME?Arrays.asList("patro|0|1","battery|0|1"):Arrays.asList("web|0|0","calendar|0|0","festivals|0|0","canon|0|0","tools|0|0","used|0|0","note|0|0"));
         return h.saved("board"+where);
     }
     private void save(int where,List<String> list){h.save("board"+where,list);h.boardsChanged();}
@@ -124,6 +133,9 @@ final class Board {
         switch(kind){
             case "patro":return date();
             case "calendar":return month();
+            case "festivals":return festivals();
+            case "web":return web();
+            case "canon":return canon();
             case "battery":return power();
             case "tools":return tools();
             case "used":return used(half);
@@ -131,36 +143,185 @@ final class Board {
             default:return null;
         }
     }
-    private void patroPage(){try{h.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://santoshkumaradhikari.com.np/patro/")));}catch(ActivityNotFoundException|SecurityException e){h.say("No browser found");}}
+    private static final String SITE="https://santoshkumaradhikari.com.np";
+    private void page(String path){try{h.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(SITE+path)));}catch(ActivityNotFoundException|SecurityException e){h.say("No browser found");}}
     private View date(){
         int[] n=Patro.date(day);LinearLayout b=body();b.setGravity(Gravity.CENTER_VERTICAL);
         if(n==null){b.addView(small("Date outside the calendar"));return b;}
         TextView top=big(Patro.digits(n[2])+" "+Patro.MONTHS[n[1]],25);top.setIncludeFontPadding(true);b.addView(top);
         b.addView(small(Patro.DAYS[Patro.weekday(day)]+", "+Patro.digits(n[0])));
-        b.setContentDescription("Nepali date: "+n[2]+" "+Patro.MONTHS_EN[n[1]]+" "+n[0]);b.setOnClickListener(v->patroPage());return b;
+        Almanac.Day a=about(day);if(a!=null){TextView t=small(a.main().isEmpty()?a.text(Almanac.TITHI_NE):a.main().get(0).ne);t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);b.addView(t);}
+        b.setContentDescription("Nepali date: "+n[2]+" "+Patro.MONTHS_EN[n[1]]+" "+n[0]);b.setOnClickListener(v->sheet(day));return b;
     }
-    private View month(){
-        int[] n=Patro.date(day);LinearLayout b=body();
-        if(n==null){b.addView(small("Date outside the calendar"));return b;}
-        b.addView(big(Patro.MONTHS[n[1]]+" "+Patro.digits(n[0]),19));
-        long first=day-n[2]+1;int lead=Patro.weekday(first),len=Patro.length(n[0],n[1]);
-        LinearLayout names=h.horiz();for(int i=0;i<7;i++)names.addView(dayCell(Patro.SHORT[i],i==6?0xFFFF9AA6:0xCCFFFFFF,false),new LinearLayout.LayoutParams(0,h.d(28),1));
-        h.add(b,names,6);
+    private View month(){LinearLayout b=body();fill(b);return b;}
+    private ImageView arrow(int icon,String name,Runnable go){
+        ImageView i=new ImageView(h);i.setImageResource(icon);i.setColorFilter(Color.WHITE);i.setScaleType(ImageView.ScaleType.CENTER);i.setBackground(h.glass(0x26FFFFFF,20,0));
+        i.setContentDescription(name);i.setOnClickListener(v->go.run());i.setFocusable(true);return i;
+    }
+    /** The month, then everything about today. Changing month only redraws this card. */
+    private void fill(LinearLayout b){
+        b.removeAllViews();int[] t=Patro.date(day);if(t==null){b.addView(small("Date outside the calendar"));return;}
+        int all=Math.max(0,Math.min((Patro.LAST-Patro.FIRST+1)*12-1,(t[0]-Patro.FIRST)*12+t[1]+shift));int year=Patro.FIRST+all/12,m=all%12;
+        long first=day-t[2]+1;for(int k=(t[0]-Patro.FIRST)*12+t[1];k<all;k++)first+=Patro.length(Patro.FIRST+k/12,k%12);for(int k=(t[0]-Patro.FIRST)*12+t[1]-1;k>=all;k--)first-=Patro.length(Patro.FIRST+k/12,k%12);
+        int len=Patro.length(year,m),lead=Patro.weekday(first);
+        java.time.LocalDate from=java.time.LocalDate.ofEpochDay(first),to=from.plusDays(len-1);
+        LinearLayout head=h.horiz(),names=h.column();names.addView(big(Patro.MONTHS[m]+" "+Patro.digits(year),20));
+        String ad=short3(from)+(from.getYear()!=to.getYear()?" "+from.getYear():"")+" – "+short3(to)+" "+to.getYear();names.addView(small(ad));
+        names.setOnClickListener(v->{shift=0;fill(b);});names.setContentDescription("Nepali calendar, "+Patro.MONTHS_EN[m]+" "+year+", "+ad+(shift==0?", today is "+t[2]:". Tap to return to this month"));
+        head.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(h.d(42),h.d(42));q.setMarginStart(h.d(8));
+        head.addView(arrow(R.drawable.web_back,"Previous month",()->{shift--;fill(b);}),q);head.addView(arrow(R.drawable.web_next,"Next month",()->{shift++;fill(b);}),q);b.addView(head);
+        LinearLayout week=h.horiz();for(int i=0;i<7;i++){TextView w=h.text(Patro.SHORT[i],13,i==6?0xFFFF9AA6:0xCCFFFFFF,true);w.setGravity(Gravity.CENTER);week.addView(w,new LinearLayout.LayoutParams(0,h.d(28),1));}h.add(b,week,6);
         for(int row=0;row*7<lead+len;row++){
             LinearLayout r=h.horiz();
-            for(int c=0;c<7;c++){
-                int d=row*7+c-lead+1;boolean on=d==n[2];
-                r.addView(dayCell(d<1||d>len?"":Patro.digits(d),on?Tones.on(h.colour):c==6?0xFFFF9AA6:Color.WHITE,on),new LinearLayout.LayoutParams(0,h.d(32),1));
-            }
+            for(int c=0;c<7;c++){int d=row*7+c-lead+1;r.addView(d<1||d>len?new View(h):cell(first+d-1,d,c==6),new LinearLayout.LayoutParams(0,h.d(46),1));}
             b.addView(r,new LinearLayout.LayoutParams(-1,-2));
         }
-        b.setContentDescription("Nepali calendar, "+Patro.MONTHS_EN[n[1]]+" "+n[0]+", today is "+n[2]);b.setOnClickListener(v->patroPage());return b;
+        // What is on this month
+        int shown=0;StringBuilder rest=new StringBuilder();
+        for(int d=1;d<=len&&almanac!=null;d++){
+            Almanac.Day a=about(first+d-1);if(a==null)continue;
+            for(Almanac.Event e:a.main()){if(shown++<6)h.add(b,line(first+d-1,Patro.digits(d),e),shown==1?8:2);else rest.append(rest.length()>0?", ":"").append(Patro.digits(d)).append(" ").append(e.ne);}
+        }
+        if(rest.length()>0){TextView more=small("+ "+rest);more.setMaxLines(4);h.add(b,more,6);}
+        if(shift==0){Almanac.Day a=about(day);if(a!=null){View now=today(a);now.setOnClickListener(v->sheet(day));h.add(b,now,10);}}
+        TextView foot=h.text("Open Nepali Patro",14,Color.WHITE,true);foot.setGravity(Gravity.CENTER);foot.setMinHeight(h.d(44));foot.setBackground(h.glass(0x26FFFFFF,22,0));foot.setOnClickListener(v->page("/patro/"));h.add(b,foot,10);
     }
-    private View dayCell(String s,int ink,boolean on){
-        FrameLayout f=new FrameLayout(h);TextView t=h.text(s,14,ink,on);t.setGravity(Gravity.CENTER);
-        if(on)t.setBackground(h.glass(h.colour,16,0));f.addView(t,new FrameLayout.LayoutParams(h.d(32),-1,Gravity.CENTER));
-        f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);return f;
+    private static String short3(java.time.LocalDate d){return d.getMonth().getDisplayName(java.time.format.TextStyle.SHORT,Locale.ENGLISH);}
+    private View cell(long n,int d,boolean saturday){
+        Almanac.Day a=about(n);boolean on=n==day,off=saturday||a!=null&&a.holiday();
+        LinearLayout c=h.column();c.setGravity(Gravity.CENTER);
+        TextView big=h.text(Patro.digits(d),16,on?Tones.on(h.colour):off?0xFFFF9AA6:Color.WHITE,true);big.setGravity(Gravity.CENTER);big.setIncludeFontPadding(false);
+        boolean busy=a!=null&&!a.main().isEmpty();
+        TextView ad=h.text((busy?"• ":"")+java.time.LocalDate.ofEpochDay(n).getDayOfMonth(),10,on?Tones.on(h.colour):0xCCFFFFFF,false);ad.setGravity(Gravity.CENTER);ad.setIncludeFontPadding(false);
+        c.addView(big,new LinearLayout.LayoutParams(-1,-2));c.addView(ad,new LinearLayout.LayoutParams(-1,-2));
+        if(on)c.setBackground(h.glass(h.colour,14,0));
+        c.setContentDescription(Patro.digits(d)+(on?", today":"")+(busy?", "+a.main().get(0).en:""));c.setFocusable(true);c.setOnClickListener(v->sheet(n));return c;
     }
+    private View line(long n,String when,Almanac.Event e){
+        LinearLayout r=h.horiz();r.setMinimumHeight(h.d(34));TextView w=h.text(when,14,e.kind=='h'?0xFFFF9AA6:0xFFFFD98A,true);r.addView(w,new LinearLayout.LayoutParams(h.d(40),-2));
+        TextView t=h.text(e.ne+" · "+e.en,14,Color.WHITE,false);t.setMaxLines(2);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));r.setOnClickListener(v->sheet(n));return r;
+    }
+    private View today(Almanac.Day a){
+        LinearLayout b=h.column();b.setPadding(h.d(12),h.d(10),h.d(12),h.d(10));b.setBackground(h.glass(0x26FFFFFF,18,0));
+        TextView t=h.text(a.text(Almanac.TITHI_NE),15,Color.WHITE,true);b.addView(t);
+        b.addView(small(a.text(Almanac.NEPAL_SAMBAT)));
+        b.addView(small("Sunrise "+Almanac.clock(a.time(Almanac.SUNRISE))+" · Sunset "+Almanac.clock(a.time(Almanac.SUNSET))));
+        b.addView(small("Rahu Kaal "+span(a,Almanac.RAHU)));
+        int[] now=part(a);if(now!=null)b.addView(small("Now: "+Almanac.part(now[0])+", until "+Almanac.clock(now[2])));
+        b.addView(small("Times are for Kathmandu. Tap for everything."));return b;
+    }
+    private static String span(Almanac.Day a,int i){return Almanac.clock(a.time(i))+" – "+Almanac.clock(a.time(i+1));}
+    private static int nepalMinutes(){return (int)Math.floorMod((System.currentTimeMillis()+20700000L)/60000L,1440L);}
+    private int[] part(Almanac.Day a){
+        Almanac.Day next=about(a.day+1),before=about(a.day-1);if(next==null)return null;int now=nepalMinutes();
+        for(int[] p:Almanac.choghadiya(Patro.weekday(a.day),a.time(Almanac.SUNRISE),a.time(Almanac.SUNSET),next.time(Almanac.SUNRISE)))if(now>=p[1]&&now<p[2])return p;
+        if(before!=null)for(int[] p:Almanac.choghadiya(Patro.weekday(before.day),before.time(Almanac.SUNRISE),before.time(Almanac.SUNSET),a.time(Almanac.SUNRISE)))if(now+1440>=p[1]&&now+1440<p[2])return new int[]{p[0],p[1]-1440,p[2]-1440};
+        return null;
+    }
+    private View festivals(){
+        LinearLayout b=body();b.addView(big("Coming festivals",15));int n=0;
+        for(long k=day;k<day+120&&n<6&&almanac!=null;k++){
+            Almanac.Day a=about(k);if(a==null)break;int[] d=Patro.date(k);if(d==null)break;
+            for(Almanac.Event e:a.main()){
+                if(n++>=6)break;long gap=k-day;LinearLayout r=h.horiz();r.setMinimumHeight(h.d(44));final long at=k;
+                TextView w=h.text(Patro.digits(d[2])+" "+Patro.MONTHS[d[1]],14,e.kind=='h'?0xFFFF9AA6:0xFFFFD98A,true);r.addView(w,new LinearLayout.LayoutParams(h.d(84),-2));
+                LinearLayout c=h.column();TextView t=h.text(e.ne,15,Color.WHITE,false);t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(t);
+                TextView u=small(e.en+" · "+(gap==0?"today":gap==1?"tomorrow":"in "+gap+" days"));u.setMaxLines(2);c.addView(u);r.addView(c,new LinearLayout.LayoutParams(0,-2,1));
+                r.setOnClickListener(v->sheet(at));h.add(b,r,4);
+            }
+        }
+        if(n==0)h.add(b,small("Loading the calendar…"),4);
+        return b;
+    }
+
+    /** Everything the website's Patro says about one day. */
+    private void sheet(long n){
+        int[] d=Patro.date(n);if(d==null||h.isFinishing())return;Almanac.Day a=about(n);
+        LinearLayout c=h.column();c.setPadding(h.d(22),h.d(6),h.d(22),h.d(18));
+        java.time.LocalDate ad=java.time.LocalDate.ofEpochDay(n);
+        c.addView(h.text(ad.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy",Locale.ENGLISH)),15,0xFFD8DAE4,false));
+        if(a==null)h.add(c,h.text("Tithi, festivals and times are available from 2080 to 2095 BS.",15,Color.WHITE,false),12);
+        else{
+            for(Almanac.Event e:a.events){
+                h.add(c,h.text((e.kind=='h'?"● ":e.kind=='e'?"◐ ":"• ")+e.ne+" · "+e.en,16,e.kind=='h'?0xFFFF9AA6:0xFFFFD98A,true),12);
+                if(!e.aboutEn.isEmpty())h.add(c,h.text(e.aboutEn,14,0xFFE6E8F0,false),2);if(!e.aboutNe.isEmpty())h.add(c,h.text(e.aboutNe,14,0xFFE6E8F0,false),2);
+            }
+            row(c,"Tithi",a.text(Almanac.TITHI_NE)+"\n"+a.text(Almanac.TITHI_EN)+until(a,Almanac.TITHI_END));
+            row(c,"Nepal Sambat",a.text(Almanac.NEPAL_SAMBAT));
+            row(c,"Nakshatra",a.text(Almanac.NAKSHATRA)+until(a,Almanac.NAKSHATRA_END));
+            row(c,"Yoga",a.text(Almanac.YOGA)+until(a,Almanac.YOGA_END));row(c,"Karana",a.text(Almanac.KARANA));
+            row(c,"Moon in",a.text(Almanac.MOON_IN));row(c,"Sun in",a.text(Almanac.SUN_IN));
+            row(c,"Season",a.text(Almanac.SEASON)+"\n"+a.text(Almanac.AYANA));row(c,"Year name",a.text(Almanac.YEAR_NAME));
+            row(c,"Sunrise, sunset",span(a,Almanac.SUNRISE));row(c,"Moonrise",Almanac.clock(a.time(Almanac.MOONRISE)));row(c,"Moonset",Almanac.clock(a.time(Almanac.MOONSET)));
+            row(c,"Rahu Kaal",span(a,Almanac.RAHU));row(c,"Yamaganda",span(a,Almanac.YAMA));row(c,"Gulika",span(a,Almanac.GULIKA));
+            row(c,"Abhijit",span(a,Almanac.ABHIJIT));row(c,"Brahma muhurta",span(a,Almanac.BRAHMA));
+            StringBuilder bad=new StringBuilder();for(String x:a.raw(Almanac.DURMUHURTA).split("\\+")){String[] p=x.split("-");if(p.length==2)bad.append(bad.length()>0?"\n":"").append(Almanac.clock(Integer.parseInt(p[0]))).append(" – ").append(Almanac.clock(Integer.parseInt(p[1])));}
+            if(bad.length()>0)row(c,"Durmuhurta",bad.toString());
+            String pk=a.raw(Almanac.PANCHAK);if(pk.length()>1)row(c,"Panchak",(pk.charAt(0)=='n'?"Until ":"From ")+Almanac.clock(Math.floorMod(Integer.parseInt(pk.substring(1)),1440))+(Integer.parseInt(pk.substring(1))>=1440?", "+Integer.parseInt(pk.substring(1))/1440+" day(s) later":""));
+            Almanac.Day next=about(n+1);
+            if(next!=null){
+                List<int[]> parts=Almanac.choghadiya(Patro.weekday(n),a.time(Almanac.SUNRISE),a.time(Almanac.SUNSET),next.time(Almanac.SUNRISE));int[] now=n==day?part(a):null;
+                for(int half=0;half<2;half++){
+                    h.add(c,h.text(half==0?"Choghadiya, day":"Choghadiya, night",16,Color.WHITE,true),16);
+                    for(int[] p:parts.subList(half*8,half*8+8)){
+                        boolean on=now!=null&&now[1]==p[1];int mood=Almanac.PART_MOOD[p[0]];
+                        h.add(c,h.text(Almanac.clock(Math.floorMod(p[1],1440))+" – "+Almanac.clock(Math.floorMod(p[2],1440))+"   "+Almanac.part(p[0])+(on?"  ← now":""),14,mood>0?0xFF9FE3B8:mood<0?0xFFFF9AA6:0xFFE6E8F0,on),3);
+                    }
+                }
+            }
+            h.add(c,h.text("All times are Nepal time, for Kathmandu.",13,0xFFBCC0CE,false),14);
+        }
+        ScrollView s=new ScrollView(h);s.addView(c);
+        AlertDialog.Builder box=new AlertDialog.Builder(h).setTitle(Patro.digits(d[2])+" "+Patro.MONTHS[d[1]]+" "+Patro.digits(d[0])+", "+Patro.DAYS[Patro.weekday(n)]).setView(s)
+            .setPositiveButton("Close",null).setNeutralButton("Next day",(x,w)->sheet(n+1)).setNegativeButton("Day before",(x,w)->sheet(n-1));
+        AlertDialog shown=box.show();Window w=shown.getWindow();if(w!=null)w.setBackgroundDrawable(h.glass(0xFF1B1D2A,26,0));
+    }
+    private static String until(Almanac.Day a,int i){int m=a.time(i);return m<0?"":", until "+(m<0?"":Almanac.clock(m));}
+    private void row(LinearLayout c,String name,String value){
+        LinearLayout r=h.horiz();r.setGravity(Gravity.TOP);r.addView(h.text(name,14,0xFFBCC0CE,false),new LinearLayout.LayoutParams(h.d(118),-2));r.addView(h.text(value,15,Color.WHITE,false),new LinearLayout.LayoutParams(0,-2,1));h.add(c,r,10);
+    }
+
+    // ---------------------------------------------------------------- the website
+    /** Title, address, icon, colour, and the app that opens it when installed (blank if there is none). */
+    private static final Object[][] WEB={
+        {"Listen & watch",null},
+        {"Nepal FM Radio","/radio/",R.drawable.web_radio,0xFFD3203F,"radio"},{"Nepal Stream","/stream/",R.drawable.web_tv,0xFF2F6FD8,"stream"},{"Nepal Video Player","/video-player/",R.drawable.web_play,0xFF7A4BC2,"videoplayer"},
+        {"Investor’s Canon",null},
+        {"Canon book","/investors-canon/",R.drawable.web_book,0xFFB7791F,"canon"},{"First Purchase","/investors-canon/first-purchase.html",R.drawable.web_flag,0xFF1B8A5A,""},{"Canon Score","/investors-canon/canon-score-engine.html",R.drawable.web_gauge,0xFF0E8596,""},{"Research","/research/",R.drawable.web_chart,0xFFC2410C,""},
+        {"Everyday",null},
+        {"Nepali Patro","/patro/",R.drawable.web_calendar,0xFFD3203F,""},{"Nepali news","/patro/news/",R.drawable.web_news,0xFF26427E,""},{"Flight Finder","/flights/",R.drawable.web_plane,0xFF2F8FE8,"flights"},{"Ganana","/ganana/",R.drawable.web_calc,0xFFB0102C,"ganana"},
+        {"Nepal Ask","/ask/",R.drawable.web_chat,0xFF1B8A5A,"ask"},{"Nepal Scan","/scanner/",R.drawable.web_scan,0xFF59657D,"scan"},{"Nepal Print","/print/",R.drawable.web_print,0xFF164CD1,"print"},
+        {"Browser & Android",null},
+        {"Nepal Browser","/browser/",R.drawable.web_shield,0xFFC8102E,"browser"},{"Battery Monitor","/battery/",R.drawable.web_battery,0xFF1B8A5A,"battery"},{"BudBridge","/budbridge/",R.drawable.web_buds,0xFF7048D6,"budbridge"},{"Ember Icons","/ember/",R.drawable.web_flame,0xFFD97706,"ember"},
+        {"About",null},
+        {"Website","/",R.drawable.web_person,0xFF26427E,""},{"All apps","/#apps",R.drawable.web_apps,0xFF59657D,""},{"Contact","/#contact",R.drawable.web_mail,0xFFD6336C,""}};
+    private View web(){
+        LinearLayout b=body();b.addView(big("santoshkumaradhikari.com.np",15));LinearLayout row=null;int n=0;
+        for(Object[] w:WEB){
+            if(w[1]==null){finish(row,n);row=null;n=0;h.add(b,small((String)w[0]),12);continue;}
+            if(row==null||n==4){finish(row,n);row=h.horiz();row.setGravity(Gravity.TOP);n=0;h.add(b,row,6);}
+            String name=(String)w[0],path=(String)w[1],app=(String)w[4];
+            LinearLayout c=h.column();c.setGravity(Gravity.CENTER_HORIZONTAL);ImageView i=new ImageView(h);i.setImageResource((Integer)w[2]);i.setScaleType(ImageView.ScaleType.CENTER);i.setBackground(h.glass((Integer)w[3],17,0));
+            c.addView(i,new LinearLayout.LayoutParams(h.d(50),h.d(50)));TextView t=h.text(name,12,Color.WHITE,false);t.setGravity(Gravity.CENTER);t.setMaxLines(2);h.add(c,t,5);
+            c.setContentDescription(name);c.setFocusable(true);h.springy(c);c.setOnClickListener(v->{if(!h.openOwn(app,name))page(path);});
+            h.split(row,c);n++;
+        }
+        finish(row,n);h.add(b,small("Opens your app when it is installed, or the website."),12);return b;
+    }
+    private void finish(LinearLayout row,int n){if(row!=null)for(int i=n;i<4;i++)h.gap(row);}
+    private View canon(){
+        LinearLayout b=body();String[] c=null;
+        try(java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(h.getAssets().open("canon.txt"),java.nio.charset.StandardCharsets.UTF_8))){
+            List<String> all=new ArrayList<>();for(String s=r.readLine();s!=null;s=r.readLine())all.add(s);
+            c=all.get((int)Math.floorMod(day+h.prefs.getInt("canonSkip",0),(long)all.size())).split("\t");
+        }catch(java.io.IOException|RuntimeException ignored){}
+        b.addView(small("The Investor’s Canon · chapter for today"));
+        if(c==null||c.length<3){b.setOnClickListener(v->page("/investors-canon/"));return b;}
+        final String slug=c[0];TextView t=h.text(c[1]+". "+c[2],17,Color.WHITE,true);h.add(b,t,4);
+        LinearLayout acts=h.horiz();h.split(acts,chip("Read",()->page("/investors-canon/chapters/"+slug)));h.split(acts,chip("Another",()->{h.prefs.edit().putInt("canonSkip",h.prefs.getInt("canonSkip",0)+1).apply();h.boardsChanged();}));h.split(acts,chip("Contents",()->page("/investors-canon/")));h.add(b,acts,10);return b;
+    }
+    private View chip(String s,Runnable go){TextView t=h.text(s,14,Color.WHITE,true);t.setGravity(Gravity.CENTER);t.setMinHeight(h.d(44));t.setBackground(h.glass(0x26FFFFFF,22,0));t.setOnClickListener(v->go.run());t.setFocusable(true);return t;}
     private View power(){
         LinearLayout b=body();b.setGravity(Gravity.CENTER_VERTICAL);TextView top=big(battery,27),under=small(charging);
         b.addView(top);b.addView(under);levels.add(top);levels.add(under);

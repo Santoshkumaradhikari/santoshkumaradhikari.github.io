@@ -44,6 +44,15 @@ public final class ModelTest {
         eq(List.of(2083,8,13),box(Patro.date(java.time.LocalDate.of(2026,12,28).toEpochDay())));eq(List.of(2083,0,1),box(Patro.date(java.time.LocalDate.of(2026,4,14).toEpochDay())));
         eq(1,Patro.weekday(java.time.LocalDate.of(2026,12,28).toEpochDay()));eq("२०८३",Patro.digits(2083));eq(null,Patro.date(0));
         for(int y=Patro.FIRST;y<=Patro.LAST;y++){int t=0;for(int m=0;m<12;m++)t+=Patro.length(y,m);eq(true,t==365||t==366);}
+        try{
+            Almanac al=new Almanac(new java.io.FileInputStream("app/src/main/assets/almanac.txt"));long d=java.time.LocalDate.of(2026,12,28).toEpochDay();Almanac.Day x=al.day(d);
+            eq("पौष कृष्ण पञ्चमी",x.text(Almanac.TITHI_NE));eq("06:53",Almanac.clock(x.time(Almanac.SUNRISE)));eq("17:17",Almanac.clock(x.time(Almanac.SUNSET)));
+            // The website showed Labh from 01:47 to 03:29 on this Nepal night (which began on 27 December).
+            List<int[]> night=Almanac.choghadiya(Patro.weekday(d-1),al.day(d-1).time(Almanac.SUNRISE),al.day(d-1).time(Almanac.SUNSET),x.time(Almanac.SUNRISE));
+            boolean labh=false;for(int[] q:night)labh|=Almanac.part(q[0]).startsWith("Labh")&&Almanac.clock(Math.floorMod(q[1],1440)).equals("01:47")&&Almanac.clock(Math.floorMod(q[2],1440)).equals("03:29");eq(true,labh);
+            Almanac.Day ny=al.day(java.time.LocalDate.of(2026,4,14).toEpochDay());eq('h',ny.kind);eq(true,ny.main().get(0).en.startsWith("Nepali New Year"));
+            long k=java.time.LocalDate.of(2023,4,14).toEpochDay();int days=0;while(al.day(k+days)!=null){eq(true,Patro.date(k+days)!=null);days++;}eq(5844,days);
+        }catch(java.io.IOException e){throw new AssertionError(e);}
         System.out.println(n+" model checks passed");
     }
 }
