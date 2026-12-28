@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Nepal radio links</title>
-<meta name="description" content="Streams, station websites and directory pages for 215 Nepali FM and online radio stations, searchable by name, place, frequency or province.">
+<meta name="description" content="Streams, station websites and directory pages for 612 Nepali FM and online radio stations, searchable by name, place, frequency or province.">
 <link rel="canonical" href="https://santoshkumaradhikari.com.np/radio/links.html">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -110,7 +110,7 @@ header p{max-width:68ch;margin:0 0 20px}
 #pick{min-height:26px;margin:10px 0 0;font-weight:600}
 </style>
 <header><div class="wrap"><a class="back" href="/radio/">← Nepal FM Radio player</a><h1>Nepal radio links</h1>
-<p id="sum">Every link found for 215 Nepali radio stations, grouped by where it comes from. Checked 23 December 2026.</p>
+<p id="sum">Loading stream and directory links…</p>
 <canvas id="dial" role="img" aria-label="FM dial from 87 to 108 MHz. Taller lines have more sources."></canvas>
 <p id="pick">Tap the dial to find a station. Taller lines have more separate sources.</p></div></header>
 <style>
@@ -142,7 +142,7 @@ footer{background:var(--soft);margin-top:36px;padding-block:26px 40px}footer h2{
 <p id="count" role="status">Loading stations…</p><div id="list"></div></main>
 <footer><div class="wrap"><h2>How to read this</h2><ul>
 <li>A source is one independent website or stream server. Several addresses for the same stream count once and sit under “same stream, other addresses”.</li>
-<li>Direct and official streams were tested on 20 and 21 December 2026. Hamro Patro relays shown here were tested on 23 December 2026; ones that gave no audio are left out.</li>
+<li>The original catalogue’s direct and official streams were tested on 20 and 21 December 2026. Hamro Patro relays shown here were tested on 23 December 2026; ones that gave no audio are left out.</li>
 <li>Station pages come from each directory’s live listing. Being listed there does not prove its player works. Station websites were not tested.</li>
 <li>World’s Radio takes its list from Radio Browser, so those two are related.</li>
 <li>A relay is carried by Hamro Patro’s servers, not the station. The player on this site does not use these.</li></ul></div></footer>
@@ -155,7 +155,7 @@ const row=(t,u,m)=>`<dt>${E(t)}</dt><dd>${A(u)}${m&&m.length?`<details class="mi
 const body=o=>`${o.x.length?`<p class="warn">The same stream is also listed for ${E(o.x.join(', '))}. Listen to check which station it is.</p>`:''}<dl>${o.s.map(x=>row(...x)).join('')}${o.r.map(x=>row(...x)).join('')}${o.w?row('Station website',o.w):''}${o.d.map(x=>row(...x)).join('')}</dl><button data-c="${E(o.id)}">Copy all links</button>`;
 const all=o=>[...o.s.flatMap(x=>[x[1],...x[2]]),...o.r.map(x=>x[1]),...(o.w?[o.w]:[]),...o.d.map(x=>x[1])];
 const show=()=>{const q=$('q').value.trim().toLowerCase(),p=$('prov').value,m=$('min').value,k=$('sort').value;
- let L=D.filter(o=>(!q||[o.n,o.p,o.f].join(' ').toLowerCase().includes(q))&&(!p||o.v===p)&&(m==='x'?o.x.length:m<0?o.src<=2:o.src>=+m));
+ let L=D.filter(o=>(!q||[o.n,o.p,o.f,o.alias].join(' ').toLowerCase().includes(q))&&(!p||o.v===p)&&(m==='x'?o.x.length:m<0?o.src<=2:o.src>=+m));
  L.sort((a,b)=>k==='s'?b.src-a.src||a.n.localeCompare(b.n):k==='f'?(a.f||999)-(b.f||999):a.n.localeCompare(b.n));
  $('count').textContent=L.length?`${L.length} station${L.length>1?'s':''}`:'No station matches. Try a shorter search or clear the filters.';
  $('list').innerHTML=L.map(o=>`<details class="st" id="s-${E(o.id)}"><summary><span class="mhz${o.f?'':' on'}">${E(o.f||'Online')}</span><span class="nm">${E(o.n)}<small>${E([o.p,o.v].filter(Boolean).join(', ')||'Place not known')}</small></span><span class="sc"><b>${o.src}</b> source${o.src>1?'s':''}</span></summary></details>`).join('')};
@@ -168,8 +168,8 @@ const draw=()=>{const w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1,g=c
  for(const o of D)if(o.f){g.fillStyle=o===sel?'#003893':'rgba(200,16,46,.6)';const l=o.src*8.6;g.fillRect(X(o.f,w)-(o===sel?2:1),h-32-l,o===sel?5:2,l)}};
 new ResizeObserver(draw).observe(c);
 c.addEventListener('click',e=>{const b=c.getBoundingClientRect(),f=87+(e.clientX-b.left-18)/(b.width-36)*21;const L=D.filter(o=>o.f).sort((a,b)=>Math.abs(a.f-f)-Math.abs(b.f-f)||b.src-a.src);sel=L[0];if(!sel)return;const same=L.filter(o=>o.f===sel.f);$('pick').textContent=`${sel.f} MHz: ${same.map(o=>o.n).join(', ')}`;$('q').value=sel.f;$('prov').value='';$('min').value='0';show();draw()});
-fetch('station-links.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{D=j;[...new Set(D.map(o=>o.v).filter(Boolean))].sort().forEach(v=>$('prov').add(new Option(v,v)));const n=k=>D.filter(o=>o.src>k).length;
- $('sum').textContent=`Links for 215 Nepali radio stations, gathered from their own streams, websites and ten radio directories. ${n(10)} stations have at least 10 separate sources and ${n(4)} have at least 5. Checked 23 December 2026.`;
+fetch('station-links.json?v=20261228').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{D=j;[...new Set(D.map(o=>o.v).filter(Boolean))].sort().forEach(v=>$('prov').add(new Option(v,v)));const n=k=>D.filter(o=>o.src>k).length;
+ $('sum').textContent=`Links for ${D.length} entries. ${D.filter(o=>!o.s.length).length} open the Hamro Patro directory. Search there by name if needed. ${n(10)} stations have at least 10 separate sources and ${n(4)} have at least 5. Directory expanded 28 December 2026.`;
  show();draw();const f=$('list').firstElementChild;if(f)f.open=true}).catch(()=>{$('count').textContent='The station list did not load. Reload the page to try again.'});
 }
 </script></body></html>
