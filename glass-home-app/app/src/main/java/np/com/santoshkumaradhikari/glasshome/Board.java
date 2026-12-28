@@ -495,7 +495,7 @@ final class Board {
         for(int i=0;i<OWN.length;i++){
             final String k=OWN[i];boolean there=where==HOME&&h.desk.exact(Desk.CARD+k)!=null;if(where==PAGE)for(String e:have)there|=split(e)[0].equals(k);if(there)continue;
             int[] c=Desk.cardSize(k,h.desk.cols);
-            all.add(new Pick(OWN_NAMES[i],"Glass Home · "+c[0]+" × "+c[1],OWN_ICONS[i],null,()->{if(where==HOME)h.addTile(Desk.CARD+k,c[0],c[1]);else{have.add(k+"|0|"+(k.equals("patro")||k.equals("battery")?1:0));save(have);}}));
+            all.add(new Pick(OWN_NAMES[i],"Glass Home · "+c[0]+" × "+c[1],OWN_ICONS[i],null,()->{if(where==HOME)h.addTile(Desk.CARD+k,c[0],c[1]);else{have.add(k+"|0|"+(k.equals("patro")||k.equals("battery")?1:0));save(have);h.say("Added at the bottom. Hold it to move it up.");}}));
         }
         int own=all.size();
         try{
