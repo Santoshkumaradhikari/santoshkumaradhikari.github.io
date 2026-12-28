@@ -463,7 +463,7 @@ public final class HomeActivity extends Activity {
             across=false;upOk=false;downOk=false;
             if(slide==null&&e.getPointerCount()==1){
                 boolean widget=(screen==HOME||screen==SIDE)&&scrolls(screen==HOME?homePane:sidePane,e);   // a scrolling widget keeps its own swipes
-                if(screen==HOME){upOk=!widget&&!homeScroll.canScrollVertically(1);downOk=!widget&&pull!=2&&!homeScroll.canScrollVertically(-1);}
+                if(screen==HOME){upOk=!widget&&(!homeScroll.canScrollVertically(1)||!touches(homeScroll,e));downOk=!widget&&pull!=2&&!homeScroll.canScrollVertically(-1);}
                 else if(screen==DRAWER)downOk=!drawerGrid.canScrollVertically(-1)&&!touches(letters,e)&&!touches(search,e);
             }
             maySlide=slide==null&&screen!=OPTIONS&&e.getPointerCount()==1;
