@@ -1,0 +1,18 @@
+import sys, os, re, json, html
+sys.path.insert(0, 'scripts'); a = open('scripts/hunt_test.py').read().split('with cf.ThreadPoolExecutor(24)')[0]; exec(a)
+z = Site('https://zeno.fm'); T = []; q = 'dharmik-radioxr2ty00dpm0uv online-radio-nepal-malta nepal-tale nepali-network-fm-90-5mhz portugalnepal radio-damkada radio-dorbista radio-shreenagar-humla rhythmradio radio-attariya radio-malangwa-95-6-mhz radio-malangwa-95-6-mhzagnn7m3zsxhvv bbb-syangja16dygtnzmv8uv nepali-sangsar radio-budhinanda-fm radio-madhyapahad radio-jaljala radio-arun-7wcq rawbin-fm bhojpuri-music thahaonline-radio radioprabhav radio-sathi radio-paschim-today radio-resunga radio-didibahini 3angels-radio-7gnf radio-tiger-ztcy radio-sahino naya-radio radio-chimkeshwori cinnepal-online-radio-bsn radio-sankhuwasava kirtinepal-fm radio-humsafar nepali-radio radio-tufan malashree radio-malashree tamang-radio magar-radio newa-radio sherpa-radio tharu-radio gurung-radio limbu-radio maithili-radio mithila-radio radio-mithila bhojpuri-radio nepali-bhajan bhajan-radio nepali-lok-dohori lok-dohori dohori nepali-songs nepali-music nepali-fm nepal-radio radio-nepali hamro-nepal mero-nepal sanatan-radio krishna-radio kirtan-radio nepali-christian-radio nepali-gospel everest-fm himalaya-radio radio-himalaya gorkha-radio gurkha-radio darjeeling-radio radio-darjeeling sikkim-radio radio-sikkim kalimpong-radio bhutanese-radio radio-pahichan nepali-radio-usa nepali-radio-uk nepali-radio-australia radio-dashain tihar chhath-geet chhath nepali-lofi nepali-hits kathmandu-radio pokhara-radio chitwan-radio newari-radio nepalbhasa ruru-fm shreengeshwor rastriya-sandesh barahathawa-fm raw-fm ark-fm radio-hope anbu-fm sumiran-fm'.split(); seen = set()
+W = re.compile(r'nepal|gurkha|gorkha|kirat|himal|sherpa|tamang|newa|tharu|limbu|gurung|magar|madhes|mithil|maithil|darjeel|sikkim|kathmandu|pokhara|dohori|malashree|bhutan|sanatan|dharmik|syangja|humla|malangwa', re.I)
+while q and len(seen) < 420:
+    g = q.pop(0)
+    if g in seen: continue
+    seen.add(g); t = z.get(f'/radio/{g}/')
+    if not t: continue
+    m = re.search(r'https:\\u002F\\u002Fstream\.zeno\.fm\\u002F([a-z0-9]{8,})', t); b = t.find('<h1'); d = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', t[b:b + 3000]))).strip()[:260]
+    n = html.unescape((re.search(r'<title>(?:Listen to )?(.*?)(?: \||</title>)', t) or [0, g])[1]); ok = bool(re.search(r'\bNepal\b|Nepali|Maithili|Newari|\bBhutan\b', d) or W.search(n))
+    if not ok: continue
+    print('ZF ' + json.dumps(dict(g=g, n=n, m=m and m[1], d=d), ensure_ascii=False), flush=True)
+    if m: T.append(['z-' + g, 'https://stream.zeno.fm/' + m[1], n, None])
+    q += [x for x in re.findall(r'href="/radio/([A-Za-z0-9_-]+)/?"', t) if x not in seen and x not in q and x not in ('genres', 'countries', 'languages', 'bible')]
+print('zeno pages', len(seen))
+T += [['betana', 'https://onlineradio.websoftitnepal.com/8070/stream', 'Radio Betana', 97.1], ['uttari', 'https://onlineradio.websoftitnepal.com/8086/stream', 'Uttari Morang Online', None], ['ourpradesh', 'https://onlineradio.websoftitnepal.com/8008/stream', 'Our Pradesh', None], ['siddhartha', 'https://live.itech.host:9580/stream', 'Siddhartha FM', 98.8], ['tamor', 'https://live.itech.host:8945/stream', 'Radio Tamor', 102], ['rautahat', 'https://onlineradio.websoftitnepal.com/8172/stream', 'Rautahat Today', None], ['hongkong', 'https://onlineradio.websoftitnepal.com/8088/stream', 'HongKong Khabar', None], ['tufan', 'https://stream-155.zeno.fm/60tx8fw9dd0uv', 'Radio Tufan', 102.4], ['bodhi', 'http://216.55.141.189:8721/;', 'Bodhi FM', None]]
+with cf.ThreadPoolExecutor(12) as p: list(p.map(run, T))
