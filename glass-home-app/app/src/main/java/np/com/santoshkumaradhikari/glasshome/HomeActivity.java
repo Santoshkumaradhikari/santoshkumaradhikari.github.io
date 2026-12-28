@@ -699,7 +699,7 @@ public final class HomeActivity extends Activity {
         CellPage s=sheets.get(n);if(!filled.add(s))return;
         palette(true);
         if(n>=shown.pages.size()){s.put(spare(n),0,0,s.cols,s.rows);return;}
-        if(n==0&&mode!=Modes.CLASSIC){s.put(modes.build(homeBox.getHeight()-d(6)),0,0,s.cols,s.rows);return;}
+        if(n==0&&mode!=Modes.CLASSIC){s.setPadding(0,0,0,0);s.put(modes.build(homeBox.getHeight()-d(6)),0,0,s.cols,s.rows);return;}
         if(style==CARDS)s.panels(light?0x59FFFFFF:0x59101420);
         float cw=(homeBox.getWidth()-d(24))/(float)s.cols,ch=homeBox.getHeight()/(float)s.rows;
         for(Desk.Tile t:shown.pages.get(n)){

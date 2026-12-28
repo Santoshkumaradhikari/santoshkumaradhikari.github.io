@@ -69,7 +69,7 @@ final class Modes {
     }
     private ScrollView scroll(LinearLayout body){
         ScrollView s=new ScrollView(h);s.setVerticalScrollBarEnabled(false);s.setOverScrollMode(View.OVER_SCROLL_NEVER);s.setVerticalFadingEdgeEnabled(true);s.setFadingEdgeLength(h.d(22));s.setFillViewport(true);
-        body.setPadding(0,h.d(8),0,h.d(20));body.setOnLongClickListener(v->{h.homeMenu(0);return true;});s.addView(body);inner=s;return s;
+        body.setPadding(h.mode==TEXT?0:h.d(10),h.d(8),h.mode==TEXT?0:h.d(10),h.d(20));body.setOnLongClickListener(v->{h.homeMenu(0);return true;});s.addView(body);inner=s;return s;
     }
     private void used(LinearLayout into){
         List<HomeActivity.Item> top=h.mostUsed(5);if(top.size()<2)return;
@@ -113,13 +113,13 @@ final class Modes {
                 return b;
             }
         });
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-1);lp.setMarginEnd(h.d(38));box.addView(l,lp);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-1);lp.setMarginStart(h.d(10));lp.setMarginEnd(h.d(44));box.addView(l,lp);
         TextView big=h.text("",38,Tones.on(h.colour),true);big.setGravity(Gravity.CENTER);big.setBackground(h.glass(h.colour,38,0));big.setVisibility(View.GONE);
-        FrameLayout.LayoutParams at=new FrameLayout.LayoutParams(h.d(76),h.d(76),Gravity.END|Gravity.TOP);at.setMarginEnd(h.d(56));box.addView(big,at);
+        FrameLayout.LayoutParams at=new FrameLayout.LayoutParams(h.d(76),h.d(76),Gravity.END|Gravity.TOP);at.setMarginEnd(h.d(62));box.addView(big,at);
         float text=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,13,h.getResources().getDisplayMetrics());
         bar=new AlphabetBar(h,0xE6FFFFFF,Color.WHITE,text,n->{if(n<starts.size())l.setSelection(starts.get(n));});
         bar.onTouch((letter,y)->{if(letter==null){big.setVisibility(View.GONE);return;}big.setText(letter);big.setVisibility(View.VISIBLE);big.setTranslationY(Math.max(0,Math.min(box.getHeight()-h.d(76),bar.getTop()+y-h.d(38))));});
-        bar.shade();bar.setLetters(marks);FrameLayout.LayoutParams b=new FrameLayout.LayoutParams(h.d(38),Math.round(high*.82f),Gravity.END|Gravity.BOTTOM);box.addView(bar,b);
+        bar.shade();bar.setLetters(marks);FrameLayout.LayoutParams b=new FrameLayout.LayoutParams(h.d(44),Math.round(high*.82f),Gravity.END|Gravity.BOTTOM);box.addView(bar,b);
         return box;
     }
 
@@ -166,13 +166,13 @@ final class Modes {
 
     // ---------------------------------------------------------------- minimal
     private View text(int high){
-        LinearLayout all=h.column();all.setPadding(h.d(18),h.d(24),h.d(18),h.d(4));all.addView(head(76,"sans-serif-thin",null));
+        LinearLayout all=h.column();all.setPadding(h.d(28),h.d(24),h.d(28),h.d(4));all.addView(head(76,"sans-serif-thin",null));
         LinearLayout names=h.column();names.setGravity(Gravity.BOTTOM);
-        for(HomeActivity.Item a:h.find(h.favs()))names.addView(word(a.title,27,()->h.launch(a,null),v->h.hold(v,a.id,null,HomeActivity.DRAWER)),new LinearLayout.LayoutParams(-1,-2));
+        final HomeActivity.Item phone=h.kindItem("phone"),camera=h.kindItem("camera");
+        for(HomeActivity.Item a:h.find(h.favs()))if(a!=phone&&a!=camera)names.addView(word(a.title,27,()->h.launch(a,null),v->h.hold(v,a.id,null,HomeActivity.DRAWER)),new LinearLayout.LayoutParams(-1,-2));
         if(names.getChildCount()==0)names.addView(word("Choose your apps",22,h::chooseFavs,v->true));
         ScrollView s=scroll(names);all.addView(s,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout low=h.horiz();
-        HomeActivity.Item phone=h.kindItem("phone"),camera=h.kindItem("camera");
         TextView left=word(phone==null?"":"Phone",17,()->{if(phone!=null)h.launch(phone,null);},v->true),mid=word("All apps",17,()->h.show(HomeActivity.DRAWER),v->true),right=word(camera==null?"":"Camera",17,()->{if(camera!=null)h.launch(camera,null);},v->true);
         mid.setGravity(Gravity.CENTER);right.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
         for(TextView t:new TextView[]{left,mid,right})low.addView(t,new LinearLayout.LayoutParams(0,-2,1));

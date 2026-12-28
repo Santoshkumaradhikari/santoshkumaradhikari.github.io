@@ -28,6 +28,10 @@ final class AlphabetBar extends View {
     /** For letters over a wallpaper. */
     void shade(){paint.setShadowLayer(text*.25f,0,1,0xB3000000);}
     void setLetters(List<String> next){letters=next;now=-1;setVisibility(next.size()>2?VISIBLE:INVISIBLE);invalidate();}
+    /** At the edge of the screen, a slide along the letters must not count as Android's Back swipe. */
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+        super.onLayout(changed,l,t,r,b);if(android.os.Build.VERSION.SDK_INT>=29)setSystemGestureExclusionRects(Collections.singletonList(new Rect(0,0,r-l,b-t)));
+    }
     private float step(){return Math.min(text*1.9f,(getHeight()-getPaddingTop()-getPaddingBottom())/(float)Math.max(1,letters.size()));}
     private float top(){return (getHeight()-step()*letters.size())/2f;}
     @Override protected void onDraw(Canvas canvas){
