@@ -1,0 +1,16 @@
+// Plays stations on the published radio page in Chrome. Needs playwright-core and Chrome.
+const { chromium } = require('playwright-core'), fs = require('fs');
+(async () => {
+  const ids = [...Object.keys(JSON.parse(fs.readFileSync('radio/http-streams.json'))), 'radio-kantipur-96-1', 'hp-radio-nepal-100', 'hp-galkot-fm-102-4'];
+  const b = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage({ viewport: { width: 390, height: 800 } });
+  const errs = []; p.on('pageerror', e => errs.push(e.message)); let played = 0;
+  await p.goto('https://santoshkumaradhikari.com.np/radio/?t=' + Date.now()); await p.waitForSelector('#list .st');
+  const url = p.url(); console.log(await p.textContent('#hInfo'));
+  for (const id of ids) {
+    await p.click(`.st[data-id="${id}"] .play`);
+    const ok = await p.waitForFunction(() => state === 'live' && audio.currentTime > 2, null, { timeout: 35000 }).then(() => 1, () => 0);
+    played += ok; console.log(ok ? 'PLAYS' : 'no   ', id, await p.evaluate(() => (cur ? cur.s[src] : '') + ' ' + state));
+  }
+  console.log('played', played, 'of', ids.length, '| stayed on the page:', p.url() === url && p.context().pages().length === 1, '| page errors:', errs);
+  await b.close(); process.exit(played < ids.length * .85 || errs.length || p.url() !== url ? 1 : 0);
+})();
