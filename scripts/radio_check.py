@@ -203,6 +203,18 @@ def identity(r, icy):
     if a == b or difflib.SequenceMatcher(None, a, b).ratio() >= .74 or (len(b) >= 4 and b in a) or (len(a) >= 5 and a in b): return 'same'
     return 'other'
 
+def review(out):
+    """Only test the links a person picked by hand (scripts/radio_review.json)."""
+    import os
+    byid = {r['id']: r for r in ROWS}; todo = json.load(open(os.path.join(os.path.dirname(__file__), 'radio_review.json')))
+    def run(x):
+        r = listen(x[1])
+        if not r['ok']: time.sleep(3); r = listen(x[1])
+        r.update(id=x[0], identity=identity(byid[x[0]], r['icy']) if x[0] in byid else 'unknown'); return r
+    with cf.ThreadPoolExecutor(8) as p: rows = list(p.map(run, todo))
+    json.dump(dict(checked=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), rows=rows), open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+    print('working', sum(r['ok'] for r in rows), 'of', len(rows))
+
 def main(out):
     jobs = [from_archive, from_browser, from_orb, from_live, from_ratopati, from_nepalradio]
     with cf.ThreadPoolExecutor(6) as p:
@@ -242,4 +254,4 @@ def main(out):
     json.dump(dict(missed=MISSED, insecure=insecure, checked=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), notes=NOTES, new=new, old=old), open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
     good = [r for r in new if r['ok'] and r['identity'] != 'other']
     print('new working', len(good), 'for', len({r['id'] for r in good}), 'stations;', len({r['id'] for r in good if not byid[r['id']]['s']}), 'had none; existing working', sum(r['ok'] for r in old), 'of', len(old), 'stations with a working link', len({r['id'] for r in old + good if r['ok']}))
-if __name__ == '__main__': main(sys.argv[1])
+if __name__ == '__main__': (review if '--review' in sys.argv else main)(sys.argv[1])
