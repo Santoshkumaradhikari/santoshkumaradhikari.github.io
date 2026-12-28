@@ -126,3 +126,7 @@ file any time — the book sitemap now owns those URLs.
 ### 24 December 2026 — Chapter 64B, experimental v0.3
 
 - One rule change: the selling limit uses the lower of the six-month median day and the 20-session average. Results table reordered, buffer note aligned with Chapters 25 and 64, plainer wording, reading time corrected. Version 0.2 files kept as an archive. No official score or Record 2 change.
+
+### 28 December 2026 — Chapter 64B v0.4 follow-up
+
+- Connected chapters and companion pages now name v0.4 and link its draft protocol. Chapter 56 no longer gives a ten-day selling time for the checklist rule. Chapters 25 and 64 say the FY 2083/84 counter-cyclical buffer is reported as zero but not confirmed from NRB's notice. Reading time corrected. No rule, score or Record 2 change.
