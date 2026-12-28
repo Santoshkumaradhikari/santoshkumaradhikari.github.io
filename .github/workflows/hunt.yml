@@ -1,0 +1,16 @@
+name: Radio hunt
+on:
+  push:
+    branches: [radio-search]
+permissions:
+  contents: read
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1}
+      - run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg >/dev/null)
+          pip install -q requests && python3 "$(cat scripts/hunt_run.txt)"
