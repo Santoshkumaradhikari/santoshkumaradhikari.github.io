@@ -1,7 +1,7 @@
 // Plays stations on the published radio page in Chrome. Needs playwright-core and Chrome.
 const { chromium } = require('playwright-core'), fs = require('fs');
 (async () => {
-  const ids = [...Object.keys(JSON.parse(fs.readFileSync('radio/http-streams.json'))), 'radio-kantipur-96-1', 'hp-radio-nepal-100', 'hp-galkot-fm-102-4', 'hp-bbc-world-service-english-103', 'radio-nepal-koshi', 'radio-nepal-sudurpaschim', 'himal-radio-bhajans', 'himal-radio-nepali-filmy', 'naya-radio-87-6'];
+  const only = (process.env.ONLY || '').split(' ').filter(Boolean), ids = only.length ? only : [...Object.keys(JSON.parse(fs.readFileSync('radio/http-streams.json'))), 'radio-kantipur-96-1', 'hp-radio-nepal-100', 'hp-galkot-fm-102-4', 'hp-bbc-world-service-english-103', 'radio-nepal-koshi', 'radio-nepal-sudurpaschim', 'himal-radio-bhajans', 'himal-radio-nepali-filmy', 'naya-radio-87-6'];
   const b = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage({ viewport: { width: 390, height: 800 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); let played = 0;
   await p.goto('https://santoshkumaradhikari.com.np/radio/?t=' + Date.now()); await p.waitForSelector('#list .st');

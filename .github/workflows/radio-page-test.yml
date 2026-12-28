@@ -1,5 +1,8 @@
 name: Radio page test (published page in Chrome)
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Station ids to try, with spaces (empty: the usual list)', type: string, default: ''}
 permissions:
   contents: read
 jobs:
@@ -10,3 +13,5 @@ jobs:
       - uses: actions/checkout@v4
         with: {fetch-depth: 1, sparse-checkout: "radio\nscripts"}
       - run: npm i --no-save --silent playwright-core && node scripts/radio_page_test.js
+        env:
+          ONLY: ${{ inputs.only }}
