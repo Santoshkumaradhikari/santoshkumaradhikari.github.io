@@ -42,6 +42,6 @@ Every station, confirmed or not (29 Dec 2026, Nepal time): the owner asked for e
 
 - `q:2` = no link has ever answered our test ("Not confirmed" on the card; Next skips it; the mark goes away on a device once the station has played there). `q:1` = played before, silent in the last check.
 - `u` = how many links at the end of a station's list did not answer. They can be chosen under Sources but are not tried by themselves while there are confirmed ones (`reach`).
-- `HTTP_WAIT` in the page = 20 stations with only an http stream that the deployed relay does not know. The app plays 13 of them (servers in its `SitePolicy`); the website cannot until the relay is deployed with them. Then move them into `HTTP`, `http-streams.json` and `relay/worker.js`.
+- The relay was deployed again on 28 Dec 2026 (20:52 UTC) with 20 more http-only stations, 40 in all. `HTTP_UNSURE` in the page = 18 of them that no test has heard yet (`q:2`). In the app, streams on servers outside its `SitePolicy` list go through the relay too.
 - Stations without a stream of their own open the Sources dialog when tapped, with their Hamro Patro link where there is one. Hamro Patro and Nepali Patro relays are still not used in the player.
 - Still left out: addresses that announced another station, foreign stations with a similar name, web pages, and addresses with a broken certificate (no browser opens those).
