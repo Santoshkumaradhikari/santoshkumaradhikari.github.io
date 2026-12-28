@@ -24,4 +24,8 @@ jobs:
         run: tail -40 "$RUNNER_TEMP/dev.log"
       - name: The relay on Cloudflare
         if: always()
-        run: python3 scripts/radio_relay_test.py https://nepal-radio-relay.santoshkumaradhikari.workers.dev 6
+        run: |
+          R=https://nepal-radio-relay.santoshkumaradhikari.workers.dev
+          # A new workers.dev address can take some minutes to start.
+          for i in $(seq 40); do curl -sS -m 10 "$R/" && break; sleep 15; done
+          python3 scripts/radio_relay_test.py $R 6
