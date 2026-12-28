@@ -3,7 +3,10 @@
 set -euo pipefail
 P=np.com.santoshkumaradhikari.glasshome.publicpreview.test; A=$P/np.com.santoshkumaradhikari.glasshome.HomeActivity
 mkdir -p shots; adb logcat -c
-shot(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
+# A slow emulator sometimes shows Android's own "System UI isn't responding" box. Ours must never be excused.
+calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*responding" "shots/$1.xml"; then echo "note: closing an Android system pop-up"; tap "$1" "Wait" || true; sleep 3; return 0; fi; return 1; }
+shot(){ snap "$1"; if calm "$1"; then snap "$1"; fi; }
+snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
 need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; tail -c 1500 "shots/$1.xml"; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
 centre(){ python3 - "$1" "$2" <<'PY'
 import re,sys
@@ -45,7 +48,11 @@ echo "Frames (emulator, for comparison only):"; adb shell dumpsys gfxinfo $P | g
 shot home-3; need home-3 "Glass Home settings"
 adb shell input swipe $((W*30/100)) $((H*30/100)) $((W*85/100)) $((H*30/100)) 350; shot widgets; need widgets "Add a widget"; need widgets "Nepali calendar, "; need widgets "Quick note"
 tap widgets "Add a widget"; shot widget-list; need widget-list "Add to the widget page"; need widget-list " · "
-adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
+W1=$(grep -oE 'text="[^"]* · [^"]*"' shots/widget-list.xml | head -1 | sed 's/^text="//;s/"$//'); echo "Adding widget: $W1"
+tap widget-list "$W1"; shot allow
+if grep -q '"Create"' shots/allow.xml; then tap allow "Create"; sleep 2; elif grep -q '"CREATE"' shots/allow.xml; then tap allow "CREATE"; sleep 2; fi
+adb shell dumpsys appwidget | grep -A12 "^Hosts" | grep -i glasshome | head -2 || true
+adb shell am start -n $A; sleep 1; shot widgets-2; need widgets-2 "Quick note"; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
 adb shell input swipe $((W/2)) $((H*25/100)) $((W/2)) $((H*55/100)) 300; sleep 1; adb shell dumpsys window | grep -m1 -i mCurrentFocus || true; adb shell cmd statusbar collapse; sleep 1
 tap home-3 "Glass Home settings"; shot settings; need settings "Nepal Red colour, selected"
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
