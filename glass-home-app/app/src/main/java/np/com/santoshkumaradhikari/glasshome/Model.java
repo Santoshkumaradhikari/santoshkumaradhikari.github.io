@@ -5,6 +5,13 @@ import java.util.*;
 
 final class Model {
     static final int MAX_DOCK = 5;
+    /** Zero means no complete fixed-height row fits; never force two rows. */
+    static int drawerRows(int available,int rowPixels){
+        return Math.max(0,Math.min(6,available/Math.max(1,rowPixels)));
+    }
+    static boolean drawerUsesScroll(boolean focused,boolean query,int available,int rowPixels){
+        return focused||query||drawerRows(available,rowPixels)==0;
+    }
     static String fold(String s) {
         return Normalizer.normalize(s == null ? "" : s, Normalizer.Form.NFD)
             .replaceAll("(\\p{IsLatin})\\p{M}+", "$1").toLowerCase(Locale.ROOT).trim();
