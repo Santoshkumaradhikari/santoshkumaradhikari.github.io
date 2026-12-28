@@ -18,7 +18,8 @@ if not at: sys.exit('no '+sys.argv[2])
 print((at[0]+at[2])//2,(at[1]+at[3])//2)
 PY
 }
-tap(){ local at; at=$(centre "$1" "$2"); adb shell input tap $at; }
+# Android drops a tap when Back follows within the same frame, which no finger can do but a script can.
+tap(){ local at; at=$(centre "$1" "$2") && adb shell input tap $at && sleep .8; }
 # A full screen really reaches both sides and the bottom edge.
 export SDK=$(adb shell getprop ro.build.version.sdk | tr -d "\r")
 fills(){ python3 - "$1" "$2" "$W" "$H" <<'PY'

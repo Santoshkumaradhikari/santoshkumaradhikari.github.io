@@ -463,7 +463,7 @@ public final class HomeActivity extends Activity {
                 homePane.setLayerType(View.LAYER_TYPE_NONE,null);sidePane.setLayerType(View.LAYER_TYPE_NONE,null);
                 if(slide==a)slide=null;
                 if(stopped||isDestroyed())return;
-                setSide(open?1:0);settle();
+                setSide(open?1:0);if(!open&&sideScroll!=null)sideScroll.scrollTo(0,0);settle();
             }
         });
         screen=open?SIDE:HOME;a.start();
