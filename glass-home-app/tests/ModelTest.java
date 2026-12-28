@@ -2,6 +2,7 @@ package np.com.santoshkumaradhikari.glasshome;
 import java.util.*;
 public final class ModelTest {
     static int n; static void eq(Object expected,Object actual){n++;if(!Objects.equals(expected,actual))throw new AssertionError(expected+" != "+actual);}
+    static List<Integer> box(int[] a){return List.of(a[0],a[1],a[2]);}
     public static void main(String[] args){
         eq(true,Model.matches("CAFE","Café","np.cafe"));
         eq(true,Model.matches("cam google","Camera","com.google.cam"));
@@ -36,6 +37,13 @@ public final class ModelTest {
             int c=Tones.COLOURS[i];eq(true,Tones.SCENE[i]<Scenes.NAMES.length);eq(true,Tones.contrast(c,Tones.on(c))>=4);
             for(int surface:new int[]{Tones.mix(c,0xFF0B0E16,.88f),Tones.mix(c,0xFFFFFFFF,.95f)})eq(true,Tones.contrast(Tones.readable(c,surface),surface)>=4.5);
         }
+        eq(List.of("b","a","c"),Model.move(List.of("a","b","c"),"a","b",true));eq(List.of("c","a","b"),Model.move(List.of("a","b","c"),"c","a",false));
+        eq(List.of("a","b"),Model.move(List.of("a","b"),"a","gone",true));
+        eq(0,Model.group("clock",-1,"x","Clock"));eq(2,Model.group(null,-1,"com.grppl.android.shell.CMBlloydsTSB73","Lloyds"));eq(3,Model.group(null,-1,"com.ebay.mobile","eBay"));
+        eq(10,Model.group(null,0,"com.x","Ludo"));eq(11,Model.group(null,-1,"com.x","Zzz"));eq(1,Model.group(null,4,"com.whatsapp","WhatsApp"));
+        eq(List.of(2083,8,13),box(Patro.date(java.time.LocalDate.of(2026,12,28).toEpochDay())));eq(List.of(2083,0,1),box(Patro.date(java.time.LocalDate.of(2026,4,14).toEpochDay())));
+        eq(1,Patro.weekday(java.time.LocalDate.of(2026,12,28).toEpochDay()));eq("२०८३",Patro.digits(2083));eq(null,Patro.date(0));
+        for(int y=Patro.FIRST;y<=Patro.LAST;y++){int t=0;for(int m=0;m<12;m++)t+=Patro.length(y,m);eq(true,t==365||t==366);}
         System.out.println(n+" model checks passed");
     }
 }

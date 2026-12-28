@@ -87,4 +87,35 @@ final class Model {
         String t=fold(title);if(t.isEmpty())return "#";
         int c=t.codePointAt(0);return Character.isLetter(c)?new String(Character.toChars(Character.toUpperCase(c))):"#";
     }
+
+    /** Puts a Home entry just before or after another one. */
+    static List<String> move(List<String> home,String entry,String target,boolean after){
+        List<String> out=new ArrayList<>(home);
+        if(entry.equals(target)||!out.contains(target)||!out.remove(entry))return new ArrayList<>(home);
+        out.add(out.indexOf(target)+(after?1:0),entry);return out;
+    }
+
+    static final String[] GROUPS={"Phone basics","Social & messages","Money","Shopping","Music & video","Photos & design","News & reading","Travel & maps","Health","Work & tools","Games","Other"};
+    private static final String[][] WORDS={null,
+        {"whatsapp","messenger","facebook","instagram","telegram","viber","snapchat","discord","twitter","tiktok","musically","signal","skype","imo.","reddit","pinterest","linkedin","mail"},
+        {"bank","pay","wallet","klarna","esewa","khalti","revolut","monzo","starling","lloyds","barclays","hsbc","natwest","halifax","santander","finance","hmrc","invest","trading","meroshare"},
+        {"shop","ebay","amazon.mshop","vinted","tesco","asda","aldi","lidl","daraz","temu","shein","argos"},
+        {"music","video","youtube","netflix","spotify","radio","player","stream","primevideo","disney","iplayer","podcast","hotstar","google tv"},
+        {"photo","gallery","camera","canva","snapseed","lightroom","creative","draw"},
+        {"news","kindle","book","read","magazine","patro"},
+        {"maps","uber","trainline","booking","flight","airbnb","waze","bus","rail","taxi"},
+        {"health","fitness","workout","nhs","strava","fitbit"},
+        {"office","docs","sheets","drive","notes","adobe","acrobat","scan","print","calendar","authenticator","bitwarden","password","chatgpt","openai","claude","anthropic","gemini","teams","zoom","browser","chrome","firefox","brave","files","translate","vpn","settings"},
+        {"game","chess","ludo"}};
+    /** Which group an app belongs to: the phone's own apps first, then what the app says it is, then its name. */
+    static int group(String kind,int category,String pkg,String title){
+        if(kind!=null)return kind.equals("music")?4:0;
+        switch(category){      // values of ApplicationInfo.category
+            case 0:return 10;case 1:case 2:return 4;case 3:return 5;case 5:return 6;case 6:return 7;
+            default:break;
+        }
+        String s=fold(pkg+" "+title);
+        for(int g=1;g<WORDS.length;g++)for(String w:WORDS[g])if(s.contains(w))return g;
+        return category==4?1:category==7?9:11;
+    }
 }

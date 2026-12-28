@@ -24,18 +24,26 @@ import java.util.concurrent.*;
 
 /** Home, All apps and settings. Home and All apps stay built, so moving between them only slides views. */
 public final class HomeActivity extends Activity {
-    private static final int HOME=0,DRAWER=1,OPTIONS=2,REQ_HOME=401;
+    private static final int HOME=0,DRAWER=1,OPTIONS=2,SIDE=3,REQ_HOME=401;
+    private static final int PACK=3;
     private static final int CLEAN=0,CARDS=1,FOCUS=2,OWN_WALLPAPER=-1;
-    private static final String[] STYLES={"Clean","Cards","Focus"},LOOKS={"Colourful","Theme colour","Original"},SIZES={"Small","Medium","Large"};
+    private static final String[] STYLES={"Clean","Cards","Focus"},LOOKS={"Colourful","Theme colour","Original","Icon pack"},SIZES={"Small","Medium","Large"},
+        DRAWERS={"Grid","List","Compact","Categories","A to Z"},PULLS={"Notifications","Search","Nothing"};
+    private static final int GRID=0,LIST=1,COMPACT=2,GROUPS=3,LETTERS=4;
     private static final int[] SIZE_DP={46,52,60};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private SharedPreferences prefs;
+    SharedPreferences prefs;
 
     private FrameLayout root;
-    private LinearLayout homePane,drawerPane,optionsPane;
+    private LinearLayout homePane,drawerPane,optionsPane,sidePane;
     private ScrollView homeScroll,optionsScroll;
-    private GridView drawerGrid;
+    private AbsListView drawerGrid;
+    private LinearLayout suggested;
+    private Board board;
+    private volatile IconPack pack;
+    private volatile String packLoaded="";
+    private String packName="";
     private DrawerAdapter drawerAdapter;
     private EditText search;
     private TextView result;
@@ -51,10 +59,12 @@ public final class HomeActivity extends Activity {
 
     // choices
     private int layout,tone,scene,theme,style,look,shape,iconSize;
-    private boolean names,list;
+    private int drawerStyle,pull;
+    private boolean names,suggest;
     // colours in use while building a screen
     private boolean light,onPicture;
-    private int ink,sub,panel,edge,accent,surface,colour;
+    private int ink,sub,panel,edge,accent,surface;
+    int colour;
 
     private final LruCache<String,Bitmap> icons=new LruCache<String,Bitmap>(28*1024){
         @Override protected int sizeOf(String key,Bitmap b){return Math.max(1,b.getByteCount()/1024);}
@@ -65,11 +75,11 @@ public final class HomeActivity extends Activity {
             packagesChanged=true;refresh();
         }
     };
-    private static final class Item{
+    static final class Item{
         final ComponentName cn;final String id,title,key;final ResolveInfo ri;
         Item(ResolveInfo r,String t){ri=r;title=t;cn=new ComponentName(r.activityInfo.packageName,r.activityInfo.name);id=cn.flattenToString();key=Model.fold(t+" "+cn.getPackageName());}
     }
-    private int d(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
+    int d(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     private int choice(String key,int fallback,int count){return Math.max(0,Math.min(count-1,prefs.getInt(key,fallback)));}
 
     // ---------------------------------------------------------------- life cycle
@@ -80,15 +90,23 @@ public final class HomeActivity extends Activity {
         scene=Math.max(OWN_WALLPAPER,Math.min(Scenes.NAMES.length-1,prefs.getInt("scene",Tones.SCENE[theme])));
         style=choice("style",CLEAN,STYLES.length);shape=choice("shape",0,IconSet.SHAPES.length);iconSize=choice("size",1,SIZES.length);
         look=choice("look",prefs.getBoolean("ownIcons",true)?IconSet.COLOURFUL:IconSet.ORIGINAL,LOOKS.length);
-        names=prefs.getBoolean("names",true);list=prefs.getBoolean("list",false);
-        if(s!=null){screen=Math.max(HOME,Math.min(OPTIONS,s.getInt("screen",HOME)));drawerQuery=s.getString("query","");}
+        names=prefs.getBoolean("names",true);drawerStyle=choice("drawer",prefs.getBoolean("list",false)?LIST:GRID,DRAWERS.length);
+        pull=choice("pull",0,PULLS.length);suggest=prefs.getBoolean("suggest",true);packName=prefs.getString("pack","");
+        board=new Board(this);
+        if(s!=null){screen=Math.max(HOME,Math.min(SIDE,s.getInt("screen",HOME)));drawerQuery=s.getString("query","");}
         IntentFilter filter=new IntentFilter();
         filter.addAction(Intent.ACTION_PACKAGE_ADDED);filter.addAction(Intent.ACTION_PACKAGE_REMOVED);filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         filter.addDataScheme("package");
         if(Build.VERSION.SDK_INT>=33)registerReceiver(packages,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(packages,filter);
         build();
     }
-    @Override protected void onResume(){super.onResume();if(screen==OPTIONS)buildOptions();refresh();}
+    @Override protected void onStart(){super.onStart();board.start();}
+    @Override protected void onStop(){board.stop();super.onStop();}
+    @Override protected void onActivityResult(int request,int code,Intent data){super.onActivityResult(request,code,data);board.result(request,code);}
+    /** Widgets were added, moved or removed, or the day changed. */
+    void boardsChanged(){sideStale=true;homeChanged();}
+    private boolean sideStale;
+    @Override protected void onResume(){super.onResume();if(screen==OPTIONS)buildOptions();if(usedChanged){usedChanged=false;renderDrawer();if(prefs.getString("board0","").contains("used")||!prefs.contains("board1")||prefs.getString("board1","").contains("used"))homeChanged();}refresh();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("screen",screen);out.putString("query",search==null?drawerQuery:search.getText().toString());}
     @Override protected void onDestroy(){generation++;if(slide!=null)slide.cancel();closeFolder();worker.shutdownNow();ui.removeCallbacksAndMessages(null);unregisterReceiver(packages);super.onDestroy();}
     @Override protected void onNewIntent(Intent i){
@@ -186,16 +204,21 @@ public final class HomeActivity extends Activity {
     private void homeChanged(){
         if(isDestroyed()||root==null)return;
         if(dragging||touching||openFolder!=null||sliding||slide!=null){redrawLater=true;return;}
-        redrawLater=false;buildHome();
+        redrawLater=false;board.forget();buildHome();buildSide();sideStale=false;
     }
     private void settle(){if(redrawLater)ui.post(this::homeChanged);}
 
     // ---------------------------------------------------------------- icons, always made on the worker
     private String kind(Item a){return kinds.get(a.cn.getPackageName());}
     private int own(Item a){String k=look==IconSet.ORIGINAL?null:kind(a);return k==null?0:IconSet.drawable(k);}
-    private String iconKey(Item a){return a.id+"|"+look+"|"+shape+"|"+iconSize+"|"+(look==IconSet.TINTED?theme:0);}
-    private Bitmap makeIcon(Item a,int own,int size,int theShape,boolean tint,int theColour){
+    private String iconKey(Item a){return a.id+"|"+look+(look==PACK?packName:"")+"|"+shape+"|"+iconSize+"|"+(look==IconSet.TINTED?theme:0);}
+    private Bitmap makeIcon(Item a,int own,int size,int theShape,boolean tint,int theColour,String usePack){
         try{
+            if(!usePack.isEmpty()){
+                if(!usePack.equals(packLoaded)){pack=IconPack.open(getPackageManager(),usePack);packLoaded=usePack;}
+                IconPack now=pack;Drawable art=now==null?null:now.icon(a.cn);
+                if(art!=null)return IconPack.whole(art,size);
+            }
             Drawable src=own!=0?getDrawable(own):a.ri.loadIcon(getPackageManager());
             if(src!=null)return IconSet.cut(src,own!=0,size,theShape,tint,theColour);
         }catch(RuntimeException|OutOfMemoryError ignored){}
@@ -203,10 +226,10 @@ public final class HomeActivity extends Activity {
     }
     private void prepareIcons(){for(Item a:apps)wantIcon(a,null);}
     private void wantIcon(Item a,Runnable ready){
-        final String key=iconKey(a);final int own=own(a),size=d(SIZE_DP[iconSize]),theShape=shape,theColour=Tones.COLOURS[theme];final boolean tint=look==IconSet.TINTED;
+        final String key=iconKey(a);final int own=own(a),size=d(SIZE_DP[iconSize]),theShape=shape,theColour=Tones.COLOURS[theme];final boolean tint=look==IconSet.TINTED;final String usePack=look==PACK?packName:"";
         try{
             worker.execute(()->{
-                if(icons.get(key)==null){Bitmap b=makeIcon(a,own,size,theShape,tint,theColour);if(b!=null)icons.put(key,b);}
+                if(icons.get(key)==null){Bitmap b=makeIcon(a,own,size,theShape,tint,theColour,usePack);if(b!=null)icons.put(key,b);}
                 if(ready!=null)ui.post(ready);
             });
         }catch(RejectedExecutionException ignored){}
@@ -234,16 +257,16 @@ public final class HomeActivity extends Activity {
         sub=picture?0xF2FFFFFF:light?0xFF565A6B:0xFFBCC0CE;
     }
     private int alpha(int c,int a){return (c&0xFFFFFF)|(a<<24);}
-    private GradientDrawable glass(int fill,float radius,int stroke){
+    GradientDrawable glass(int fill,float radius,int stroke){
         GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(d(radius));
         if(stroke!=0)g.setStroke(d(1),stroke);return g;
     }
     private Drawable pressable(Drawable shape,float radius){
         return new RippleDrawable(ColorStateList.valueOf(onPicture||!light?0x33FFFFFF:alpha(colour,0x26)),shape,glass(Color.WHITE,radius,0));
     }
-    private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
-    private LinearLayout horiz(){LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);return row;}
-    private TextView text(String value,float size,int color,boolean bold){
+    LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
+    LinearLayout horiz(){LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);return row;}
+    TextView text(String value,float size,int color,boolean bold){
         TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);
         if(bold)v.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
         v.setGravity(Gravity.CENTER_VERTICAL);return v;
@@ -259,12 +282,12 @@ public final class HomeActivity extends Activity {
         if(chosen)b.setContentDescription(label+", selected");
         return b;
     }
-    private void add(LinearLayout parent,View child,int margin){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=d(margin);parent.addView(child,p);}
+    void add(LinearLayout parent,View child,int margin){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=d(margin);parent.addView(child,p);}
     private void space(LinearLayout parent){parent.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));}
-    private void split(LinearLayout row,View v){LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,-2,1);x.setMargins(d(3),0,d(3),0);row.addView(v,x);}
+    void split(LinearLayout row,View v){LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,-2,1);x.setMargins(d(3),0,d(3),0);row.addView(v,x);}
     /** An empty cell, as wide as split() makes a full one but with no height of its own. */
-    private void gap(LinearLayout row){LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,0,1);x.setMargins(d(3),0,d(3),0);row.addView(new View(this),x);}
-    @android.annotation.SuppressLint("ClickableViewAccessibility") private void springy(View v){
+    void gap(LinearLayout row){LinearLayout.LayoutParams x=new LinearLayout.LayoutParams(0,0,1);x.setMargins(d(3),0,d(3),0);row.addView(new View(this),x);}
+    @android.annotation.SuppressLint("ClickableViewAccessibility") void springy(View v){
         // Only a visual press; the view still handles the tap itself.
         v.setOnTouchListener((w,e)->{
             int a=e.getActionMasked();
@@ -294,11 +317,11 @@ public final class HomeActivity extends Activity {
         if(search!=null)drawerQuery=search.getText().toString();
         palette(false);
         if(optionsScroll!=null){optionsAt=screen==OPTIONS?optionsScroll.getScrollY():0;optionsScroll=null;}
-        root=new FrameLayout(this);homePane=null;drawerPane=null;optionsPane=null;
+        root=new FrameLayout(this);homePane=null;drawerPane=null;optionsPane=null;sidePane=null;board.forget();
         wallpaper();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        buildHome();buildDrawer();
-        reveal=screen==DRAWER?1:0;
+        buildHome();buildSide();buildDrawer();
+        reveal=screen==DRAWER?1:0;side=screen==SIDE?1:0;
         if(screen==OPTIONS)buildOptions();
         setContentView(root);place();bars();root.requestApplyInsets();
     }
@@ -328,19 +351,41 @@ public final class HomeActivity extends Activity {
 
     // ---------------------------------------------------------------- moving between screens
     private float reveal;              // how far All apps is open, 0 to 1
-    private boolean sliding,maySlide;
+    private boolean sliding,maySlide,across,upOk,downOk;
     private float downX,downY,slideFrom;
     private ValueAnimator slide;
     private VelocityTracker speed;
     private float travel(){return Math.max(1,root.getHeight());}
     private void setReveal(float r){reveal=Math.max(0,Math.min(1,r));place();bars();}
+    private float side;                // how far the widget page is in, 0 to 1
+    private void setSide(float r){side=Math.max(0,Math.min(1,r));place();}
     private void place(){
         boolean options=optionsPane!=null&&screen==OPTIONS;
-        homePane.setVisibility(options||reveal>=1?View.INVISIBLE:View.VISIBLE);
+        int w=root.getWidth()>0?root.getWidth():getResources().getDisplayMetrics().widthPixels;
+        homePane.setVisibility(options||reveal>=1||side>=1?View.INVISIBLE:View.VISIBLE);
         drawerPane.setVisibility(options||reveal<=0?View.INVISIBLE:View.VISIBLE);
         drawerPane.setTranslationY((1-reveal)*(root.getHeight()>0?root.getHeight():getResources().getDisplayMetrics().heightPixels));
-        homePane.setAlpha(Math.max(0,1-reveal*1.7f));
-        float s=1-.07f*reveal;homePane.setScaleX(s);homePane.setScaleY(s);
+        homePane.setAlpha(Math.max(0,1-reveal*1.7f-side*1.3f));
+        float s=1-.07f*reveal;homePane.setScaleX(s);homePane.setScaleY(s);homePane.setTranslationX(side*w*.55f);
+        if(sidePane!=null){sidePane.setVisibility(options||side<=0?View.INVISIBLE:View.VISIBLE);sidePane.setTranslationX((side-1)*w);}
+    }
+    private void glideSide(boolean open){
+        if(slide!=null)slide.cancel();
+        homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);sidePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+        ValueAnimator a=ValueAnimator.ofFloat(side,open?1:0);slide=a;
+        a.setDuration(Math.max(120,Math.round(300*Math.abs((open?1:0)-side))));a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.addUpdateListener(x->setSide((Float)x.getAnimatedValue()));
+        a.addListener(new AnimatorListenerAdapter(){
+            private boolean stopped;
+            @Override public void onAnimationCancel(Animator x){stopped=true;}
+            @Override public void onAnimationEnd(Animator x){
+                homePane.setLayerType(View.LAYER_TYPE_NONE,null);sidePane.setLayerType(View.LAYER_TYPE_NONE,null);
+                if(slide==a)slide=null;
+                if(stopped||isDestroyed())return;
+                setSide(open?1:0);settle();
+            }
+        });
+        screen=open?SIDE:HOME;a.start();
     }
     private void glide(float to,Runnable then){
         if(slide!=null)slide.cancel();
@@ -372,9 +417,11 @@ public final class HomeActivity extends Activity {
             screen=OPTIONS;buildOptions();
             optionsPane.setAlpha(0);optionsPane.setTranslationY(d(48));
             optionsPane.animate().alpha(1).translationY(0).setDuration(240).setInterpolator(new DecelerateInterpolator(1.8f)).withEndAction(()->{if(!isDestroyed()){place();bars();}}).start();
-            homePane.animate().alpha(0).setDuration(140).start();
+            homePane.animate().alpha(0).setDuration(140).start();side=0;if(sidePane!=null)sidePane.setVisibility(View.INVISIBLE);
             return;
         }
+        if(screen==SIDE&&optionsPane==null&&which==HOME){glideSide(false);return;}
+        if(which==SIDE){if(optionsPane!=null)root.removeView(optionsPane);optionsPane=null;optionsScroll=null;reveal=0;bars();glideSide(true);return;}
         if(screen==OPTIONS&&optionsPane!=null){
             LinearLayout old=optionsPane;optionsPane=null;optionsScroll=null;screen=which;reveal=which==DRAWER?1:0;place();bars();
             old.animate().alpha(0).translationY(d(48)).setDuration(180).withEndAction(()->{if(old.getParent()!=null)((ViewGroup)old.getParent()).removeView(old);}).start();
@@ -387,37 +434,70 @@ public final class HomeActivity extends Activity {
         return v!=null&&v.isShown()&&v.getGlobalVisibleRect(r)&&r.contains((int)e.getX(),(int)e.getY());
     }
     /** All apps follows the finger: up from Home, or down when the list is already at the top. */
+    private boolean swallow;
+    /** Takes over from whatever is under the finger, so it does not open too. */
+    private void takeOver(MotionEvent e){MotionEvent stop=MotionEvent.obtain(e);stop.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(stop);stop.recycle();}
+    private boolean scrolls(View v,MotionEvent e){
+        if(!(v instanceof ViewGroup)||!touches(v,e))return false;
+        ViewGroup g=(ViewGroup)v;
+        for(int i=0;i<g.getChildCount();i++){
+            View c=g.getChildAt(i);if(!touches(c,e))continue;
+            if(c!=homeScroll&&c!=sideScroll&&(c.canScrollVertically(1)||c.canScrollVertically(-1)))return true;
+            if(scrolls(c,e))return true;
+        }
+        return false;
+    }
+    @android.annotation.SuppressLint({"WrongConstant","PrivateApi"}) private void pullDown(){
+        if(pull==1){show(DRAWER,()->{if(search!=null)typeIn(search);});return;}
+        try{Object bar=getSystemService("statusbar");Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(bar);}
+        catch(ReflectiveOperationException|RuntimeException ignored){say("Swipe down from the very top of the screen for notifications");}
+    }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
         if(root==null)return super.dispatchTouchEvent(e);
         int act=e.getActionMasked();
         if(act==MotionEvent.ACTION_DOWN){
             downX=e.getX();downY=e.getY();sliding=false;touching=true;
-            maySlide=slide==null&&e.getPointerCount()==1&&(screen==HOME?homeScroll!=null&&!homeScroll.canScrollVertically(1)
-                :screen==DRAWER&&!drawerGrid.canScrollVertically(-1)&&!touches(letters,e)&&!touches(search,e));
+            across=false;upOk=false;downOk=false;
+            if(slide==null&&e.getPointerCount()==1){
+                boolean widget=(screen==HOME||screen==SIDE)&&scrolls(screen==HOME?homePane:sidePane,e);   // a scrolling widget keeps its own swipes
+                if(screen==HOME){upOk=!widget&&!homeScroll.canScrollVertically(1);downOk=!widget&&pull!=2&&!homeScroll.canScrollVertically(-1);}
+                else if(screen==DRAWER)downOk=!drawerGrid.canScrollVertically(-1)&&!touches(letters,e)&&!touches(search,e);
+            }
+            maySlide=slide==null&&screen!=OPTIONS&&e.getPointerCount()==1;
             if(speed!=null)speed.recycle();speed=VelocityTracker.obtain();
         }
         if(speed!=null)speed.addMovement(e);
         if(act==MotionEvent.ACTION_POINTER_DOWN&&!sliding)maySlide=false;
         // A quick flick can arrive as little more than a touch and a lift, so the lift counts too.
         if((act==MotionEvent.ACTION_MOVE||act==MotionEvent.ACTION_UP)&&maySlide&&!sliding&&!dragging&&openFolder==null){
-            float dx=Math.abs(e.getX()-downX),dy=e.getY()-downY;int slop=ViewConfiguration.get(this).getScaledTouchSlop();
-            if(dx>slop&&dx>Math.abs(dy))maySlide=false;
-            else if(screen==HOME?dy<-slop:dy>slop){
-                // Take over from the icon under the finger so it does not open too.
-                MotionEvent stop=MotionEvent.obtain(e);stop.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(stop);stop.recycle();
-                sliding=true;slideFrom=reveal;downY+=dy>0?slop:-slop;hideKeyboard();
-                homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);drawerPane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
-            }else if(Math.abs(dy)>slop)maySlide=false;
+            float mx=e.getX()-downX,dx=Math.abs(mx),dy=e.getY()-downY;int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+            boolean sideways=dx>slop&&dx>Math.abs(dy)*1.2f;
+            if(sideways&&(screen==HOME?mx>0:screen==SIDE&&mx<0)){
+                takeOver(e);sliding=true;across=true;slideFrom=side;downX+=mx>0?slop:-slop;
+                homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);sidePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+            }else if(sideways)maySlide=false;
+            else if(Math.abs(dy)>slop){
+                if(screen==HOME&&dy>0&&downOk){takeOver(e);maySlide=false;swallow=act==MotionEvent.ACTION_MOVE;pullDown();touching=!swallow?false:touching;return true;}
+                if(screen==HOME?dy<0&&upOk:screen==DRAWER&&dy>0&&downOk){
+                    takeOver(e);sliding=true;slideFrom=reveal;downY+=dy>0?slop:-slop;hideKeyboard();
+                    homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);drawerPane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+                }else maySlide=false;
+            }
         }
+        if(swallow){if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){swallow=false;touching=false;settle();}return true;}
         final boolean ours=sliding;
         if(sliding){
-            if(act==MotionEvent.ACTION_MOVE)setReveal(slideFrom+(downY-e.getY())/travel()*1.15f);
+            if(act==MotionEvent.ACTION_MOVE){if(across)setSide(slideFrom+(e.getX()-downX)/Math.max(1,root.getWidth())*1.1f);else setReveal(slideFrom+(downY-e.getY())/travel()*1.15f);}
             else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
                 sliding=false;maySlide=false;
                 speed.computeCurrentVelocity(1000);float v=speed.getYVelocity();
+                if(across){
+                    float vx=speed.getXVelocity(),went=e.getX()-downX;
+                    glideSide(Math.abs(vx)>d(380)?vx>0:slideFrom<.5f?went>d(80):went>-d(80));
+                }else{
                 float moved=downY-e.getY();   // up is positive
                 boolean open=Math.abs(v)>d(420)?v<0:slideFrom<.5f?moved>d(90):moved>-d(90);
-                glide(open?1:0,null);
+                glide(open?1:0,null);}
             }
         }
         if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){if(speed!=null){speed.recycle();speed=null;}touching=false;}
@@ -435,6 +515,7 @@ public final class HomeActivity extends Activity {
         View.OnLongClickListener options=v->{show(OPTIONS);return true;};
         body.setOnLongClickListener(options);
         add(body,clock(options),0);
+        LinearLayout cards=board.build(Board.HOME);if(cards.getChildCount()>0)add(body,cards,4);
         space(body);
 
         if(refreshFailed){
@@ -457,12 +538,39 @@ public final class HomeActivity extends Activity {
             if(style==CARDS){dock.setBackground(glass(card,28,0x33FFFFFF));dock.setPadding(d(4),d(2),d(4),d(2));}
             add(p,dock,10);
         }else if(loaded){TextView hint=text("Hold an app in All apps to add it here",14,sub,false);hint.setGravity(Gravity.CENTER);shade(hint);add(p,hint,10);}
-        add(p,searchBar(),14);
+        LinearLayout dots=horiz();dots.setGravity(Gravity.CENTER);
+        for(int i=0;i<2;i++){View dot=new View(this);dot.setBackground(glass(i==1?0xFFFFFFFF:0x73FFFFFF,4,0));LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(d(i==1?16:6),d(6));q.setMargins(d(3),0,d(3),0);dots.addView(dot,q);}
+        dots.setPadding(0,d(8),0,d(8));dots.setContentDescription("Open the widget page");dots.setOnClickListener(v->show(SIDE));add(p,dots,4);
+        add(p,searchBar(),4);
 
         int at=homePane==null?0:Math.max(0,root.indexOfChild(homePane));
         if(homePane!=null)root.removeView(homePane);
         homePane=p;root.addView(p,at,new FrameLayout.LayoutParams(-1,-1));
         if(drawerPane!=null){place();p.requestApplyInsets();}
+    }
+    private ScrollView sideScroll;
+    private void buildSide(){
+        palette(true);
+        LinearLayout p=pane(false);p.setBackground(new ColorDrawable(0x40000000));
+        LinearLayout top=horiz();TextView name=text("Widgets",25,ink,true);shade(name);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        ImageView plus=new ImageView(this);plus.setImageResource(R.drawable.ic_plus);plus.setScaleType(ImageView.ScaleType.CENTER);plus.setColorFilter(Tones.on(colour));
+        plus.setBackground(pressable(glass(colour,24,0),24));plus.setContentDescription("Add a widget");plus.setOnClickListener(v->board.choose(Board.PAGE));
+        top.addView(plus,new LinearLayout.LayoutParams(d(48),d(48)));add(p,top,0);
+        int at=sideScroll==null?0:sideScroll.getScrollY();
+        ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout body=board.build(Board.PAGE);
+        if(body.getChildCount()==0){TextView none=text("Tap + to add a widget.",15,sub,false);shade(none);body.addView(none);}
+        else add(body,text("Hold a widget to move, resize or remove it.",13,sub,false),14);
+        scroll.addView(body);p.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));sideScroll=scroll;if(at>0)scroll.post(()->scroll.scrollTo(0,at));
+        int index=sidePane==null?1:Math.max(0,root.indexOfChild(sidePane));if(sidePane!=null)root.removeView(sidePane);
+        sidePane=p;root.addView(p,Math.min(index,root.getChildCount()),new FrameLayout.LayoutParams(-1,-1));
+        if(drawerPane!=null){place();p.requestApplyInsets();}
+    }
+    /** Apps opened most often from here. Counted on this phone only. */
+    List<Item> mostUsed(int max){
+        SharedPreferences count=getSharedPreferences("used",MODE_PRIVATE);Set<String> hidden=new HashSet<>(saved("hidden"));
+        List<Item> out=new ArrayList<>();for(Item a:apps)if(count.getInt(a.id,0)>0&&!hidden.contains(a.id))out.add(a);
+        out.sort((a,b)->count.getInt(b.id,0)-count.getInt(a.id,0));return out.size()>max?new ArrayList<>(out.subList(0,max)):out;
     }
     private View clock(View.OnLongClickListener options){
         boolean cards=style==CARDS,focus=style==FOCUS;int on=cards?Tones.on(colour):ink;
@@ -509,7 +617,14 @@ public final class HomeActivity extends Activity {
     }
     private List<String> first(String[] wanted){
         List<String> out=new ArrayList<>();
-        for(String k:wanted)for(Item a:apps)if(k.equals(kind(a))){out.add(a.id);break;}
+        for(String k:wanted){
+            Item hit=null;for(Item a:apps)if(k.equals(kind(a))){hit=a;break;}
+            if(hit==null&&k.equals("browser")){      // no maker's browser: use the one the owner chose
+                ResolveInfo r=getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://example.com")),PackageManager.MATCH_DEFAULT_ONLY);
+                if(r!=null&&r.activityInfo!=null)for(Item a:apps)if(a.cn.getPackageName().equals(r.activityInfo.packageName)){hit=a;break;}
+            }
+            if(hit!=null)out.add(hit.id);
+        }
         return out;
     }
     private LinearLayout homeGrid(List<String> entries){
@@ -517,7 +632,7 @@ public final class HomeActivity extends Activity {
         for(String e:entries){
             View v;
             if(Model.isFolder(e)){if(find(Model.folderApps(e)).isEmpty())continue;v=folderTile(e);}
-            else{Item a=find(e);if(a==null)continue;Cell c=cell(names,false);bind(c,a);v=c.view;v.setOnLongClickListener(w->lift(w,a));}
+            else{Item a=find(e);if(a==null)continue;Cell c=cell(names,false);bind(c,a);v=c.view;v.setOnLongClickListener(w->lift(w,a,a.id));}
             v.setOnDragListener((w,event)->over(w,event,e));tiles.add(v);
         }
         return rows(tiles);
@@ -533,8 +648,8 @@ public final class HomeActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- one app
-    private static final class Cell{LinearLayout view;ImageView icon;TextClock day;TextView name;Item item;}
-    private Cell cell(boolean named,boolean wide){
+    static final class Cell{LinearLayout view;ImageView icon;TextClock day;TextView name;Item item;}
+    Cell cell(boolean named,boolean wide){
         Cell c=new Cell();int size=d(SIZE_DP[iconSize]);
         LinearLayout b=wide?horiz():column();c.view=b;
         if(wide){b.setPadding(d(8),d(6),d(8),d(6));b.setMinimumHeight(size+d(14));}
@@ -556,16 +671,18 @@ public final class HomeActivity extends Activity {
         b.setOnLongClickListener(v->{if(c.item!=null)menu(c.item);return true;});springy(b);
         return c;
     }
-    private void bind(Cell c,Item a){
+    void bind(Cell c,Item a){
         c.item=a;setIcon(c.icon,a);if(c.name!=null)c.name.setText(a.title);
-        boolean day=own(a)!=0&&"calendar".equals(kind(a));c.day.setVisibility(day?View.VISIBLE:View.GONE);
+        boolean day=look!=PACK&&own(a)!=0&&"calendar".equals(kind(a));c.day.setVisibility(day?View.VISIBLE:View.GONE);
         if(day)c.day.setTextColor(look==IconSet.TINTED?Tones.mix(colour,Color.BLACK,.35f):0xFF1D2740);
         c.view.setContentDescription(a.title);
     }
+    private boolean usedChanged;
     private void launch(Item a){
         try{
              Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn);
              i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);startActivity(i);
+             SharedPreferences count=getSharedPreferences("used",MODE_PRIVATE);count.edit().putInt(a.id,count.getInt(a.id,0)+1).apply();usedChanged=true;
         }catch(ActivityNotFoundException|SecurityException ex){Toast.makeText(this,"App is no longer available",Toast.LENGTH_SHORT).show();refresh();}
     }
     private void menu(Item a){
@@ -581,9 +698,9 @@ public final class HomeActivity extends Activity {
         catch(ActivityNotFoundException|SecurityException ignored){Toast.makeText(this,"Not available for this app",Toast.LENGTH_SHORT).show();}
     }
     private List<String> pins(){return saved("pins");}
-    private List<String> saved(String key){String all=prefs.getString(key,"");return all.isEmpty()?new ArrayList<>():new ArrayList<>(Arrays.asList(all.split("\n")));}
-    private void save(String key,List<String> ids){prefs.edit().putString(key,String.join("\n",ids)).apply();}
-    private void say(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
+    List<String> saved(String key){String all=prefs.getString(key,"");return all.isEmpty()?new ArrayList<>():new ArrayList<>(Arrays.asList(all.split("\n")));}
+    void save(String key,List<String> ids){prefs.edit().putString(key,String.join("\n",ids)).apply();}
+    void say(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     private void toggleHome(Item a){
         List<String> home=saved("home");boolean there=Model.onHome(home,a.id);
         if(!there&&home.size()>=Model.MAX_HOME){say("Home is full. Remove an app or make a folder first.");return;}
@@ -602,31 +719,41 @@ public final class HomeActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- folders: hold an app on Home, then drop it on another
-    private static final class Drag{final Item item;final View from;boolean left,used;Drag(Item i,View v){item=i;from=v;}}
-    private boolean lift(View v,Item a){
-        Drag drag=new Drag(a,v);
-        boolean started=v.startDragAndDrop(ClipData.newPlainText("app",a.title),new View.DragShadowBuilder(v),drag,0);
-        if(started){dragging=true;v.setAlpha(.35f);}else menu(a);      // TalkBack and keyboards cannot drag, so they get the menu
+    private static final class Drag{final Item item;final String entry;final View from;boolean left,used;Drag(Item i,String e,View v){item=i;entry=e;from=v;}}
+    private void still(Drag g){if(isDestroyed())return;if(g.item!=null)menu(g.item);else showFolder(g.entry);}
+    private boolean lift(View v,Item a,String entry){
+        Drag drag=new Drag(a,entry,v);
+        boolean started=v.startDragAndDrop(ClipData.newPlainText("app",a==null?"Folder":a.title),new View.DragShadowBuilder(v),drag,0);
+        if(started){dragging=true;v.setAlpha(.35f);}else still(drag);      // TalkBack and keyboards cannot drag, so they get the menu
         return true;
     }
+    private static int zone(View v,DragEvent e,Drag g){float x=e.getX()/Math.max(1,v.getWidth());return g.item==null?(x<.5f?-1:1):x<.24f?-1:x>.76f?1:0;}
     private boolean over(View v,DragEvent e,String entry){
         if(!(e.getLocalState() instanceof Drag))return false;
         Drag drag=(Drag)e.getLocalState();
         switch(e.getAction()){
             case DragEvent.ACTION_DRAG_ENTERED:
-                if(v!=drag.from)v.animate().scaleX(1.14f).scaleY(1.14f).setDuration(120).start();
                 return true;
+            case DragEvent.ACTION_DRAG_LOCATION:{
+                if(v==drag.from)return true;
+                int zone=zone(v,e,drag);if(Integer.valueOf(zone).equals(v.getTag()))return true;v.setTag(zone);
+                // The middle joins the two apps. Either side makes room beside this one.
+                v.animate().scaleX(zone==0?1.14f:.94f).scaleY(zone==0?1.14f:.94f).translationX(-zone*d(9)).setDuration(120).start();
+                return true;}
             case DragEvent.ACTION_DRAG_EXITED:
-                if(v==drag.from)drag.left=true;else v.animate().scaleX(1).scaleY(1).setDuration(120).start();
+                if(v==drag.from)drag.left=true;else{v.setTag(null);v.animate().scaleX(1).scaleY(1).translationX(0).setDuration(120).start();}
                 return true;
             case DragEvent.ACTION_DROP:
                 drag.used=true;
-                if(v==drag.from){if(!drag.left)ui.post(()->menu(drag.item));}
-                else{save("home",Model.drop(saved("home"),drag.item.id,entry));redrawLater=true;}
+                if(v==drag.from){if(!drag.left)ui.post(()->still(drag));}
+                else{
+                    int zone=zone(v,e,drag);
+                    save("home",zone==0?Model.drop(saved("home"),drag.entry,entry):Model.move(saved("home"),drag.entry,entry,zone>0));redrawLater=true;
+                }
                 return true;
             case DragEvent.ACTION_DRAG_ENDED:
-                v.setScaleX(1);v.setScaleY(1);
-                if(v==drag.from){dragging=false;v.setAlpha(1);if(!drag.used&&!drag.left)ui.post(()->menu(drag.item));settle();}
+                v.animate().cancel();v.setTag(null);v.setTranslationX(0);v.setScaleX(1);v.setScaleY(1);
+                if(v==drag.from){dragging=false;v.setAlpha(1);if(!drag.used&&!drag.left)ui.post(()->still(drag));settle();}
                 return true;
             default:return true;
         }
@@ -649,7 +776,7 @@ public final class HomeActivity extends Activity {
         if(names){TextView label=text(name,12,ink,false);label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);label.setGravity(Gravity.CENTER);shade(label);add(b,label,5);}
         b.setBackground(pressable(null,18));
         b.setContentDescription(name+" folder, "+inside.size()+" apps");b.setFocusable(true);
-        b.setOnClickListener(v->showFolder(entry));b.setOnLongClickListener(v->{showFolder(entry);return true;});springy(b);
+        b.setOnClickListener(v->showFolder(entry));b.setOnLongClickListener(v->lift(v,null,entry));springy(b);
         return b;
     }
     private void closeFolder(){if(openFolder!=null){Dialog old=openFolder;openFolder=null;old.dismiss();}}
@@ -693,7 +820,9 @@ public final class HomeActivity extends Activity {
         palette(false);
         LinearLayout p=pane(true);p.setBackground(glass(surface,0,0));p.setClickable(true);
         header(p,"All apps");result=text("",13,sub,true);add(p,result,8);
-        drawerGrid=new GridView(this);drawerGrid.setNumColumns(list?1:Model.cols(layout));drawerGrid.setVerticalSpacing(d(2));drawerGrid.setHorizontalSpacing(d(3));
+        suggested=column();add(p,suggested,0);
+        if(drawerStyle==LETTERS){ListView l=new ListView(this);l.setDivider(null);drawerGrid=l;}
+        else{GridView g=new GridView(this);g.setNumColumns(gridColumns());g.setVerticalSpacing(d(drawerStyle==GROUPS?10:2));g.setHorizontalSpacing(d(drawerStyle==GROUPS?10:3));drawerGrid=g;}
         drawerGrid.setClipToPadding(false);drawerGrid.setPadding(0,d(8),0,0);drawerGrid.setVerticalScrollBarEnabled(false);drawerGrid.setSelector(new ColorDrawable(Color.TRANSPARENT));
         drawerAdapter=new DrawerAdapter();drawerGrid.setAdapter(drawerAdapter);
         letters=new AlphabetBar(this,sub,accent,android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,11,getResources().getDisplayMetrics()),n->{if(n<letterStarts.size())drawerGrid.setSelection(letterStarts.get(n));});
@@ -705,8 +834,8 @@ public final class HomeActivity extends Activity {
         search.setImeOptions(EditorInfo.IME_ACTION_GO);search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);search.setPadding(d(17),0,d(14),0);
         search.setMinHeight(d(53));search.setBackground(glass(panel,26,edge));add(p,search,8);
         search.setOnEditorActionListener((v,id,event)->{
-            if(id!=EditorInfo.IME_ACTION_GO||search.length()==0||drawerAdapter.items.isEmpty())return false;
-            launch(drawerAdapter.items.get(0));return true;
+            if(id!=EditorInfo.IME_ACTION_GO||search.length()==0||drawerAdapter.shown.isEmpty())return false;
+            launch(drawerAdapter.shown.get(0));return true;
         });
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -715,28 +844,98 @@ public final class HomeActivity extends Activity {
         });
         drawerPane=p;root.addView(p,new FrameLayout.LayoutParams(-1,-1));renderDrawer();
     }
+    private int gridColumns(){
+        if(drawerStyle==GROUPS&&(search==null||search.length()==0))return getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE?4:2;
+        return drawerStyle==LIST?1:drawerStyle==COMPACT?Model.cols(layout)+1:Model.cols(layout);
+    }
+    private static final class Group{final String title;final List<Item> items=new ArrayList<>();Group(String t){title=t;}}
     private void renderDrawer(){
         if(search==null||drawerAdapter==null)return;
+        boolean searching=search.length()>0;
         String[] words=Model.fold(search.getText().toString()).split("\\s+");
         Set<String> hidden=new HashSet<>(saved("hidden"));
         List<Item> shown=new ArrayList<>();for(Item a:apps)if(!hidden.contains(a.id)&&Model.matchesKey(words,a.key))shown.add(a);
         result.setText(refreshFailed?(loaded?"Couldn't refresh · showing last known apps":"Couldn't load apps · return Home to retry"):
             !loaded?"Loading apps…":shown.isEmpty()?"No apps match your search.":shown.size()+(shown.size()==1?" app":" apps"));
-        List<String> found=new ArrayList<>();letterStarts=new ArrayList<>();
-        if(search.length()==0)for(int i=0;i<shown.size();i++){String l=Model.letter(shown.get(i).title);if(!found.contains(l)){found.add(l);letterStarts.add(i);}}
-        letters.setLetters(found);
-        drawerAdapter.items=shown;drawerAdapter.notifyDataSetChanged();drawerGrid.setSelection(0);
+
+        palette(false);suggested.removeAllViews();
+        List<Item> top=suggest&&!searching?mostUsed(Model.cols(layout)):new ArrayList<>();
+        if(top.size()>=2){
+            LinearLayout row=horiz();for(int i=0;i<Model.cols(layout);i++){if(i<top.size()){Cell c=cell(true,false);bind(c,top.get(i));split(row,c.view);}else gap(row);}
+            LinearLayout box=column();box.setBackground(glass(panel,24,edge));box.setPadding(d(4),d(8),d(4),d(4));
+            TextView t=text("Suggested",13,accent,true);t.setPadding(d(12),0,0,0);box.addView(t);add(box,row,2);add(suggested,box,10);
+        }
+
+        List<String> found=new ArrayList<>();letterStarts=new ArrayList<>();List<Object> entries=new ArrayList<>();
+        if(drawerStyle==GROUPS&&!searching){
+            Group[] g=new Group[Model.GROUPS.length];
+            for(Item a:shown){int n=Model.group(kind(a),a.ri.activityInfo.applicationInfo.category,a.cn.getPackageName(),a.title);if(g[n]==null)g[n]=new Group(Model.GROUPS[n]);g[n].items.add(a);}
+            for(Group x:g)if(x!=null)entries.add(x);
+        }else if(drawerStyle==LETTERS){
+            // Sorted by letter first, so each letter appears once whatever language the names are in.
+            Map<String,List<Item>> by=new LinkedHashMap<>();for(Item a:shown)by.computeIfAbsent(searching?"":Model.letter(a.title),k->new ArrayList<>()).add(a);
+            int cols=Model.cols(layout);
+            for(Map.Entry<String,List<Item>> e:by.entrySet()){
+                if(!searching){found.add(e.getKey());letterStarts.add(entries.size());entries.add(e.getKey());}
+                for(int i=0;i<e.getValue().size();i+=cols)entries.add(e.getValue().subList(i,Math.min(i+cols,e.getValue().size())));
+            }
+        }else{
+            entries.addAll(shown);
+            if(!searching)for(int i=0;i<shown.size();i++){String l=Model.letter(shown.get(i).title);if(!found.contains(l)){found.add(l);letterStarts.add(i);}}
+        }
+        letters.setLetters(found);letters.setVisibility(drawerStyle==GROUPS?View.GONE:letters.getVisibility());
+        if(drawerGrid instanceof GridView&&((GridView)drawerGrid).getNumColumns()!=gridColumns())((GridView)drawerGrid).setNumColumns(gridColumns());
+        drawerAdapter.shown=shown;drawerAdapter.entries=entries;drawerAdapter.notifyDataSetChanged();drawerGrid.setSelection(0);
     }
     private final class DrawerAdapter extends BaseAdapter{
-        List<Item> items=new ArrayList<>();
-        @Override public int getCount(){return items.size();}
-        @Override public Item getItem(int position){return items.get(position);}
+        List<Item> shown=new ArrayList<>();List<Object> entries=new ArrayList<>();
+        @Override public int getCount(){return entries.size();}
+        @Override public Object getItem(int position){return entries.get(position);}
         @Override public long getItemId(int position){return position;}
-        @Override public View getView(int position,View old,ViewGroup parent){
-            Cell c;
-            if(old!=null)c=(Cell)old.getTag();else{palette(false);c=cell(true,list);c.view.setTag(c);}
-            bind(c,getItem(position));return c.view;
+        @Override public int getViewTypeCount(){return 4;}
+        @Override public int getItemViewType(int position){Object o=entries.get(position);return o instanceof Item?0:o instanceof Group?1:o instanceof String?2:3;}
+        @Override public boolean areAllItemsEnabled(){return true;}
+        @SuppressWarnings("unchecked") @Override public View getView(int position,View old,ViewGroup parent){
+            Object o=entries.get(position);palette(false);
+            switch(getItemViewType(position)){
+                case 0:{Cell c;if(old!=null)c=(Cell)old.getTag();else{c=cell(true,drawerStyle==LIST);c.view.setTag(c);}bind(c,(Item)o);return c.view;}
+                case 1:return card((Group)o,old);
+                case 2:{
+                    TextView t=old!=null?(TextView)old:text("",17,accent,true);t.setPadding(d(10),d(14),0,d(4));t.setText((String)o);return t;}
+                default:{
+                    LinearLayout row=(LinearLayout)old;int cols=Model.cols(layout);
+                    if(row==null){row=horiz();row.setGravity(Gravity.TOP);Cell[] cells=new Cell[cols];for(int i=0;i<cols;i++){cells[i]=cell(true,false);split(row,cells[i].view);}row.setTag(cells);}
+                    Cell[] cells=(Cell[])row.getTag();List<Item> items=(List<Item>)o;
+                    for(int i=0;i<cells.length;i++){boolean has=i<items.size();cells[i].view.setVisibility(has?View.VISIBLE:View.INVISIBLE);if(has)bind(cells[i],items.get(i));}
+                    return row;}
+            }
         }
+        /** A category: four apps to open straight away, and the rest behind its title. */
+        private View card(Group g,View old){
+            LinearLayout box=(LinearLayout)old;
+            if(box==null){
+                box=column();box.setPadding(d(8),d(12),d(8),d(8));box.setBackground(pressable(glass(panel,26,edge),26));
+                Cell[] cells=new Cell[4];
+                for(int r=0;r<2;r++){LinearLayout row=horiz();for(int c=0;c<2;c++){cells[r*2+c]=cell(false,false);split(row,cells[r*2+c].view);}add(box,row,0);}
+                TextView t=text("",13,ink,true);t.setGravity(Gravity.CENTER);t.setMaxLines(1);t.setEllipsize(TextUtils.TruncateAt.END);add(box,t,4);
+                box.setTag(new Object[]{cells,t});
+            }
+            Object[] parts=(Object[])box.getTag();Cell[] cells=(Cell[])parts[0];
+            for(int i=0;i<4;i++){boolean has=i<g.items.size();cells[i].view.setVisibility(has?View.VISIBLE:View.INVISIBLE);if(has)bind(cells[i],g.items.get(i));}
+            ((TextView)parts[1]).setText(g.items.size()>4?g.title+"  +"+(g.items.size()-4):g.title);
+            box.setContentDescription(g.title+", "+g.items.size()+" apps");box.setOnClickListener(v->showGroup(g));return box;
+        }
+    }
+    private void showGroup(Group g){
+        closeFolder();Dialog box=new Dialog(this);box.requestWindowFeature(Window.FEATURE_NO_TITLE);palette(false);
+        LinearLayout body=column();body.setPadding(d(18),d(18),d(18),d(18));body.setBackground(glass(surface,28,edge));body.addView(text(g.title,20,ink,true));
+        List<View> tiles=new ArrayList<>();
+        for(Item a:g.items){Cell c=cell(true,false);bind(c,a);c.view.setOnClickListener(w->{box.dismiss();launch(a);});c.view.setOnLongClickListener(w->{box.dismiss();menu(a);return true;});tiles.add(c.view);}
+        ScrollView scroll=new ScrollView(this);scroll.addView(rows(tiles));LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(-1,-2);q.topMargin=d(10);body.addView(scroll,q);
+        LinearLayout holder=column();holder.setPadding(d(16),d(40),d(16),d(40));holder.addView(body,new LinearLayout.LayoutParams(-1,-2));box.setContentView(holder);holder.setOnClickListener(v->box.dismiss());body.setClickable(true);
+        box.setOnDismissListener(x->{if(openFolder==box)openFolder=null;if(!isDestroyed())settle();});
+        Window w=box.getWindow();if(w!=null)w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        openFolder=box;box.show();if(w!=null)w.setLayout(-1,-2);
     }
 
     private boolean defaultHome(){
@@ -764,7 +963,10 @@ public final class HomeActivity extends Activity {
     private void changed(){build();prepareIcons();}
     private interface Chosen{void at(int n);}
     private void choices(LinearLayout c,String[] labels,int now,Chosen then){
-        LinearLayout row=horiz();for(int i=0;i<labels.length;i++){final int n=i;split(row,pick(labels[i],now==i,()->{then.at(n);changed();}));}add(c,row,8);
+        int per=labels.length==4?2:3;
+        for(int start=0;start<labels.length;start+=per){
+            LinearLayout row=horiz();for(int i=start;i<Math.min(start+per,labels.length);i++){final int n=i;split(row,pick(labels[i],now==i,()->{then.at(n);changed();}));}add(c,row,8);
+        }
     }
     private void buildOptions(){
         palette(false);int at=optionsScroll==null?optionsAt:optionsScroll.getScrollY();
@@ -789,6 +991,10 @@ public final class HomeActivity extends Activity {
         }
         title(c,"Home style");choices(c,STYLES,style,n->{style=n;set("style",n);});
         note(c,style==CLEAN?"A light clock with your apps on the wallpaper.":style==CARDS?"A coloured clock card, with your apps on frosted panels.":"Just a large clock, the dock and search. Your Home apps are kept for the other styles.");
+        title(c,"Widgets");
+        LinearLayout w1=horiz();split(w1,button("Add to Home",()->board.choose(Board.HOME)));split(w1,button("Add to widget page",()->board.choose(Board.PAGE)));add(c,w1,8);
+        add(c,button("Open the widget page",()->show(SIDE)),8);
+        note(c,"You can also swipe right on Home. Hold a widget to move, resize or remove it.");
         title(c,"Light or dark");choices(c,new String[]{"System","Light","Dark"},tone,n->{tone=n;set("tone",n);});
 
         title(c,"Wallpaper");
@@ -811,12 +1017,23 @@ public final class HomeActivity extends Activity {
         }));add(c,mine,10);
 
         title(c,"Icon colours");choices(c,LOOKS,look,n->{look=n;set("look",n);});
-        note(c,look==IconSet.TINTED?"Every icon in shades of your theme colour.":look==IconSet.ORIGINAL?"Every app's own icon.":"Glass Home icons for your phone's own apps. Other apps keep their own icon.");
+        note(c,look==IconSet.TINTED?"Every icon in shades of your theme colour.":look==IconSet.ORIGINAL?"Every app's own icon.":look==PACK?"Uses an icon pack you have installed. Apps the pack does not cover get a Glass Home icon.":"Glass Home icons for your phone's own apps. Other apps keep their own icon.");
+        if(look==PACK){
+            List<String[]> packs=IconPack.installed(getPackageManager());
+            if(packs.isEmpty())note(c,"No icon packs found on this phone.");
+            for(String[] x:packs)add(c,pick(x[1],x[0].equals(packName),()->{packName=x[0];prefs.edit().putString("pack",packName).apply();changed();}),6);
+            add(c,button("Find icon packs in Google Play",()->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("market://search?q=icon%20pack&c=apps")));}catch(ActivityNotFoundException|SecurityException e){say("Google Play is not available");}
+            }),6);
+        }
         title(c,"Icon shape");choices(c,IconSet.SHAPES,shape,n->{shape=n;set("shape",n);});
         title(c,"Icon size");choices(c,SIZES,iconSize,n->{iconSize=n;set("size",n);});
         title(c,"Apps in each row");choices(c,new String[]{"4 in a row","5 in a row"},Model.cols(layout)-4,n->{layout=n;set("layout",n);});
         title(c,"App names on Home");choices(c,new String[]{"Show names","Hide names"},names?0:1,n->{names=n==0;set("names",names);});
-        title(c,"All apps layout");choices(c,new String[]{"Grid","List"},list?1:0,n->{list=n==1;set("list",list);});
+        title(c,"All apps layout");choices(c,DRAWERS,drawerStyle,n->{drawerStyle=n;set("drawer",n);});
+        title(c,"Suggested apps");choices(c,new String[]{"Show","Hide"},suggest?0:1,n->{suggest=n==0;set("suggest",suggest);});
+        note(c,"The apps you open most, at the top of All apps. Counted on this phone only.");
+        title(c,"Swipe down on Home");choices(c,PULLS,pull,n->{pull=n;set("pull",n);});
 
         List<Item> hidden=find(saved("hidden"));
         title(c,"Hidden apps");

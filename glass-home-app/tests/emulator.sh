@@ -17,13 +17,13 @@ tap(){ local at; at=$(centre "$1" "$2"); adb shell input tap $at; }
 read -r W H < <(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')
 adb install -r "$1"
 adb shell am start -W -n $A; sleep 6
-shot home; need home "Search apps"; need home "Glass Home settings"
+shot home; need home "Nepali date: "; need home "Search apps"; need home "Glass Home settings"
 # The home screen must really be filled, and one app dropped on another must make a folder.
 python3 - > shots/tiles.txt <<'PY'
 import re
 for m in re.finditer(r'<node [^>]*>',open('shots/home.xml').read()):
     d=re.search(r'content-desc="([^"]+)"',m[0]);b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',m[0])
-    if d and d[1]!='Clock and date' and 'long-clickable="true"' in m[0]: a=list(map(int,b.groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2,d[1],sep='\t')
+    if d and d[1]!='Clock and date' and not d[1].startswith('Nepali') and 'long-clickable="true"' in m[0]: a=list(map(int,b.groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2,d[1],sep='\t')
 PY
 echo "On Home:"; cat shots/tiles.txt
 [ "$(wc -l < shots/tiles.txt)" -ge 4 ] || { echo "FAIL: Home is nearly empty"; exit 1; }
@@ -38,11 +38,15 @@ adb shell pm disable-user --user 0 com.android.dreams.basic >/dev/null 2>&1 || t
 adb shell pm enable com.android.dreams.basic >/dev/null 2>&1 || true; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input swipe $((W/2)) $((H*60/100)) $((W/2)) $((H*20/100)) 120; shot all-apps; need all-apps "All apps"
 adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*75/100)) 120; shot home-again; need home-again "Glass Home settings"
-adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*62/100)) 700; shot small-drag; need small-drag "Glass Home settings"
+adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*47/100)) 700; shot small-drag; need small-drag "Glass Home settings"
 adb shell dumpsys gfxinfo $P reset >/dev/null
 for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*20/100)) 400; sleep 1; adb shell input swipe $((W/2)) $((H*35/100)) $((W/2)) $((H*85/100)) 400; sleep 1; done
 echo "Frames (emulator, for comparison only):"; adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th|90th" || true
 shot home-3; need home-3 "Glass Home settings"
+adb shell input swipe $((W*30/100)) $((H*30/100)) $((W*85/100)) $((H*30/100)) 350; shot widgets; need widgets "Add a widget"; need widgets "Nepali calendar, "; need widgets "Quick note"
+tap widgets "Add a widget"; shot widget-list; need widget-list "Add to the widget page"; need widget-list " · "
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W*85/100)) $((H*20/100)) $((W*20/100)) $((H*20/100)) 350; shot home-3b; need home-3b "Glass Home settings"
+adb shell input swipe $((W/2)) $((H*25/100)) $((W/2)) $((H*55/100)) 300; sleep 1; adb shell dumpsys window | grep -m1 -i mCurrentFocus || true; adb shell cmd statusbar collapse; sleep 1
 tap home-3 "Glass Home settings"; shot settings; need settings "Nepal Red colour, selected"
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
 for style in Cards Focus Clean; do
@@ -54,5 +58,17 @@ tap settings-2 "My phone wallpaper"; shot settings-2; need settings-2 "My phone 
 if grep -q '"Theme colour"' shots/settings-2.xml; then tap settings-2 "Theme colour"; shot settings-3; need settings-3 "Theme colour, selected"; fi
 adb shell input keyevent KEYCODE_BACK; shot home-mine; need home-mine "Search apps"
 tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"
+# Every All apps layout, changed in settings and then opened.
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now
+grep -q "Glass Home settings" shots/now.xml || { adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now; }
+tap now "Glass Home settings"; sleep 1
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do shot opts; ! grep -q '"A to Z' shots/opts.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done; need opts "Categories"
+for kind in List Compact Categories "A to Z"; do
+  shot opts; tap opts "$kind"; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input swipe $((W/2)) $((H*55/100)) $((W/2)) $((H*15/100)) 300; shot "drawer"; need drawer "All apps"
+  if [ "$kind" = Categories ]; then need drawer "Phone basics, "; fi
+  adb shell input keyevent KEYCODE_BACK; sleep 1; shot now; tap now "Glass Home settings"; sleep 1
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do shot opts; ! grep -q '"A to Z' shots/opts.xml || break; adb shell input swipe $((W/2)) $((H*75/100)) $((W/2)) $((H*45/100)) 700; done
+  need opts "$kind, selected"
+done
 if adb logcat -d | grep -A25 "FATAL EXCEPTION" | grep -A25 glasshome; then echo "FAIL: the app crashed"; exit 1; fi
 adb shell pidof $P; echo "All emulator checks passed"
