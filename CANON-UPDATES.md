@@ -134,3 +134,7 @@ file any time — the book sitemap now owns those URLs.
 ### 28 December 2026 — Historical test of the 64B selling rule
 
 - Rules were written first, then half of the lower of the six-month median day and the 20-session average was tested on 272 shares, 2012 to 2026: 61% sold within 5 days, 93% within 10. In-sample, so not proof. Chapters 64B and 56 now give the measured times. No rule, score or Record 2 change.
+
+### 28 December 2026 — Forward test FT-3 registered
+
+- The 64B selling limit will be tested on positions sized December 2026 to November 2027: pass at 80% sold within ten market days, judged December 2027. Rules, program and file fingerprints: `investors-canon/data/forward-test-3-registered-2026-12-28.txt`. **Do not edit that file or its three programs.** FT-1, FT-2 and Records 1 and 2 are unchanged.

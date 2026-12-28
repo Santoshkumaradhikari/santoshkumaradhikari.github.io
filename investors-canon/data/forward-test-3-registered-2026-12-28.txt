@@ -1,0 +1,56 @@
+The Investor's Canon - forward test FT-3, registered on 28 December 2026 (13 Poush 2083), before any of its results exist
+Chapters 64B (Check 6) and 80. It runs beside FT-1 and FT-2 (forward-tests-registered-2026-12-02.txt) and changes nothing in them.
+It is separate from Forward Records 1 and 2 and from the Checklist 64B protocol, which is still a draft. It tests one rule only.
+
+WHY
+  The 64B selling rule was chosen after its history was seen. On that history 93.1% of positions were sold within ten market days
+  (selling-rule-64b-rules-2026-12-28.txt). Only trades that have not happened yet can test it fairly.
+
+FT-3  Time to sell under the Checklist 64B limit
+  Rule tested:   largest position = 0.5 x the smaller of (a) the middle (median) day of the six calendar months ending on the sizing
+                 day, and (b) the average of the last 20 market days. Days without a trade count as zero.
+  Selling:       from the next market day, at most 10% of each day's real traded value, until the whole position is sold.
+  Shares:        ordinary shares in the open dataset Aabishkar2/nepse-data with at least 250 market days of history, chosen by the
+                 same program rules as the back-test. Shares are never removed because of what happens later.
+  Sizing days:   the last market day of each month, December 2026 to November 2027 (12 sizing days).
+
+  MAIN MEASURE   share of all positions sold within 10 market days, all twelve months together, stress months included.
+  PASS           80% or more.      FAIL   under 80%.
+  This is the only pass mark. It is not a hard one: the back-test gave 93%, and its worst year 88%. So a result under 88% will be
+  described as worse than any year in the back-test, even if it passes.
+
+  Zero limits:   no position, so not counted as sold or unsold. Their share is published.
+  Data that end: if a share's data stop before its position is sold, the position counts as NOT sold. Such shares are listed by name.
+                 If NEPSE's own records show the share did trade, that is noted beside the result; the verdict is not changed.
+  No verdict:    if any sizing month is missing from the dataset, or there are fewer than 180 market days between the first and last
+                 sizing days. The reason is published.
+
+  Also reported, with no pass mark: sold within 5 days; the Chapter 56 rule on the same positions; ordinary and stress months
+  (equal-weight market down 10% or more) apart; the size of the limit compared with Chapter 56; a 95% range that resamples months.
+
+  Judged:        in December 2027, once ten market days have passed after the November 2027 sizing day, on the first dataset version
+                 that covers them. Its commit number is published with the result.
+  No early look: nobody announces a result, or changes the rule because of one, before then. The program shows no result until all
+                 twelve months are finished.
+  If the checklist changes in the meantime, FT-3 still tests the rule written above.
+
+AFTER THE RESULT
+  PASS  Chapter 64B may say the ten-day figure also held in one year of new data. One year is not proof, and no other claim follows.
+  FAIL  Chapter 64B stops calling the limit a ten-day exit, and the rule is reviewed as a new numbered version.
+  NO VERDICT  Chapter 64B says the test could not be judged, and why.
+  The result is published in all three cases.
+
+WHAT IT CANNOT SHOW
+  Sellers stuck in a queue at a lower circuit, the price received, whether our own selling would move the price, or anything about
+  returns or the other five checks. Shares trade together, so thousands of positions are far fewer independent facts.
+
+HONESTY NOTE
+  Written by the same people who wrote the rule. The dataset had data to 23 December 2026 when this was registered. Trades of late
+  December 2026 set the first limits, but no trade used to judge a sale had taken place. GitHub's public history dates this file.
+
+PROGRAM (fixed now; SHA-256)
+  forward_test_3_selling_rule.py    e0f9e434f07d43448c8ce5bd71d4b10890e532dcf5bf1187df123c32808d964b
+  selling_rule_64b_2026_12_28.py    ae898752beefdaf4726a20a59e10157525d669233334a764efbd18d7a3c538c4
+  liquidity_backtest_2012_2026.py   c891446706a3434aa2001a82399f4c21acdb87d21ea30ae02e31413a11da1cee
+  Rehearsed on December 2024 to November 2025: every row matched the published back-test (94.3% within ten days).
+  If a library or file-format change stops the program, only that repair is allowed, and it is published beside this file.
