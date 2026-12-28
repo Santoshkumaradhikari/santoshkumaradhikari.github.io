@@ -4,7 +4,7 @@ set -euo pipefail
 P=np.com.santoshkumaradhikari.glasshome.publicpreview.test; A=$P/np.com.santoshkumaradhikari.glasshome.HomeActivity
 mkdir -p shots; adb logcat -c
 # A slow emulator sometimes shows Android's own "System UI isn't responding" box. Ours must never be excused.
-calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*responding" "shots/$1.xml"; then echo "note: closing an Android system pop-up"; tap "$1" "Wait" || true; sleep 3; return 0; fi; return 1; }
+calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*responding" "shots/$1.xml"; then echo "note: closing an Android system pop-up"; if grep -q "Pixel Launcher" "shots/$1.xml"; then tap "$1" "Close app" || true; else tap "$1" "Wait" || true; fi; sleep 3; adb shell am start -n $A >/dev/null; sleep 1; return 0; fi; return 1; }
 shot(){ local n; snap "$1"; for n in 1 2 3 4 5; do if calm "$1"; then snap "$1"; else break; fi; done; }
 snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
 need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; grep -oE '(text|content-desc)="[^"]+"' "shots/$1.xml" | sort -u | head -60 | tr "\n" " "; echo; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
@@ -34,7 +34,7 @@ PY
 }
 section(){ tap "$1" "Glass Home settings"; shot section; need section "$2"; tap section "$2"; sleep 1; }
 # Newer Android runs at the size of a Samsung Galaxy S24, the older one at the emulator's own.
-if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 34 ]; then adb shell wm size 1080x2340; adb shell wm density 480; sleep 4; fi
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 34 ]; then adb shell wm size 1080x2340; adb shell wm density 480; sleep 12; adb shell am force-stop com.google.android.apps.nexuslauncher; sleep 8; fi
 # Where everything is on a screen, for checking the layout from the log
 boxes(){ python3 - "$1" <<'PY'
 import re,sys
