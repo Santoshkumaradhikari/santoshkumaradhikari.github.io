@@ -16,15 +16,17 @@ import java.util.*;
 
 /** Widgets: Glass Home's own cards and those from other apps, on Home and on the widget page. */
 final class Board {
-    static final int HOME=0,PAGE=1,REQ_BIND=402,REQ_SET=403,HOST=7021;
-    private static final String[] OWN={"patro","calendar","festivals","web","canon","battery","tools","used","note"};
-    private static final String[] OWN_NAMES={"Nepali date","Nepali calendar","Coming festivals","My website","Canon chapter","Battery","Quick tools","Most used apps","Quick note"};
+    static final int HOME=0,PAGE=1,REQ_BIND=402,REQ_SET=403,REQ_AGAIN=404,HOST=7021;
+    private static final String[] OWN={"clock","patro","calendar","festivals","world","web","canon","battery","tools","used","note"};
+    private static final String[] OWN_NAMES={"Clock and next alarm","Nepali date","Nepali calendar","Coming festivals","Two clocks","My website","Canon chapter","Battery","Quick tools","Most used apps","Quick note"};
+    private static final int[] OWN_ICONS={R.drawable.app_clock,R.drawable.web_calendar,R.drawable.web_calendar,R.drawable.web_flag,R.drawable.web_plane,R.drawable.web_person,R.drawable.web_book,R.drawable.web_battery,R.drawable.ic_torch,R.drawable.web_apps,R.drawable.web_news};
     private static final int[] TALL={96,176,280};
     private final HomeActivity h;
     private final AppWidgetHost host;
     private final AppWidgetManager manager;
-    private final List<TextView> levels=new ArrayList<>();
-    private final List<ImageView> torches=new ArrayList<>();
+    // Only for as long as the cards are on screen somewhere.
+    private final Set<TextView> levels=Collections.newSetFromMap(new WeakHashMap<>()),states=Collections.newSetFromMap(new WeakHashMap<>());
+    private final Set<ImageView> torches=Collections.newSetFromMap(new WeakHashMap<>());
     private String battery="",charging="";
     private long day;
     private volatile Almanac almanac;
@@ -39,8 +41,9 @@ final class Board {
                 if(level<0||scale<=0)return;
                 battery=(level*100/scale)+"%";
                 charging=state==BatteryManager.BATTERY_STATUS_FULL?"Full":state==BatteryManager.BATTERY_STATUS_CHARGING?"Charging":level*100/scale<=20?"Low battery":"On battery";
-                for(int n=0;n+1<levels.size();n+=2){levels.get(n).setText(battery);levels.get(n+1).setText(charging);}
-            }else if(day!=Patro.today(System.currentTimeMillis()))h.boardsChanged();
+                for(TextView t:levels)t.setText(battery);for(TextView t:states)t.setText(charging);
+            }else if(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(i.getAction()))h.boardsChanged();
+            else if(day!=Patro.today(System.currentTimeMillis()))h.boardsChanged();
         }
     };
     private final CameraManager.TorchCallback torch=new CameraManager.TorchCallback(){
@@ -64,7 +67,7 @@ final class Board {
     void start(){
         if(listening)return;listening=true;
         try{host.startListening();}catch(RuntimeException ignored){}      // one broken widget must not stop the launcher
-        IntentFilter f=new IntentFilter(Intent.ACTION_BATTERY_CHANGED);f.addAction(Intent.ACTION_TIME_TICK);f.addAction(Intent.ACTION_TIME_CHANGED);
+        IntentFilter f=new IntentFilter(Intent.ACTION_BATTERY_CHANGED);f.addAction(Intent.ACTION_TIME_TICK);f.addAction(Intent.ACTION_TIME_CHANGED);f.addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED);
         h.registerReceiver(changes,f);
         CameraManager cams=h.getSystemService(CameraManager.class);if(torchId!=null&&cams!=null)cams.registerTorchCallback(torch,null);
         if(day!=0&&day!=Patro.today(System.currentTimeMillis()))h.boardsChanged();
@@ -76,23 +79,23 @@ final class Board {
         CameraManager cams=h.getSystemService(CameraManager.class);if(torchId!=null&&cams!=null)cams.unregisterTorchCallback(torch);
     }
 
-    // Each entry is kind|height|half. The kind is one of OWN, or w: and a widget number.
-    List<String> entries(int where){
-        if(!h.prefs.contains("board"+where))return new ArrayList<>(where==HOME?Arrays.asList("patro|0|1","battery|0|1"):Arrays.asList("web|0|0","calendar|0|0","festivals|0|0","canon|0|0","tools|0|0","used|0|0","note|0|0"));
-        return h.saved("board"+where);
+    // The widget page. Each entry is kind|height|half. The kind is one of OWN, or w: and a widget number.
+    List<String> entries(){
+        if(!h.prefs.contains("board1"))return new ArrayList<>(Arrays.asList("web|0|0","calendar|0|0","festivals|0|0","canon|0|0","tools|0|0","used|0|0","note|0|0"));
+        return h.saved("board1");
     }
-    private void save(int where,List<String> list){h.save("board"+where,list);h.boardsChanged();}
+    private void save(List<String> list){h.save("board1",list);h.boardsChanged();}
     private static String[] split(String e){String[] p=e.split("\\|");return p.length==3?p:new String[]{p[0],"0","0"};}
     private static int tall(String[] p){try{return Math.max(0,Math.min(2,Integer.parseInt(p[1])));}catch(NumberFormatException e){return 0;}}
 
-    /** All cards for one place. Two half-width cards next to each other share a row. */
-    LinearLayout build(int where){
-        day=Patro.today(System.currentTimeMillis());
+    /** The widget page's cards. Two half-width cards next to each other share a row. */
+    LinearLayout build(){
+        day=Patro.today(System.currentTimeMillis());tight=0;
         LinearLayout all=h.column();LinearLayout open=null;
-        List<String> list=entries(where);
+        List<String> list=entries();
         for(int i=0;i<list.size();i++){
             String e=list.get(i);String[] p=split(e);boolean half="1".equals(p[2]);
-            View card=card(where,i,p,half);if(card==null)continue;
+            View card=card(i,p,half);if(card==null)continue;
             if(half&&open!=null){h.split(open,card);open=null;}
             else{
                 LinearLayout row=h.horiz();row.setGravity(Gravity.TOP);h.split(row,card);h.add(all,row,8);
@@ -101,11 +104,11 @@ final class Board {
         }
         return all;
     }
-    void forget(){levels.clear();torches.clear();}
-    private View card(int where,int at,String[] p,boolean half){
-        WidgetBox box=new WidgetBox(h,()->edit(where,at));View inside;int height=-2;
-        if(p[0].startsWith("w:")){
-            inside=appWidget(p,half);if(inside==null)return null;height=h.d(TALL[tall(p)]);
+    private View card(int at,String[] p,boolean half){
+        WidgetBox box=new WidgetBox(h);box.onHold(()->edit(box,at));View inside;int height=-2;
+        if(p[0].startsWith(Desk.WIDGET)){
+            float dp=h.getResources().getDisplayMetrics().density;int w=Math.round(h.getResources().getDisplayMetrics().widthPixels/dp)-44;
+            inside=appWidget(p[0],half?w/2:w,TALL[tall(p)]);if(inside==null)return null;height=h.d(TALL[tall(p)]);
         }else{
             inside=own(p[0],half);if(inside==null)return null;
             inside.setBackground(h.glass(0x8C101420,24,0x26FFFFFF));if(half)height=h.d(TALL[0]);
@@ -113,24 +116,81 @@ final class Board {
         box.addView(inside,new FrameLayout.LayoutParams(-1,height));
         return box;
     }
-    private View appWidget(String[] p,boolean half){
+
+    // ---------------------------------------------------------------- the same cards on Home's pages
+    private int tight;          // height in pixels of the Home cell being filled, or 0 on the widget page
+    private boolean snug(int dp){return tight>0&&tight<h.d(dp);}
+    /** A card or widget to fill some of Home's cells. */
+    WidgetBox tile(Desk.Tile t,int wide,int high){
+        day=Patro.today(System.currentTimeMillis());WidgetBox box=new WidgetBox(h);View inside;
+        float dp=h.getResources().getDisplayMetrics().density;
+        if(t.what.startsWith(Desk.WIDGET))inside=appWidget(t.what,Math.round(wide/dp),Math.round(high/dp));
+        else{
+            String kind=t.what.substring(Desk.CARD.length());tight=high;
+            try{inside=kind.equals("clock")?h.clock(wide,high):own(kind,t.w<=2);}finally{tight=0;}
+            if(inside!=null&&!kind.equals("clock")){
+                boolean fixed=kind.equals("patro")||kind.equals("battery")||kind.equals("tools")||kind.equals("world");
+                if(!fixed){ScrollView s=new ScrollView(h);s.setFillViewport(true);s.setVerticalScrollBarEnabled(false);s.setOverScrollMode(View.OVER_SCROLL_NEVER);s.addView(inside,new FrameLayout.LayoutParams(-1,-2));s.setClipToOutline(true);inside=s;}
+                inside.setBackground(h.glass(0x8C101420,24,0x26FFFFFF));
+            }
+        }
+        if(inside==null){TextView gone=h.text("Not available",14,Color.WHITE,false);gone.setGravity(Gravity.CENTER);gone.setBackground(h.glass(0x8C101420,24,0));inside=gone;}
+        box.addView(inside,new FrameLayout.LayoutParams(-1,-1));return box;
+    }
+    /** Changes when a card would look different, so pages that are the same can be kept. */
+    String stamp(String what){
+        if(!what.startsWith(Desk.CARD))return "";
+        long now=Patro.today(System.currentTimeMillis());
+        switch(what.substring(Desk.CARD.length())){
+            case "clock":return alarm();
+            case "patro":case "calendar":case "festivals":return now+(almanac==null?"-":"+");
+            case "canon":return now+"/"+h.prefs.getInt("canonSkip",0);
+            case "note":return h.prefs.getString("note","");
+            case "used":{StringBuilder s=new StringBuilder();for(HomeActivity.Item a:h.mostUsed(5))s.append(a.id);return s.toString();}
+            default:return "";
+        }
+    }
+    /** The next alarm set in the phone's clock, if it is within a week. */
+    String alarm(){
+        AlarmManager m=h.getSystemService(AlarmManager.class);AlarmManager.AlarmClockInfo next=null;
+        try{next=m==null?null:m.getNextAlarmClock();}catch(RuntimeException ignored){}
+        if(next==null||next.getTriggerTime()<System.currentTimeMillis()||next.getTriggerTime()-System.currentTimeMillis()>7*86400000L)return "";
+        return "Alarm "+android.text.format.DateFormat.format("EEE",next.getTriggerTime())+" "+android.text.format.DateFormat.getTimeFormat(h).format(new Date(next.getTriggerTime()));
+    }
+    /** Cells a new widget needs. */
+    private int[] cells(AppWidgetProviderInfo info){
+        if(info==null)return new int[]{h.desk.cols,2};
+        int[] cell=h.cellSize();int w=(int)Math.ceil(info.minWidth/(float)cell[0]-.2f),t=(int)Math.ceil(info.minHeight/(float)cell[1]-.2f);
+        if(Build.VERSION.SDK_INT>=31&&info.targetCellWidth>0&&info.targetCellHeight>0){w=info.targetCellWidth;t=info.targetCellHeight;}
+        return new int[]{Math.max(1,Math.min(h.desk.cols,w)),Math.max(1,Math.min(h.desk.rows,t))};
+    }
+    void delete(String what){if(what.startsWith(Desk.WIDGET))try{host.deleteAppWidgetId(Integer.parseInt(what.substring(2)));}catch(RuntimeException ignored){}}
+    private boolean canSetUp(String what){
+        if(Build.VERSION.SDK_INT<28||!what.startsWith(Desk.WIDGET))return false;
+        try{AppWidgetProviderInfo i=manager.getAppWidgetInfo(Integer.parseInt(what.substring(2)));return i!=null&&i.configure!=null&&(i.widgetFeatures&AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE)!=0;}catch(RuntimeException e){return false;}
+    }
+    void setUpAct(String what,List<Panel.Act> acts){
+        if(canSetUp(what))acts.add(new Panel.Act(R.drawable.ic_tune,"Set up",()->{try{host.startAppWidgetConfigureActivityForResult(h,Integer.parseInt(what.substring(2)),0,REQ_AGAIN,null);}catch(RuntimeException e){h.say("This widget cannot be changed");}}));
+    }
+    private View appWidget(String what,int wide,int high){
         try{
-            int id=Integer.parseInt(p[0].substring(2));AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
+            int id=Integer.parseInt(what.substring(2));AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);
             if(info==null){TextView gone=h.text("This widget's app is not available. Hold to remove.",14,Color.WHITE,false);gone.setGravity(Gravity.CENTER);gone.setPadding(h.d(12),0,h.d(12),0);gone.setBackground(h.glass(0x8C101420,24,0));return gone;}
             AppWidgetHostView v=host.createView(h,id,info);v.setAppWidget(id,info);
-            float dp=h.getResources().getDisplayMetrics().density;int w=Math.round(h.getResources().getDisplayMetrics().widthPixels/dp)-44;if(half)w=w/2;
-            size(v,w,TALL[tall(p)]);
+            size(v,wide,high);
             return v;
         }catch(RuntimeException e){return null;}
     }
     @SuppressWarnings("deprecation") private static void size(AppWidgetHostView v,int w,int t){v.updateAppWidgetSize(null,w,t,w,t);}
 
     // ---------------------------------------------------------------- Glass Home's own cards
-    private LinearLayout body(){LinearLayout b=h.column();b.setPadding(h.d(16),h.d(12),h.d(16),h.d(12));return b;}
+    private LinearLayout body(){LinearLayout b=h.column();int up=snug(110)?h.d(5):h.d(12);b.setPadding(h.d(snug(110)?13:16),up,h.d(snug(110)?10:16),up);return b;}
     private TextView big(String s,float size){TextView t=h.text(s,size,Color.WHITE,true);t.setMaxLines(1);return t;}
     private TextView small(String s){TextView t=h.text(s,13,0xE6FFFFFF,false);t.setMaxLines(2);return t;}
     private View own(String kind,boolean half){
         switch(kind){
+            case "clock":return h.clock(0,0);
+            case "world":return world();
             case "patro":return date();
             case "calendar":return month();
             case "festivals":return festivals();
@@ -150,7 +210,7 @@ final class Board {
         if(n==null){b.addView(small("Date outside the calendar"));return b;}
         TextView top=big(Patro.digits(n[2])+" "+Patro.MONTHS[n[1]],25);top.setIncludeFontPadding(true);b.addView(top);
         b.addView(small(Patro.DAYS[Patro.weekday(day)]+", "+Patro.digits(n[0])));
-        Almanac.Day a=about(day);if(a!=null){TextView t=small(a.main().isEmpty()?a.text(Almanac.TITHI_NE):a.main().get(0).ne);t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);b.addView(t);}
+        Almanac.Day a=about(day);if(a!=null&&(tight==0||tight>=h.d(12)+android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,68,h.getResources().getDisplayMetrics()))){TextView t=small(a.main().isEmpty()?a.text(Almanac.TITHI_NE):a.main().get(0).ne);t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);b.addView(t);}
         b.setContentDescription("Nepali date: "+n[2]+" "+Patro.MONTHS_EN[n[1]]+" "+n[0]);b.setOnClickListener(v->sheet(day));return b;
     }
     private View month(){LinearLayout b=body();fill(b);return b;}
@@ -324,14 +384,14 @@ final class Board {
     private View chip(String s,Runnable go){TextView t=h.text(s,14,Color.WHITE,true);t.setGravity(Gravity.CENTER);t.setMinHeight(h.d(44));t.setBackground(h.glass(0x26FFFFFF,22,0));t.setOnClickListener(v->go.run());t.setFocusable(true);return t;}
     private View power(){
         LinearLayout b=body();b.setGravity(Gravity.CENTER_VERTICAL);TextView top=big(battery,27),under=small(charging);
-        b.addView(top);b.addView(under);levels.add(top);levels.add(under);
+        b.addView(top);b.addView(under);levels.add(top);states.add(under);
         b.setOnClickListener(v->open(Intent.ACTION_POWER_USAGE_SUMMARY));return b;
     }
     private void open(String action){
         try{h.startActivity(new Intent(action));}catch(ActivityNotFoundException|SecurityException e){try{h.startActivity(new Intent(Settings.ACTION_SETTINGS));}catch(ActivityNotFoundException ignored){}}
     }
     private View tools(){
-        LinearLayout b=h.horiz();b.setPadding(h.d(8),h.d(12),h.d(8),h.d(12));
+        LinearLayout b=h.horiz();int up=h.d(snug(110)?2:12);b.setPadding(h.d(8),up,h.d(8),up);
         boolean panels=Build.VERSION.SDK_INT>=29;
         if(torchId!=null){ImageView t=tool(b,"Torch",R.drawable.ic_torch,this::flipTorch);torches.add(t);paintTorches();}
         tool(b,"Wi-Fi",R.drawable.ic_wifi,()->open(panels?Settings.Panel.ACTION_WIFI:Settings.ACTION_WIFI_SETTINGS));
@@ -360,6 +420,17 @@ final class Board {
         else{for(int i=0;i<n;i++){if(i<top.size()){HomeActivity.Cell c=h.cell(!half,false);h.bind(c,top.get(i));h.split(row,c.view);}else h.gap(row);}h.add(b,row,4);}
         return b;
     }
+    /** Nepal and wherever the phone is, or Nepal and London for a phone in Nepal. */
+    private View world(){
+        LinearLayout b=h.horiz();int up=h.d(snug(110)?4:12);b.setPadding(h.d(16),up,h.d(16),up);b.setGravity(Gravity.CENTER_VERTICAL);
+        TimeZone here=TimeZone.getDefault();boolean nepal=here.getRawOffset()==20700000;String other=nepal?"Europe/London":here.getID(),town=other.substring(other.lastIndexOf('/')+1).replace('_',' ');
+        for(String[] z:new String[][]{{"Asia/Kathmandu","Kathmandu"},{other,town}}){
+            LinearLayout c=h.column();TextClock t=new TextClock(h);t.setTimeZone(z[0]);t.setTextSize(27);t.setTextColor(Color.WHITE);t.setIncludeFontPadding(false);t.setFormat12Hour("h:mm a");t.setFormat24Hour("HH:mm");
+            t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));c.addView(t);TextClock d=new TextClock(h);d.setTimeZone(z[0]);d.setTextSize(13);d.setTextColor(0xE6FFFFFF);d.setMaxLines(1);
+            String format="'"+z[1].replace("'","''")+"', EEE d MMM";d.setFormat12Hour(format);d.setFormat24Hour(format);h.add(c,d,3);b.addView(c,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        b.setContentDescription("Time in Kathmandu and "+town);return b;
+    }
     private View note(){
         LinearLayout b=body();String s=h.prefs.getString("note","");
         TextView t=h.text(s.isEmpty()?"Tap to write a note":s,15,s.isEmpty()?0xE6FFFFFF:Color.WHITE,false);t.setMaxLines(6);t.setMinHeight(h.d(56));t.setGravity(Gravity.CENTER_VERTICAL);
@@ -372,37 +443,91 @@ final class Board {
     }
 
     // ---------------------------------------------------------------- arranging
-    private void edit(int where,int at){
-        List<String> list=entries(where);if(at>=list.size()||h.isFinishing())return;
-        String[] p=split(list.get(at));boolean app=p[0].startsWith("w:"),half="1".equals(p[2]);
-        List<String> labels=new ArrayList<>();List<Runnable> acts=new ArrayList<>();
-        labels.add(half?"Make full width":"Make half width");acts.add(()->{list.set(at,p[0]+"|"+p[1]+"|"+(half?0:1));save(where,list);});
-        if(app)for(int s=0;s<3;s++){if(s==tall(p))continue;final int n=s;labels.add(new String[]{"Short","Medium height","Tall"}[s]);acts.add(()->{list.set(at,p[0]+"|"+n+"|"+p[2]);save(where,list);});}
-        if(at>0){labels.add("Move up");acts.add(()->{Collections.swap(list,at,at-1);save(where,list);});}
-        if(at+1<list.size()){labels.add("Move down");acts.add(()->{Collections.swap(list,at,at+1);save(where,list);});}
-        labels.add(where==HOME?"Move to the widget page":"Move to Home");acts.add(()->{
-            String e=list.remove(at);h.save("board"+where,list);List<String> other=entries(1-where);other.add(e);save(1-where,other);});
-        labels.add("Remove");acts.add(()->{list.remove(at);if(app)try{host.deleteAppWidgetId(Integer.parseInt(p[0].substring(2)));}catch(RuntimeException ignored){}save(where,list);});
-        labels.add("Add another widget");acts.add(()->choose(where));
-        new AlertDialog.Builder(h).setTitle("Widget").setItems(labels.toArray(new String[0]),(d,w)->acts.get(w).run()).show();
+    private void edit(View box,int at){
+        List<String> list=entries();if(at>=list.size()||h.isFinishing())return;
+        String[] p=split(list.get(at));boolean app=p[0].startsWith(Desk.WIDGET),half="1".equals(p[2]);List<Panel.Act> acts=new ArrayList<>();
+        acts.add(new Panel.Act(R.drawable.ic_size,half?"Make full width":"Make half width",()->{list.set(at,p[0]+"|"+p[1]+"|"+(half?0:1));save(list);}));
+        if(app)for(int s=0;s<3;s++){if(s==tall(p))continue;final int n=s;acts.add(new Panel.Act(R.drawable.ic_tall,new String[]{"Short","Medium height","Tall"}[s],()->{list.set(at,p[0]+"|"+n+"|"+p[2]);save(list);}));}
+        if(at>0)acts.add(new Panel.Act(R.drawable.ic_up,"Move up",()->{Collections.swap(list,at,at-1);save(list);}));
+        if(at+1<list.size())acts.add(new Panel.Act(R.drawable.ic_down,"Move down",()->{Collections.swap(list,at,at+1);save(list);}));
+        acts.add(new Panel.Act(R.drawable.ic_home,"Move to Home",()->{
+            if(h.desk.exact(app?p[0]:Desk.CARD+p[0])!=null){h.say("This one is already on Home");return;}
+            list.remove(at);h.save("board1",list);int[] c=app?cells(manager.getAppWidgetInfo(Integer.parseInt(p[0].substring(2)))):Desk.cardSize(p[0],h.desk.cols);h.addTile(app?p[0]:Desk.CARD+p[0],c[0],c[1]);h.boardsChanged();}));
+        setUpAct(p[0],acts);
+        acts.add(new Panel.Act(R.drawable.ic_remove,"Remove",()->{list.remove(at);delete(p[0]);save(list);}));
+        acts.add(new Panel.Act(R.drawable.ic_plus,"Add another widget",()->choose(PAGE)));
+        h.menu("Widget",box,acts);
     }
+    /** Moves a card or widget from Home to the widget page. */
+    void toPage(String what){
+        List<String> list=entries();String k=what.startsWith(Desk.CARD)?what.substring(2):what;
+        for(String e:list)if(split(e)[0].equals(k)){h.say("This one is already on the widget page");return;}
+        h.desk.remove(what);list.add(k+"|"+(what.startsWith(Desk.WIDGET)?1:0)+"|"+(k.equals("patro")||k.equals("battery")?1:0));h.saveDesk();save(list);h.say("Moved to the widget page");
+    }
+
+    private static final class Pick{final String name,under,key;final int icon;final AppWidgetProviderInfo info;final Runnable go;Pick(String n,String u,int i,AppWidgetProviderInfo f,Runnable g){name=n;under=u;icon=i;info=f;go=g;key=Model.fold(n);}}
+    private final android.util.LruCache<String,Bitmap> previews=new android.util.LruCache<>(60);
+    /** Every widget on the phone, with a picture and its size. */
     void choose(int where){
-        List<String> labels=new ArrayList<>();List<Runnable> acts=new ArrayList<>();
-        List<String> have=entries(where);
+        if(h.isFinishing())return;
+        List<Pick> all=new ArrayList<>();List<String> have=entries();
         for(int i=0;i<OWN.length;i++){
-            final String k=OWN[i];boolean there=false;for(String e:have)there|=split(e)[0].equals(k);if(there)continue;
-            labels.add(OWN_NAMES[i]);acts.add(()->{have.add(k+"|0|"+(k.equals("patro")||k.equals("battery")?1:0));save(where,have);});
+            final String k=OWN[i];boolean there=where==HOME&&h.desk.exact(Desk.CARD+k)!=null;if(where==PAGE)for(String e:have)there|=split(e)[0].equals(k);if(there)continue;
+            int[] c=Desk.cardSize(k,h.desk.cols);
+            all.add(new Pick(OWN_NAMES[i],"Glass Home · "+c[0]+" × "+c[1],OWN_ICONS[i],null,()->{if(where==HOME)h.addTile(Desk.CARD+k,c[0],c[1]);else{have.add(k+"|0|"+(k.equals("patro")||k.equals("battery")?1:0));save(have);}}));
         }
-        List<Object[]> others=new ArrayList<>();
+        int own=all.size();
         try{
             for(AppWidgetProviderInfo info:manager.getInstalledProvidersForProfile(android.os.Process.myUserHandle())){
                 CharSequence app;try{app=h.getPackageManager().getApplicationInfo(info.provider.getPackageName(),0).loadLabel(h.getPackageManager());}catch(android.content.pm.PackageManager.NameNotFoundException e){app=info.provider.getPackageName();}
-                others.add(new Object[]{app+" · "+info.loadLabel(h.getPackageManager()),info});
+                int[] c=cells(info);all.add(new Pick(app+" · "+info.loadLabel(h.getPackageManager()),c[0]+" × "+c[1],0,info,()->take(info,where)));
             }
         }catch(RuntimeException ignored){}
-        others.sort((a,b)->((String)a[0]).compareToIgnoreCase((String)b[0]));
-        for(Object[] o:others){labels.add((String)o[0]);acts.add(()->take((AppWidgetProviderInfo)o[1],where));}
-        new AlertDialog.Builder(h).setTitle(where==HOME?"Add to Home":"Add to the widget page").setItems(labels.toArray(new String[0]),(d,w)->acts.get(w).run()).setNegativeButton("Cancel",null).show();
+        all.subList(own,all.size()).sort((a,b)->a.name.compareToIgnoreCase(b.name));
+
+        LinearLayout box=Panel.box(h,where==HOME?"Add to Home":"Add to the widget page");
+        EditText find=h.field("Search widgets");h.add(box,find,2);
+        List<Pick> shown=new ArrayList<>(all);ListView list=new ListView(h);list.setDivider(null);list.setVerticalScrollBarEnabled(false);
+        Panel[] panel=new Panel[1];
+        BaseAdapter rows=new BaseAdapter(){
+            @Override public int getCount(){return shown.size();}
+            @Override public Object getItem(int i){return shown.get(i);}
+            @Override public long getItemId(int i){return i;}
+            @Override public View getView(int i,View old,ViewGroup parent){
+                Pick p=shown.get(i);h.plain();LinearLayout r=(LinearLayout)old;
+                if(r==null){
+                    r=h.horiz();r.setPadding(h.d(6),h.d(6),h.d(6),h.d(6));r.setMinimumHeight(h.d(76));ImageView pic=new ImageView(h);pic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);r.addView(pic,new LinearLayout.LayoutParams(h.d(76),h.d(62)));
+                    LinearLayout c=h.column();TextView a=h.text("",15,h.ink(),false),b=h.text("",12,h.sub(),false);a.setMaxLines(2);c.addView(a);c.addView(b);LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(0,-2,1);q.setMarginStart(h.d(14));r.addView(c,q);
+                    r.setTag(new Object[]{pic,a,b});
+                }
+                Object[] parts=(Object[])r.getTag();ImageView pic=(ImageView)parts[0];((TextView)parts[1]).setText(p.name);((TextView)parts[2]).setText(p.under);
+                pic.setPadding(p.info==null?h.d(12):0,p.info==null?h.d(5):0,p.info==null?h.d(12):0,p.info==null?h.d(5):0);
+                if(p.info==null){pic.setTag(null);pic.setImageResource(p.icon);pic.setBackground(h.glass(h.colour,16,0));pic.setScaleType(ImageView.ScaleType.FIT_CENTER);}
+                else{pic.setBackground(null);pic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);picture(pic,p.info);}
+                return r;
+            }
+        };
+        list.setAdapter(rows);list.setOnItemClickListener((a,v,i,id)->{Pick p=shown.get(i);panel[0].close();p.go.run();});
+        find.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){String[] words=Model.fold(s.toString()).split("\\s+");shown.clear();for(Pick p:all)if(Model.matchesKey(words,p.key))shown.add(p);rows.notifyDataSetChanged();}
+            public void afterTextChanged(android.text.Editable e){}
+        });
+        LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(-1,0,1);q.topMargin=h.d(6);box.addView(list,q);
+        panel[0]=h.open(box,null,Panel.TALL,null);
+    }
+    private void picture(ImageView into,AppWidgetProviderInfo info){
+        String key=info.provider.flattenToString()+info.getProfile();into.setTag(key);Bitmap b=previews.get(key);into.setImageBitmap(b);if(b!=null)return;
+        int w=h.d(76),t=h.d(62);
+        h.work(()->{
+            Bitmap made=null;
+            try{
+                android.graphics.drawable.Drawable d=info.loadPreviewImage(h,0);if(d==null)d=info.loadIcon(h,0);
+                if(d!=null){int iw=Math.max(1,d.getIntrinsicWidth()),ih=Math.max(1,d.getIntrinsicHeight());float k=Math.min(w/(float)iw,t/(float)ih);if(d.getIntrinsicWidth()<=0)k=1;
+                    int pw=Math.max(1,Math.min(w,Math.round(iw*k))),ph=Math.max(1,Math.min(t,Math.round(ih*k)));made=Bitmap.createBitmap(pw,ph,Bitmap.Config.ARGB_8888);d.setBounds(0,0,pw,ph);d.draw(new Canvas(made));}
+            }catch(RuntimeException|OutOfMemoryError ignored){}
+            final Bitmap done=made;if(done!=null)new Handler(Looper.getMainLooper()).post(()->{previews.put(key,done);if(key.equals(into.getTag()))into.setImageBitmap(done);});
+        });
     }
     private void take(AppWidgetProviderInfo info,int where){
         int id=host.allocateAppWidgetId();
@@ -420,6 +545,7 @@ final class Board {
         try{host.startAppWidgetConfigureActivityForResult(h,id,0,REQ_SET,null);}catch(ActivityNotFoundException|SecurityException e){keep();}
     }
     void result(int request,int code){
+        if(request==REQ_AGAIN){h.boardsChanged();return;}
         if(request!=REQ_BIND&&request!=REQ_SET)return;
         int id=h.prefs.getInt("waitingWidget",-1);if(id<0)return;
         if(code!=Activity.RESULT_OK)drop();else if(request==REQ_BIND)set(id);else keep();
@@ -427,9 +553,11 @@ final class Board {
     private void drop(){int id=h.prefs.getInt("waitingWidget",-1);if(id>=0)try{host.deleteAppWidgetId(id);}catch(RuntimeException ignored){}h.prefs.edit().remove("waitingWidget").apply();}
     private void keep(){
         int id=h.prefs.getInt("waitingWidget",-1),where=h.prefs.getInt("waitingPlace",PAGE);if(id<0)return;
-        AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);float dp=h.getResources().getDisplayMetrics().density;
+        AppWidgetProviderInfo info=manager.getAppWidgetInfo(id);h.prefs.edit().remove("waitingWidget").apply();
+        if(where==HOME){int[] c=cells(info);h.addTile(Desk.WIDGET+id,c[0],c[1]);return;}
+        float dp=h.getResources().getDisplayMetrics().density;
         int high=info==null?0:Math.round(info.minHeight/dp),wide=info==null?400:Math.round(info.minWidth/dp);
-        List<String> list=entries(where);list.add("w:"+id+"|"+(high>190?2:high>100?1:0)+"|"+(wide<=150?1:0));
-        h.prefs.edit().remove("waitingWidget").apply();save(where,list);h.say("Widget added. Hold it to change its size or place.");
+        List<String> list=entries();list.add("w:"+id+"|"+(high>190?2:high>100?1:0)+"|"+(wide<=150?1:0));
+        save(list);h.say("Widget added. Hold it to change its size or place.");
     }
 }

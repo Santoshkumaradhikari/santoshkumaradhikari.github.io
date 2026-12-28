@@ -8,13 +8,14 @@ import android.widget.FrameLayout;
 /** Holds a widget and notices a long press anywhere on it, even where the widget handles taps itself. */
 @SuppressLint("ViewConstructor")
 final class WidgetBox extends FrameLayout {
-    private final Runnable held;
     private float x,y;private boolean fired;
-    WidgetBox(Context c,Runnable onHold){
-        super(c);
-        held=()->{fired=true;performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);onHold.run();};
+    private Runnable onHold=()->{};
+    private final Runnable held=()->{fired=true;performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);onHold.run();};
+    WidgetBox(Context c){super(c);}
+    void onHold(Runnable go){
+        onHold=go;
         // For TalkBack and keyboards, which cannot use the touch route below.
-        setOnLongClickListener(v->{onHold.run();return true;});
+        setOnLongClickListener(v->{go.run();return true;});
     }
     @Override public boolean onInterceptTouchEvent(MotionEvent e){
         switch(e.getActionMasked()){

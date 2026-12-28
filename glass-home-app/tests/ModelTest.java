@@ -3,6 +3,58 @@ import java.util.*;
 public final class ModelTest {
     static int n; static void eq(Object expected,Object actual){n++;if(!Objects.equals(expected,actual))throw new AssertionError(expected+" != "+actual);}
     static List<Integer> box(int[] a){return List.of(a[0],a[1],a[2]);}
+    /** Nothing overlaps, sticks out or appears twice, and no page after the first is empty. */
+    static void sound(Desk d){
+        Set<String> all=new HashSet<>();
+        for(int p=0;p<d.pages.size();p++){
+            List<Desk.Tile> page=d.pages.get(p);if(p>0&&page.isEmpty())throw new AssertionError("empty page "+p);
+            for(Desk.Tile t:page){
+                if(t.x<0||t.y<0||t.x+t.w>d.cols||t.y+t.h>d.rows)throw new AssertionError("outside: "+t);
+                for(Desk.Tile o:page)if(o!=t&&o.meets(t.x,t.y,t.w,t.h))throw new AssertionError("overlap: "+t+" / "+o);
+                if(!Model.isFolder(t.what)&&Desk.isCard(t.what)&&!all.add(t.what))throw new AssertionError("twice: "+t);
+            }
+        }
+        for(String a:d.apps())if(!all.add(a))throw new AssertionError("twice: "+a);
+        n++;
+    }
+    static void desk(){
+        Desk d=Desk.start(4,6,List.of("c:clock","c:patro","c:battery"),List.of("a","b","c","d","e","f","g","h","i","j"));sound(d);eq(1,d.pages.size());
+        eq(0,d.exact("c:clock").y);eq(2,d.exact("c:patro").y);eq(2,d.exact("c:battery").x);eq(3,d.exact("a").y);eq(5,d.exact("j").y);
+        // Page after page, with no limit
+        for(int i=0;i<1000;i++)d.place(new Desk.Tile("app"+i,0,0,1,1),1);sound(d);eq(1+(1000+23)/24,d.pages.size());eq(1010,d.apps().size());
+        eq(d.write(),Desk.read(d.write(),4,6).write());
+        // Only the pages that are used are kept
+        for(int i=24;i<48;i++)eq(true,d.remove("app"+i));d.tidy();sound(d);eq(1+(1000+23)/24-1,d.pages.size());
+        // Folders
+        d=new Desk(4,6);for(String a:List.of("a","b","c"))d.place(new Desk.Tile(a,0,0,1,1),0);
+        eq(true,d.join("a",d.exact("b")));Desk.Tile f=d.holding("a");eq(Model.folder("Folder",List.of("b","a")),f.what);eq(1,f.x);eq(true,d.join("c",f));eq(3,Model.folderApps(f.what).size());
+        eq(false,d.join("c",f));eq(true,d.remove("a"));eq(true,d.remove("b"));eq("c",f.what);eq(false,d.has("a"));
+        d.place(new Desk.Tile("c:web",0,0,4,4),0);eq(false,d.join("c",d.exact("c:web")));eq(false,d.join("c:web",f));
+        // Dropping on a full page moves one app on, and swapping keeps everything
+        d=new Desk(4,5);for(int i=0;i<20;i++)d.place(new Desk.Tile("p"+i,0,0,1,1),0);Desk.Tile extra=new Desk.Tile("x",0,0,1,1);
+        d.put(extra,0,2,3);sound(d);eq(2,d.pages.size());eq("x",d.at(0,2,3).what);eq("p14",d.at(1,0,0).what);
+        d.put(d.exact("p0"),0,3,4);eq("p0",d.at(0,3,4).what);eq("p19",d.at(0,0,0).what);sound(d);
+        d.size(extra,2,2);sound(d);eq(2,extra.w);eq(22,d.apps().size()+1);d.size(extra,9,9);eq(4,extra.w);eq(5,extra.h);sound(d);
+        // A widget wider than the phone's new grid is made to fit
+        d=Desk.read("0,0,0,5,2 w:7\n0,4,6,1,1 a\n0,4,6,1,1 b\n1,0,0,1,1 a\nrubbish\n5,x,0,1,1 c\n2,-3,0,1,1 "+Desk.link("com.x","id\t1:2","My | site"),4,6);sound(d);
+        eq(4,d.exact("w:7").w);eq(true,d.has("a")&&d.has("b"));eq(4,d.apps().size()+1);
+        String link=Desk.link("com.x","id\t1:2","My | site");eq(List.of("com.x","id\t1:2","My | site"),List.of(Desk.linkParts(link)));eq(true,d.has(link));eq(null,Desk.linkParts("s:broken"));
+        // Anything at all, thousands of times
+        Random r=new Random(7);d=new Desk(4,6);int made=0;
+        for(int step=0;step<6000;step++){
+            List<Desk.Tile> tiles=new ArrayList<>();for(List<Desk.Tile> p:d.pages)tiles.addAll(p);Set<String> before=new HashSet<>(d.apps());
+            Desk.Tile t=tiles.isEmpty()?null:tiles.get(r.nextInt(tiles.size())),o=tiles.isEmpty()?null:tiles.get(r.nextInt(tiles.size()));String gone=null;
+            switch(r.nextInt(7)){
+                case 0:case 1:d.place(new Desk.Tile((r.nextInt(6)==0?"c:":"")+"n"+made++,0,0,1+r.nextInt(2),1+r.nextInt(2)),r.nextInt(d.pages.size()+1));break;
+                case 2:case 3:if(t!=null)d.put(t,r.nextInt(d.pages.size()+1),r.nextInt(6)-1,r.nextInt(8)-1);break;
+                case 4:if(t!=null)d.size(t,1+r.nextInt(5),1+r.nextInt(6));break;
+                case 5:if(t!=null&&t!=o)d.join(t.what,o);break;
+                default:if(t!=null&&tiles.size()>40){List<String> in=Model.isFolder(t.what)?Model.folderApps(t.what):List.of(t.what);gone=in.get(0);d.remove(gone);}break;
+            }
+            d.tidy();sound(d);Set<String> after=new HashSet<>(d.apps());before.remove(gone);if(!after.containsAll(before))throw new AssertionError("lost an app at step "+step);
+            if(step%50==0){Desk turned=d.flow(8,2);sound(turned);eq(after,new HashSet<>(turned.apps()));Desk other=Desk.read(d.write(),5,7).fit(4,5).fit(4,6);sound(other);eq(after,new HashSet<>(other.apps()));}
+        }
+    }
     public static void main(String[] args){
         eq(true,Model.matches("CAFE","Café","np.cafe"));
         eq(true,Model.matches("cam google","Camera","com.google.cam"));
@@ -10,35 +62,19 @@ public final class ModelTest {
         eq(true,Model.matches("  ","Camera","camera"));
         eq("music",Model.fold(" MUSIC  "));
         eq(true,Model.matches("काठमण","काठमण्डु","np.kathmandu"));
-        eq(4,Model.cols(0));eq(5,Model.cols(1));eq(5,Model.cols(2));
-        eq(6,Model.rows(0));eq(6,Model.rows(1));eq(7,Model.rows(2));
-        eq(List.of("b"),Model.pin(List.of("a","b","a"),"a"));
-        eq(List.of("a","b"),Model.pin(List.of("a"),"b"));
-        eq(List.of("a","b","c","d","e"),Model.pin(List.of("a","b","c","d","e"),"f"));
-        eq(List.of("b","d"),Model.prunePins(List.of("a","b","b","d","old"),Set.of("b","d")));
-        eq(List.of(),Model.prunePins(List.of("old"),Set.of("new")));
-        eq(List.of("a","b","c","d","e"),Model.prunePins(List.of("a","b","c","d","e","f"),Set.of("a","b","c","d","e","f")));
-        List<String> full=new ArrayList<>();for(int i=0;i<Model.MAX_HOME;i++)full.add("a"+i);
-        eq(full,Model.toggle(full,"extra",Model.MAX_HOME));
-        eq(Model.MAX_HOME-1,Model.toggle(full,"a3",Model.MAX_HOME).size());
-        eq(6,Model.prune(List.of("a","b","c","d","e","f"),Set.of("a","b","c","d","e","f"),Model.MAX_HOME).size());
+        eq(4,Model.cols(0));eq(5,Model.cols(1));for(int i=0;i<Model.GRIDS.length;i++)eq(Model.GRIDS[i],Model.grid(i)[0]+" × "+Model.grid(i)[1]);
+        eq(6,Model.cols(2));eq(List.of("b","a"),Model.dockPut(List.of("a","b"),"a",2));eq(List.of("c","a","b"),Model.dockPut(List.of("a","b"),"c",0));eq(List.of("a","b","c"),Model.dockPut(List.of("a","b"),"c",9));
+        eq(null,Model.dockPut(List.of("a","b","c","d","e"),"f",1));eq(List.of("b","c","d","a","e"),Model.dockPut(List.of("a","b","c","d","e"),"a",4));
         String f=Model.folder(" My\tapps ",List.of("a","b"));
         eq("My apps",Model.folderName(f));eq(List.of("a","b"),Model.folderApps(f));eq("Folder",Model.folderName(Model.folder("  ",List.of("a","b"))));
-        eq(List.of(Model.folder("Folder",List.of("b","a")),"c"),Model.drop(List.of("a","b","c"),"a","b"));
-        eq(List.of(Model.folder("My apps",List.of("a","b","c"))),Model.drop(List.of(f,"c"),"c",f));
-        eq(List.of("a","b"),Model.drop(List.of("a","b"),"a","a"));eq(List.of(f),Model.drop(List.of(f),"a",f));
-        eq(List.of("a"),Model.drop(List.of("a"),"b","gone"));
-        eq(List.of("b","c"),Model.takeOff(List.of(f,"c"),"a"));eq(true,Model.onHome(List.of(f),"b"));eq(false,Model.onHome(List.of(f),"c"));
-        eq(List.of("b"),Model.pruneHome(List.of(f,"b","old"),Set.of("b"),15));eq(List.of(),Model.pruneHome(List.of(f),Set.of("x"),15));
-        eq(List.of(f),Model.pruneHome(List.of(f,"a"),Set.of("a","b"),15));
+        eq(List.of("b","c"),Model.dockRemove(List.of(f,"c"),"a"));eq(List.of(f),Model.dockRemove(List.of(f,"c"),"c"));
+        desk();
         eq("C",Model.letter("café"));eq("E",Model.letter("Éclair"));eq("#",Model.letter("7 days"));eq("#",Model.letter(""));
         eq(Tones.NAMES.length,Tones.COLOURS.length);eq(Tones.NAMES.length,Tones.SCENE.length);
         for(int i=0;i<Tones.COLOURS.length;i++){
             int c=Tones.COLOURS[i];eq(true,Tones.SCENE[i]<Scenes.NAMES.length);eq(true,Tones.contrast(c,Tones.on(c))>=4);
             for(int surface:new int[]{Tones.mix(c,0xFF0B0E16,.88f),Tones.mix(c,0xFFFFFFFF,.95f)})eq(true,Tones.contrast(Tones.readable(c,surface),surface)>=4.5);
         }
-        eq(List.of("b","a","c"),Model.move(List.of("a","b","c"),"a","b",true));eq(List.of("c","a","b"),Model.move(List.of("a","b","c"),"c","a",false));
-        eq(List.of("a","b"),Model.move(List.of("a","b"),"a","gone",true));
         eq(0,Model.group("clock",-1,"x","Clock"));eq(2,Model.group(null,-1,"com.grppl.android.shell.CMBlloydsTSB73","Lloyds"));eq(3,Model.group(null,-1,"com.ebay.mobile","eBay"));
         eq(10,Model.group(null,0,"com.x","Ludo"));eq(11,Model.group(null,-1,"com.x","Zzz"));eq(1,Model.group(null,4,"com.whatsapp","WhatsApp"));
         eq(List.of(2083,8,13),box(Patro.date(java.time.LocalDate.of(2026,12,28).toEpochDay())));eq(List.of(2083,0,1),box(Patro.date(java.time.LocalDate.of(2026,4,14).toEpochDay())));

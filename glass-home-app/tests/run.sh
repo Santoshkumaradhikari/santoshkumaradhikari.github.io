@@ -3,5 +3,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
-javac -d "$temp" app/src/main/java/np/com/santoshkumaradhikari/glasshome/{Model,Tones,Scenes,Patro,Almanac}.java tests/ModelTest.java
+javac -d "$temp" app/src/main/java/np/com/santoshkumaradhikari/glasshome/{Model,Desk,Tones,Scenes,Patro,Almanac}.java tests/ModelTest.java
 java -cp "$temp" np.com.santoshkumaradhikari.glasshome.ModelTest
