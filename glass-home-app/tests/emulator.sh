@@ -6,7 +6,7 @@ mkdir -p shots; adb logcat -c
 # A slow emulator sometimes shows Android's own "System UI isn't responding" box. Ours must never be excused.
 calm(){ if grep -q "responding" "shots/$1.xml" && ! grep -q "Glass Home[^\"]*responding" "shots/$1.xml"; then echo "note: closing an Android system pop-up"; if grep -q "Pixel Launcher" "shots/$1.xml"; then tap "$1" "Close app" || true; else tap "$1" "Wait" || true; fi; sleep 3; adb shell am start -n $A >/dev/null; sleep 1; return 0; fi; return 1; }
 shot(){ local n; snap "$1"; for n in 1 2 3 4 5; do if calm "$1"; then snap "$1"; else break; fi; done; }
-snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; }
+snap(){ sleep 2; adb exec-out screencap -p > "shots/$1.png"; adb shell uiautomator dump /data/local/tmp/u.xml >/dev/null 2>&1 || true; adb exec-out cat /data/local/tmp/u.xml > "shots/$1.xml"; sleep 1; }   # reading the screen can drop a touch that follows at once
 need(){ grep -q "$2" "shots/$1.xml" || { echo "FAIL: '$2' missing on $1"; grep -oE '(text|content-desc)="[^"]+"' "shots/$1.xml" | sort -u | head -60 | tr "\n" " "; echo; adb logcat -d | grep -A25 "FATAL EXCEPTION" || true; exit 1; }; echo "ok: $1 shows $2"; }
 # The last match is the one on top, when a box is open over the screen.
 centre(){ python3 - "$1" "$2" <<'PY'

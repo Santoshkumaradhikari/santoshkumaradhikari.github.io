@@ -19,7 +19,11 @@ final class Pager extends ViewGroup {
     void style(int effect,float pace){this.effect=effect;this.pace=pace;shape();}
     Pager(Context c,IntConsumer changed){super(c);this.changed=changed;scroller=new OverScroller(c,new android.view.animation.DecelerateInterpolator(2f));slop=ViewConfiguration.get(c).getScaledTouchSlop();setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);}
     int page(){return page;}
-    boolean still(){return !dragging&&scroller.isFinished();}
+    /** Whether the page has come to rest. A page turning out of sight is not drawn, so its place is brought up to date here. */
+    boolean still(){
+        if(dragging)return false;if(scroller.isFinished())return true;
+        scroller.computeScrollOffset();scrollTo(scroller.getCurrX(),0);return scroller.isFinished();
+    }
     private int last(){return Math.max(0,getChildCount()-1);}
     void go(int to,boolean smooth){
         to=Math.max(0,Math.min(last(),to));int x=to*getWidth();

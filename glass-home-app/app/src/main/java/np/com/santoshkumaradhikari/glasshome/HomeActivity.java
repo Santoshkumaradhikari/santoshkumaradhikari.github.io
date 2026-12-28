@@ -532,7 +532,7 @@ public final class HomeActivity extends Activity {
         int act=e.getActionMasked();nowX=e.getX();nowY=e.getY();
         if(carry!=null){if(act==MotionEvent.ACTION_DOWN)letGo(false);else{carried(act);return true;}}
         if(act==MotionEvent.ACTION_DOWN){
-            downX=e.getX();downY=e.getY();sliding=false;touching=true;
+            downX=e.getX();downY=e.getY();sliding=false;swallow=false;touching=true;
             across=false;upOk=false;downOk=false;
             if(slide==null&&e.getPointerCount()==1){
                 boolean widget=(screen==HOME||screen==SIDE)&&scrolls(screen==HOME?homePane:sidePane,e);   // a scrolling widget keeps its own swipes
