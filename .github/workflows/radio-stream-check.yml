@@ -1,0 +1,32 @@
+name: Radio stream check (real audio)
+# Finds station streams and plays about 12 seconds of each to test it. Audio is not kept.
+# The report goes to the radio-check-data branch; the website is not changed by this job.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/radio-stream-check.yml', 'scripts/radio_check.py']
+permissions:
+  contents: write
+concurrency:
+  group: radio-stream-check
+  cancel-in-progress: true
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg >/dev/null)
+          pip install -q requests
+          python3 scripts/radio_check.py "$RUNNER_TEMP/report.json"
+          blob=$(git hash-object -w "$RUNNER_TEMP/report.json"); tree=$(printf '100644 blob %s\treport.json\n' "$blob" | git mktree)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          parent=(); if git fetch -q --depth=1 origin radio-check-data 2>/dev/null; then parent=(-p "$(git rev-parse FETCH_HEAD)"); fi
+          git push origin "$(printf 'Radio stream check\n' | git commit-tree "$tree" "${parent[@]}"):refs/heads/radio-check-data"
