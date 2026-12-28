@@ -138,3 +138,7 @@ file any time — the book sitemap now owns those URLs.
 ### 28 December 2026 — Forward test FT-3 registered
 
 - The 64B selling limit will be tested on positions sized December 2026 to November 2027: pass at 80% sold within ten market days, judged December 2027. Rules, program and file fingerprints: `investors-canon/data/forward-test-3-registered-2026-12-28.txt`. **Do not edit that file or its three programs.** FT-1, FT-2 and Records 1 and 2 are unchanged.
+
+### 28 December 2026 — Candidate F for a later Canon Score
+
+- The jump in the turnover score is now on the public list of possible changes (`next-version-candidates-2026-12-23.txt`). Not adopted: rubric 1.6.0, every published score and Records 1 and 2 are unchanged.
