@@ -154,6 +154,18 @@ for kind in Cube Depth Fade Zoom Slide; do
   if [ $kind = Cube ]; then home cube; left; left; right; shot cube; need cube "Search apps"; adb shell input keyevent KEYCODE_BACK; shot cube; section cube "Home screen"; fi
 done
 home home-mine
+python3 - <<'PY'
+import re
+def places(f):
+    out={}
+    for m in re.finditer(r'<node [^>]*>',open(f'shots/{f}.xml').read()):
+        d=re.search(r'content-desc="([^"]+)"',m[0])
+        if d and 'long-clickable="true"' in m[0]: out[d[1]]=re.search(r'bounds="([^"]+)"',m[0])[1]
+    return out
+a,b=places('home-Clean'),places('home-mine')
+if a!=b: raise SystemExit(f'FAIL: trying other grids moved something: {set(a.items())^set(b.items())}')
+print('ok: every app is back in its place after trying four grids:',len(a))
+PY
 tap home-mine "Search apps"; sleep 1; adb shell input text cal; shot search; need search "Search installed apps"; need search "Search the web"; need search "Google Play"; boxes search
 # Every All apps layout, changed in settings and then opened.
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell am start -n $A; shot now

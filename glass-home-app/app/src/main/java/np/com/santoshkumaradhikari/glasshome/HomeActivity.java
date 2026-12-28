@@ -630,7 +630,8 @@ public final class HomeActivity extends Activity {
         int[] g=Model.grid(grid);int rows=prefs.getInt("rows",g[1]);
         if(!key.equals(prefs.getString("rowsFor",""))){rows=Math.max(3,Math.min(g[1],homeBox.getHeight()/Math.max(1,rowNeed())));prefs.edit().putInt("rows",rows).putString("rowsFor",key).apply();}
         if(rows==desk.rows&&g[0]==desk.cols)return;
-        desk=desk.fit(g[0],rows);if(prefs.contains("desk"))saveDesk();
+        // Worked out afresh from what was last arranged, so trying a smaller grid and going back moves nothing.
+        desk=prefs.contains("desk")?Desk.read(prefs.getString("desk",""),g[0],rows):desk.fit(g[0],rows);
     }
     private void renderDesk(){
         if(homeBox==null||homeBox.getWidth()<=0||homeBox.getHeight()<=0||isDestroyed()||carry!=null&&carry.moving)return;

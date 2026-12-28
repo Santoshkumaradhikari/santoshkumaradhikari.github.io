@@ -77,7 +77,7 @@ final class Options {
                 TextView dot=h.text(on?"✓":"",22,Tones.on(Tones.COLOURS[k]),true);dot.setGravity(Gravity.CENTER);
                 GradientDrawable g=h.glass(Tones.COLOURS[k],28,0);if(on)g.setStroke(h.d(3),h.ink());dot.setBackground(g);
                 b.addView(dot,new LinearLayout.LayoutParams(h.d(54),h.d(54)));
-                TextView label=h.text(Tones.NAMES[k],12,h.ink(),on);label.setGravity(Gravity.CENTER);h.add(b,label,5);
+                TextView label=h.text(Tones.NAMES[k],Tones.NAMES[k].length()>11?10:12,h.ink(),on);label.setMaxLines(1);label.setGravity(Gravity.CENTER);h.add(b,label,5);
                 b.setBackground(h.press(18));b.setFocusable(true);b.setContentDescription(Tones.NAMES[k]+" colour"+(on?", selected":""));h.springy(b);
                 b.setOnClickListener(v->{set("theme",n);if(h.scene!=HomeActivity.OWN_WALLPAPER)set("scene",Tones.SCENE[n]);h.changed();});h.split(row,b);
             }
