@@ -27,7 +27,7 @@ import android.webkit.WebViewClient;
  * plus a bridge so the radio plays through RadioService (background play, notification, widgets).
  */
 public class MainActivity extends Activity {
-    public static final String VERSION = "1.6.1";
+    public static final String VERSION = "1.6.2";
     static final String HOME = "https://santoshkumaradhikari.com.np/app/";
 
     static MainActivity live;
@@ -228,8 +228,9 @@ public class MainActivity extends Activity {
 
     /** Called from the web pages as window.NRPApp.* */
     public class Bridge {
-        /** 2 (1.6.0): adds lastError() and the "linkfail" event. Pages written for 1 keep working. */
-        @JavascriptInterface public int api() { return 2; }
+        /** 2 (1.6.0): adds lastError() and the "linkfail" event. Pages written for 1 keep working.
+         *  3 (1.6.2): also plays the http streams of the stations SitePolicy lists. */
+        @JavascriptInterface public int api() { return 3; }
         /** Why the last link failed: "timeout", "network", "format", "server" or "" */
         @JavascriptInterface public String lastError() { return RadioService.lastError; }
         @JavascriptInterface public String version() { return VERSION; }

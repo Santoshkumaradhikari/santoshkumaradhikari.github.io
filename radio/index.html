@@ -333,7 +333,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
   </div>
   <div class="hero">
     <h1>Browse <span id="hCount">612</span> Nepali station entries</h1>
-    <p>228 stations play here with one tap. 21 of them did not answer in our check on 28 December 2026. The other 384 are listed, but we have found no stream for them that we could confirm.</p>
+    <p id="hInfo">228 stations play here with one tap. 21 of them did not answer in our check on 28 December 2026. The other 384 are listed, but we have found no stream for them that we could confirm.</p>
     <label class="search"><span class="sr">Search stations</span>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="q" type="search" placeholder="Station, town or frequency (e.g. Pokhara, 96.1)" autocomplete="off" enterkeyhint="search">
@@ -847,6 +847,21 @@ const EXTRA = [
 ["hp-vision-fm-okhaldhunga--90-5","Vision FM (Okhaldhunga)",90.5,"Okhaldhunga",1],
 ["hp-yangrup-fm-88-5","Yangrup Fm",88.5,"Panchthar",1],
 ].map(([id,n,f,p,v])=>({id,n,f,p,v,g:'directory',s:[],o:[]}));
+/* Stations whose only working stream is plain http://, which a browser will not play inside a secure page.
+   The Android app plays them itself. On the website they need the relay in radio/relay: put its https address in RELAY.
+   Without either they stay in the list as "In the app". Same data: http-streams.json. */
+const RELAY = "";
+const NATIVE = (() => { try { const n = window.NRPApp || (parent !== window && parent.NRPApp); return n && n.api && n.api() >= 1 ? n : null; } catch(e) { return null; } })();
+const HTTP_OK = !!NATIVE && (() => { try { return NATIVE.api() >= 3 || NATIVE.version() === "1.6.0"; } catch(e) { return false; } })();
+const HTTP = {"hp-radio-bharosa-online":["http://216.55.141.189:8268/;"],"hp-sindhu-fm-102-8":["http://streaming.softnep.net:8041/;"],"hp-syangja-radio-online":["http://live.itechnepal.com:8886/stream"],"hp-colors-fm-102-4":["http://stream.orangictech.com.np:8050/colorsfm.mp3"],"hp-hamro-fm-94":["http://216.55.141.189:8114/;"],"hp-kalika-f-m-95-2":["http://kalika-stream.softnep.com:7740/;"],"hp-metro-fm-94-6":["http://216.55.141.189:8134/;"],"hp-nuwakot-fm-106-8":["http://216.55.141.189:8669/;"],"hp-radio-chaudandigadhi-fm-94-4":["http://chaudandigadhi.online.org.np:8098/;"],"hp-radio-jugal-98-1":["http://live.itechnepal.com:2160/stream"],"hp-radio-palpa-97-1":["http://216.55.141.189:8467/;stream/1"],"hp-radio-rastriya-89-8":["http://centova1.toofancom.com:4753/;"],"radio-sailung-92-7":["http://live.itech.host:9174/stream","http://live.itech.host:9174/live"],"hp-radio-sangeet-92-4":["http://streaming.softnep.net:8047/;"],"saipal-fm-100-6":["http://streaming.softnep.net:8165/;"],"hp-khulaasa-news-online":["http://streaming.softnep.net:8341/;"],"hp-khozee-radio-online":["http://216.55.141.189:8060/stream/1/"],"hp-radio-nagarik-chaso-online":["http://streaming.softnep.net:8357/;"],"radio-arun-97-6":["http://live.itech.host:7076/stream","http://live.itech.host:7076/live"],"radio-taplejung-94":["http://live.itech.host:9012/stream"]};
+for (const [id, links] of Object.entries(HTTP)) {
+  const s = ST.find(x => x.id === id) || EXTRA.find(x => x.id === id); if (!s) continue;
+  s.h = 1;
+  const add = HTTP_OK ? links : RELAY ? links.map((u, i) => RELAY + "/" + id + "/" + i) : [];
+  if (!add.length) continue;
+  s.s = add.concat(s.s); s.o = add.map(() => 3).concat(s.o); s.b = add.map(() => 0).concat(s.b || []); s.r = add.map(() => 0).concat(s.r || []); delete s.q;
+  if (s.g === "directory") { s.g = s.f ? "local" : "online"; EXTRA.splice(EXTRA.indexOf(s), 1); ST.push(s); }
+}
 const ALL = ST.concat(EXTRA);   // stations that play come first
 const BY = Object.fromEntries(ALL.map(s => [s.id, s]));
 let favs = store.get("nfm-favs", []).filter(id => BY[id]);
@@ -857,7 +872,6 @@ const audio = $("audio");
 /* Inside the Nepal Radio & Patro Android app the app's own player plays the station (NRPApp bridge):
    it keeps playing with the screen off, shows notification and lock-screen controls, answers headphone
    buttons and moves to a station's next link by itself. Nothing is handed to another app. */
-const NATIVE = (() => { try { const n = window.NRPApp || (parent !== window && parent.NRPApp); return n && n.api && n.api() >= 1 ? n : null; } catch(e) { return null; } })();
 function nHue(t){ let h = 0; for (const c of t) h = (h * 31 + c.codePointAt(0)) % 360; return h; }
 function nativeLine(s){ const h = nHue(s.n); return [s.id, s.n, sub(s), h, (h + 60) % 360, initials(s.n)].map(x => String(x).replace(/[\t\n\x1f]/g, " ")).concat(s.s.join("\x1f")).join("\t"); }
 function nativeCall(f){ try { f(NATIVE); } catch(e) {} }
@@ -878,6 +892,8 @@ function chips(){
   const items = [["all","All",ALL.length],["player","In player",ST.length],["fav","♥ Favourites",favs.length],["recent","Recent",recent.length],["official","✓ Official",ST.filter(s => s.o.includes(1)).length],["multi","2+ streams",ST.filter(s => s.s.length > 1).length], ...Object.entries(GROUPS).map(([k,v]) => [k, v[0], n(k)])];
   $("chips").innerHTML = items.map(([k,l,c]) => `<button class="chip" type="button" data-v="${k}" aria-pressed="${view===k}">${esc(l)} <span class="n">${c}</span></button>`).join("");
 }
+{ const q = ST.filter(s => s.q).length, a = EXTRA.filter(s => s.h).length;
+  $("hInfo").textContent = `${ST.length} stations play here with one tap.${q ? ` ${q} of them did not answer in our last check.` : ""}${a ? ` ${a} more play in the Android app only.` : ""} We have found no stream we could confirm for the other ${EXTRA.length - a}.`; }
 $("chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; view = b.dataset.v; store.set("nfm-view", view); chips(); render(); };
 $("prov").innerHTML += PROV.slice(1).map((p,i) => `<option value="${i+1}">${p}</option>`).join("") + '<option value="0">Online / unknown</option>';
 $("prov").value = prov;
@@ -994,13 +1010,13 @@ function selectStationSource(s,i) {
 }
 function directoryRow(s){
   return `<li class="st nostream" data-id="${s.id}">
-    <button class="play" type="button" aria-label="${esc(s.n)}, ${esc(sub(s))}: no stream yet"></button>
+    <button class="play" type="button" aria-label="${esc(s.n)}, ${esc(sub(s))}: ${s.h ? "plays in the Android app" : "no stream yet"}"></button>
     ${avatar(s)}<span class="tx"><b>${esc(s.n)}</b><small>${esc(sub(s))}</small></span>
-    <span class="station-web" style="display:grid;align-content:center;pointer-events:none">No stream<span class="source-direct">yet</span></span>
+    <span class="station-web" style="display:grid;align-content:center;pointer-events:none">${s.h ? "In the" : "No stream"}<span class="source-direct">${s.h ? "app" : "yet"}</span></span>
     <button class="fav" type="button" aria-pressed="${favs.includes(s.id)}" aria-label="Favourite ${esc(s.n)}">${HEART}</button></li>`;
 }
 function noStream(s){
-  toast(s.n + " has no working online stream we could confirm yet");
+  toast(s.h ? s.n + " plays in the Nepal Radio Android app" : s.n + " has no working online stream we could confirm yet");
 }
 function render(keepRecent){
   shown = filtered();

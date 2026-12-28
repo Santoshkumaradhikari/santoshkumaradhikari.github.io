@@ -259,7 +259,7 @@ public class RadioService extends Service implements MediaPlayer.OnPreparedListe
             mp.setOnCompletionListener(this);
             Map<String, String> hd = new HashMap<String, String>();
             hd.put("User-Agent", "NepalRadioPatro/" + MainActivity.VERSION + " (Android)");
-            if (cur==null || link<0 || link>=cur.links.length || !SitePolicy.https(cur.links[link])) throw new IllegalArgumentException("not HTTPS");
+            if (cur==null || link<0 || link>=cur.links.length || !SitePolicy.stream(cur.links[link])) throw new IllegalArgumentException("not a station stream");
             mp.setDataSource(getApplicationContext(), Uri.parse(cur.links[link]), hd);
             mp.prepareAsync();
             h.postDelayed(timeout, 15000);

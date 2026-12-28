@@ -74,3 +74,9 @@ patch in `/radio/` moved the pages to a new address, which would have hidden all
 
 Build and tests: `.github/workflows/radio-patro-161.yml` (`build161.py`, `tests/SitePolicyTest.java`, `tests/upgrade.py` on an Android 14 emulator).
 The result is unsigned; sign it on the Mac with the nepalfm key.
+
+## Build 19 (1.6.2)
+
+Everything in 1.6.1 (which was never published), and stations that only have an http stream play in the app: `SitePolicy.stream` lists the
+allowed radio servers; pages stay https only. Bridge `api()` is 3. The page (`HTTP` in `/radio/index.html`) hands such links only to an app
+that plays them: 1.6.0, or `api()` 3 and later. Build and tests: `.github/workflows/radio-patro-162.yml`.

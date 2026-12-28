@@ -18,6 +18,25 @@ public final class SitePolicy {
         return u != null && "https".equalsIgnoreCase(u.getScheme()) && u.getHost() != null && u.getRawUserInfo() == null;
     }
 
+    /** Servers of stations that offer no https stream. Sound only: the app's pages are always https. */
+    private static final java.util.Set<String> HTTP_RADIO = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "216.55.141.189",
+            "centova1.toofancom.com",
+            "chaudandigadhi.online.org.np",
+            "kalika-stream.softnep.com",
+            "live.itech.host",
+            "live.itechnepal.com",
+            "stream.orangictech.com.np",
+            "streaming.softnep.net"));
+
+    /** A station's sound: https, or http from one of the servers above. */
+    public static boolean stream(String url) {
+        if (https(url)) return true;
+        URI u = parse(url);
+        return u != null && "http".equalsIgnoreCase(u.getScheme()) && u.getHost() != null && u.getRawUserInfo() == null
+                && HTTP_RADIO.contains(u.getHost().toLowerCase(java.util.Locale.ROOT));
+    }
+
     /** The website itself, over https: the only pages that open inside the app. A look-alike such as evil+HOST is not. */
     public static boolean own(String url) {
         URI u = parse(url);
@@ -53,7 +72,7 @@ public final class SitePolicy {
         if (f.length < 7 || f[0].isEmpty() || f[0].length() > 160 || f[1].isEmpty() || f[1].length() > 300) return false;
         String[] links = f[6].split("\u001f", -1);
         if (links.length > 100) return false;
-        for (String l : links) if (!https(l)) return false;
+        for (String l : links) if (!stream(l)) return false;
         return true;
     }
 

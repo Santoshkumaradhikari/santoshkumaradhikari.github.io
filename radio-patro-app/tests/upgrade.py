@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Updates the real 1.6.0 to 1.6.1 on an emulator, both signed with one throwaway key. Usage: upgrade.py old.apk new.apk outdir
+"""Updates the real 1.6.0 to 1.6.2 on an emulator, both signed with one throwaway key. Usage: upgrade.py old.apk new.apk outdir
 
 It talks to the app's page the way Chrome's inspector does (allowed on test systems only), so it checks what a person would keep and see.
 """
@@ -9,6 +9,15 @@ import websocket
 OLD, NEW, OUT = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]); OUT.mkdir(parents=True, exist_ok=True)
 PKG = "np.com.santoshkumaradhikari.radio"; ACT = PKG + "/.MainActivity"; HOST = "santoshkumaradhikari.com.np"
 results = []
+HTTP = ["http://kalika-stream.softnep.com:7740/;", "http://streaming.softnep.net:8047/;", "http://216.55.141.189:8134/;", "http://live.itech.host:9012/stream"]
+
+def plain(v):
+    """The stations that only have an http stream."""
+    for i, u in enumerate(HTTP):
+        js("NRPApp.playStation(%s,0)" % json.dumps("\t".join(["http-%d" % i, "HTTP %d" % i, "Test", "12", "72", "HT", u])))
+        s = until(lambda: (lambda x: x if x.split("|")[1] == "http-%d" % i and x[0] in "24" else None)(js("NRPApp.state()")), 25)
+        note("%s plays %s" % (v, u), "pass" if s and s[0] == "2" else "unclear", str(s))
+        js("NRPApp.stop()"); time.sleep(2)
 
 def adb(*a, t=120):
     try: r = subprocess.run(["adb", *a], capture_output=True, text=True, errors="replace", timeout=t); return r.stdout + r.stderr
@@ -62,6 +71,7 @@ RADIO = "document.getElementById('fRadio').contentWindow"
 def main():
     adb("install", "-r", "-g", OLD, t=300); adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c")
     start(); note("1.6.0 starts", ready() == "1.6.0")
+    plain("1.6.0")
     keep = {"nfm-theme": "dark", "patro-lang": "ne", "nfm-test-fav": json.dumps(["a", "b"]), "patro-my": json.dumps([{"t": "Birthday", "y": 2083, "m": 9, "d": 20, "k": "bs"}])}
     js("".join("localStorage.setItem(%s,%s);" % (json.dumps(k), json.dumps(v)) for k, v in keep.items()))
     js("NRPApp.setBool('nepal_time',true);NRPApp.setMyDays(localStorage.getItem('patro-my'))")
@@ -73,8 +83,8 @@ def main():
     print("1.6.0 after a look-alike link:", gone, flush=True)
     sh("input", "keyevent", "KEYCODE_HOME"); time.sleep(8); sh("am", "force-stop", PKG)
 
-    out = adb("install", "-r", "-g", NEW, t=300); note("1.6.1 installs over 1.6.0", "Success" in out, out.strip()[-200:] if "Success" not in out else "")
-    start(); note("1.6.1 starts", ready() == "1.6.1"); shot("after-update")
+    out = adb("install", "-r", "-g", NEW, t=300); note("1.6.2 installs over 1.6.0", "Success" in out, out.strip()[-200:] if "Success" not in out else "")
+    start(); note("1.6.2 starts", ready() == "1.6.2"); shot("after-update")
     now = js("JSON.stringify([location.origin," + ",".join("localStorage.getItem(%s)" % json.dumps(k) for k in keep) + "])")
     note("favourites, saved days, theme and language are kept", json.loads(now) == [before, *keep.values()], now)
     note("settings in the app are kept", js("NRPApp.getBool('nepal_time',false)===true && NRPApp.getMyDays().indexOf('Birthday')>0"))
@@ -92,6 +102,7 @@ def main():
     note("bad input from a page is refused", js("NRPApp.setBool('zz_bad',true);NRPApp.playStation('junk',0);NRPApp.playStation('',-5);NRPApp.setVolume(NaN);NRPApp.setMyDays('not json');"
          "NRPApp.pinWidget('zz')===false && NRPApp.getBool('zz_bad',false)===false && NRPApp.getMyDays().indexOf('Birthday')>0") and bool(pid()))
 
+    plain("1.6.2")
     until(lambda: js(RADIO + ".eval('ST.length')"), 40)
     played = None
     for i in range(12):
@@ -111,7 +122,7 @@ def main():
 
     sh("svc", "wifi", "disable"); sh("svc", "data", "disable"); time.sleep(4); sh("am", "force-stop", PKG); start()
     v = ready(); n = until(lambda: js(RADIO + ".eval('ST.length')"), 40) or 0
-    note("opens without internet", v == "1.6.1" and n > 200, str(n)); shot("offline")
+    note("opens without internet", v == "1.6.2" and n > 200, str(n)); shot("offline")
     sh("svc", "wifi", "enable"); sh("svc", "data", "enable"); time.sleep(5)
 
     out = sh("monkey", "-p", PKG, "-s", "7", "--throttle", "100", "--pct-syskeys", "0", "-v", "1500", t=420)
@@ -129,4 +140,4 @@ except Exception as e:
     note("test run", False, repr(e)); shot("error")
     print("\n".join("LOG " + l[:240] for l in adb("logcat", "-d").splitlines() if re.search("AndroidRuntime|chromium|RadioPatro|" + re.escape(PKG), l))[-6000:])
 (OUT / "results.md").write_text("| Check | Result |\n|---|---|\n" + "".join("| %s | %s |\n" % (a, b) for a, b, _ in results))
-sys.exit(any(s != "pass" for _, s, _ in results))
+sys.exit(any(s != "pass" and not a.startswith("1.6.0 plays") for a, s, _ in results))

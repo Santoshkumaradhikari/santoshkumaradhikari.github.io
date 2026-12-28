@@ -18,6 +18,10 @@ public class SitePolicyTest {
         ok(SitePolicy.preference("morning_notif") && !SitePolicy.preference("my_days") && !SitePolicy.preference(null), "settings");
         String s = "id\tStation\tLocal\t0\t10\tSR\thttps://a.example/live";
         ok(SitePolicy.stationLine(s) && !SitePolicy.stationLine(s.replace("https:", "http:")) && !SitePolicy.stationLine("junk") && !SitePolicy.stationLine(null), "station line");
+        ok(SitePolicy.stationLine(s.replace("https://a.example/live", "http://streaming.softnep.net:8047/;")), "a listed http station");
+        for (String bad : new String[]{"http://softnep.net/", "http://x@streaming.softnep.net/", "http://streaming.softnep.net.evil.example/", "http://" + h + "/", "ftp://streaming.softnep.net/", null})
+            ok(!SitePolicy.stream(bad), "not a stream: " + bad);
+        ok(!SitePolicy.own("http://streaming.softnep.net:8047/"), "a radio server is never a page");
         ok(SitePolicy.stationList(s + "\njunk\n" + s).equals(s + "\n" + s), "a bad line is left out");
         ok(SitePolicy.stationList(null).isEmpty(), "no list");
         if (a.length > 0) {

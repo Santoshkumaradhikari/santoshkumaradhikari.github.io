@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the unsigned 1.6.1 APK from the published 1.6.0 APK. Usage: build161.py old.apk classes.dex out.apk (run in the repository)
+"""Makes the unsigned 1.6.2 APK from the published 1.6.0 APK. Usage: build162.py old.apk classes.dex out.apk (run in the repository)
 
 Changed: classes.dex, the version in the manifest, and the offline copy of the website's pages. Everything else is copied as it is.
 """
@@ -10,12 +10,12 @@ OLD_SHA = "b1269fb0c0807cacc99b1a9d3d3447ebf3c56deb01aa2d2ac07ab1f2ddf708d3"
 def manifest(b):
     """Same-length changes only: the compiled file keeps every offset."""
     b = bytearray(b)
-    old, new = "1.6.0".encode("utf-16le"), "1.6.1".encode("utf-16le")
+    old, new = "1.6.0".encode("utf-16le"), "1.6.2".encode("utf-16le")
     assert b.count(old) == 1
     i = b.index(old); b[i:i + len(old)] = new
     code = struct.pack("<HBBI", 8, 0, 0x10, 17)            # a typed value: whole number 17
     assert b.count(code) == 1
-    i = b.index(code); b[i:i + len(code)] = struct.pack("<HBBI", 8, 0, 0x10, 18)
+    i = b.index(code); b[i:i + len(code)] = struct.pack("<HBBI", 8, 0, 0x10, 19)
     return bytes(b)
 
 def main(old, dex, out):
@@ -35,7 +35,7 @@ def main(old, dex, out):
                 page = pathlib.Path(i.filename[len("assets/site/"):])
                 if page.is_file(): data = page.read_bytes(); fresh += 1
                 else: kept += 1
-            n = zipfile.ZipInfo(i.filename, (2026, 12, 27, 0, 0, 0)); n.external_attr = i.external_attr
+            n = zipfile.ZipInfo(i.filename, (2026, 12, 28, 0, 0, 0)); n.external_attr = i.external_attr
             z.writestr(n, data, i.compress_type, 9 if i.compress_type else None)
     print("pages refreshed from the website:", fresh, "| kept from 1.6.0:", kept)
 

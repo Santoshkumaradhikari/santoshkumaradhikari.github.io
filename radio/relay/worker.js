@@ -1,66 +1,97 @@
 /*
-  Nepal FM Radio – HTTPS relay (Cloudflare Worker)
+  Nepal Radio: HTTPS relay (Cloudflare Worker)
 
-  Why this exists
-  ---------------
-  About 6 in 10 Nepali stations stream only over old "http://" links.
-  Browsers refuse to play those inside a secure "https://" page.
-  This small relay fetches the http stream and hands the same audio
-  back over https, so the station plays on the radio page with no pop-up.
+  Some stations stream only over plain http://, which browsers refuse inside a secure page.
+  This passes the station's own live sound on over https. Nothing is stored.
 
-  Safety
-  ------
-  - It only relays hosts in ALLOWED_HOSTS below. It is not an open proxy.
-  - Only GET requests. No cookies are passed on.
-  - Each listener uses about 16 KB per second of the Worker's bandwidth.
-
-  How to use: see radio/relay/README.md
+  It is not an open proxy: the address is /<station id>/<number>, and only the streams
+  listed here (from radio/http-streams.json) can be reached. Other websites are refused.
 */
-
 import { connect } from "cloudflare:sockets";
 
-const ALLOWED_HOSTS = ["144.76.110.138", "216.55.141.189", "95.217.153.73", "centova1.toofancom.com", "chaudandigadhi.online.org.np", "kalika-stream.softnep.com", "live.itech.host", "live.itechnepal.com", "stream.orangictech.com.np", "streaming.hamropatro.com", "streaming.softnep.net"];
+/* streams:start */
+const STREAMS = {
+ "hp-radio-bharosa-online": [
+  "http://216.55.141.189:8268/;"
+ ],
+ "hp-sindhu-fm-102-8": [
+  "http://streaming.softnep.net:8041/;"
+ ],
+ "hp-syangja-radio-online": [
+  "http://live.itechnepal.com:8886/stream"
+ ],
+ "hp-colors-fm-102-4": [
+  "http://stream.orangictech.com.np:8050/colorsfm.mp3"
+ ],
+ "hp-hamro-fm-94": [
+  "http://216.55.141.189:8114/;"
+ ],
+ "hp-kalika-f-m-95-2": [
+  "http://kalika-stream.softnep.com:7740/;"
+ ],
+ "hp-metro-fm-94-6": [
+  "http://216.55.141.189:8134/;"
+ ],
+ "hp-nuwakot-fm-106-8": [
+  "http://216.55.141.189:8669/;"
+ ],
+ "hp-radio-chaudandigadhi-fm-94-4": [
+  "http://chaudandigadhi.online.org.np:8098/;"
+ ],
+ "hp-radio-jugal-98-1": [
+  "http://live.itechnepal.com:2160/stream"
+ ],
+ "hp-radio-palpa-97-1": [
+  "http://216.55.141.189:8467/;stream/1"
+ ],
+ "hp-radio-rastriya-89-8": [
+  "http://centova1.toofancom.com:4753/;"
+ ],
+ "radio-sailung-92-7": [
+  "http://live.itech.host:9174/stream",
+  "http://live.itech.host:9174/live"
+ ],
+ "hp-radio-sangeet-92-4": [
+  "http://streaming.softnep.net:8047/;"
+ ],
+ "saipal-fm-100-6": [
+  "http://streaming.softnep.net:8165/;"
+ ],
+ "hp-khulaasa-news-online": [
+  "http://streaming.softnep.net:8341/;"
+ ],
+ "hp-khozee-radio-online": [
+  "http://216.55.141.189:8060/stream/1/"
+ ],
+ "hp-radio-nagarik-chaso-online": [
+  "http://streaming.softnep.net:8357/;"
+ ],
+ "radio-arun-97-6": [
+  "http://live.itech.host:7076/stream",
+  "http://live.itech.host:7076/live"
+ ],
+ "radio-taplejung-94": [
+  "http://live.itech.host:9012/stream"
+ ]
+};
+/* streams:end */
+const SITES = ["https://santoshkumaradhikari.com.np", "https://santoshkumaradhikari.github.io"];
 
-const ALLOWED_ORIGINS = [
-  "https://santoshkumaradhikari.com.np",
-  "https://santoshkumaradhikari.github.io",
-];
+function site(v) { try { return new URL(v).origin; } catch (e) { return ""; } }
 
 export default {
   async fetch(request) {
-    const url = new URL(request.url);
-    const cors = {
-      "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "no-store",
-    };
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Only GET", { status: 405, headers: cors });
-    }
-    if (url.pathname === "/" || url.pathname === "/health") {
-      return new Response("Nepal FM Radio relay is running.", { headers: cors });
-    }
-    // Path: /s?u=<encoded http stream address>
-    const target = url.searchParams.get("u");
-    let t;
-    try { t = new URL(target); } catch (e) { return new Response("Bad address", { status: 400, headers: cors }); }
-    if (t.protocol !== "http:" || !ALLOWED_HOSTS.includes(t.hostname)) {
-      return new Response("This address is not on the station list", { status: 403, headers: cors });
-    }
-    const port = Number(t.port || 80);
-    if ([22, 25, 3306, 5432, 6379].includes(port)) {
-      return new Response("Port not allowed", { status: 403, headers: cors });
-    }
-    // Optional: only answer requests coming from the radio page.
-    const ref = request.headers.get("Origin") || "";
-    if (ref && !ALLOWED_ORIGINS.includes(ref)) {
-      return new Response("Not allowed from this site", { status: 403, headers: cors });
-    }
-
-    try {
-      return await relayOverSocket(t, cors);
-    } catch (e) {
-      return new Response("Station did not answer: " + e.message, { status: 502, headers: cors });
-    }
+    const head = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+    const path = new URL(request.url).pathname;
+    if (request.method !== "GET") return new Response("Only GET", { status: 405, headers: head });
+    if (path === "/") return new Response("Nepal Radio relay is running.", { headers: head });
+    const from = request.headers.get("Origin") || request.headers.get("Referer");
+    if (from && !SITES.includes(site(from))) return new Response("Not allowed from this site", { status: 403, headers: head });
+    const m = /^\/([a-z0-9-]+)\/(\d)$/.exec(path);
+    const target = m && Object.hasOwn(STREAMS, m[1]) && STREAMS[m[1]][Number(m[2])];
+    if (!target) return new Response("Not on the station list", { status: 404, headers: head });
+    try { return await relayOverSocket(new URL(target), head); }
+    catch (e) { return new Response("The station did not answer", { status: 502, headers: head }); }
   },
 };
 
@@ -84,6 +115,7 @@ async function relayOverSocket(t, cors, hops = 0) {
 
   // Read until the end of the response headers.
   const reader = socket.readable.getReader();
+  const slow = setTimeout(() => socket.close(), 10000);
   let buf = new Uint8Array(0);
   let headerEnd = -1;
   const started = Date.now();
@@ -95,6 +127,7 @@ async function relayOverSocket(t, cors, hops = 0) {
     headerEnd = findHeaderEnd(buf);
     if (buf.length > 16384 || Date.now() - started > 10000) throw new Error("no headers");
   }
+  clearTimeout(slow);
   const head = new TextDecoder("latin1").decode(buf.subarray(0, headerEnd));
   const rest = buf.subarray(headerEnd + 4);
   const lines = head.split("\r\n");
@@ -108,19 +141,20 @@ async function relayOverSocket(t, cors, hops = 0) {
   if ([301, 302, 303, 307, 308].includes(status) && headers.location && hops < 3) {
     reader.releaseLock(); socket.close();
     const nt = new URL(headers.location, t);
-    if (nt.protocol === "https:") return Response.redirect(nt.toString(), 302);
-    if (!ALLOWED_HOSTS.includes(nt.hostname)) throw new Error("redirect to an unknown host");
+    if (nt.protocol !== "http:" || nt.hostname !== t.hostname) throw new Error("redirect to an unknown host");
     return relayOverSocket(nt, cors, hops + 1);
   }
   if (status !== 200) { reader.releaseLock(); socket.close(); throw new Error("status " + status); }
 
   // Hand the audio on: first the bytes already read, then the live stream.
   const { readable, writable } = new IdentityTransformStream();
-  const w = writable.getWriter();
-  if (rest.length) await w.write(rest);
-  w.releaseLock();
   reader.releaseLock();
-  socket.readable.pipeTo(writable).catch(() => {});
+  (async () => {   // not awaited: a write only finishes once the listener reads it
+    const w = writable.getWriter();
+    if (rest.length) await w.write(rest);
+    w.releaseLock();
+    await socket.readable.pipeTo(writable);
+  })().catch(() => socket.close());
 
   const type = headers["content-type"] && /audio|mpeg|aac|ogg/i.test(headers["content-type"])
     ? headers["content-type"] : "audio/mpeg";

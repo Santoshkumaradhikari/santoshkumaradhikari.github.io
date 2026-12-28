@@ -1,15 +1,15 @@
-name: Nepal Radio & Patro 1.6.1 (unsigned build and upgrade test)
-# Second round, 27 December 2026: corrected tests.
+name: Nepal Radio & Patro 1.6.2 (unsigned build and upgrade test)
+# 28 December 2026: also plays stations that only have an http stream.
 # No release key is used here and nothing is published. The result is signed on the owner's Mac.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/radio-patro-161.yml']
+    paths: ['.github/workflows/radio-patro-162.yml']
 permissions:
   contents: read
 concurrency:
-  group: radio-patro-161
+  group: radio-patro-162
   cancel-in-progress: false
 jobs:
   build:
@@ -74,17 +74,17 @@ jobs:
           jar cf "$W/stubs.jar" -C "$W/stubc" .; jar cf "$W/new.jar" -C "$W/classes" .
           "$BT/d8" --release --min-api 21 --lib "$A" --classpath "$W/stubs.jar" --output "$W/dex" "$W/new.jar" $(find "$W/split" -name '*.dex')
           test "$(ls "$W/dex")" = classes.dex
-          python3 radio-patro-app/build161.py "$OLD" "$W/dex/classes.dex" "$W/raw.apk"
-          U="$W/kit/Nepal-Radio-Patro-1.6.1-unsigned.apk"
+          python3 radio-patro-app/build162.py "$OLD" "$W/dex/classes.dex" "$W/raw.apk"
+          U="$W/kit/Nepal-Radio-Patro-1.6.2-unsigned.apk"
           "$BT/zipalign" -p -f 4 "$W/raw.apk" "$U"; "$BT/zipalign" -c -p 4 "$U"
-          "$BT/aapt" dump badging "$U" | grep -F "package: name='np.com.santoshkumaradhikari.radio' versionCode='18' versionName='1.6.1'"
+          "$BT/aapt" dump badging "$U" | grep -F "package: name='np.com.santoshkumaradhikari.radio' versionCode='19' versionName='1.6.2'"
           # The same permissions, screens and services as 1.6.0
           diff <("$BT/aapt" dump xmltree "$OLD" AndroidManifest.xml | grep -v version) <("$BT/aapt" dump xmltree "$U" AndroidManifest.xml | grep -v version)
           # Every class of 1.6.0 is still there
           "$BT/dexdump" "$W/classes.dex" | grep 'Class descriptor' | grep -vE '\$[0-9]+|-\$\$|\$\$' | grep -oE "'L.*'" | sort > "$W/a.txt"
           "$BT/dexdump" "$W/dex/classes.dex" | grep 'Class descriptor' | grep -oE "'L.*'" | sort > "$W/b.txt"
           test -z "$(comm -23 "$W/a.txt" "$W/b.txt" | tee /dev/stderr)"
-          cp signing-kits/radio-161/sign-on-mac.sh "$W/kit/"
+          cp signing-kits/radio-162/sign-on-mac.sh "$W/kit/"
           (cd "$W/kit" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
           mkdir -p "$W/emu"; keytool -genkeypair -keystore "$W/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
           for x in "old:$OLD" "new:$U"; do "$BT/apksigner" sign --ks "$W/t.jks" --ks-pass pass:throwaway --out "$W/emu/${x%%:*}.apk" "${x#*:}"; done
@@ -134,10 +134,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: radio-161-test-results
+          name: radio-162-test-results
           path: out/*
       - run: cp out/results.md kit/TEST-RESULTS.md
       - uses: actions/upload-artifact@v4
         with:
-          name: Nepal-Radio-Patro-1.6.1-Mac-Signing
+          name: Nepal-Radio-Patro-1.6.2-Mac-Signing
           path: kit/*
