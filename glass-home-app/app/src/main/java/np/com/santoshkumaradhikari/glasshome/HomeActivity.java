@@ -417,7 +417,7 @@ public final class HomeActivity extends Activity {
         buildHome();buildSide();buildDrawer();renderHome();
         reveal=screen==DRAWER?1:0;side=screen==SIDE?1:0;
         if(screen==OPTIONS)buildOptions();
-        setContentView(root);place();bars();root.requestApplyInsets();
+        setContentView(root);place();bars();if(screen==DRAWER&&search!=null&&search.length()==0)drawerPane.requestFocus();root.requestApplyInsets();
     }
     private void wallpaper(){
         Window w=getWindow();
@@ -497,6 +497,9 @@ public final class HomeActivity extends Activity {
                 if(stopped||isDestroyed())return;
                 setReveal(open?1:0);
                 if(!open&&search!=null){if(search.length()>0)search.setText("");drawerQuery="";drawerGrid.setSelection(0);if(pager!=null)pager.go(0,false);}
+                // A plain swipe into All apps must not acquire EditText focus.
+                // Only the search shortcut or an explicit tap enters scroll-search mode.
+                if(open&&then==null&&search!=null&&search.length()==0){drawerPane.requestFocus();renderDrawer();}
                 if(then!=null)then.run();
                 settle();
             }
