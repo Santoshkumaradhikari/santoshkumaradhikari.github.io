@@ -88,7 +88,7 @@ final class Modes {
         for(HomeActivity.Item a:h.apps)if(!hidden.contains(a.id))by.computeIfAbsent(Model.letter(a.title),k->new ArrayList<>()).add(a);
         for(Map.Entry<String,List<HomeActivity.Item>> e:by.entrySet()){marks.add(e.getKey());starts.add(rows.size());rows.add(e.getKey());rows.addAll(e.getValue());}
         // The favourites sit at the bottom of the first view, where a thumb reaches them.
-        int rowHigh=h.iconPx()+h.d(16),headHigh=Math.max(h.d(190),high-Math.max(1,favs.size())*rowHigh-h.d(10));
+        int rowHigh=h.iconPx()+h.d(12),headHigh=Math.max(h.d(154),high-Math.max(1,favs.size())*rowHigh-h.d(10));
         l.setAdapter(new BaseAdapter(){
             @Override public int getCount(){return rows.size();}
             @Override public Object getItem(int i){return rows.get(i);}

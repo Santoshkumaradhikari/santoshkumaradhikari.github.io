@@ -1,7 +1,17 @@
-# Glass Home 0.7.0 Public Preview
+# Glass Home 0.8.0 Public Preview
 An independent Android home launcher inspired by frosted glass. Original design and icons; not affiliated with OnePlus or Samsung. No Google account, ads, internet permission, overlaid screens or unrestricted app-list permission. App titles, icons and choices stay on the phone and in the current profile.
 
-## Home
+## Launcher styles
+Settings → Launcher style, or hold an empty part of Home. The first page changes; pages, dock, folders and widgets are kept for when you change back. `Modes.java` holds the four that are not Classic.
+- Classic: pages of apps, folders and widgets with a dock.
+- One hand: favourites near the bottom, then every app from A to Z in one list, with letters to slide along.
+- Smart: apps sorted into groups by themselves, most used on top.
+- Dashboard: the widget page's cards as Home.
+- Minimal: names only, one page, and All apps as a list of names.
+
+The colour can be taken from the phone's own wallpaper.
+
+## Home (Classic)
 - As many pages as the owner wants. Swipe left; after the last page there is always one more to add to. Only the pages near the one on screen are built, so many pages cost little. Empty pages disappear.
 - Each page is a grid (4 × 5, 4 × 6, 5 × 6 or 5 × 7) where anything can go in any cell. Apps can cover up to 2 × 2 cells, folders up to 4 rows, widgets any size. Large folders open their apps directly. `Desk.java` holds this logic without Android, and `tests/ModelTest.java` runs thousands of random changes on it.
 - Hold something for its menu. Keep the finger down and move to drag it: to another cell, onto an app for a folder, to the dock, to Remove, or to the screen edge for the next page. Apps can be dragged out of All apps and out of folders.
