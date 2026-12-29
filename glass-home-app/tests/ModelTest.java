@@ -83,7 +83,26 @@ public final class ModelTest {
             if(step%50==0){Desk turned=d.flow(8,2);sound(turned);eq(after,new HashSet<>(turned.apps()));Desk rest=d.flow(8,2,true);sound(rest);eq(true,rest.pages.get(0).isEmpty());Set<String> first=new HashSet<>();for(Desk.Tile q:d.pages.get(0))if(Model.isFolder(q.what))first.addAll(Model.folderApps(q.what));else if(!Desk.isCard(q.what))first.add(q.what);eq(after.size()-first.size(),rest.apps().size());Desk other=Desk.read(d.write(),5,7).fit(4,5).fit(4,6);sound(other);eq(after,new HashSet<>(other.apps()));}
         }
     }
+    static void motion(){
+        eq(0,MotionTiming.duration(0,0,1));
+        eq(300,MotionTiming.duration(1,0,1));
+        eq(true,MotionTiming.duration(1,5,1)<MotionTiming.duration(1,0,1));
+        eq(true,MotionTiming.duration(.1f,0,1)<MotionTiming.duration(1,0,1));
+        eq(true,MotionTiming.duration(1,0,.62f)<MotionTiming.duration(1,0,1.45f));
+        eq(-100f,MotionTiming.resisted(-10000,3000,1000));
+        eq(3100f,MotionTiming.resisted(10000,3000,1000));
+        eq(789.25f,MotionTiming.resisted(789.25f,3000,1000));
+        eq(1,MotionTiming.nearest(510,1000,3));eq(0,MotionTiming.nearest(-2000,1000,3));
+        eq(3,MotionTiming.nearest(9000,1000,3));
+        eq(1,MotionTiming.target(200,1000,3,0,-220,-1000,320));
+        eq(0,MotionTiming.target(90,1000,3,0,-90,-100,320));
+        eq(0,MotionTiming.target(0,1000,3,0,300,1000,320));
+        eq(2,MotionTiming.target(2400,1000,3,3,500,1000,320));
+        eq(3,MotionTiming.target(3100,1000,3,3,-600,-1000,320));
+        eq(0,MotionTiming.target(5,0,3,0,-10,-1000,320));
+    }
     public static void main(String[] args){
+        motion();
         eq(true,Model.matches("CAFE","Café","np.cafe"));
         eq(true,Model.matches("cam google","Camera","com.google.cam"));
         eq(false,Model.matches("offline","Camera","com.google.camera"));
