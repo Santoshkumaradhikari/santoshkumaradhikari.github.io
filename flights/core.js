@@ -3,8 +3,8 @@
 const C={};
 C.money=n=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP',maximumFractionDigits:2}).format(n);
 C.dateOK=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
-C.code=(s,a)=>{const c=String(s||'').trim().toUpperCase().split(/\s/)[0];return /^[A-Z]{3}$/.test(c)&&Object.hasOwn(a,c)?c:''};
-C.validSearch=(s,a,today)=>!!(s&&C.code(s.origin,a)===s.origin&&C.code(s.dest,a)===s.dest&&s.origin!==s.dest&&['return','oneway'].includes(s.trip)&&C.dateOK(s.depart)&&s.depart>=today&&(s.trip==='oneway'||(C.dateOK(s.back)&&s.back>=s.depart))&&Number.isInteger(s.adults)&&s.adults>=1&&s.adults<=9&&['economy','premiumeconomy','business','first'].includes(s.cabin)&&['any','0','1','2'].includes(s.stops)&&['exact','flex'].includes(s.flex));
+C.code=(s,a)=>{const c=String(s||'').trim().toUpperCase().split(/\s/)[0];return /^[A-Z]{3}$/.test(c)&&Object.prototype.hasOwnProperty.call(a,c)?c:''};
+C.validSearch=(s,a,today)=>!!(s&&s.origin&&s.dest&&C.code(s.origin,a)===s.origin&&C.code(s.dest,a)===s.dest&&s.origin!==s.dest&&['return','oneway'].includes(s.trip)&&C.dateOK(s.depart)&&s.depart>=today&&(s.trip==='oneway'||(C.dateOK(s.back)&&s.back>=s.depart))&&Number.isInteger(s.adults)&&s.adults>=1&&s.adults<=9&&['economy','premiumeconomy','business','first'].includes(s.cabin)&&['any','0','1','2'].includes(s.stops)&&['exact','flex'].includes(s.flex));
 C.key=s=>[s.origin,s.dest,s.trip,s.depart,s.trip==='return'?s.back:'',s.adults,s.cabin].join('|');
 C.distance=(a,b)=>{if(!a||!b)return null;const rad=x=>x*Math.PI/180,L=rad(b[3]-a[3]),G=rad(b[4]-a[4]),h=Math.sin(L/2)**2+Math.cos(rad(a[3]))*Math.cos(rad(b[3]))*Math.sin(G/2)**2;return 6371.0088*2*Math.atan2(Math.sqrt(Math.min(1,h)),Math.sqrt(Math.max(0,1-h)))};
 C.vias=(text,a)=>{if(!text.trim())return [];const xs=text.trim().toUpperCase().split(/[\s,;>-]+/).filter(Boolean);return xs.length<=6&&xs.every(x=>C.code(x,a)===x)?xs:null};
@@ -25,7 +25,7 @@ C.providerLinks=s=>{const o=s.origin,d=s.dest,go=s.depart,back=s.trip==='return'
 C.widgetLink=(s,today)=>{if(!s||!C.dateOK(today)||!C.dateOK(s.depart)||!['return','oneway'].includes(s.trip)||!/^[A-Z]{3}$/.test(s.origin)||!/^[A-Z]{3}$/.test(s.dest)||s.origin===s.dest||!Number.isInteger(s.adults)||s.adults<1||s.adults>9)return null;
  const sameNext=(d,anchor)=>{if(!C.dateOK(d)||d<anchor)return false;let yr=Number(anchor.slice(0,4));let candidate=String(yr)+d.slice(4);if(candidate<anchor)candidate=String(yr+1)+d.slice(4);return C.dateOK(candidate)&&candidate===d};
  if(!sameNext(s.depart,today)||s.trip==='return'&&!sameNext(s.back,s.depart))return null;
- const cls={economy:'',premiumeconomy:'w',business:'c',first:'f'};if(!Object.hasOwn(cls,s.cabin))return null;
+ const cls={economy:'',premiumeconomy:'w',business:'c',first:'f'};if(!Object.prototype.hasOwnProperty.call(cls,s.cabin))return null;
  const ddmm=d=>d.slice(8,10)+d.slice(5,7);const code=s.origin+ddmm(s.depart)+s.dest+(s.trip==='return'?ddmm(s.back):'')+cls[s.cabin]+s.adults;
  return 'https://santoshkumaradhikari.com.np/flights/live-search.html?flightSearch='+code+'&auto=1';};
 C.liveLink=(s,id)=>{if(id==='booking'){const o=s.origin+'.AIRPORT',d=s.dest+'.AIRPORT',rt=s.trip==='return',c={economy:'ECONOMY',premiumeconomy:'PREMIUM_ECONOMY',business:'BUSINESS',first:'FIRST'}[s.cabin]||'ECONOMY';const q=new URLSearchParams({type:rt?'ROUNDTRIP':'ONEWAY',adults:String(s.adults),cabinClass:c,from:o,to:d,depart:s.depart,sort:'CHEAPEST'});if(rt)q.set('return',s.back);return 'https://flights.booking.com/flights/'+o+'-'+d+'/?'+q.toString()}const i={google:0,sky:1,kayak:2,momondo:3,trip:4,expedia:5}[id];return Number.isInteger(i)?C.providerLinks(s)[i].url:null};

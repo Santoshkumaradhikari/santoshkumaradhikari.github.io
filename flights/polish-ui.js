@@ -20,7 +20,7 @@
   box.append(el('span',s.origin+' → '+s.dest));
   let dist=C.distance(A[s.origin],A[s.dest]);if(Number.isFinite(dist))box.append(el('span',Math.round(dist).toLocaleString('en-GB')+' km direct estimate'));
   if(s.trip==='return'&&C.dateOK(s.depart)&&C.dateOK(s.back)&&s.depart<=s.back){const days=Math.round((Date.parse(s.back)-Date.parse(s.depart))/86400000);box.append(el('span',days+' night'+(days===1?'':'s')))}else if(s.trip==='oneway')box.append(el('span','One way'));
-  if(providers().length)box.append(el('span',providers().length+' provider'+(providers().length===1?'':'s')));
+  box.append(el('span',providers().length+' provider'+(providers().length===1?'':'s')));
  }
  function restore(t){
   let s=t.search;if(!C.validSearch(s,A,today())){show('Saved dates have passed. Set new dates before restoring.');return false}
@@ -49,8 +49,10 @@
  $('clearRecent').onclick=()=>{book.recent=[];write();render();show('Recent searches cleared.')};
  $('searchForm').addEventListener('submit',()=>{const t=snapshot();if(t)upsert('recent',t)},true);
  for(const event of ['input','change'])$('searchForm').addEventListener(event,preview);
+ for(const id of ['selectAllProviders','clearProviders'])$(id).addEventListener('click',preview);
  window.addEventListener('nff-search-change',preview);$('reverse').addEventListener('click',preview);
  window.addEventListener('nff-clear-all',()=>{book={saved:[],recent:[]};try{localStorage.removeItem(key)}catch{}render();preview();show('Trip workspace cleared.')});
+ window.NFFRecordIgnav=()=>{const t=snapshot();if(t)upsert('recent',t);};
  window.NFFPlannerRecords=()=>({saved:book.saved,recent:book.recent});
  preview();render();
 })();
