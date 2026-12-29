@@ -1,0 +1,51 @@
+name: Nepal Browser 0.5.0 candidate
+on:
+  push:
+    branches: [nepal-browser-050]
+    paths: ['.github/workflows/browser-050.yml', 'Nepal-Browser-050.patch']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6506f48014b524923709f4154c61bcf8bb4893b8
+          path: candidate
+      - run: |
+          cd candidate
+          git apply --check ../Nepal-Browser-050.patch
+          git apply ../Nepal-Browser-050.patch
+          node browser-app/gecko-preview/tools/media-settings-test.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Build native filters
+        working-directory: candidate/browser-app/gecko-preview/native-adblock
+        run: |
+          cargo test --release --locked
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version "^3"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          cargo ndk -t arm64-v8a --platform 26 -o ../app/src/main/jniLibs build --release --locked
+      - name: Compile, test and lint
+        working-directory: candidate/browser-app/gecko-preview
+        run: gradle --no-daemon testDebugUnitTest lintRelease assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nepal-Browser-050-debug
+          path: candidate/browser-app/gecko-preview/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
