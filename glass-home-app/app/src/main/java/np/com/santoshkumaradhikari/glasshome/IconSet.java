@@ -88,6 +88,7 @@ final class IconSet {
     /** Any icon cut to the chosen shape. Safe to call away from the main thread. */
     static Bitmap cut(Drawable icon,boolean ours,int size,int shape,boolean tint,int colour){
         Bitmap square=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        try{
         Canvas canvas=new Canvas(square);
         canvas.drawColor(Color.WHITE);
         if(ours){icon.setBounds(0,0,size,size);icon.draw(canvas);}
@@ -116,6 +117,7 @@ final class IconSet {
         else path.addOval(all,Path.Direction.CW);
         new Canvas(out).drawPath(path,p);
         return out;
+        }finally{square.recycle();}
     }
     /** Maps dark parts of an icon to a deep version of the colour and light parts to near white. */
     private static ColorMatrix tones(int colour){

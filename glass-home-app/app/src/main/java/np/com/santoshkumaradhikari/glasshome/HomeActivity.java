@@ -19,6 +19,7 @@ import android.view.*;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.*;
 import android.widget.*;
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -79,8 +80,8 @@ public final class HomeActivity extends Activity {
     private int ink,sub,panelFill,edge,accent,surface;
     int colour;
 
-    private final LruCache<String,Bitmap> icons=new LruCache<String,Bitmap>(28*1024){
-        @Override protected int sizeOf(String key,Bitmap b){return Math.max(1,b.getByteCount()/1024);}
+    private final LruCache<String,Bitmap> icons=new LruCache<String,Bitmap>(Math.max(4*1024,Math.min(16*1024,(int)(Runtime.getRuntime().maxMemory()/1024/12)))){
+        @Override protected int sizeOf(String key,Bitmap b){return Math.max(1,(b.getAllocationByteCount()+1023)/1024);}
     };
     private final BroadcastReceiver packages=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -156,7 +157,16 @@ public final class HomeActivity extends Activity {
         arrivals();paintNotes();refresh();live.tick();board.cards.paint();board.cards.readEvents();sync.soon();
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("screen",screen);out.putInt("page",homeAt);out.putInt("section",options.section);out.putString("query",search==null?drawerQuery:search.getText().toString());}
-    @Override protected void onDestroy(){generation++;Dots.changed=null;live.end();if(slide!=null)slide.cancel();worker.shutdownNow();ui.removeCallbacksAndMessages(null);unregisterReceiver(packages);super.onDestroy();}
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){
+            icons.evictAll();if(board!=null)board.trimPreviews();
+        }
+    }
+    @Override public void onLowMemory(){
+        super.onLowMemory();icons.evictAll();if(board!=null)board.trimPreviews();
+    }
+    @Override protected void onDestroy(){generation++;Dots.changed=null;live.end();if(slide!=null)slide.cancel();worker.shutdownNow();ui.removeCallbacksAndMessages(null);icons.evictAll();board.trimPreviews();unregisterReceiver(packages);super.onDestroy();}
     @Override protected void onNewIntent(Intent i){
         super.onNewIntent(i);setIntent(i);
         if(!i.hasCategory(Intent.CATEGORY_HOME))return;
@@ -325,11 +335,17 @@ public final class HomeActivity extends Activity {
     void setIcon(ImageView view,Item a,int size){
         String key=iconKey(a,size);view.animate().cancel();view.setAlpha(1f);view.setTag(key);
         Bitmap b=icons.get(key);view.setImageBitmap(b);
-        if(b==null)wantIcon(a,size,()->{
-            if(isDestroyed()||!key.equals(view.getTag()))return;
-            Bitmap made=icons.get(key);if(made==null){view.setImageResource(R.mipmap.ic_glass);return;}
-            view.setImageBitmap(made);view.setAlpha(1f);
-        });
+        if(b==null){
+            // A delayed icon job must not keep an entire discarded screen
+            // alive when a user quickly changes colours, layout or wallpaper.
+            WeakReference<ImageView> target=new WeakReference<>(view);
+            wantIcon(a,size,()->{
+                ImageView v=target.get();
+                if(v==null||isDestroyed()||!key.equals(v.getTag()))return;
+                Bitmap made=icons.get(key);if(made==null){v.setImageResource(R.mipmap.ic_glass);return;}
+                v.setImageBitmap(made);v.setAlpha(1f);
+            });
+        }
     }
 
     // ---------------------------------------------------------------- colours and small parts

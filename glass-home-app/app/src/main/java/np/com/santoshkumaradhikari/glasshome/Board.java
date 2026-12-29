@@ -487,7 +487,10 @@ final class Board {
     }
 
     private static final class Pick{final String name,under,key;final int icon;final AppWidgetProviderInfo info;final Runnable go;Pick(String n,String u,int i,AppWidgetProviderInfo f,Runnable g){name=n;under=u;icon=i;info=f;go=g;key=Model.fold(n);}}
-    private final android.util.LruCache<String,Bitmap> previews=new android.util.LruCache<>(60);
+    private final android.util.LruCache<String,Bitmap> previews=new android.util.LruCache<String,Bitmap>(4*1024){
+        @Override protected int sizeOf(String key,Bitmap bitmap){return Math.max(1,(bitmap.getAllocationByteCount()+1023)/1024);}
+    };
+    void trimPreviews(){previews.evictAll();}
     /** Every widget on the phone, with a picture and its size. */
     void choose(int where){
         if(h.isFinishing())return;
@@ -540,6 +543,7 @@ final class Board {
     private void picture(ImageView into,AppWidgetProviderInfo info){
         String key=info.provider.flattenToString()+info.getProfile();into.setTag(key);Bitmap b=previews.get(key);into.setImageBitmap(b);if(b!=null)return;
         int w=h.d(76),t=h.d(62);
+        java.lang.ref.WeakReference<ImageView> target=new java.lang.ref.WeakReference<>(into);
         h.work(()->{
             Bitmap made=null;
             try{
@@ -547,7 +551,7 @@ final class Board {
                 if(d!=null){int iw=Math.max(1,d.getIntrinsicWidth()),ih=Math.max(1,d.getIntrinsicHeight());float k=Math.min(w/(float)iw,t/(float)ih);if(d.getIntrinsicWidth()<=0)k=1;
                     int pw=Math.max(1,Math.min(w,Math.round(iw*k))),ph=Math.max(1,Math.min(t,Math.round(ih*k)));made=Bitmap.createBitmap(pw,ph,Bitmap.Config.ARGB_8888);d.setBounds(0,0,pw,ph);d.draw(new Canvas(made));}
             }catch(RuntimeException|OutOfMemoryError ignored){}
-            final Bitmap done=made;if(done!=null)new Handler(Looper.getMainLooper()).post(()->{previews.put(key,done);if(key.equals(into.getTag()))into.setImageBitmap(done);});
+            final Bitmap done=made;if(done!=null)new Handler(Looper.getMainLooper()).post(()->{if(h.isDestroyed())return;previews.put(key,done);ImageView v=target.get();if(v!=null&&key.equals(v.getTag()))v.setImageBitmap(done);});
         });
     }
     private void take(AppWidgetProviderInfo info,int where){

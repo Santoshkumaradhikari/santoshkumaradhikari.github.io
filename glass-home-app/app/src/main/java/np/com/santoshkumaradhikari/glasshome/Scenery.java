@@ -6,35 +6,43 @@ import android.graphics.drawable.Drawable;
 /** Draws one of the original mountain scenes at any size, with optional rounded corners. */
 final class Scenery extends Drawable {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path=new Path(),clip=new Path();
+    private final Path clip=new Path();
+    private final Path[] ridges=new Path[Scenes.RIDGES.length];
     private final int scene;
     private final float radius;
-    Scenery(int scene,float radius){this.scene=scene;this.radius=radius;}
-    private Bitmap ready;
-    /** Paints the scene once and keeps the picture, so a moving screen only has to show it again. */
-    @Override public void draw(Canvas canvas){
-        Rect b=getBounds();
-        if(b.isEmpty())return;
-        if(ready==null||ready.getWidth()!=b.width()||ready.getHeight()!=b.height()){
-            try{ready=Bitmap.createBitmap(b.width(),b.height(),Bitmap.Config.ARGB_8888);paint(new Canvas(ready),new Rect(0,0,b.width(),b.height()));}
-            catch(OutOfMemoryError e){ready=null;paint(canvas,b);return;}
-        }
-        canvas.drawBitmap(ready,b.left,b.top,null);
+    private LinearGradient sky;
+    Scenery(int scene,float radius){
+        this.scene=scene;this.radius=radius;
+        for(int i=0;i<ridges.length;i++)ridges[i]=new Path();
     }
-    private void paint(Canvas canvas,Rect b){
-        int save=canvas.save();
-        if(radius>0){clip.reset();clip.addRoundRect(new RectF(b),radius,radius,Path.Direction.CW);canvas.clipPath(clip);}
-        canvas.translate(b.left,b.top);
+
+    // Keep only vector geometry, never a full-size ARGB bitmap per wallpaper.
+    // Android's hardware renderer can retain the display list during motion.
+    // A software Canvas (including lock-screen export) paints directly too.
+    @Override protected void onBoundsChange(Rect b){
+        super.onBoundsChange(b);
+        clip.reset();
+        for(Path path:ridges)path.reset();
+        if(b.isEmpty()){sky=null;return;}
+        if(radius>0)clip.addRoundRect(new RectF(b),radius,radius,Path.Direction.CW);
+        sky=new LinearGradient(0,0,0,b.height()*.72f,Scenes.SKY[scene],null,Shader.TileMode.CLAMP);
         float w=b.width()/1000f,h=b.height()/1000f;
-        paint.setShader(new LinearGradient(0,0,0,b.height()*.72f,Scenes.SKY[scene],null,Shader.TileMode.CLAMP));
-        canvas.drawRect(0,0,b.width(),b.height(),paint);
-        paint.setShader(null);
-        for(int i=0;i<Scenes.RIDGES.length;i++){
-            int[] p=Scenes.RIDGES[i];
-            path.reset();path.moveTo(0,b.height());
+        for(int i=0;i<ridges.length;i++){
+            int[] p=Scenes.RIDGES[i];Path path=ridges[i];
+            path.moveTo(0,b.height());
             for(int k=0;k<p.length;k+=2)path.lineTo(p[k]*w,p[k+1]*h);
             path.lineTo(b.width(),b.height());path.close();
-            paint.setColor(Scenes.HILLS[scene][i]);canvas.drawPath(path,paint);
+        }
+    }
+    @Override public void draw(Canvas canvas){
+        Rect b=getBounds();if(b.isEmpty()||sky==null)return;
+        int save=canvas.save();
+        if(radius>0)canvas.clipPath(clip);
+        canvas.translate(b.left,b.top);
+        paint.setShader(sky);canvas.drawRect(0,0,b.width(),b.height(),paint);
+        paint.setShader(null);
+        for(int i=0;i<ridges.length;i++){
+            paint.setColor(Scenes.HILLS[scene][i]);canvas.drawPath(ridges[i],paint);
         }
         canvas.restoreToCount(save);
     }
