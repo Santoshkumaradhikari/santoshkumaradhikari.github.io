@@ -288,7 +288,20 @@ boxes news; need news 'text="Updated'; grep -oE 'text="[^"]+ · (found )?(just n
 for i in 1 2 3 4 5; do ! grep -q 'text="All [0-9]* headlines"' shots/news.xml || break; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 700; shot news; done; ALL=$(grep -oE 'text="All [0-9]+ headlines"' shots/news.xml | cut -d'"' -f2); echo "$ALL"; tap news "$ALL"; shot news-all; boxes news-all; fills news-all ListView; need news-all "All topics, selected"; need news-all "Search headlines"
 N=$(echo "$ALL" | grep -oE '[0-9]+'); [ "$N" -ge 60 ] || { echo "FAIL: only $N headlines"; exit 1; }; echo "ok: $N live headlines"
 tap news-all "Business"; shot news-business; need news-business "Business, selected"; adb shell input keyevent KEYCODE_BACK; sleep 1
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do shot rates; if grep -q "Nepal Rastra Bank · 20" shots/rates.xml && grep -q "1 GBP" shots/rates.xml && grep -qE 'text="Rs [0-9]' shots/rates.xml; then break; fi; adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*53/100)) 500; done; need rates "Nepal Rastra Bank · 20"; need rates "1 GBP"; need rates 'text="Rs [0-9]'; boxes rates; grep -oE 'text="Rs [^"]+"' shots/rates.xml | head -5
+# Scroll a full-sized viewport step until the currency card is reached, then
+# use smaller steps so the date and GBP row can be verified together.
+for i in $(seq 30); do
+  shot rates
+  if grep -q "Nepal Rastra Bank · 20" shots/rates.xml && grep -q "1 GBP" shots/rates.xml && grep -qE 'text="Rs [0-9]' shots/rates.xml; then break; fi
+  if grep -q "Nepal Rastra Bank · 20" shots/rates.xml; then
+    adb shell input swipe $((W/4)) $((H*68/100)) $((W/4)) $((H*57/100)) 500
+  elif grep -qE 'text="1 (GBP|USD|EUR)"' shots/rates.xml; then
+    adb shell input swipe $((W/4)) $((H*48/100)) $((W/4)) $((H*62/100)) 500
+  else
+    adb shell input swipe $((W/4)) $((H*70/100)) $((W/4)) $((H*42/100)) 500
+  fi
+done
+need rates "Nepal Rastra Bank · 20"; need rates "1 GBP"; need rates 'text="Rs [0-9]'; boxes rates; grep -oE 'text="Rs [^"]+"' shots/rates.xml | head -5
 # The phone's own calendar
 adb shell pm grant $P android.permission.READ_CALENDAR; CAL='content://com.android.calendar'; SA='caller_is_syncadapter=true&account_name=glass&account_type=LOCAL'
 adb shell "content insert --uri '$CAL/calendars?$SA' --bind account_name:s:glass --bind account_type:s:LOCAL --bind name:s:glass --bind calendar_displayName:s:glass --bind calendar_access_level:i:700 --bind ownerAccount:s:glass --bind visible:i:1 --bind sync_events:i:1" 2>&1 | tail -1
