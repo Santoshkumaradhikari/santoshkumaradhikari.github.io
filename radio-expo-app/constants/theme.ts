@@ -22,7 +22,7 @@ export const type = {
 export const radius = { card: 18, row: 16, pill: 999 };
 
 export const PROVINCES = [
-  "All", "2+ streams", "Bagmati", "Koshi", "Madhesh", "Gandaki", "Lumbini", "Karnali", "Sudurpashchim", "Online",
+  "All", "With streams", "2+ streams", "No stream yet", "Bagmati", "Koshi", "Madhesh", "Gandaki", "Lumbini", "Karnali", "Sudurpashchim", "Online",
 ] as const;
 
 export const PROVINCE_COLORS: Record<string, string> = {

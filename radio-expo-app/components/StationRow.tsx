@@ -39,7 +39,7 @@ function StationRowInner({ station, onPress }: Props) {
               <Text style={[styles.provTxt, { color: stripe }]}>{station.prov}</Text>
             </View>
           )}
-          {station.off && (
+          {!station.links.length && <Text style={type.caption}>No stream yet</Text>}{station.off && (
             <View style={styles.badge}><Text style={styles.badgeTxt}>Official</Text></View>
           )}
         </View>
@@ -47,8 +47,8 @@ function StationRowInner({ station, onPress }: Props) {
       <Pressable hitSlop={10} onPress={() => toggleFav(station.id)} style={styles.iconBtn}>
         <Ionicons name={fav ? "heart" : "heart-outline"} size={20} color={fav ? colors.accent : colors.muted} />
       </Pressable>
-      <Pressable hitSlop={8} onPress={() => play(station)} style={[styles.playBtn, isLive && { backgroundColor: colors.accent }]}>
-        <Ionicons name={isLive ? "volume-high" : "play"} size={16} color={isLive ? "#fff" : colors.accent} style={isLive ? {} : { marginLeft: 2 }} />
+      <Pressable hitSlop={8} onPress={() => station.links.length ? play(station) : onPress()} style={[styles.playBtn, isLive && { backgroundColor: colors.accent }]}>
+        <Ionicons name={!station.links.length ? "information-circle-outline" : isLive ? "volume-high" : "play"} size={16} color={isLive ? "#fff" : colors.accent} style={isLive ? {} : { marginLeft: 2 }} />
       </Pressable>
     </Pressable>
   );

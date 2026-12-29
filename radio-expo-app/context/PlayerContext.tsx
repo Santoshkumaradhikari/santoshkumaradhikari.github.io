@@ -147,6 +147,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const play = useCallback((st: Station, srcIndex = 0) => {
     const list = sourcesFor(st);
+    if (!list.length) return;
     setStation(st);
     setSources(list);
     setStatuses(list.map(() => "untried"));
@@ -182,8 +183,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const step = useCallback((dir: 1 | -1) => {
     if (!station) return;
     const idx = STATIONS.findIndex((s) => s.id === station.id);
-    const nxt = STATIONS[(idx + dir + STATIONS.length) % STATIONS.length];
-    play(nxt);
+    for(let d=1;d<=STATIONS.length;d++){
+      const nxt=STATIONS[(idx+dir*d+STATIONS.length)%STATIONS.length];
+      if(nxt.links.length){play(nxt);return}
+    }
   }, [station, play]);
 
   const next = useCallback(() => step(1), [step]);

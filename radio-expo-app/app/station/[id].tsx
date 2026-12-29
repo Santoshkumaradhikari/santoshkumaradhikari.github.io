@@ -68,7 +68,7 @@ export default function StationScreen() {
           <Pressable hitSlop={10} onPress={() => router.back()} style={styles.navBtn}>
             <Ionicons name="chevron-down" size={24} color={colors.text} />
           </Pressable>
-          <Text style={type.label}>Now playing</Text>
+          <Text style={type.label}>{live ? "Now playing" : "Station details"}</Text>
           <Pressable hitSlop={10} onPress={() => toggleFav(target.id)} style={styles.navBtn}>
             <Ionicons name={fav ? "heart" : "heart-outline"} size={22} color={fav ? colors.accent : colors.text} />
           </Pressable>
@@ -123,12 +123,13 @@ export default function StationScreen() {
             </View>
           )}
 
+          {!target.links.length && <Text style={type.caption}>No direct stream yet</Text>}
           <View style={styles.controls}>
             <Pressable hitSlop={10} onPress={prev} style={styles.sideBtn}>
               <Ionicons name="play-skip-back" size={26} color={colors.text} />
             </Pressable>
             <Pressable
-              onPress={() => (isCurrent ? togglePlay() : play(target))}
+              disabled={!target.links.length} onPress={() => (isCurrent ? togglePlay() : play(target))}
               style={({ pressed }) => [styles.bigPlay, pressed && { transform: [{ scale: 0.95 }] }]}
             >
               <Ionicons name={live ? "pause" : "play"} size={34} color="#fff" style={live ? {} : { marginLeft: 4 }} />
@@ -178,10 +179,10 @@ export default function StationScreen() {
           <SourceList target={target} />
         </View>
 
-        {!!STATION_LINKS[target.name] && (
+        {!!STATION_LINKS[target.id] && (
           <View style={{ paddingHorizontal: 16, marginTop: 24 }}>
-            <Text style={[type.label, { marginBottom: 10 }]}>External station links · {STATION_LINKS[target.name].length}</Text>
-            {STATION_LINKS[target.name].map(([name, url]) => (
+            <Text style={[type.label, { marginBottom: 10 }]}>External station links · {STATION_LINKS[target.id].length}</Text>
+            {STATION_LINKS[target.id].map(([name, url]) => (
               <Pressable
                 key={url}
                 accessibilityRole="link"

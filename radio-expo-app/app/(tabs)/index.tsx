@@ -26,7 +26,9 @@ export default function StationsScreen() {
     return STATIONS.filter((s) => {
       if (prov === "Online" && s.freq !== "Online") return false;
       if (prov === "2+ streams" && s.links.length < 2) return false;
-      if (prov !== "All" && prov !== "Online" && prov !== "2+ streams" && s.prov !== prov) return false;
+      if (prov === "With streams" && !s.links.length) return false;
+      if (prov === "No stream yet" && s.links.length) return false;
+      if (!["All","Online","2+ streams","With streams","No stream yet"].includes(prov) && s.prov !== prov) return false;
       if (!q) return true;
       return s.name.toLowerCase().includes(q) || s.city.toLowerCase().includes(q) || s.freq.includes(q);
     });
