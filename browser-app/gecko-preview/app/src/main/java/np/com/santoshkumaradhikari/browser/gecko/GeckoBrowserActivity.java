@@ -179,6 +179,7 @@ public final class GeckoBrowserActivity extends Activity {
         String offlineFile;              // showing a page saved for offline reading
         String upgradedFrom;             // HTTPS first: the http address this https load replaced
         String loading;                  // the page that started last (about:blank included)
+        boolean detectedVideo;
         String httpAllowed;              // HTTPS first: the site (host) you chose to open over plain HTTP
         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
         // Video files and HLS streams this page loaded (from the page tools extension), newest last; cleared on a new page.
@@ -463,6 +464,8 @@ public final class GeckoBrowserActivity extends Activity {
         downloadBanner.resume();
         visibleNow = true;
         screenResumed = true;
+        ui.removeCallbacks(checkStableUpdates);
+        ui.postDelayed(checkStableUpdates, 8000);
         android.util.Log.i(WINDOW_LOG, "resumed; left for floating " + leftForPip);
         watchLostWindow();
         if (cur != null) cur.session.setActive(true);
@@ -472,7 +475,20 @@ public final class GeckoBrowserActivity extends Activity {
             NepalSync.syncNow(this, NepalSync.pendingApplied, (msg, ok) -> ui(this::notifyPanel));
     }
 
+    private final Runnable checkStableUpdates = () -> {
+        if (!this.screenResumed || isFinishing() || isDestroyed() || inPip || fullscreen
+                || updates == null || cur == null || cur.priv || !cur.home
+                || !on("daily_update", false) || on("tor_private", false)) return;
+        for (Tab tab : tabs) if (tab.priv) return;
+        long now = System.currentTimeMillis();
+        long last = Math.max(updates.checkedAt(), prefs.getLong("daily_attempt", 0L));
+        if (now >= last && now - last < 86400000L) return;
+        prefs.edit().putLong("daily_attempt", now).apply();
+        updates.check(this);
+    };
+
     @Override protected void onPause() {
+        ui.removeCallbacks(checkStableUpdates);
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         // Background play: a playing tab stays active so Gecko keeps decoding its sound.
         boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && (on("bg_play", true) || pipWanted() || refreshingWindow);
@@ -1177,6 +1193,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (t == cur && fullscreen) endVideoFullscreen(t);
                 t.resetReport();
                 t.found.clear();
+                t.detectedVideo = false;
                 t.castSeen.clear();
                 if (t == cur) updateDlFab();
                 String h = host(u);
@@ -1431,13 +1448,13 @@ public final class GeckoBrowserActivity extends Activity {
     /** The release's "HTTPS unavailable" choice: stay safe, or open the plain HTTP address once. */
     private void httpsUnavailable(Tab t, String back, String secure) {
         if (!tabs.contains(t) || t != cur || t.home || isFinishing() || isDestroyed()) return;
-        if (on("https_only", false)) { toast("HTTPS-only is on. Insecure pages are not allowed."); return; }
+        if (on("https_only", true)) { toast("HTTPS-only is on. Insecure pages are not allowed."); return; }
         new AlertDialog.Builder(this)
                 .setTitle("HTTPS unavailable")
                 .setMessage("An unencrypted connection to " + Uri.parse(back).getHost() + " could expose your data.")
                 .setNegativeButton("Stay safe", null)
                 .setPositiveButton("Open HTTP", (d, w) -> {
-                    if (cur == t && tabs.contains(t) && !t.home && !on("https_only", false)) {
+                    if (cur == t && tabs.contains(t) && !t.home && !on("https_only", true)) {
                         t.httpAllowed = host(back);
                         t.url = back;
                         t.session.loadUri(back);
@@ -1983,9 +2000,8 @@ public final class GeckoBrowserActivity extends Activity {
         cb.setQueryParameterStrippingPrivateBrowsingEnabled(on("strip_tracking", true));
         s.setGlobalPrivacyControl(on("gpc", true));
         s.setJavaScriptEnabled(on("js", true));
-        // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
-        // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
-        s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
+        // Saved user choices take precedence over the new HTTPS-only default.
+        s.setAllowInsecureConnections(on("https_only", true) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
         if (enginePrivacy != null) enginePrivacy.apply(on("tor_private", false) ? "system" : prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict);
         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
@@ -2323,6 +2339,11 @@ public final class GeckoBrowserActivity extends Activity {
         return null;
     }
 
+    private OutputStream downloadSink(OutputStream raw) throws java.io.IOException {
+        if (raw == null) throw new java.io.IOException("Storage unavailable");
+        return on("buffer_downloads", true) ? new java.io.BufferedOutputStream(raw, 256 * 1024) : raw;
+    }
+
     private void writeDownload(InputStream body, String name, String mime, long total) {
         // Preserve extensions in MediaStore; in particular a generic server MIME must not hide APKs.
         String given = mime == null ? "application/octet-stream" : mime.split(";")[0].trim();
@@ -2370,8 +2391,7 @@ public final class GeckoBrowserActivity extends Activity {
                 // Android renames a second file of the same name ("page (1).pdf"): show the name it really has.
                 String saved = savedName(dest);
                 if (saved != null) entry.title = saved;
-                try (InputStream in = body; OutputStream out = getContentResolver().openOutputStream(dest, "w")) {
-                    if (out == null) throw new IllegalStateException("Storage unavailable");
+                try (InputStream in = body; OutputStream out = downloadSink(getContentResolver().openOutputStream(dest, "w"))) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) != -1) {
                         if (entry.cancel) throw new InterruptedException("Cancelled");
@@ -2417,7 +2437,7 @@ public final class GeckoBrowserActivity extends Activity {
                     file = new java.io.File(dir, stem + " (" + i + ")" + ext);
                 }
                 reserved = true;
-                try (InputStream in = body; OutputStream out = new java.io.FileOutputStream(file)) {
+                try (InputStream in = body; OutputStream out = downloadSink(new java.io.FileOutputStream(file))) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) != -1) {
                         if (entry.cancel) throw new InterruptedException("Cancelled");
@@ -3049,11 +3069,12 @@ public final class GeckoBrowserActivity extends Activity {
             case "cast_enable":
                 if (t == null || t.priv || inPip || !"castHub".equals(panelMode)) return;
                 prefs.edit().putBoolean("cast_controls", true).apply();
+                updateCastFab();
                 notifyPanel();
                 break;
             case "cast_direct": case "mirror_android": case "mirror_home":
                 if (t == null || t.priv || inPip || !"castHub".equals(panelMode)
-                        || !on("cast_controls", false) || openingCast) return;
+                        || !on("cast_controls", true) || openingCast) return;
                 openCastControl(a);
                 break;
             case "videofit": hidePanel(); cycleFit(); break;
@@ -3273,15 +3294,19 @@ public final class GeckoBrowserActivity extends Activity {
                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown",
                 "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",
                 "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs",
-                "fp_farble", "fp_farble_strict", "cname_uncloak", "cast_button"};
+                "fp_farble", "fp_farble_strict", "cname_uncloak", "cast_button",
+                "video_speed", "video_timeline", "video_player", "video_fit", "video_restore", "buffer_downloads", "show_rate", "cast_full", "save_full"};
         boolean hist = on("save_history", true);
-        // Same defaults as the release
-        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false,
-                true, true, false, true, true, false, false,
-                false, false, false, false, false,
-                true, BuildConfig.LAB, true, true};
+        // Match the runtime defaults. Preserve saved preferences.
+        boolean[] defs = {true, false, true, true, true, true, true, false, true, true,
+                true, false, true, false, true, true, true, true, true, true,
+                true, false, false, hist, hist, true, true, false, false, true,
+                false, false, true, true, true, true, true, false, false, false,
+                false, true, false, true, false, true, true, false, true, true,
+                false, false, false, false, false, false, false, true, BuildConfig.LAB, true,
+                true, true, true, true, true, true, true, true, true, true};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
+        b.append(",\"daily_update\":").append(on("daily_update", false));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
@@ -3631,7 +3656,10 @@ public final class GeckoBrowserActivity extends Activity {
                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
-                if ("dl_button".equals(key) || "cast_button".equals(key)) updateDlFab();
+                if ("dl_button".equals(key) || "cast_button".equals(key) || "cast_controls".equals(key)) {
+                    updateDlFab();
+                    notifyPanel();
+                }
                 if ("zoom_all".equals(key) || "yt_page_zoom".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageZoom(t);
                 if ("cosmetic".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageStyles(t);
                 if ("bg_play".equals(key)) {
@@ -4089,7 +4117,7 @@ public final class GeckoBrowserActivity extends Activity {
             if (t.found.size() >= 16) t.found.remove(t.found.keySet().iterator().next());
             t.found.put(u, new Found(u, m.optString("mime"), m.optLong("size", -1), m.optBoolean("hls")));
             if (t == cur) updateDlFab();
-            if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
+            if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveFull(t) ? View.VISIBLE : View.GONE);
         } else if ("ready".equals(type)) pushConfig();
         else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", "page-tools status event");
     }
@@ -4347,6 +4375,10 @@ public final class GeckoBrowserActivity extends Activity {
         boolean wasPlaying = t == mediaTab && mediaPlaying;
         int w = 0, h = 0;
         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
+        if (t.detectedVideo != (has && video)) {
+            t.detectedVideo = has && video;
+            if (t == cur) updateCastFab();
+        }
         if (!has) { if (t == mediaTab) mediaGone(t); return; }
         if ((t != cur || (!visibleNow && !inPip && !pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime()))) && playing && !on("bg_play", true)) { page(t, "pause", null); return; }
         if (t != cur && t != mediaTab) return; // autoplay in another tab cannot take over the foreground player
@@ -4367,7 +4399,7 @@ public final class GeckoBrowserActivity extends Activity {
         mediaDownloadable = canSave && video;
         mediaW = w > 0 && h > 0 ? w : 16;
         mediaH = w > 0 && h > 0 ? h : 9;
-        if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
+        if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveFull(t) ? View.VISIBLE : View.GONE);
         // The person paused it themself: the floating window must not start it again.
         if (!playing && p.length > 8 && "1".equals(p[8])) { pipPlayback.command(false); stopProbes(); cancelRecovery(); }
         if (ended) { cancelRecovery(); stopProbes(); pipPlayback.clear(); }
@@ -4623,8 +4655,16 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private boolean canSaveVideo(Tab t) {
+        return on("dl_button", true) && eligibleVideoSave(t);
+    }
+
+    private boolean canSaveFull(Tab t) {
+        return on("save_full", true) && eligibleVideoSave(t);
+    }
+
+    private boolean eligibleVideoSave(Tab t) {
         return t != null && ((t == mediaTab && mediaDownloadable) || !t.found.isEmpty())
-                && !t.priv && !t.home && !noDownloadSite(t.host) && on("dl_button", true);
+                && !t.priv && !t.home && !noDownloadSite(t.host);
     }
 
     // ================= Cast to TV (0.3.43) =================
@@ -4635,7 +4675,7 @@ public final class GeckoBrowserActivity extends Activity {
     private boolean castChecking;
 
     private boolean canCast(Tab t) {
-        return t != null && !t.priv && !t.home && on("cast_button", true) && (t == mediaTab || !t.castSeen.isEmpty());
+        return t != null && !t.priv && !t.home && on("cast_controls", true) && on("cast_button", true) && (t.detectedVideo || t == mediaTab || !t.castSeen.isEmpty());
     }
 
     /** Round blue Cast button over a page that plays video or audio, just above the download button. */
@@ -4682,6 +4722,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     /** The Cast button: play what this page plays on a Chromecast, hand YouTube to its app, or explain mirroring. */
     private void castMedia(Tab t) {
+        if (!on("cast_controls", true)) return;
         if (t == null || t != cur || t.priv || t.home || inPip || openingCast || nativeOpen || castChecking || isFinishing()) return;
         final String pageUrl = t.url, host = t.host;
         if (CastMedia.site(host, CastMedia.YOUTUBE_SITES)) { castYoutube(t, CastMedia.youtubeId(pageUrl)); return; }
@@ -4689,6 +4730,7 @@ public final class GeckoBrowserActivity extends Activity {
         ui.postDelayed(() -> castChecking = false, 5000);
         page(t, "castInfo", r -> {
             castChecking = false;
+            if (!on("cast_controls", true)) return;
             if (t != cur || !tabs.contains(t) || t.priv || !java.util.Objects.equals(pageUrl, t.url) || isFinishing() || isDestroyed()) return;
             CastMedia.Info info = CastMedia.info(r instanceof String ? (String) r : null);
             List<String[]> seen = new ArrayList<>();
@@ -5116,21 +5158,21 @@ public final class GeckoBrowserActivity extends Activity {
         fullBar = new LinearLayout(this);
         fullBar.setOrientation(LinearLayout.HORIZONTAL);
         speedBtn = pill(speedName(), "Playback speed", v -> cycleSpeed());
-        fullBar.addView(speedBtn);
-        fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
-        if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+        if (on("video_speed", true)) fullBar.addView(speedBtn);
+        if (on("video_timeline", true)) fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
+        if (on("pip", true) && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
-        if ((on("cast_controls", false) || on("cast_button", true)) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast to TV", v -> castMedia(cur)));
+        if (on("cast_controls", true) && on("cast_full", true) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast to TV", v -> castMedia(cur)));
         if (cur != null && !cur.priv && cur.host != null && !noDownloadSite(cur.host))
-            fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
+            if (on("video_player", true)) fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
         dlFullBtn = pill("⬇ Save", "Download video", v -> saveVideo(fullTab));
-        dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
+        dlFullBtn.setVisibility(canSaveFull(fullTab) ? View.VISIBLE : View.GONE);
         fullBar.addView(dlFullBtn);
         if (cur != null && cur.host != null && videoToolsHost(cur.host))
-            fullBar.addView(pill("Restore", "Restore video and previous sound", v -> doAction("restorevideo")));
+            if (on("video_restore", true)) fullBar.addView(pill("Restore", "Restore video and previous sound", v -> doAction("restorevideo")));
         fitBtn = pill("⤢ " + fitName(), "Video size", v -> cycleFit());
         fitBtn.setOnLongClickListener(v -> { setFit("fit"); return true; });
-        fullBar.addView(fitBtn);
+        if (on("video_fit", true)) fullBar.addView(fitBtn);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         lp.topMargin = (int) (64 * d);
         lp.leftMargin = lp.rightMargin = (int) (12 * d);

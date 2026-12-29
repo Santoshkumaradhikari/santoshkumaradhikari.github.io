@@ -154,6 +154,18 @@ final class DownloadBanner {
     private void paint(Snapshot s) {
         name.setText(s.name==null||s.name.isEmpty()?fallbackName:s.name);
         String line=Downloads.bannerStatus(s.state,s.done,s.total,s.reason,s.detail);
+        long elapsed = SystemClock.elapsedRealtime() - started;
+        if (s.state == DownloadManager.STATUS_RUNNING && elapsed >= 1000 && s.done > 0
+                && Shields.prefs(activity).getBoolean("show_rate", true)) {
+            long rate = (long) (s.done * 1000.0 / elapsed);
+            if (rate > 0) {
+                line += " · avg " + Downloads.bytes(rate) + "/s";
+                if (s.total > s.done) {
+                    long seconds = 1 + (s.total - s.done - 1) / rate;
+                    line += " · ~" + (seconds >= 60 ? (1 + (seconds - 1) / 60) + " min" : seconds + " s") + " left";
+                }
+            }
+        }
         if (!line.contentEquals(detail.getText())) detail.setText(line);
         int percent=Downloads.percent(s.done,s.total);
         boolean saved=s.state==DownloadManager.STATUS_SUCCESSFUL;
