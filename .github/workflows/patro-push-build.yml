@@ -1634,7 +1634,9 @@ jobs:
           git apply --check /tmp/patro-fcm.patch
           git apply /tmp/patro-fcm.patch
           sha256sum -c /tmp/patro-fcm-sha256.txt
-      - name: Publish validated push app and enable sender workflow
+      - uses: actions/upload-artifact@v4
+        with: {name: tested-patro-refresh-workflow, path: .github/workflows/patro-news-refresh.yml}
+      - name: Publish validated push app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1642,11 +1644,11 @@ jobs:
           (cd /tmp/artifact; sha256sum -c SHA256SUMS.txt)
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add patro-studio-app scripts/patro_fcm_send.py scripts/patro_fcm_checks.py scripts/publish_patro_news_data.sh .github/workflows/patro-news-refresh.yml
+          git add patro-studio-app scripts/patro_fcm_send.py scripts/patro_fcm_checks.py scripts/publish_patro_news_data.sh
           git commit -m "Patro 0.3.0: opt-in Firebase push with tested fallback"
           git push origin HEAD:main
           tag=nepali-patro-studio-v0.3.0-push-test
-          gh release create "$tag" /tmp/artifact/Nepali-Patro-Studio-0.3.0-Push-Test.apk /tmp/artifact/SHA256SUMS.txt /tmp/artifact/signature.txt --target "$(git rev-parse HEAD)" --prerelease --title "Nepali Patro Studio 0.3.0 Push Test" --notes "Actual Firebase data push delivered to an isolated synthetic debug topic on Android 10 and 14 emulators; no real user notification sent. Separately signed test app, no physical phone validation. No instant publication guarantee: feeds refresh periodically and FCM or Android may delay delivery. Disable older Patro alerts before enabling push."
+          gh release create "$tag" /tmp/artifact/Nepali-Patro-Studio-0.3.0-Push-Test.apk /tmp/artifact/SHA256SUMS.txt /tmp/artifact/signature.txt --target "$(git rev-parse HEAD)" --prerelease --title "Nepali Patro Studio 0.3.0 Push Test" --notes "Actual Firebase data push delivered to an isolated synthetic debug topic on Android 10 and 14 emulators; no real user notification sent. Separately signed test app, no physical phone validation. The production sender workflow is activated separately after this test; no instant publication guarantee. Disable older Patro alerts before enabling push."
           SHA=$(cut -d' ' -f1 /tmp/artifact/SHA256SUMS.txt)
           export SHA
           python3 - <<'PY'
@@ -1655,7 +1657,7 @@ jobs:
           s=p.read_text();marker='<section class="card explore" id="android-preview">'
           assert s.count(marker)==1 and 'Patro Studio 0.3.0 Push Test' not in s
           ix=s.index('</section>',s.index(marker))
-          s=s[:ix]+'<h2>Patro Studio 0.3.0 Push Test</h2><p>Opt-in Firebase Cloud Messaging for selected news categories and portals; tested real background delivery on Android 10 and 14 emulators. Includes direct publisher fallback, cached headlines and periodic checking. Publication and delivery are best effort; physical phones remain unverified. Separate install; disable old Patro alerts to prevent duplicates.</p><a class="primary" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepali-patro-studio-v0.3.0-push-test/Nepali-Patro-Studio-0.3.0-Push-Test.apk">Download Push Test ↓</a><p>SHA-256: <code style="overflow-wrap:anywhere">'+os.environ['SHA']+'</code></p>'+s[ix:]
+          s=s[:ix]+'<h2>Patro Studio 0.3.0 Push Test</h2><p>Opt-in Firebase Cloud Messaging for selected news categories and portals; tested real background delivery on Android 10 and 14 emulators. Includes direct publisher fallback, cached headlines and periodic checking. Production sender activation is separate. Publication and delivery are best effort; physical phones remain unverified. Separate install; disable old Patro alerts to prevent duplicates.</p><a class="primary" href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepali-patro-studio-v0.3.0-push-test/Nepali-Patro-Studio-0.3.0-Push-Test.apk">Download Push Test ↓</a><p>SHA-256: <code style="overflow-wrap:anywhere">'+os.environ['SHA']+'</code></p>'+s[ix:]
           p.write_text(s)
           PY
           git add patro/news/index.html
