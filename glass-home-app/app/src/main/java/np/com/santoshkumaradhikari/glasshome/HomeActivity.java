@@ -160,13 +160,13 @@ public final class HomeActivity extends Activity {
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
         if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){
-            icons.evictAll();if(board!=null)board.trimPreviews();
+            icons.evictAll();Scenery.trimWallpaper();if(board!=null)board.trimPreviews();
         }
     }
     @Override public void onLowMemory(){
-        super.onLowMemory();icons.evictAll();if(board!=null)board.trimPreviews();
+        super.onLowMemory();icons.evictAll();Scenery.trimWallpaper();if(board!=null)board.trimPreviews();
     }
-    @Override protected void onDestroy(){generation++;Dots.changed=null;live.end();if(slide!=null)slide.cancel();worker.shutdownNow();ui.removeCallbacksAndMessages(null);icons.evictAll();board.trimPreviews();unregisterReceiver(packages);super.onDestroy();}
+    @Override protected void onDestroy(){generation++;Dots.changed=null;live.end();if(slide!=null)slide.cancel();worker.shutdownNow();ui.removeCallbacksAndMessages(null);icons.evictAll();Scenery.trimWallpaper();board.trimPreviews();unregisterReceiver(packages);super.onDestroy();}
     @Override protected void onNewIntent(Intent i){
         super.onNewIntent(i);setIntent(i);
         if(!i.hasCategory(Intent.CATEGORY_HOME))return;

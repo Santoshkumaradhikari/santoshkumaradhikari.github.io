@@ -5,7 +5,13 @@ import android.graphics.drawable.Drawable;
 
 /** Draws one of the original mountain scenes at any size, with optional rounded corners. */
 final class Scenery extends Drawable {
+    // One shared bounded raster for the opaque hardware wallpaper, not one
+    // full-screen allocation per drawable. At most 2 MiB of retained pixels.
+    private static final int MAX_RASTER_PIXELS=524288;
+    private static Bitmap wallpaper;
+    private static int cachedScene=-1,cachedWidth,cachedHeight;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rasterPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Path clip=new Path();
     private final Path[] ridges=new Path[Scenes.RIDGES.length];
     private final int scene;
@@ -16,9 +22,8 @@ final class Scenery extends Drawable {
         for(int i=0;i<ridges.length;i++)ridges[i]=new Path();
     }
 
-    // Keep only vector geometry, never a full-size ARGB bitmap per wallpaper.
-    // Android's hardware renderer can retain the display list during motion.
-    // A software Canvas (including lock-screen export) paints directly too.
+    // Build vector geometry only when bounds change. The software export
+    // paints directly at original resolution; hardware uses the bounded raster.
     @Override protected void onBoundsChange(Rect b){
         super.onBoundsChange(b);
         clip.reset();
@@ -34,8 +39,44 @@ final class Scenery extends Drawable {
             path.lineTo(b.width(),b.height());path.close();
         }
     }
+    static synchronized void trimWallpaper(){
+        // No recycle: an existing renderer may still have a display-list reference.
+        wallpaper=null;cachedScene=-1;cachedWidth=0;cachedHeight=0;
+    }
+
+    private synchronized static Bitmap rasterFor(Scenery s,Rect b){
+        int w=b.width(),h=b.height();
+        if(cachedScene==s.scene&&cachedWidth==w&&cachedHeight==h)
+            return wallpaper;
+        // Drop the previous cache before allocating its replacement.
+        trimWallpaper();
+        double factor=Math.min(1.0,Math.sqrt(MAX_RASTER_PIXELS/((double)w*h)));
+        int bw=Math.max(1,(int)Math.floor(w*factor)),bh=Math.max(1,(int)Math.floor(h*factor));
+        // Cover extreme aspect ratios too.
+        cachedScene=s.scene;cachedWidth=w;cachedHeight=h;
+        if((long)bw*bh>MAX_RASTER_PIXELS)return null;
+        try{
+            Bitmap image=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);
+            Canvas c=new Canvas(image);c.scale(bw/(float)w,bh/(float)h);
+            c.translate(-b.left,-b.top);
+            s.drawVector(c,b);
+            wallpaper=image;cachedScene=s.scene;cachedWidth=w;cachedHeight=h;
+            return image;
+        }catch(OutOfMemoryError unavailable){
+            // Rendering without a cache is always supported; don't retry this allocation here.
+            return null;
+        }
+    }
+
     @Override public void draw(Canvas canvas){
         Rect b=getBounds();if(b.isEmpty()||sky==null)return;
+        if(radius==0&&canvas.isHardwareAccelerated()){
+            Bitmap image=rasterFor(this,b);
+            if(image!=null){canvas.drawBitmap(image,null,b,rasterPaint);return;}
+        }
+        drawVector(canvas,b);
+    }
+    private void drawVector(Canvas canvas,Rect b){
         int save=canvas.save();
         if(radius>0)canvas.clipPath(clip);
         canvas.translate(b.left,b.top);
