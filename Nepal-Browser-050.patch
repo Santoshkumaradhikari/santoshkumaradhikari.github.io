@@ -1,0 +1,389 @@
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+index 9856988..6ce945e 100644
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -25,8 +25,8 @@ android {
+             // Phones: arm64 only. CI also builds x86_64 for the Android emulator that tests the app before a release.
+             abiFilters System.getenv('NEPAL_ABI') == 'x86_64' ? 'x86_64' : 'arm64-v8a'
+         }
+-        versionCode 66
+-        versionName '0.4.1-gecko-security'
++        versionCode 67
++        versionName '0.5.0'
+         buildConfigField 'String', 'GECKO_VERSION', '"' + bundledGecko + '"'
+         buildConfigField 'boolean', 'ACCOUNT_PILOT', accountPilot.toString()
+         buildConfigField 'boolean', 'LAB', lab.toString()
+diff --git a/browser-app/gecko-preview/app/src/main/assets/ui/panel.html b/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+index 84ecc31..635f4b9 100644
+--- a/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
++++ b/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+@@ -912,14 +912,23 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
+     </div>
+     <div class="card"><label class="row"><span class="tx"><b>Hide and mute detected Netflix ads</b><small>Experimental. Requires a recognised visible ad countdown in the web player. Ad time remains. Turn off and reload if the picture stays dark.</small></span><span class="sw"><input type="checkbox" data-set="netflix_mute"><i></i></span></label></div>
+     <div class="card">
+-      <label class="row"><span class="tx"><b>Chromecast controls</b><small>Enable playback and screen-mirroring controls on regular tabs. The menu keeps a setup shortcut when off. Google Cast diagnostics and device compatibility depend on the platform.</small></span><span class="sw"><input type="checkbox" data-set="cast_controls"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Chromecast controls</b><small>Allow Cast and mirroring in regular tabs. Turn off to hide both Cast shortcuts. This does not end an existing TV session. The menu keeps a setup shortcut when off. Google Cast diagnostics and device compatibility depend on the platform.</small></span><span class="sw"><input type="checkbox" data-set="cast_controls"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Floating video (picture-in-picture)</b><small>Allow manual floating video and let a playing video moves to a small floating window when you go to the home screen or another app, with play, pause and 10-second skip buttons. Android 8 and newer have the buttons.</small></span><span class="sw"><input type="checkbox" data-set="pip"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Allow floating video in private tabs</b><small>Allow manual or automatic floating video for private tabs, when floating video is on.</small></span><span class="sw"><input type="checkbox" data-set="private_pip"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Keep the screen on while a video plays</b><small>The screen does not dim or lock while you watch, like video apps. It turns off as normal when the video is paused.</small></span><span class="sw"><input type="checkbox" data-set="keep_screen"><i></i></span></label>
+       <div class="row" style="display:block"><span class="tx"><b>Video size</b><small>How a video fills the screen in full screen and in the floating window. While watching full screen, tap the video, then the size button at the top to switch.</small></span>
+         <div class="fitchips" id="fitChips"><button data-fit="fit">Fit</button><button data-fit="width">Fit width</button><button data-fit="height">Fit height</button><button data-fit="crop">Crop</button><button data-fit="stretch">Stretch</button><button data-fit="zoom">Zoom 125%</button><button data-fit="zoom2">Zoom 150%</button></div></div>
+-      <label class="row"><span class="tx"><b>Download button on videos</b><small>A round ⬇ button appears over a page whose video is a plain file that can be saved (as in Aloha and Opera). Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on streamed videos. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
+-      <label class="row"><span class="tx"><b>Cast button on videos and music</b><small>A round blue Cast button appears over a page that plays video or audio. Tap it to play it on your Chromecast; YouTube opens in its app. Not in private tabs. Only the media address goes to your TV, never your screen, cookies or sign-in.</small></span><span class="sw"><input type="checkbox" data-set="cast_button"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Playback speed</b><small>Show the speed shortcut in fullscreen.</small></span><span class="sw"><input type="checkbox" data-set="video_speed"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Timeline</b><small>Show the timeline shortcut in fullscreen.</small></span><span class="sw"><input type="checkbox" data-set="video_timeline"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Native player</b><small>Offer the native player for supported media.</small></span><span class="sw"><input type="checkbox" data-set="video_player"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Video size</b><small>Show fit and zoom options in fullscreen.</small></span><span class="sw"><input type="checkbox" data-set="video_fit"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Restore controls</b><small>Show the restore button on supported video sites.</small></span><span class="sw"><input type="checkbox" data-set="video_restore"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Buffered downloads</b><small>Group small file writes for videos and other files. Uses up to 256 KiB extra memory per transfer. Applies to new downloads.</small></span><span class="sw"><input type="checkbox" data-set="buffer_downloads"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Download speed and time left</b><small>Estimate transfer speed and remaining time when progress is available.</small></span><span class="sw"><input type="checkbox" data-set="show_rate"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Fullscreen Cast button</b><small>Show Cast in fullscreen when Chromecast controls are enabled.</small></span><span class="sw"><input type="checkbox" data-set="cast_full"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Fullscreen Save button</b><small>Offer Save for eligible videos independently of the round download button.</small></span><span class="sw"><input type="checkbox" data-set="save_full"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Download button on videos</b><small>Show a round Save shortcut for eligible video files and supported HLS streams. Not on sites that do not allow it (YouTube, Netflix, Facebook, TikTok and others) or on protected media. Save only videos you have the right to keep.</small></span><span class="sw"><input type="checkbox" data-set="dl_button"><i></i></span></label>
++      <label class="row"><span class="tx"><b>Cast button on videos and music</b><small>When Chromecast controls are enabled, show Cast on pages with detected video or audio. Tap it to play it on your Chromecast; YouTube opens in its app. Not in private tabs. Only the media address goes to your TV, never your screen, cookies or sign-in.</small></span><span class="sw"><input type="checkbox" data-set="cast_button"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Turn wide videos sideways in full screen</b><small>A wide video turns to landscape by itself; a tall one (Shorts, Reels) stays upright.</small></span><span class="sw"><input type="checkbox" data-set="auto_rotate"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Use site full-screen controls only</b><small>If the picture disappears, turn this on and enter full screen again. Disables Nepal Browser’s size overrides, gestures and floating toolbar in full screen.</small></span><span class="sw"><input type="checkbox" data-set="site_fullscreen"><i></i></span></label>
+       <label class="row"><span class="tx"><b>Pinch to zoom video</b><small>In full screen, spread two fingers to enlarge or pinch to shrink (50–400%). Tap the percentage to reset to Fit. Hold any size button to reset. Custom zoom ends when you leave full screen.</small></span><span class="sw"><input type="checkbox" data-set="pinch_video"><i></i></span></label>
+@@ -970,6 +979,7 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
+ <p id="nbUpdateTime">No completed check this session</p>
+ <p>Checks only when you tap below. GitHub receives the request. Download and Android installation still need confirmation.</p>
+ </div>
++    <label class="row"><span class="tx"><b>Daily update check</b><small>When you return to the regular home page, check GitHub for a signed update. GitHub sees your IP. Skipped with private tabs or Tor mode. Downloads require approval.</small></span><span class="sw"><input type="checkbox" data-set="daily_update"><i></i></span></label>
+     <button class="row" data-act="checkupdate" style="width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px"><span class="tx"><b>Check for signed update</b><small>Looks for a newer signed release for your installed edition on GitHub Releases, then downloads it to verify its SHA-256, package, build number and signer. Installation is manual.</small></span></button>
+     <div class="card"><div class="row"><span class="tx"><b>Nepal Browser <span id="ver"></span></b><small>A small privacy browser by santoshkumaradhikari.com.np. This edition shows web pages with Mozilla GeckoView (the Gecko engine of Firefox), which is built into the app. Update the preview to get Gecko security fixes. Menus and settings are the app's own pages.<br><br><b>Privacy:</b> No account or app analytics. Manual update checks reveal your IP address to GitHub, which hosts the preview. Bookmarks, history and settings stay on this phone.<br><br><b>No warranty:</b> the app is free and provided "as is", without any warranty. Use it at your own risk.<br><br>Full privacy policy: santoshkumaradhikari.com.np/browser/privacy.html<br><br>Not made by or connected to Brave Software.</small></span></div>
+       <div class="cred"><b>Credits and licences · धन्यवाद</b><br>
+@@ -1023,7 +1033,7 @@ Full list: santoshkumaradhikari.com.np/credits</div></div>
+ #settings .rankFilter select{max-width:100%;min-width:0;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit}
+ </style>
+ <script id="settings-studio-data">
+-const NB_SETTING_RANK = {"block_popups":[1,"Keep on: stops automatically opened windows."],"strip_tracking":[1,"Keep on: removes supported tracking tags from links."],"strict_privacy":[1,"Prefer stronger Gecko tracking and cookie protection; some sites may break."],"block_camera":[1,"Keep denied unless a trusted site needs camera access."],"block_mic":[1,"Keep denied unless a trusted site needs microphone access."],"block_location":[1,"Keep denied unless a trusted site needs precise location."],"https_only":[1,"Prefer on: blocks insecure HTTP web connections; local devices may fail."],"https_first":[1,"Keep on when HTTPS-only is off; prefers encrypted connections."],"safe_browsing":[1,"Keep on: warns about known dangerous sites, not all threats."],"adblock_only":[1,"Keep OFF for privacy; this mode reduces identity and storage protection."],"cosmetic":[2,"Hide leftover ad boxes; can change page layouts."],"fp_farble":[2,"Use if Gecko fingerprint protection is off; not IP masking."],"block_3p":[2,"Use for cross-site isolation when Strict is off."],"gpc":[2,"Ask sites not to share data; compliance is not guaranteed."],"amp_redirect":[2,"Prefer publishers' own pages over supported AMP copies."],"debounce":[2,"Avoid supported tracking redirects."],"save_history":[2,"Turn off on shared devices or when local history is unwanted."],"restore_tabs":[2,"Turn off if open addresses should not be retained."],"recent_tabs":[2,"Turn off to reduce local traces."],"fingerprint_guard":[2,"Use in compatibility mode; not anonymity."],"allow_fb":[2,"Keep off except for needed Facebook logins or embeds."],"allow_x":[2,"Keep off except for needed X embedded posts."],"allow_linkedin":[2,"Keep off except for needed LinkedIn embeds."],"yt_ads_enabled":[2,"Use recognised ad controls; zero ads is not guaranteed."],"yt_cards":[2,"Hide recognised promoted cards with Shields on."],"yt_skip":[2,"Use supported visible skip buttons; other ads may remain."],"no_autoplay":[2,"Prevent unrequested autoplay and save data."],"historyDays":[2,"Use shorter retention for fewer stored records."],"cCookies":[2,"Clear when needed; signs you out."],"cHist":[2,"Clear regular browsing history when needed."],"cPerms":[2,"Reset saved site permissions when needed."],"bar_bottom":[3,"Choose the easier address bar position."],"dark_pages":[3,"Dark pages for comfort; not a privacy feature."],"close_all_exits":[3,"Choose how the last tab behaves."],"yt_page_zoom":[3,"Enable if you prefer YouTube page zoom."],"yt_header":[3,"Hide recognised app prompts if distracting."],"yt_hide_shorts":[3,"Choose whether Shorts are visible."],"yt_hide_recs":[3,"Reduce recommendations if distracting."],"yt_hide_comments":[3,"Reduce comments and chat clutter."],"yt_hide_thumbs":[3,"Hide thumbnails for plain titles."],"pip":[3,"Optional floating video convenience."],"keep_screen":[3,"Useful while viewing; uses more battery."],"dl_button":[3,"Show saving controls for permitted media."],"auto_rotate":[3,"Fit wide videos to landscape."],"pinch_video":[3,"Enable fullscreen touch zoom."],"gestures":[3,"Enable volume and brightness gestures."],"bg_play":[3,"Continue playback outside the tab; may use more battery."],"sleep_tabs":[3,"Pause unused tabs to conserve resources."],"zoom_all":[3,"Allow pinch zoom for accessibility."],"no_images":[3,"Save mobile data at the cost of pictures."],"zoom":[3,"Choose readable text size."],"cCache":[3,"Clear cached files if needed; pages may load slower."],"cRange":[3,"Applies to history; other selected data clears for all time."],"eng":[3,"Choose a trusted search provider; it receives searches."],"fitChips":[3,"Choose fit, zoom or crop for viewing."],"fp_farble_strict":[4,"Reduces selected fingerprint detail; may affect games and graphics."],"cname_uncloak":[4,"Find supported tracker aliases; not used with Tor or browser encrypted DNS."],"strict_windows":[4,"Stronger window blocking; may interrupt sign-in or payments."],"clear_on_exit":[4,"Reduce session traces on explicit Exit; other settings govern open addresses."],"secure_regular":[4,"Reduce local screenshot exposure; screen capture stops working."],"hardware_lockdown":[4,"Use for attack-surface reduction, not anonymity; may make the fingerprint rarer."],"extreme_fingerprint":[4,"Optional stronger limits; some sites break. No anonymity guarantee."],"js":[4,"Keep JavaScript on for everyday use; disabling it breaks many sites."],"forget_all":[4,"Clear site data after its last tab closes; expect sign-outs."],"tor_private":[4,"Needs Orbot and verified routing; not equivalent to Tor Browser."],"webrtcPolicy":[4,"Stricter network rules may interrupt voice and video calls."],"privacyDns":[4,"Encrypted DNS is optional; resolver sees queries and local sites may fail."],"yt_mute":[4,"Masks recognised ads; their time remains."],"yt_sponsors":[4,"Community markers may be wrong; external service receives short hash prefix and IP."],"netflix_mute":[4,"Experimental masking only; ad time remains."],"cast_controls":[4,"Use trusted receivers; media URLs may be shared."],"cast_button":[4,"Use trusted receivers; media links can be sensitive."],"sBat":[4,"OS battery optimisation affects background media; change only when needed."],"private_pip":[4,"Keep off for sensitive tabs, since floating video is visible outside the tab."],"site_fullscreen":[5,"Use if custom fullscreen controls make video disappear."]};
++const NB_SETTING_RANK = {"video_speed":[3,"Takes effect when you reopen fullscreen."],"video_timeline":[3,"Takes effect when you reopen fullscreen."],"video_player":[3,"Takes effect when you reopen fullscreen."],"video_fit":[3,"Takes effect when you reopen fullscreen."],"video_restore":[3,"Takes effect when you reopen fullscreen."],"buffer_downloads":[3,"Optional download control."],"show_rate":[3,"Optional download control."],"cast_full":[3,"Takes effect when you reopen fullscreen."],"save_full":[3,"Takes effect when you reopen fullscreen."],"block_popups":[1,"Keep on: stops automatically opened windows."],"strip_tracking":[1,"Keep on: removes supported tracking tags from links."],"strict_privacy":[1,"Prefer stronger Gecko tracking and cookie protection; some sites may break."],"block_camera":[1,"Keep denied unless a trusted site needs camera access."],"block_mic":[1,"Keep denied unless a trusted site needs microphone access."],"block_location":[1,"Keep denied unless a trusted site needs precise location."],"https_only":[1,"Prefer on: blocks insecure HTTP web connections; local devices may fail."],"https_first":[1,"Keep on when HTTPS-only is off; prefers encrypted connections."],"safe_browsing":[1,"Keep on: warns about known dangerous sites, not all threats."],"adblock_only":[1,"Keep OFF for privacy; this mode reduces identity and storage protection."],"cosmetic":[2,"Hide leftover ad boxes; can change page layouts."],"fp_farble":[2,"Use if Gecko fingerprint protection is off; not IP masking."],"block_3p":[2,"Use for cross-site isolation when Strict is off."],"gpc":[2,"Ask sites not to share data; compliance is not guaranteed."],"amp_redirect":[2,"Prefer publishers' own pages over supported AMP copies."],"debounce":[2,"Avoid supported tracking redirects."],"save_history":[2,"Turn off on shared devices or when local history is unwanted."],"restore_tabs":[2,"Turn off if open addresses should not be retained."],"recent_tabs":[2,"Turn off to reduce local traces."],"fingerprint_guard":[2,"Use in compatibility mode; not anonymity."],"allow_fb":[2,"Keep off except for needed Facebook logins or embeds."],"allow_x":[2,"Keep off except for needed X embedded posts."],"allow_linkedin":[2,"Keep off except for needed LinkedIn embeds."],"yt_ads_enabled":[2,"Use recognised ad controls; zero ads is not guaranteed."],"yt_cards":[2,"Hide recognised promoted cards with Shields on."],"yt_skip":[2,"Use supported visible skip buttons; other ads may remain."],"no_autoplay":[2,"Prevent unrequested autoplay and save data."],"historyDays":[2,"Use shorter retention for fewer stored records."],"cCookies":[2,"Clear when needed; signs you out."],"cHist":[2,"Clear regular browsing history when needed."],"cPerms":[2,"Reset saved site permissions when needed."],"bar_bottom":[3,"Choose the easier address bar position."],"dark_pages":[3,"Dark pages for comfort; not a privacy feature."],"close_all_exits":[3,"Choose how the last tab behaves."],"yt_page_zoom":[3,"Enable if you prefer YouTube page zoom."],"yt_header":[3,"Hide recognised app prompts if distracting."],"yt_hide_shorts":[3,"Choose whether Shorts are visible."],"yt_hide_recs":[3,"Reduce recommendations if distracting."],"yt_hide_comments":[3,"Reduce comments and chat clutter."],"yt_hide_thumbs":[3,"Hide thumbnails for plain titles."],"pip":[3,"Optional floating video convenience."],"keep_screen":[3,"Useful while viewing; uses more battery."],"dl_button":[3,"Show saving controls for permitted media."],"auto_rotate":[3,"Fit wide videos to landscape."],"pinch_video":[3,"Enable fullscreen touch zoom."],"gestures":[3,"Enable volume and brightness gestures."],"bg_play":[3,"Continue playback outside the tab; may use more battery."],"sleep_tabs":[3,"Pause unused tabs to conserve resources."],"zoom_all":[3,"Allow pinch zoom for accessibility."],"no_images":[3,"Save mobile data at the cost of pictures."],"zoom":[3,"Choose readable text size."],"cCache":[3,"Clear cached files if needed; pages may load slower."],"cRange":[3,"Applies to history; other selected data clears for all time."],"eng":[3,"Choose a trusted search provider; it receives searches."],"fitChips":[3,"Choose fit, zoom or crop for viewing."],"fp_farble_strict":[4,"Reduces selected fingerprint detail; may affect games and graphics."],"cname_uncloak":[4,"Find supported tracker aliases; not used with Tor or browser encrypted DNS."],"strict_windows":[4,"Stronger window blocking; may interrupt sign-in or payments."],"clear_on_exit":[4,"Reduce session traces on explicit Exit; other settings govern open addresses."],"secure_regular":[4,"Reduce local screenshot exposure; screen capture stops working."],"hardware_lockdown":[4,"Use for attack-surface reduction, not anonymity; may make the fingerprint rarer."],"extreme_fingerprint":[4,"Optional stronger limits; some sites break. No anonymity guarantee."],"js":[4,"Keep JavaScript on for everyday use; disabling it breaks many sites."],"forget_all":[4,"Clear site data after its last tab closes; expect sign-outs."],"tor_private":[4,"Needs Orbot and verified routing; not equivalent to Tor Browser."],"webrtcPolicy":[4,"Stricter network rules may interrupt voice and video calls."],"privacyDns":[4,"Encrypted DNS is optional; resolver sees queries and local sites may fail."],"yt_mute":[4,"Masks recognised ads; their time remains."],"yt_sponsors":[4,"Community markers may be wrong; external service receives short hash prefix and IP."],"netflix_mute":[4,"Experimental masking only; ad time remains."],"cast_controls":[4,"Use trusted receivers; media URLs may be shared."],"cast_button":[4,"Use trusted receivers; media links can be sensitive."],"sBat":[4,"OS battery optimisation affects background media; change only when needed."],"private_pip":[4,"Keep off for sensitive tabs, since floating video is visible outside the tab."],"site_fullscreen":[5,"Use if custom fullscreen controls make video disappear."]};
+ Object.assign(NB_SETTING_RANK,{"settings-shields":[1,"Review the selected filtering level. Higher levels can break websites."],"lists":[4,"Choose relevant filter sources; avoid redundant lists."],"privacyFilter":[2,"Review what is configured, eligible or unverified."],"resetStats":[3,"Reset local blocked counts, not privacy settings."],"siteperms":[1,"Review and remove unneeded site grants."],"checkupdate":[1,"Check for signed updates; promptly install verified security fixes."],"cleanup_exit":[2,"Explicitly delete session traces and exit; may sign you out."],"burnBtn":[4,"Delete all chosen local browsing data only after review."],"clearBtn":[2,"Delete only the selected local data; review choices first."],"extensions":[4,"Review optional add-ons and permissions; never install all blockers together."]});
+ const NB_RANK_LABEL = {"1": "1 · Essential", "2": "2 · Recommended", "3": "3 · Personal choice", "4": "4 · Advanced", "5": "5 · Compatibility"};
+ const NB_RANK_SELECTOR = k => k === "eng" ? "#settings-search" : ["historyDays","webrtcPolicy","privacyDns","zoom","sBat","cRange","cHist","cCookies","cCache","cPerms","fitChips","settings-shields","lists","privacyFilter","resetStats","burnBtn","clearBtn"].includes(k) ? '#'+k : ["siteperms","checkupdate","cleanup_exit","extensions"].includes(k) ? '[data-act="'+k+'"]' : '#settings [data-set="'+k+'"]';
+@@ -1101,7 +1111,7 @@ function paintCastHub(){
+     : "Choose a method. Enabling these controls does not share a page.";
+   $("castHubSecure").hidden = !(S.set || {}).secure_regular;
+   $("castHub").querySelectorAll('[data-act="cast_direct"],[data-act^="mirror_"]').forEach(b => b.disabled = blocked);
+-  $("castNow").hidden = !!S.priv;
++  $("castNow").hidden = blocked;
+   $("castNow").querySelector('[data-set="cast_button"]').checked = (S.set || {}).cast_button !== false;
+ }
+ 
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DownloadBanner.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DownloadBanner.java
+index 684e32f..e25e5d7 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DownloadBanner.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/DownloadBanner.java
+@@ -154,6 +154,18 @@ final class DownloadBanner {
+     private void paint(Snapshot s) {
+         name.setText(s.name==null||s.name.isEmpty()?fallbackName:s.name);
+         String line=Downloads.bannerStatus(s.state,s.done,s.total,s.reason,s.detail);
++        long elapsed = SystemClock.elapsedRealtime() - started;
++        if (s.state == DownloadManager.STATUS_RUNNING && elapsed >= 1000 && s.done > 0
++                && Shields.prefs(activity).getBoolean("show_rate", true)) {
++            long rate = (long) (s.done * 1000.0 / elapsed);
++            if (rate > 0) {
++                line += " · avg " + Downloads.bytes(rate) + "/s";
++                if (s.total > s.done) {
++                    long seconds = 1 + (s.total - s.done - 1) / rate;
++                    line += " · ~" + (seconds >= 60 ? (1 + (seconds - 1) / 60) + " min" : seconds + " s") + " left";
++                }
++            }
++        }
+         if (!line.contentEquals(detail.getText())) detail.setText(line);
+         int percent=Downloads.percent(s.done,s.total);
+         boolean saved=s.state==DownloadManager.STATUS_SUCCESSFUL;
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+index f236183..824cb52 100644
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -179,6 +179,7 @@ public final class GeckoBrowserActivity extends Activity {
+         String offlineFile;              // showing a page saved for offline reading
+         String upgradedFrom;             // HTTPS first: the http address this https load replaced
+         String loading;                  // the page that started last (about:blank included)
++        boolean detectedVideo;
+         String httpAllowed;              // HTTPS first: the site (host) you chose to open over plain HTTP
+         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
+         // Video files and HLS streams this page loaded (from the page tools extension), newest last; cleared on a new page.
+@@ -463,6 +464,8 @@ public final class GeckoBrowserActivity extends Activity {
+         downloadBanner.resume();
+         visibleNow = true;
+         screenResumed = true;
++        ui.removeCallbacks(checkStableUpdates);
++        ui.postDelayed(checkStableUpdates, 8000);
+         android.util.Log.i(WINDOW_LOG, "resumed; left for floating " + leftForPip);
+         watchLostWindow();
+         if (cur != null) cur.session.setActive(true);
+@@ -472,7 +475,20 @@ public final class GeckoBrowserActivity extends Activity {
+             NepalSync.syncNow(this, NepalSync.pendingApplied, (msg, ok) -> ui(this::notifyPanel));
+     }
+ 
++    private final Runnable checkStableUpdates = () -> {
++        if (!screenResumed || isFinishing() || isDestroyed() || inPip || fullscreen
++                || updates == null || cur == null || cur.priv || !cur.home
++                || !on("daily_update", false) || on("tor_private", false)) return;
++        for (Tab tab : tabs) if (tab.priv) return;
++        long now = System.currentTimeMillis();
++        long last = Math.max(updates.checkedAt(), prefs.getLong("daily_attempt", 0L));
++        if (now >= last && now - last < 86400000L) return;
++        prefs.edit().putLong("daily_attempt", now).apply();
++        updates.check(this);
++    };
++
+     @Override protected void onPause() {
++        ui.removeCallbacks(checkStableUpdates);
+         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+         // Background play: a playing tab stays active so Gecko keeps decoding its sound.
+         boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && (on("bg_play", true) || pipWanted() || refreshingWindow);
+@@ -1177,6 +1193,7 @@ public final class GeckoBrowserActivity extends Activity {
+                 if (t == cur && fullscreen) endVideoFullscreen(t);
+                 t.resetReport();
+                 t.found.clear();
++                t.detectedVideo = false;
+                 t.castSeen.clear();
+                 if (t == cur) updateDlFab();
+                 String h = host(u);
+@@ -1431,13 +1448,13 @@ public final class GeckoBrowserActivity extends Activity {
+     /** The release's "HTTPS unavailable" choice: stay safe, or open the plain HTTP address once. */
+     private void httpsUnavailable(Tab t, String back, String secure) {
+         if (!tabs.contains(t) || t != cur || t.home || isFinishing() || isDestroyed()) return;
+-        if (on("https_only", false)) { toast("HTTPS-only is on. Insecure pages are not allowed."); return; }
++        if (on("https_only", true)) { toast("HTTPS-only is on. Insecure pages are not allowed."); return; }
+         new AlertDialog.Builder(this)
+                 .setTitle("HTTPS unavailable")
+                 .setMessage("An unencrypted connection to " + Uri.parse(back).getHost() + " could expose your data.")
+                 .setNegativeButton("Stay safe", null)
+                 .setPositiveButton("Open HTTP", (d, w) -> {
+-                    if (cur == t && tabs.contains(t) && !t.home && !on("https_only", false)) {
++                    if (cur == t && tabs.contains(t) && !t.home && !on("https_only", true)) {
+                         t.httpAllowed = host(back);
+                         t.url = back;
+                         t.session.loadUri(back);
+@@ -1983,9 +2000,8 @@ public final class GeckoBrowserActivity extends Activity {
+         cb.setQueryParameterStrippingPrivateBrowsingEnabled(on("strip_tracking", true));
+         s.setGlobalPrivacyControl(on("gpc", true));
+         s.setJavaScriptEnabled(on("js", true));
+-        // HTTPS first, as in the release: the app upgrades http addresses itself (onLoadRequest) and offers plain HTTP
+-        // when the secure page fails (onLoadError). Gecko's HTTPS-only mode would just refuse http-only sites.
+-        s.setAllowInsecureConnections(on("https_only", false) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
++        // Saved user choices take precedence over the new HTTPS-only default.
++        s.setAllowInsecureConnections(on("https_only", true) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
+         if (enginePrivacy != null) enginePrivacy.apply(on("tor_private", false) ? "system" : prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict);
+         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
+         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
+@@ -2323,6 +2339,11 @@ public final class GeckoBrowserActivity extends Activity {
+         return null;
+     }
+ 
++    private OutputStream downloadSink(OutputStream raw) throws java.io.IOException {
++        if (raw == null) throw new java.io.IOException("Storage unavailable");
++        return on("buffer_downloads", true) ? new java.io.BufferedOutputStream(raw, 256 * 1024) : raw;
++    }
++
+     private void writeDownload(InputStream body, String name, String mime, long total) {
+         // Preserve extensions in MediaStore; in particular a generic server MIME must not hide APKs.
+         String given = mime == null ? "application/octet-stream" : mime.split(";")[0].trim();
+@@ -2370,8 +2391,7 @@ public final class GeckoBrowserActivity extends Activity {
+                 // Android renames a second file of the same name ("page (1).pdf"): show the name it really has.
+                 String saved = savedName(dest);
+                 if (saved != null) entry.title = saved;
+-                try (InputStream in = body; OutputStream out = getContentResolver().openOutputStream(dest, "w")) {
+-                    if (out == null) throw new IllegalStateException("Storage unavailable");
++                try (InputStream in = body; OutputStream out = downloadSink(getContentResolver().openOutputStream(dest, "w"))) {
+                     byte[] buf = new byte[65536]; int n;
+                     while ((n = in.read(buf)) != -1) {
+                         if (entry.cancel) throw new InterruptedException("Cancelled");
+@@ -2417,7 +2437,7 @@ public final class GeckoBrowserActivity extends Activity {
+                     file = new java.io.File(dir, stem + " (" + i + ")" + ext);
+                 }
+                 reserved = true;
+-                try (InputStream in = body; OutputStream out = new java.io.FileOutputStream(file)) {
++                try (InputStream in = body; OutputStream out = downloadSink(new java.io.FileOutputStream(file))) {
+                     byte[] buf = new byte[65536]; int n;
+                     while ((n = in.read(buf)) != -1) {
+                         if (entry.cancel) throw new InterruptedException("Cancelled");
+@@ -3049,11 +3069,12 @@ public final class GeckoBrowserActivity extends Activity {
+             case "cast_enable":
+                 if (t == null || t.priv || inPip || !"castHub".equals(panelMode)) return;
+                 prefs.edit().putBoolean("cast_controls", true).apply();
++                updateCastFab();
+                 notifyPanel();
+                 break;
+             case "cast_direct": case "mirror_android": case "mirror_home":
+                 if (t == null || t.priv || inPip || !"castHub".equals(panelMode)
+-                        || !on("cast_controls", false) || openingCast) return;
++                        || !on("cast_controls", true) || openingCast) return;
+                 openCastControl(a);
+                 break;
+             case "videofit": hidePanel(); cycleFit(); break;
+@@ -3273,15 +3294,19 @@ public final class GeckoBrowserActivity extends Activity {
+                 "dl_button", "auto_rotate", "gestures", "zoom_all", "private_pip", "restore_tabs", "recent_tabs", "yt_header", "pinch_video", "site_fullscreen", "yt_page_zoom", "yt_cards", "yt_sponsors", "strict_windows", "yt_skip", "netflix_mute", "cast_controls", "yt_mute", "yt_ads_enabled", "block_camera", "block_mic", "block_location", "secure_regular", "https_only", "fingerprint_guard", "strict_privacy", "hardware_lockdown",
+                 "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",
+                 "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs",
+-                "fp_farble", "fp_farble_strict", "cname_uncloak", "cast_button"};
++                "fp_farble", "fp_farble_strict", "cname_uncloak", "cast_button",
++                "video_speed", "video_timeline", "video_player", "video_fit", "video_restore", "buffer_downloads", "show_rate", "cast_full", "save_full"};
+         boolean hist = on("save_history", true);
+-        // Same defaults as the release
+-        boolean[] defs = {true, false, true, true, true, true, true, false, true, true, true, false, true, false, true, true, true, true,
+-                true, true, true, false, false, hist, hist, true, true, false, false, true, false, false, true, true, false, true, true, false, false, false, false, false, false, true, false,
+-                true, true, false, true, true, false, false,
+-                false, false, false, false, false,
+-                true, BuildConfig.LAB, true, true};
++        // Match the runtime defaults. Preserve saved preferences.
++        boolean[] defs = {true, false, true, true, true, true, true, false, true, true,
++                true, false, true, false, true, true, true, true, true, true,
++                true, false, false, hist, hist, true, true, false, false, true,
++                false, false, true, true, true, true, true, false, false, false,
++                false, true, false, true, false, true, true, false, true, true,
++                false, false, false, false, false, false, false, true, BuildConfig.LAB, true,
++                true, true, true, true, true, true, true, true, true, true};
+         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
++        b.append(",\"daily_update\":").append(on("daily_update", false));
+         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
+         b.append(",\"tor_private\":").append(on("tor_private", false));
+         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
+@@ -3631,7 +3656,10 @@ public final class GeckoBrowserActivity extends Activity {
+                 if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
+                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
+                 if ("keep_screen".equals(key)) updateScreenOn();
+-                if ("dl_button".equals(key) || "cast_button".equals(key)) updateDlFab();
++                if ("dl_button".equals(key) || "cast_button".equals(key) || "cast_controls".equals(key)) {
++                    updateDlFab();
++                    notifyPanel();
++                }
+                 if ("zoom_all".equals(key) || "yt_page_zoom".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageZoom(t);
+                 if ("cosmetic".equals(key)) for (Tab t : GeckoBrowserActivity.this.tabs) if (!t.home) pageStyles(t);
+                 if ("bg_play".equals(key)) {
+@@ -4089,7 +4117,7 @@ public final class GeckoBrowserActivity extends Activity {
+             if (t.found.size() >= 16) t.found.remove(t.found.keySet().iterator().next());
+             t.found.put(u, new Found(u, m.optString("mime"), m.optLong("size", -1), m.optBoolean("hls")));
+             if (t == cur) updateDlFab();
+-            if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
++            if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveFull(t) ? View.VISIBLE : View.GONE);
+         } else if ("ready".equals(type)) pushConfig();
+         else if ("log".equals(type)) android.util.Log.i("NepalBrowserGecko", "page-tools status event");
+     }
+@@ -4347,6 +4375,10 @@ public final class GeckoBrowserActivity extends Activity {
+         boolean wasPlaying = t == mediaTab && mediaPlaying;
+         int w = 0, h = 0;
+         try { w = Integer.parseInt(p[3]); h = Integer.parseInt(p[4]); } catch (Exception ignored) { }
++        if (t.detectedVideo != (has && video)) {
++            t.detectedVideo = has && video;
++            if (t == cur) updateCastFab();
++        }
+         if (!has) { if (t == mediaTab) mediaGone(t); return; }
+         if ((t != cur || (!visibleNow && !inPip && !pipPlayback.entering(t, android.os.SystemClock.elapsedRealtime()))) && playing && !on("bg_play", true)) { page(t, "pause", null); return; }
+         if (t != cur && t != mediaTab) return; // autoplay in another tab cannot take over the foreground player
+@@ -4367,7 +4399,7 @@ public final class GeckoBrowserActivity extends Activity {
+         mediaDownloadable = canSave && video;
+         mediaW = w > 0 && h > 0 ? w : 16;
+         mediaH = w > 0 && h > 0 ? h : 9;
+-        if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveVideo(t) ? View.VISIBLE : View.GONE);
++        if (dlFullBtn != null && t == fullTab) dlFullBtn.setVisibility(canSaveFull(t) ? View.VISIBLE : View.GONE);
+         // The person paused it themself: the floating window must not start it again.
+         if (!playing && p.length > 8 && "1".equals(p[8])) { pipPlayback.command(false); stopProbes(); cancelRecovery(); }
+         if (ended) { cancelRecovery(); stopProbes(); pipPlayback.clear(); }
+@@ -4623,8 +4655,16 @@ public final class GeckoBrowserActivity extends Activity {
+     }
+ 
+     private boolean canSaveVideo(Tab t) {
++        return on("dl_button", true) && eligibleVideo(t);
++    }
++
++    private boolean canSaveFull(Tab t) {
++        return on("save_full", true) && eligibleVideo(t);
++    }
++
++    private boolean eligibleVideo(Tab t) {
+         return t != null && ((t == mediaTab && mediaDownloadable) || !t.found.isEmpty())
+-                && !t.priv && !t.home && !noDownloadSite(t.host) && on("dl_button", true);
++                && !t.priv && !t.home && !noDownloadSite(t.host);
+     }
+ 
+     // ================= Cast to TV (0.3.43) =================
+@@ -4635,7 +4675,7 @@ public final class GeckoBrowserActivity extends Activity {
+     private boolean castChecking;
+ 
+     private boolean canCast(Tab t) {
+-        return t != null && !t.priv && !t.home && on("cast_button", true) && (t == mediaTab || !t.castSeen.isEmpty());
++        return t != null && !t.priv && !t.home && on("cast_controls", true) && on("cast_button", true) && (t.detectedVideo || t == mediaTab || !t.castSeen.isEmpty());
+     }
+ 
+     /** Round blue Cast button over a page that plays video or audio, just above the download button. */
+@@ -4682,6 +4722,7 @@ public final class GeckoBrowserActivity extends Activity {
+ 
+     /** The Cast button: play what this page plays on a Chromecast, hand YouTube to its app, or explain mirroring. */
+     private void castMedia(Tab t) {
++        if (!on("cast_controls", true)) return;
+         if (t == null || t != cur || t.priv || t.home || inPip || openingCast || nativeOpen || castChecking || isFinishing()) return;
+         final String pageUrl = t.url, host = t.host;
+         if (CastMedia.site(host, CastMedia.YOUTUBE_SITES)) { castYoutube(t, CastMedia.youtubeId(pageUrl)); return; }
+@@ -4689,6 +4730,7 @@ public final class GeckoBrowserActivity extends Activity {
+         ui.postDelayed(() -> castChecking = false, 5000);
+         page(t, "castInfo", r -> {
+             castChecking = false;
++            if (!on("cast_controls", true)) return;
+             if (t != cur || !tabs.contains(t) || t.priv || !java.util.Objects.equals(pageUrl, t.url) || isFinishing() || isDestroyed()) return;
+             CastMedia.Info info = CastMedia.info(r instanceof String ? (String) r : null);
+             List<String[]> seen = new ArrayList<>();
+@@ -5116,21 +5158,21 @@ public final class GeckoBrowserActivity extends Activity {
+         fullBar = new LinearLayout(this);
+         fullBar.setOrientation(LinearLayout.HORIZONTAL);
+         speedBtn = pill(speedName(), "Playback speed", v -> cycleSpeed());
+-        fullBar.addView(speedBtn);
+-        fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
+-        if (getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
++        if (on("video_speed", true)) fullBar.addView(speedBtn);
++        if (on("video_timeline", true)) fullBar.addView(pill("Timeline","Open video timeline",v->openWebTimeline()));
++        if (on("pip", true) && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+             fullBar.addView(pill("PiP", "Play in picture-in-picture", v -> doAction("pip")));
+-        if ((on("cast_controls", false) || on("cast_button", true)) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast to TV", v -> castMedia(cur)));
++        if (on("cast_controls", true) && on("cast_full", true) && cur != null && !cur.priv) fullBar.addView(pill("TV", "Cast to TV", v -> castMedia(cur)));
+         if (cur != null && !cur.priv && cur.host != null && !noDownloadSite(cur.host))
+-            fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
++            if (on("video_player", true)) fullBar.addView(pill("Player", "Play direct video in native player", v -> doAction("playhere")));
+         dlFullBtn = pill("⬇ Save", "Download video", v -> saveVideo(fullTab));
+-        dlFullBtn.setVisibility(canSaveVideo(fullTab) ? View.VISIBLE : View.GONE);
++        dlFullBtn.setVisibility(canSaveFull(fullTab) ? View.VISIBLE : View.GONE);
+         fullBar.addView(dlFullBtn);
+         if (cur != null && cur.host != null && videoToolsHost(cur.host))
+-            fullBar.addView(pill("Restore", "Restore video and previous sound", v -> doAction("restorevideo")));
++            if (on("video_restore", true)) fullBar.addView(pill("Restore", "Restore video and previous sound", v -> doAction("restorevideo")));
+         fitBtn = pill("⤢ " + fitName(), "Video size", v -> cycleFit());
+         fitBtn.setOnLongClickListener(v -> { setFit("fit"); return true; });
+-        fullBar.addView(fitBtn);
++        if (on("video_fit", true)) fullBar.addView(fitBtn);
+         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+         lp.topMargin = (int) (64 * d);
+         lp.leftMargin = lp.rightMargin = (int) (12 * d);
+diff --git a/browser-app/gecko-preview/tools/media-settings-test.cjs b/browser-app/gecko-preview/tools/media-settings-test.cjs
+new file mode 100644
+index 0000000..3f07c67
+--- /dev/null
++++ b/browser-app/gecko-preview/tools/media-settings-test.cjs
+@@ -0,0 +1,24 @@
++const fs=require("node:fs"),assert=require("node:assert/strict"),vm=require("node:vm");
++const read=p=>fs.readFileSync(__dirname+"/../app/src/main/"+p,"utf8");
++const ui=read("assets/ui/panel.html"),java=read("java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java");
++for(const m of ui.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)) new vm.Script(m[1]);
++const keys=java.match(/String\[\] keys = \{("strip_tracking"[\s\S]*?)\};/)[1].replaceAll('"','').split(/,\s*/);
++const defs=java.match(/boolean\[\] defs = \{(true, false, true,[\s\S]*?)\};/)[1].split(/,\s*/);
++assert.equal(keys.length,defs.length);
++assert.equal(new Set(keys).size,keys.length);
++for(const k of keys.slice(-9).concat(["cast_controls","https_only"])){
++ assert.equal(defs[keys.indexOf(k)],"true");
++ assert(ui.includes('data-set="'+k+'"'));
++}
++assert.equal(defs[keys.indexOf("fingerprint_guard")],"false");
++assert.equal(java.match(/OutputStream out = downloadSink/g).length,2);
++const paint=ui.match(/function paintCastHub\(\)\{[\s\S]*?\n\}/)[0];
++for(const priv of [false,true])for(const cast_controls of [false,true])for(const cast_button of [false,true]){
++ const views={},box={},control={};
++ const $=id=>views[id]??={querySelector:()=>box,querySelectorAll:()=>[control]};
++ vm.runInNewContext(paint+";paintCastHub()",{$,S:{priv,set:{cast_controls,cast_button}}});
++ assert.equal(views.castNow.hidden,priv||!cast_controls);
++ assert.equal(control.disabled,priv||!cast_controls);
++ assert.equal(box.checked,cast_button);
++}
++console.log("Panel syntax, settings, both download sinks and 8 Cast panel states passed");
