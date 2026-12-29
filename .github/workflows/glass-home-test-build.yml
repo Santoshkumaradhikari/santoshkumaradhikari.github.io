@@ -59,12 +59,9 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: ${{ matrix.part != 'motion' }}
-          script: |
-            if [ "${{ matrix.part }}" = motion ]; then
-              bash glass-home-app/tests/motion.sh Glass-Home-0.9.2-test.apk
-            else
-              bash glass-home-app/tests/emulator.sh Glass-Home-0.9.2-test.apk ${{ matrix.part }}
-            fi
+          script: >-
+            if [ "${{ matrix.part }}" = motion ]; then bash glass-home-app/tests/motion.sh Glass-Home-0.9.2-test.apk;
+            else bash glass-home-app/tests/emulator.sh Glass-Home-0.9.2-test.apk ${{ matrix.part }}; fi
       - if: always()
         uses: actions/upload-artifact@v4
         with:
