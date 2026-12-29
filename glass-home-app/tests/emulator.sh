@@ -189,6 +189,18 @@ adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*50/100)) 600; shot ca
 adb shell input swipe $((W/2)) $((H*25/100)) $((W/2)) $((H*55/100)) 300; sleep 1; adb shell dumpsys window | grep -m1 -i mCurrentFocus || true; adb shell cmd statusbar collapse; sleep 1
 section home-3b "Colour and style"; shot settings; need settings "Nepal Red colour, selected"; boxes section; boxes settings
 tap settings "Himal Blue colour"; shot settings-blue; need settings-blue "Himal Blue colour, selected"
+# Regression for the observed Android 10 out-of-memory crash during
+# appearance changes. Repeatedly rebuild the themed launcher in one process.
+pid_before=$(adb shell pidof "$P" | tr -d '\r')
+[ -n "$pid_before" ] || { echo "FAIL: no Glass Home process before memory regression"; exit 1; }
+adb shell dumpsys meminfo "$P" > shots/theme-memory-before.txt
+for colour in "Nepal Red" "Himal Blue" "Nepal Red" "Himal Blue" "Nepal Red" "Himal Blue" "Nepal Red" "Himal Blue"; do
+  tap settings-blue "$colour colour"; shot settings-blue; need settings-blue "$colour colour, selected"
+  [ "$(adb shell pidof "$P" | tr -d '\r')" = "$pid_before" ] || { echo "FAIL: launcher process restarted while switching theme"; exit 1; }
+done
+adb shell dumpsys meminfo "$P" > shots/theme-memory-after.txt
+if adb logcat -d | grep -A20 "FATAL EXCEPTION" | grep -q glasshome; then echo "FAIL: app crashed during theme stress"; exit 1; fi
+echo "GLASS_THEME_MEMORY_PASS"
 home(){ adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1; shot "$1"; need "$1" "Search apps"; }
 for style in Cards Focus Clean; do
   shot settings-blue; echo "tapping $style at $(centre settings-blue "$style" 2>/dev/null)"; adb logcat -c; tap settings-blue "$style" 2>/dev/null || tap settings-blue "$style, selected"; sleep 1; adb logcat -d -v time > shots/tap.log; shot settings-tap
