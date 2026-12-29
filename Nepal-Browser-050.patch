@@ -94,7 +94,7 @@ index 684e32f..e25e5d7 100644
          int percent=Downloads.percent(s.done,s.total);
          boolean saved=s.state==DownloadManager.STATUS_SUCCESSFUL;
 diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
-index f236183..824cb52 100644
+index f236183..8f1ade6 100644
 --- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
 +++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
 @@ -179,6 +179,7 @@ public final class GeckoBrowserActivity extends Activity {
@@ -119,7 +119,7 @@ index f236183..824cb52 100644
      }
  
 +    private final Runnable checkStableUpdates = () -> {
-+        if (!screenResumed || isFinishing() || isDestroyed() || inPip || fullscreen
++        if (!this.screenResumed || isFinishing() || isDestroyed() || inPip || fullscreen
 +                || updates == null || cur == null || cur.priv || !cur.home
 +                || !on("daily_update", false) || on("tor_private", false)) return;
 +        for (Tab tab : tabs) if (tab.priv) return;
@@ -288,14 +288,14 @@ index f236183..824cb52 100644
      }
  
      private boolean canSaveVideo(Tab t) {
-+        return on("dl_button", true) && eligibleVideo(t);
++        return on("dl_button", true) && eligibleVideoSave(t);
 +    }
 +
 +    private boolean canSaveFull(Tab t) {
-+        return on("save_full", true) && eligibleVideo(t);
++        return on("save_full", true) && eligibleVideoSave(t);
 +    }
 +
-+    private boolean eligibleVideo(Tab t) {
++    private boolean eligibleVideoSave(Tab t) {
          return t != null && ((t == mediaTab && mediaDownloadable) || !t.found.isEmpty())
 -                && !t.priv && !t.home && !noDownloadSite(t.host) && on("dl_button", true);
 +                && !t.priv && !t.home && !noDownloadSite(t.host);
