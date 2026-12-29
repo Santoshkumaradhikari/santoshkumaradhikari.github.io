@@ -147,7 +147,12 @@ public final class HomeActivity extends Activity {
     void boardsChanged(){homeChanged();}
     @Override protected void onResume(){
         super.onResume();if(screen==OPTIONS)buildOptions();
-        if(usedChanged){usedChanged=false;renderDrawer();homeChanged();}
+        if(usedChanged){
+            usedChanged=false;
+            // Leave the returning app's system transition alone. The usage
+            // list affects suggestions/sort, not the contents of Home.
+            ui.removeCallbacks(refreshUsage);ui.postDelayed(refreshUsage,400);
+        }
         arrivals();paintNotes();refresh();live.tick();board.cards.paint();board.cards.readEvents();sync.soon();
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putInt("screen",screen);out.putInt("page",homeAt);out.putInt("section",options.section);out.putString("query",search==null?drawerQuery:search.getText().toString());}
@@ -200,7 +205,7 @@ public final class HomeActivity extends Activity {
         },60);
     }
     private void hideKeyboard(){
-        if(search==null)return;
+        if(search==null||!search.hasFocus())return;
         InputMethodManager m=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(m!=null)m.hideSoftInputFromWindow(search.getWindowToken(),0);
         if(drawerPane!=null)drawerPane.requestFocus();else search.clearFocus();
     }
@@ -268,7 +273,14 @@ public final class HomeActivity extends Activity {
         if(changed){desk.tidy();saveDesk();}
         return changed;
     }
-    private void appsChanged(){renderDrawer();homeChanged();}
+    private final Runnable deferredApps=new Runnable(){
+        public void run(){
+            if(isDestroyed())return;
+            if(touching||sliding||slide!=null||pager!=null&&!pager.still()||homePager!=null&&!homePager.still()){ui.postDelayed(this,160);return;}
+            renderDrawer();homeChanged();
+        }
+    };
+    private void appsChanged(){ui.removeCallbacks(deferredApps);deferredApps.run();}
     /** Redraws Home after apps change, waiting if a menu is open, an app is being dragged or the screen is moving. */
     void homeChanged(){
         if(isDestroyed()||root==null)return;
@@ -311,12 +323,12 @@ public final class HomeActivity extends Activity {
     }
     private void setIcon(ImageView view,Item a){setIcon(view,a,iconPx());}
     void setIcon(ImageView view,Item a,int size){
-        String key=iconKey(a,size);view.setTag(key);
+        String key=iconKey(a,size);view.animate().cancel();view.setAlpha(1f);view.setTag(key);
         Bitmap b=icons.get(key);view.setImageBitmap(b);
         if(b==null)wantIcon(a,size,()->{
             if(isDestroyed()||!key.equals(view.getTag()))return;
             Bitmap made=icons.get(key);if(made==null){view.setImageResource(R.mipmap.ic_glass);return;}
-            view.setImageBitmap(made);view.setAlpha(0f);view.animate().alpha(1).setDuration(120).start();
+            view.setImageBitmap(made);view.setAlpha(1f);
         });
     }
 
@@ -381,8 +393,9 @@ public final class HomeActivity extends Activity {
         // Only a visual press; the view still handles the tap itself.
         v.setOnTouchListener((w,e)->{
             int a=e.getActionMasked();
-            if(a==MotionEvent.ACTION_DOWN)w.animate().scaleX(.9f).scaleY(.9f).setDuration(90).start();
-            else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)w.animate().scaleX(1).scaleY(1).setDuration(180).start();
+            if(!ValueAnimator.areAnimatorsEnabled())return false;
+            if(a==MotionEvent.ACTION_DOWN)w.animate().scaleX(.96f).scaleY(.96f).setDuration(70).start();
+            else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)w.animate().scaleX(1).scaleY(1).setDuration(110).start();
             return false;
         });
     }
@@ -465,15 +478,15 @@ public final class HomeActivity extends Activity {
     }
     private void glideSide(boolean open){
         if(slide!=null)slide.cancel();
-        homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);sidePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+
         ValueAnimator a=ValueAnimator.ofFloat(side,open?1:0);slide=a;
-        a.setDuration(Math.max(100,Math.round(PACE[pace]*300*Math.abs((open?1:0)-side))));a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.setDuration(MotionTiming.duration((open?1:0)-side,0,PACE[pace]));a.setInterpolator(new DecelerateInterpolator(1.8f));
         a.addUpdateListener(x->setSide((Float)x.getAnimatedValue()));
         a.addListener(new AnimatorListenerAdapter(){
             private boolean stopped;
             @Override public void onAnimationCancel(Animator x){stopped=true;}
             @Override public void onAnimationEnd(Animator x){
-                homePane.setLayerType(View.LAYER_TYPE_NONE,null);sidePane.setLayerType(View.LAYER_TYPE_NONE,null);
+
                 if(slide==a)slide=null;
                 if(stopped||isDestroyed())return;
                 setSide(open?1:0);if(!open&&sideScroll!=null)sideScroll.scrollTo(0,0);settle();
@@ -484,22 +497,22 @@ public final class HomeActivity extends Activity {
     private void glide(float to,Runnable then){
         if(slide!=null)slide.cancel();
         final boolean open=to>0;
-        homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);drawerPane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+
         ValueAnimator a=ValueAnimator.ofFloat(reveal,to);slide=a;
-        a.setDuration(Math.max(100,Math.round(PACE[pace]*300*Math.abs(to-reveal))));a.setInterpolator(new DecelerateInterpolator(1.8f));
+        a.setDuration(MotionTiming.duration(to-reveal,0,PACE[pace]));a.setInterpolator(new DecelerateInterpolator(1.8f));
         a.addUpdateListener(x->setReveal((Float)x.getAnimatedValue()));
         a.addListener(new AnimatorListenerAdapter(){
             private boolean stopped;
             @Override public void onAnimationCancel(Animator x){stopped=true;}
             @Override public void onAnimationEnd(Animator x){
-                homePane.setLayerType(View.LAYER_TYPE_NONE,null);drawerPane.setLayerType(View.LAYER_TYPE_NONE,null);
+
                 if(slide==a)slide=null;
                 if(stopped||isDestroyed())return;
                 setReveal(open?1:0);
                 if(!open&&search!=null){if(search.length()>0)search.setText("");drawerQuery="";drawerGrid.setSelection(0);if(pager!=null)pager.go(0,false);}
                 // A plain swipe into All apps must not acquire EditText focus.
                 // Only the search shortcut or an explicit tap enters scroll-search mode.
-                if(open&&then==null&&search!=null&&search.length()==0){drawerPane.requestFocus();renderDrawer();}
+                if(open&&then==null&&search!=null&&search.length()==0&&search.hasFocus())drawerPane.requestFocus();
                 if(then!=null)then.run();
                 settle();
             }
@@ -578,13 +591,13 @@ public final class HomeActivity extends Activity {
             boolean sideways=dx>slop&&dx>Math.abs(dy)*1.2f;
             if(sideways&&(screen==HOME?mx>0&&homeAt==0&&mode!=Modes.DASH&&mode!=Modes.TEXT:screen==SIDE&&mx<0)){
                 takeOver(e);sliding=true;across=true;slideFrom=side;downX+=mx>0?slop:-slop;
-                homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);sidePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+
             }else if(sideways)maySlide=false;
             else if(Math.abs(dy)>slop){
                 if(screen==HOME&&dy>0&&downOk){takeOver(e);maySlide=false;swallow=act==MotionEvent.ACTION_MOVE;pullDown();touching=!swallow?false:touching;return true;}
                 if(screen==HOME?dy<0&&upOk:screen==DRAWER&&dy>0&&downOk){
                     takeOver(e);sliding=true;slideFrom=reveal;downY+=dy>0?slop:-slop;hideKeyboard();
-                    homePane.setLayerType(View.LAYER_TYPE_HARDWARE,null);drawerPane.setLayerType(View.LAYER_TYPE_HARDWARE,null);
+
                 }else maySlide=false;
             }
         }
@@ -594,9 +607,12 @@ public final class HomeActivity extends Activity {
             if(act==MotionEvent.ACTION_MOVE){if(across)setSide(slideFrom+(e.getX()-downX)/Math.max(1,root.getWidth())*1.1f);else setReveal(slideFrom+(downY-e.getY())/travel()*1.15f);}
             else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
                 sliding=false;maySlide=false;
-                speed.computeCurrentVelocity(1000);float v=speed.getYVelocity();
+                if(speed!=null)speed.computeCurrentVelocity(1000);float v=speed==null?0:speed.getYVelocity();
+                if(act==MotionEvent.ACTION_CANCEL){
+                    if(across)glideSide(slideFrom>=.5f);else glide(slideFrom>=.5f?1:0,null);
+                }else
                 if(across){
-                    float vx=speed.getXVelocity(),went=e.getX()-downX;
+                    float vx=speed==null?0:speed.getXVelocity(),went=e.getX()-downX;
                     glideSide(Math.abs(vx)>d(380)?vx>0:slideFrom<.5f?went>d(80):went>-d(80));
                 }else{
                 float moved=downY-e.getY();   // up is positive
@@ -708,8 +724,17 @@ public final class HomeActivity extends Activity {
     /** Called when a page comes to the front. Only pages near it are filled, however many there are. */
     private void turned(int page){
         homeAt=page;paintHomeDots();fill(page);
-        for(int n:new int[]{page+1,page-1})if(n>=0&&n<sheets.size()&&!filled.contains(sheets.get(n))){final CellPage s=sheets.get(n);ui.postDelayed(()->{int at=sheets.indexOf(s);if(at>=0&&!isDestroyed())fill(at);},carry!=null?0:260);}
+        // Prepare neighbours as soon as the current transition is settled,
+        // instead of leaving a blank page for a quarter of a second.
+        ui.removeCallbacks(warmNeighbours);ui.post(warmNeighbours);
     }
+    private final Runnable warmNeighbours=new Runnable(){
+        public void run(){
+            if(isDestroyed()||homePager==null)return;
+            if(touching||sliding||slide!=null||!homePager.still()){ui.postDelayed(this,80);return;}
+            for(int n:new int[]{homeAt+1,homeAt-1})if(n>=0&&n<sheets.size())fill(n);
+        }
+    };
     private void fill(int n){
         if(n<0||n>=sheets.size()||homeBox.getWidth()<=0)return;
         CellPage s=sheets.get(n);if(!filled.add(s))return;
@@ -1092,14 +1117,31 @@ public final class HomeActivity extends Activity {
         c.view.setContentDescription(a.title);mark(c.note,Collections.singleton(a.link!=null?"":a.cn.getPackageName()));
     }
     private boolean usedChanged;
+    private final Runnable refreshUsage=new Runnable(){
+        public void run(){
+            if(isDestroyed()||root==null)return;
+            if(touching||sliding||slide!=null||pager!=null&&!pager.still()||homePager!=null&&!homePager.still()){ui.postDelayed(this,180);return;}
+            if(sort==1||suggest)renderDrawer();
+            if(mode!=Modes.CLASSIC)homeChanged();
+        }
+    };
     /** Opens an app, growing from where it was tapped. */
     void launch(Item a,View from){
+        Rect bounds=null;
+        if(from!=null&&from.isShown()&&from.getWidth()>0&&from.getHeight()>0){
+            int[] at=new int[2];from.getLocationOnScreen(at);
+            bounds=new Rect(at[0],at[1],at[0]+from.getWidth(),at[1]+from.getHeight());
+        }
+        // On Android 12 and newer, allow the OS to coordinate app launch /
+        // splash and gesture navigation; clip-reveal competes with that.
+        Bundle options=Build.VERSION.SDK_INT<31&&bounds!=null&&ValueAnimator.areAnimatorsEnabled()
+            ?ActivityOptions.makeScaleUpAnimation(from,0,0,from.getWidth(),from.getHeight()).toBundle():null;
         if(screen==DRAWER)hideKeyboard();
         try{
-            Bundle grow=from==null||from.getWidth()==0?null:ActivityOptions.makeClipRevealAnimation(from,0,0,from.getWidth(),from.getHeight()).toBundle();
-            if(a.link!=null){getSystemService(LauncherApps.class).startShortcut(a.cn.getPackageName(),a.link,null,grow,android.os.Process.myUserHandle());return;}
+            if(a.link!=null){getSystemService(LauncherApps.class).startShortcut(a.cn.getPackageName(),a.link,bounds,options,android.os.Process.myUserHandle());return;}
             Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn);
-            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);startActivity(i,grow);
+            if(bounds!=null)i.setSourceBounds(bounds);
+            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);startActivity(i,options);
             SharedPreferences count=getSharedPreferences("used",MODE_PRIVATE);count.edit().putInt(a.id,(int)Math.min(Integer.MAX_VALUE,(long)count.getInt(a.id,0)+1)).apply();usedChanged=true;
         }catch(ActivityNotFoundException|SecurityException|IllegalStateException ex){say(a.link!=null?"This shortcut needs Glass Home to be your Home app, or has been removed":"App is no longer available");refresh();}
     }
