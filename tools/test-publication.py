@@ -30,9 +30,18 @@ class Page(HTMLParser):
         self.targets: list[str] = []
         self.h1 = 0
         self.tables = 0
+        self.containers = []
+        self.container_errors = []
+        self.book_chapters = 0
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag in ("div", "section", "article"):
+            if tag == "article" and "bk-chapter" in attrs.get("class", "").split():
+                self.book_chapters += 1
+                if any(t == "article" for t, _ in self.containers):
+                    self.container_errors.append("nested whole-book chapter " + attrs.get("id", ""))
+            self.containers.append((tag, attrs.get("class", "")))
         if tag == "h1":
             self.h1 += 1
         if tag == "table":
@@ -43,6 +52,13 @@ class Page(HTMLParser):
             value = attrs.get(key)
             if value:
                 self.targets.append(value)
+
+    def handle_endtag(self, tag):
+        if tag in ("div", "section", "article"):
+            if not self.containers or self.containers[-1][0] != tag:
+                self.container_errors.append(f"mismatched container </{tag}> at line {self.getpos()[0]}")
+                return
+            self.containers.pop()
 
 
 def fail(message):
@@ -93,6 +109,10 @@ def main():
         except Exception as exc:  # HTMLParser is tolerant; retain file-specific detail.
             errors.append(f"HTML parse error in {path.relative_to(ROOT)}: {exc}")
             continue
+        if parser.container_errors or parser.containers:
+            errors.append(f"unbalanced containers in {path.relative_to(ROOT)}: {parser.container_errors[:2]}, remaining={parser.containers[-2:]}")
+        if path.name == "book.html" and parser.book_chapters != 123:
+            errors.append(f"expected 123 whole-book chapters; found {parser.book_chapters}")
         dupes = sorted({x for x in parser.ids if parser.ids.count(x) > 1})
         if dupes:
             errors.append(f"duplicate IDs in {path.relative_to(ROOT)}: {dupes[:8]}")
