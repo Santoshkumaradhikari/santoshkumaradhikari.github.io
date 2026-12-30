@@ -23,7 +23,7 @@ OUT = ROOT / "formula-register.html"
 CHECKED = "24 December 2026 (9 Poush 2083)"
 
 STATUS = OrderedDict([
-    ("verified", ("Verified", "The formula matches its standard source, and the numbers in the chapter were recomputed and agree")),
+    ("verified", ("Verified", "A previously stated formula or calculation check was performed; see its exact scope")),
     ("corrected", ("Corrected", "A mistake was found and the chapter text has been fixed")),
     ("tested", ("Tested on Nepal's data", "Run on NEPSE or NRB history; the result, including any failure, is published")),
     ("nepal-rule", ("Nepal's rule", "A rate or limit set by NRB, SEBON, NEPSE or tax law, checked against the rule as it stands")),
@@ -80,23 +80,23 @@ def main():
     article = f'''<article class="chapter first-purchase cw-page">
   <div class="chapter-kicker">Nepal Edition · Companion Page</div>
   <h1>The Formula Register</h1>
-  <p class="fp-lead">This register lists {sum(len(v) for v in rows.values())} formulas and methods from {len(rows)} chapter pages, with their sources and how each was checked. It lists the main formulas, not every sum in every example. The other {len(list(CH.glob("*.html"))) - len(rows)} chapter pages were read one by one and need no row: each uses a formula already listed under another chapter, or has no calculation. The register was updated {CHECKED} for Chapter 64B; earlier checks retain their original evidence scope.</p>
+  <p class="fp-lead">This register lists {sum(len(v) for v in rows.values())} formulas and methods from {len(rows)} chapter pages, with their sources and how each was checked. It lists the main formulas, not every sum in every example. The other {len(list(CH.glob("*.html"))) - len(rows)} chapter pages have no individually selected row here; no absence of calculations or errors is implied. The earlier 24 December 2026 register was revised on 30 December with targeted corrections, preserving the original checks’ scope.</p>
 
   <p>Most of the listed tools were developed by statisticians, central bankers, accountants and finance researchers. For each listed row, this page names a source, describes the Nepal application, and records the stated check. A row's status applies only to that row; it is not a quality certificate for the whole chapter or book.</p>
-  <p>Think of it like the weights-and-measures stamp on a shopkeeper's scale. The stamp does not tell you what to buy. It tells you the scale reads true, and when it was last checked.</p>
+  <p>Think of it like the weights-and-measures stamp on a shopkeeper's scale. This register is more like a record of checks than a certification stamp; numerical agreement does not establish assumptions or execution.</p>
 
   <div class="callout"><span class="callout-label">What the labels mean</span>
   <ul style="margin:10px 0 0;padding-left:20px;">
 {legend}
   </ul>
-  <p style="margin:10px 0 0;">"Verified" means the listed formula and example were checked as described; it does not mean the method is profitable or predictive. A formula can be written correctly and still fail on NEPSE. Canon Score rubric 1.6.0 is checked separately by a 395-case reconciliation script, which the Canon Build workflow runs before it commits a rebuilt book.</p>
+  <p style="margin:10px 0 0;">"Verified" means the listed formula and example were checked as described; it does not mean the method is profitable or predictive. A formula can be written correctly and still fail on NEPSE. The separate 395-case rubric reconciliation covers specified computational cases. Later edge-case testing has identified implementation and evidence-control issues; it is not independent scoring or predictive validation.</p>
   </div>
 
   <h2>So far</h2>
   <p>{len(rows)} chapter pages and {len(allrows)} selected formulas and methods are listed: {summary}. The full listed set is also a spreadsheet: <a href="data/formula-register.csv">formula-register.csv</a>. If you find a formula that is missing or wrong, please report it.</p>
 
   <h2>Which chapters are covered</h2>
-  <p>A <a href="data/formula-chapter-coverage.csv">list of all 122 chapter pages</a> shows how many rows each has, or why it needs none. A second <a href="data/formula-lesson-candidates.csv">list of all 772 lessons</a> was made by a word search for signs of a calculation. It is a guide to where to look, not a check of each lesson.</p>
+  <p>A <a href="data/formula-chapter-coverage.csv">list of all {len(list(CH.glob("*.html")))} chapter pages</a> shows how many rows each has, or why it needs none. A second <a href="data/formula-lesson-candidates.csv">list of 781 section candidates (778 numbered lessons and 3 other headings)</a> was made by a word search for signs of a calculation. It is a guide to where to look, not a check of each lesson.</p>
   <h2>The register</h2>
 {chr(10).join(parts)}
 

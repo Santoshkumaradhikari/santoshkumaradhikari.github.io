@@ -31,7 +31,7 @@ CHECKED = "8 December 2026 (22 Mangsir 2083)"
 DONE_UP_TO = "Chapter 53"
 
 VERDICT = OrderedDict([
-    ("keep", ("Keep", "Already the best version for NEPSE; the evidence is given")),
+    ("keep", ("Keep", "Retained in the editorial review; evidence and limitations vary")),
     ("changed", ("Changed for Nepal", "Replaced in the chapter with a version that fits Nepal better")),
     ("added", ("Added for Nepal", "A new Nepal tool added to the chapter")),
     ("limits", ("Keep, with limits", "Right for Nepal, but read it with the limits stated")),
@@ -81,14 +81,14 @@ def box(stem, rows):
     n = Counter(r["verdict"] for r in rows)
     ch = n["changed"] + n["added"]
     if ch == 1:
-        lead = f"One of this chapter's {len(rows)} main tools was changed or added for Nepal; the rest are kept, with the evidence."
+        lead = f"One of this chapter's {len(rows)} main tools was changed or added for Nepal; the rest were retained; evidence and limitations vary by row."
     elif ch > 1:
-        lead = f"{ch} of this chapter's {len(rows)} main tools were changed or added for Nepal; the rest are kept, with the evidence."
+        lead = f"{ch} of this chapter's {len(rows)} main tools were changed or added for Nepal; the rest were retained; evidence and limitations vary by row."
     else:
-        lead = f"All {len(rows)} of this chapter's main tools were judged right for Nepal; the evidence is below."
+        lead = f"All {len(rows)} of this chapter's main tools were retained in the editorial review; see evidence and limitations below."
     return (f'{START}\n  <section class="nf-box" id="nepal-fit-{stem}" aria-labelledby="nepal-fit-{stem}-h">\n'
             f'    <h3 id="nepal-fit-{stem}-h">Nepal Fit Check</h3>\n'
-            f'    <p>Is each concept, formula and rule in this chapter the best version for NEPSE? Checked on {rows[0]["checked"] or CHECKED}. {lead} '
+            f'    <p>How do the selected tools fit Nepal’s market and rules? These editorial classifications are not comparative performance tests. Checked on {rows[0]["checked"] or CHECKED}. {lead} '
             f'The whole book\'s list is on <a href="{PAGE}">The Nepal Fit Check</a>.</p>\n'
             f'{table(rows)}\n  </section>\n{END}')
 
@@ -129,20 +129,20 @@ def page(rows, titles):
     article = f'''<article class="chapter first-purchase cw-page">
   <div class="chapter-kicker">Nepal Edition · Companion Page</div>
   <h1>The Nepal Fit Check</h1>
-  <p class="fp-lead">Is every concept, formula and rule in the Canon the best version for NEPSE? Chapter by chapter, with the Nepali evidence. Last checked {CHECKED}; chapters up to {DONE_UP_TO} so far.</p>
+  <p class="fp-lead">How do selected concepts, formulas and rules fit Nepal’s market and data? Chapter by chapter, with the Nepali evidence. Last checked {CHECKED}; chapters up to {DONE_UP_TO} so far.</p>
 
-  <p>A rule can be true in New York and wrong in Kathmandu. NEPSE is small, trades thinly, is full of banks and lenders, has almost no foreign money, caps each share's daily move, and rises and falls with the cash in Nepal's banks. So every tool in this book was asked one question: is this the best version for a Nepali investor, using the data Nepal actually publishes?</p>
+  <p>A rule can be true in New York and wrong in Kathmandu. NEPSE is small, trades thinly, is full of banks and lenders, has almost no foreign money, caps each share's daily move, and rises and falls with the cash in Nepal's banks. So every tool in this book was asked one question: what fits Nepal’s available data, and under what conditions?</p>
   <p>Where a better Nepal version exists, the chapter's text was changed to use it. Where Nepali data showed that an obvious "fix" would have done worse, the original stays, and the test is shown. Think of a tailor fitting a coat bought abroad: some seams are taken in, some are left alone because they already fit, and the customer is shown the measurements either way.</p>
 
   <div class="callout"><span class="callout-label">How to read the verdicts</span>
   <ul style="margin:10px 0 0;padding-left:20px;">
 {legend}
   </ul>
-  <p style="margin:10px 0 0;">"Best" means best for an individual investor in Nepal today. A change made after looking at past data is labelled as such: it can show that a fix would have helped before, not that it will help again. Education, not investment advice.</p>
+  <p style="margin:10px 0 0;">No label establishes comparative performance, regulatory approval or independent accreditation. A change made after looking at past data is labelled as such: it can show that a fix would have helped before, not that it will help again. Education, not investment advice.</p>
   </div>
 
   <h2>So far</h2>
-  <p>{len(rows)} chapter pages checked, {len(allrows)} tools in all: {n["keep"]} kept as the best version for Nepal, {n["changed"]} changed for Nepal, {n["added"]} added, {n["limits"]} kept with stated limits, and {n["unproven"]} not proven yet. The full list is also a spreadsheet: <a href="data/nepal-fit-review.csv">nepal-fit-review.csv</a>. See also <a href="canon-and-the-world.html">The Canon and the World</a> and the <a href="formula-register.html">Formula Register</a>.</p>
+  <p>{len(rows)} chapter pages checked, {len(allrows)} tools in all: {n["keep"]} retained in the editorial comparison, {n["changed"]} changed for Nepal, {n["added"]} added, {n["limits"]} kept with stated limits, and {n["unproven"]} not proven yet. The full list is also a spreadsheet: <a href="data/nepal-fit-review.csv">nepal-fit-review.csv</a>. See also <a href="canon-and-the-world.html">The Canon and the World</a> and the <a href="formula-register.html">Formula Register</a>.</p>
 
   <h2>What changed in the text</h2>
   <ul>

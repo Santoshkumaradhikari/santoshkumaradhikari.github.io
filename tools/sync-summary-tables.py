@@ -88,13 +88,13 @@ for key, page_name, csv_name, tag, first_col in SETS:
     extra = f", and {own} judged in the chapter's own words" if own else ""
     extra += f". {notes} more chapters give a short note instead of a table" if notes else ""
     if key == "nepal-fit":
-        line = (f'{len(old)} chapter pages checked, {total} tools in all: {count["keep"]} kept as the best version for Nepal, {count["changed"]} changed for Nepal, '
+        line = (f'{len(old)} chapter pages checked, {total} tools in all: {count["keep"]} retained in the editorial comparison, {count["changed"]} changed for Nepal, '
                 f'{count["added"]} added, {count["limits"]} kept with stated limits, {count["unproven"]} not proven yet{extra}.')
         page, n = re.subn(r"\d+ chapter pages checked, \d+ tools in all: .*?\.(?= The full list)", lambda m: line, page, flags=re.S)
     else:
-        line = (f'{len(old)} of {len(list((C / "chapters").glob("*.html")))} chapter pages compared, {total} methods in all: {count["world"]} where the international way is better (and the text now uses it), '
-                f'{count["both"]} where the two work best together, {count["canon"]} where the Canon\'s way suits Nepal better, '
-                f'{count["same"]} where the Canon already uses the international method{extra}.')
+        line = (f'{len(old)} of {len(list((C / "chapters").glob("*.html")))} chapter pages compared, {total} methods in all: {count["world"]} where the international approach was adopted, '
+                f'{count["both"]} where the methods may complement each other, {count["canon"]} where the Canon proposes an adaptation, '
+                f'{count["same"]} where a related international method is taught{extra}.')
         page, n = re.subn(r"\d+ of \d+ chapter pages compared, \d+ methods in all: .*?\.(?= The full list)", lambda m: line, page, flags=re.S)
     if n != 1:
         sys.exit(f"STOP {page_name}: the totals sentence was not found")

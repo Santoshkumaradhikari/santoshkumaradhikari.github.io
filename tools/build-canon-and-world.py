@@ -29,7 +29,7 @@ START, END = "<!-- canon-world:start -->", "<!-- canon-world:end -->"
 CHECKED = "6 December 2026 (20 Mangsir 2083)"
 
 VERDICT = {
-    "canon": ("Canon's way", "Use the Canon's way in Nepal"),
+    "canon": ("Canon's way", "Author-proposed adaptation; comparative local performance unproven"),
     "world": ("World's way", "Use the international way; the chapter text now does"),
     "both": ("Use both", "Use both together"),
     "same": ("Same method", "The Canon already uses the international method"),
@@ -141,11 +141,11 @@ def page(rows, titles):
   <ul style="margin:10px 0 0;padding-left:20px;">
 {legend}
   </ul>
-  <p style="margin:10px 0 0;">"Best" means best for an individual investor in Nepal today, with the data Nepal actually publishes. A method can be the stronger one in theory and still lose here because it needs data that does not exist yet. Where the international method was clearly better, the chapter's teaching has been changed to use it. The Canon Score's rules (Chapter 64) are not changed by this page; any change to them goes through the rubric process in Chapter 80.</p>
+  <p style="margin:10px 0 0;">These editorial labels do not demonstrate comparative performance or international accreditation. Data limitations may motivate a local adaptation without proving its superiority. The Canon Score's rules (Chapter 64) are not changed by this page; any change to them goes through the rubric process in Chapter 80.</p>
   </div>
 
   <h2>So far</h2>
-  <p>{done} of 122 chapter pages compared, {len(allrows)} methods in all: {n["world"]} where the international way is better (and the text now uses it), {n["both"]} where the two work best together, {n["canon"]} where the Canon's way suits Nepal better, and {n["same"]} where the Canon already uses the international method. The full list is also a spreadsheet: <a href="data/canon-and-the-world.csv">canon-and-the-world.csv</a>. For the arithmetic behind each formula, and how it fits Nepal's rules, see the companion <a href="formula-register.html">Formula Register</a>.</p>
+  <p>{done} of {len(list(CH.glob("*.html")))} chapter pages compared, {len(allrows)} methods in all: {n["world"]} where the international approach was adopted, {n["both"]} where the methods may complement each other, {n["canon"]} where the Canon proposes an adaptation, and {n["same"]} where a related international method is taught. The full list is also a spreadsheet: <a href="data/canon-and-the-world.csv">canon-and-the-world.csv</a>. For the arithmetic behind each formula, and how it fits Nepal's rules, see the companion <a href="formula-register.html">Formula Register</a>.</p>
 
   <h2>Where the text changed</h2>
   <ul>
