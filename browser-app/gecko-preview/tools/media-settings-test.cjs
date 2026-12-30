@@ -14,7 +14,13 @@ for(const k of ON){
  assert(ui.includes('data-set="'+k+'"'));
 }
 assert.equal(defs[keys.indexOf("fingerprint_guard")],"false");
-assert.equal(java.match(/OutputStream out = downloadSink/g).length,2);
+// API26–28 keep the legacy sink; API29+ stages new and continued transfers using the same preference.
+const parts=read("java/np/com/santoshkumaradhikari/browser/gecko/PrivateDownloadParts.java");
+assert.equal((java.match(/OutputStream out = downloadSink/g)||[]).length,1);
+assert.equal((java.match(/PrivateDownloadParts\.append\(/g)||[]).length,2);
+assert(java.includes('on("buffer_downloads", true) ? new java.io.BufferedOutputStream'));
+assert.equal((parts.match(/Shields\.prefs\(c\)\.getBoolean\("buffer_downloads", true\) \? new BufferedOutputStream/g)||[]).length,2);
+assert(parts.includes("raw.getFD().sync()"));
 // Every reader of a switch must use the default that Settings shows, in every class of the app.
 const dir="java/np/com/santoshkumaradhikari/browser/gecko/";
 for(const f of fs.readdirSync(__dirname+"/../app/src/main/"+dir).filter(x=>x.endsWith(".java")))

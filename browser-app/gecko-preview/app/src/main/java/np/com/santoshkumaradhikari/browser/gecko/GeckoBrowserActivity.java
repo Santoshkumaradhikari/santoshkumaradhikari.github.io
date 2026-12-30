@@ -162,6 +162,9 @@ public final class GeckoBrowserActivity extends Activity {
         GeckoSession session;
         GeckoView view;
         String title = "New tab", url = "", host, pending;
+        String lastPageUrl = "", lastPageTitle = "";
+        String attachmentUrl;
+        boolean restoringTab;
         GeckoSession.SessionState state;  // Gecko's own record of this page: back list, scroll place, forms. Memory only.
         boolean home = true, priv, canBack, canFwd, desktop, scriptsOff, attached, mediaActive, playing, extraCookieBlock, errorPage;
         final AtomicLong blocked = new AtomicLong();
@@ -1051,8 +1054,13 @@ public final class GeckoBrowserActivity extends Activity {
         n.session.getSettings().setAllowJavascript(on("js", true) && !n.scriptsOff);
         n.session.getSettings().setUserAgentMode(n.desktop ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
         n.session.getSettings().setViewportMode(n.desktop ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
-        n.home = false; n.url = t.url; n.host = t.host; n.title = t.title; n.pending = t.url;
-        n.state = t.state;
+        String address=t.attachmentUrl==null?t.url:t.lastPageUrl;
+        n.home=address==null||address.isEmpty();
+        if(!n.home){
+            n.url=address;n.host=host(address);n.title=t.attachmentUrl==null?t.title:t.lastPageTitle;n.pending=address;
+            n.state=t.attachmentUrl==null?t.state:null;
+            n.lastPageUrl=t.lastPageUrl;n.lastPageTitle=t.lastPageTitle;
+        }
         n.studioGroup = t.studioGroup;
         n.studioUsed = t.studioUsed;
         if (t.extTab >= 0) extTabs.remove(t.extTab);
@@ -1098,8 +1106,10 @@ public final class GeckoBrowserActivity extends Activity {
         int i = tabs.indexOf(t);
         if (i < 0) { cancelPendingChild(t); return; }
         if (t == cur) { endVideoFullscreen(t); clearPageFullscreen(); }
-        if (!t.priv && !t.home && on("recent_tabs", on("save_history", true))) {
-            closed.add(0, new String[]{t.url, t.title});
+        String closedUrl=t.attachmentUrl==null?t.url:t.lastPageUrl;
+        String closedTitle=t.attachmentUrl==null?t.title:t.lastPageTitle;
+        if (!t.priv && !t.home && closedUrl!=null && !closedUrl.isEmpty() && on("recent_tabs", on("save_history", true))) {
+            closed.add(0, new String[]{closedUrl, closedTitle});
             while (closed.size() > 10) closed.remove(closed.size() - 1);
         }
         tabs.remove(i);
@@ -1185,6 +1195,7 @@ public final class GeckoBrowserActivity extends Activity {
         t.upgradedFrom = null; t.httpAllowed = null;
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         t.home = false;
+        t.attachmentUrl = null;
         if (!stripHash(u).equals(stripHash(t.url))) t.title = u;     // until the page sends its own title
         t.url = u;
         String was = t.host;
@@ -1203,6 +1214,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (t.offlineFile != null) { t.offlineFile = null; t.session.getSettings().setAllowJavascript(on("js", true) && !t.scriptsOff); }
         String was = t.host;
         t.home = true; t.title = "New tab"; t.url = ""; t.host = null;
+        t.lastPageUrl = ""; t.lastPageTitle = ""; t.attachmentUrl = null; t.restoringTab = false;
         if (!t.priv && was != null) maybeForget(was);
         t.session.loadUri("about:blank");
         if (t == cur) { updateBar(); showPanel("home"); }
@@ -1214,7 +1226,7 @@ public final class GeckoBrowserActivity extends Activity {
         hideKeyboard();
         if (target.matches("(?i)^[a-z][a-z0-9+.-]*:.*") && !target.matches("(?i)^(https?|about|data):.*")) { openOutside(target); return; }
         if (cur == null) { newTab(target, false); return; }
-        load(cur, target);
+        cur.restoringTab = false; load(cur, target);
     }
 
     private String address(String text) {
@@ -1319,6 +1331,7 @@ public final class GeckoBrowserActivity extends Activity {
                 syncTracking(t, h);
                 t.pageReady = false;
                 t.errorPage = false;
+                if (t.attachmentUrl != null && u != null && !u.startsWith("about:") && !stripHash(u).equals(stripHash(t.attachmentUrl))) t.attachmentUrl = null;
                 t.loading = u;
                 if (launchLink != null && u != null && !u.startsWith("about:")) launchLink = null;
                 if (t == mediaTab) mediaGone(t);
@@ -1341,7 +1354,11 @@ public final class GeckoBrowserActivity extends Activity {
                 // Only a web page that loaded: not the tab's own blank start page (which finishes after load() already
                 // set the new address, so it was saved as "New tab" with that address) and not a failed one.
                 boolean webPage = t.loading != null && !t.loading.startsWith("about:");
-                if (success && webPage && !t.priv && !t.home && !t.errorPage && on("save_history", true)) record("history", t.title, t.url, 2000);
+                boolean attachment = t.attachmentUrl != null && stripHash(t.attachmentUrl).equals(stripHash(t.loading));
+                if (success && webPage && !attachment && !t.priv && !t.home && !t.errorPage && host(t.url) != null) {
+                    t.lastPageUrl = t.url; t.lastPageTitle = t.title; t.restoringTab = false;
+                }
+                if (success && webPage && !attachment && !t.priv && !t.home && !t.errorPage && on("save_history", true)) record("history", t.title, t.url, 2000);
                 t.studioPageLoaded = success && !t.home && !t.errorPage && t.loading != null
                         && stripHash(t.loading).equals(stripHash(t.url)) && host(t.url) != null;
                 if ("tabs".equals(panelMode) && t == cur) captureStudioPreview(t);
@@ -1388,6 +1405,7 @@ public final class GeckoBrowserActivity extends Activity {
             }
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
                 if (retired(t)) return GeckoResult.fromValue(AllowOrDeny.DENY);
+                if (r.hasUserGesture) t.restoringTab = false;
                 Uri uri = Uri.parse(r.uri);
                 String h = uri.getHost();
                 String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -1485,9 +1503,23 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onTitleChange(GeckoSession s, String title) {
                 if (retired(t)) return;
                 t.title = (title == null || title.trim().isEmpty()) ? t.url : title;
+                if (t.attachmentUrl == null && t.lastPageUrl.equals(t.url)) t.lastPageTitle = t.title;
             }
             @Override public void onExternalResponse(GeckoSession s, WebResponse response) {
                 if (retired(t)) { closeQuietly(response.body); return; }
+                // Gecko hands an attachment to the app instead of committing a normal page.
+                // Do not serialize that URL as a web tab and re-trigger it on every restart.
+                if (!t.priv) {
+                    final boolean wasRestored = t.restoringTab;
+                    t.attachmentUrl = t.loading != null && !t.loading.startsWith("about:") ? t.loading : response.uri;
+                    t.restoringTab = false;
+                    saveSession(true);
+                    if (wasRestored) {
+                        closeQuietly(response.body);
+                        toast("A restored address was a file download; open its link again to download");
+                        return;
+                    }
+                }
                 saveResponse(response, t.priv);
             }
             @Override public void onFullScreen(GeckoSession s, boolean active) {
@@ -1591,7 +1623,8 @@ public final class GeckoBrowserActivity extends Activity {
         int i = tabs.indexOf(t);
         if (i < 0) { cancelPendingChild(t); return; }
         if (isDestroyed() || isFinishing() || t.closing) return;
-        String u = t.home ? null : t.url;
+        String u = t.home ? null : t.attachmentUrl==null?t.url:t.lastPageUrl;
+        if(u!=null && u.isEmpty())u=null;
         boolean wasCur = t == cur;
         long now = android.os.SystemClock.elapsedRealtime();
         boolean repeated = t.lastRecoveryAt >= 0 && now - t.lastRecoveryAt < 60000;
@@ -1612,11 +1645,12 @@ public final class GeckoBrowserActivity extends Activity {
         closeSession(t);
         if (t.view != null) stage.removeView(t.view);
         if (u != null) {
-            n.home = false; n.url = u; n.title = t.title; n.host = host(u);
+            n.home = false; n.url = u; n.title = t.attachmentUrl==null?t.title:t.lastPageTitle; n.host = host(u);
+            n.lastPageUrl=t.lastPageUrl;n.lastPageTitle=t.lastPageTitle;
             // An explicit reload is required after a second crash within one minute.
             n.recoveryPending = repeated;
             n.pending = repeated ? null : u;
-            if (!repeated && !t.priv) n.state = t.state;
+            if (!repeated && !t.priv && t.attachmentUrl==null) n.state = t.state;
         }
         if (wasCur) {
             cur = null; select(n);
@@ -1632,6 +1666,11 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void reloadTab(Tab t) {
         if (t == null || t.home) return;
+        t.restoringTab=false;
+        if(t.attachmentUrl!=null) {
+            if(t.lastPageUrl.isEmpty())goHome(t);else load(t,t.lastPageUrl);
+            return;
+        }
         if (t.recoveryPending) { t.recoveryPending = false; load(t, t.url); }
         else t.session.reload();
     }
@@ -2499,22 +2538,26 @@ public final class GeckoBrowserActivity extends Activity {
                 .putLong("stat_https", statHttps).putLong("stat_params", statParams).apply();
     }
 
-    private void saveSession() {
+    private void saveSession() { saveSession(false); }
+    private void saveSession(boolean durable) {
         if (prefs == null || exiting) return;
         if (!on("restore_tabs", on("save_history", true))) { prefs.edit().remove("session").remove("session_titles").apply(); return; }
         StringBuilder b = new StringBuilder(), names = new StringBuilder();
         int selected = 0, index = 0;
         long newest = -1;
         for (Tab t : tabs) {
-            if (t.priv || t.home || t.url.isEmpty()) continue;
-            // On a private or empty tab now: come back to the page used last, not to the first of all tabs.
-            if (t == cur || t.studioUsed > newest && (cur == null || cur.priv || cur.home)) { selected = index; newest = t.studioUsed; }
-            b.append(t.url).append('\n');
-            String name = t.title == null || t.title.equals(t.url) ? "" : t.title.replaceAll("[\\r\\n]+", " ").trim();
+            String keptUrl = t.attachmentUrl != null ? t.lastPageUrl : t.url;
+            String keptTitle = t.attachmentUrl != null ? t.lastPageTitle : t.title;
+            if (t.priv || t.home || keptUrl == null || keptUrl.isEmpty()) continue;
+            // When the selected tab was download-only, return to the latest ordinary page.
+            if (t == cur || t.studioUsed > newest && (cur == null || cur.priv || cur.home || cur.attachmentUrl != null && cur.lastPageUrl.isEmpty())) { selected = index; newest = t.studioUsed; }
+            b.append(keptUrl).append('\n');
+            String name = keptTitle == null || keptTitle.equals(keptUrl) ? "" : keptTitle.replaceAll("[\\r\\n]+", " ").trim();
             names.append(name.length() > 200 ? name.substring(0, 200) : name).append('\n');
             index++;
         }
-        prefs.edit().putString("session", b.toString()).putString("session_titles", names.toString()).putInt("session_index", selected).apply();
+        SharedPreferences.Editor ed = prefs.edit().putString("session", b.toString()).putString("session_titles", names.toString()).putInt("session_index", selected);
+        if (durable) ed.commit(); else ed.apply();
     }
 
     private boolean restoreSession() {
@@ -2529,7 +2572,7 @@ public final class GeckoBrowserActivity extends Activity {
             String u = urls[k];
             if (!(u.startsWith("http://") || u.startsWith("https://"))) continue;
             Tab t = makeTab(false, false);  // open only the tab the user selects
-            t.home = false; t.url = u; t.host = host(u); t.title = named && !names[k].isEmpty() ? names[k] : u; t.pending = u;
+            t.home = false; t.url = u; t.host = host(u); t.title = named && !names[k].isEmpty() ? names[k] : u; t.pending = u; t.restoringTab = true;
             tabs.add(t);
         }
         if (tabs.isEmpty()) return false;
@@ -2842,45 +2885,28 @@ public final class GeckoBrowserActivity extends Activity {
         downloadBanner.start(name, () -> new DownloadBanner.Snapshot(entry.title, entry.state,
                 entry.done, entry.total, 0, DownloadStore.detail(entry)));
         DownloadService.begin(this);
+        final android.content.Context app = getApplicationContext();
         new Thread(() -> {
-            Uri dest = null;
+            java.io.File part = null;
             try {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                values.put(MediaStore.Downloads.MIME_TYPE, type);
-                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Nepal Browser");
-                values.put(MediaStore.Downloads.IS_PENDING, 1);
-                dest = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (dest == null) throw new IllegalStateException("Storage unavailable");
-                // Android renames a second file of the same name ("page (1).pdf"): show the name it really has.
-                String saved = savedName(dest);
-                if (saved != null) entry.title = saved;
-                if (body instanceof SteadyBody) DownloadStore.keep(this, entry, (SteadyBody) body, dest);
-                try (InputStream in = body; OutputStream out = downloadSink(getContentResolver().openOutputStream(dest, "w"))) {
-                    byte[] buf = new byte[65536]; int n;
-                    while ((n = in.read(buf)) != -1) {
-                        if (entry.cancel) throw new InterruptedException("Cancelled");
-                        out.write(buf, 0, n);
-                        entry.done += n;
-                    }
-                }
-                if (entry.cancel) throw new InterruptedException("Cancelled");
-                ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
-                if (getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
-                entry.part = null; entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
-                DownloadStore.finish(this, entry);
-                final String shown = entry.title;
-                ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + shown));
+                part = PrivateDownloadParts.create(app, entry, total);
+                DownloadStore.keepPrivate(app, entry, body, part);
+                long expected = body instanceof SteadyBody ? ((SteadyBody)body).total : -1L;
+                PrivateDownloadParts.append(app, entry, part, body, expected, false);
+                DownloadStore.markReady(app, entry, part.length());
+                PrivateDownloadParts.publish(app, entry, part);
+                say(app, "Saved to Downloads/Nepal Browser/" + entry.title);
             } catch (Throwable e) {
                 closeQuietly(body);
-                if (DownloadStore.keepsPart(entry, e)) { cutOff(this, entry); return; }
+                if (DownloadStore.keepsPart(entry, e)) { keepInterrupted(app,entry,e); return; }
+                if (PrivateDownloadParts.isPrivate(entry.part)) PrivateDownloadParts.discard(app, entry);
+                else if (part != null) part.delete();
                 entry.part = null;
-                if (dest != null) { try { getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { } }
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
                 entry.state = DownloadManager.STATUS_FAILED;
-                DownloadStore.finish(this, entry);
-                ui.post(() -> toast(entry.cancel ? "Download cancelled" : "Download failed"));
-            } finally { new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> DownloadService.end(getApplicationContext())); }
+                DownloadStore.finish(app, entry);
+                say(app, entry.cancel ? "Download cancelled" : "Download failed: " + entry.error);
+            } finally { new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> DownloadService.end(app)); }
         }, "gecko-download").start();
     }
 
@@ -2897,15 +2923,59 @@ public final class GeckoBrowserActivity extends Activity {
         say(c, "Download interrupted · resume it in Downloads");
     }
 
+    private static void keepInterrupted(android.content.Context app, DownloadStore.Entry entry, Throwable e) {
+        entry.error = e.getMessage() == null ? "Interrupted" : e.getMessage();
+        entry.state = DownloadManager.STATUS_FAILED;
+        DownloadStore.finish(app, entry);
+        say(app, "Download interrupted · kept part can be retried in Downloads");
+    }
+
+    /** Retry from the actual private file size, then publish once from its durable completed journal. */
+    private static void resumePrivate(android.content.Context app, DownloadStore.Entry entry, JSONObject kept) {
+        DownloadService.begin(app);
+        new Thread(() -> {
+            try {
+                java.io.File part = PrivateDownloadParts.checkedFile(app, entry);
+                if (!part.isFile()) throw new java.io.IOException("The private part is unavailable; kept record for retry");
+                long total = kept.optLong("total",-1), have = part.length();
+                if (!kept.optBoolean("ready")) {
+                    if (have < 0 || total < 0 || have > total || !kept.optBoolean("resumable"))
+                        throw new java.io.IOException("Invalid retained download length");
+                    String address = kept.optString("address"), referer=kept.optString("referer", null), validator=kept.optString("validator");
+                    final boolean engine=kept.optBoolean("engine");
+                    if (!NavigationPolicy.webDownload(address) || validator.isEmpty())
+                        throw new HeldBody.Gone("The retained source is no longer valid");
+                    if (have < total) {
+                        SteadyBody body = new SteadyBody(null,have,total,validator,
+                            engine ? engineSource(sharedRuntime,address) : fileSource(address,referer),
+                            Shields.prefs(app).getBoolean("resume_downloads",true), HeldBody.WAITS);
+                        DownloadStore.follow(entry,body);
+                        PrivateDownloadParts.append(app,entry,part,body,total,true);
+                    }
+                    DownloadStore.markReady(app,entry,part.length());
+                }
+                PrivateDownloadParts.publish(app,entry,part);
+                say(app,"Saved to Downloads/Nepal Browser/"+entry.title);
+            } catch (Throwable e) {
+                if (DownloadStore.keepsPart(entry,e)) { keepInterrupted(app,entry,e); return; }
+                PrivateDownloadParts.discard(app,entry);
+                entry.part=null;entry.error=entry.cancel?"Cancelled":(e.getMessage()==null?"Download failed":e.getMessage());
+                entry.state=DownloadManager.STATUS_FAILED;
+                DownloadStore.finish(app,entry);
+                say(app,entry.cancel?"Download cancelled":"Download failed: "+entry.error);
+            } finally { new Handler(Looper.getMainLooper()).post(() -> DownloadService.end(app)); }
+        },"gecko-resume-private").start();
+    }
+
     /** Continues a download from the part that is already on the phone, also after the app was closed. Null when it starts. */
     static String resumeKept(android.content.Context c, long id) {
         final android.content.Context app = c.getApplicationContext();
         DownloadStore.load(app);
         final DownloadStore.Entry entry = DownloadStore.live(id);
         final JSONObject kept = entry == null ? null : entry.part;
-        if (kept == null || entry.state != DownloadManager.STATUS_FAILED) return "This download cannot be continued";
+        if (!PrivateDownloadParts.canResume(kept) || entry.state != DownloadManager.STATUS_FAILED) return "This download cannot be continued";
         final boolean engine = kept.optBoolean("engine");
-        if (engine && sharedRuntime == null) return "Open a page in Nepal Browser first, then tap Resume again";
+        if (engine && sharedRuntime == null && !kept.optBoolean("ready")) return "Open a page in Nepal Browser first, then tap Resume again";
         final String address = kept.optString("address"), referer = kept.optString("referer", null), validator = kept.optString("validator");
         final long total = kept.optLong("total");
         final Uri dest = Uri.parse(kept.optString("file"));
@@ -2913,16 +2983,20 @@ public final class GeckoBrowserActivity extends Activity {
         final boolean recover = Shields.prefs(app).getBoolean("resume_downloads", true);
         entry.cancel = false; entry.error = ""; entry.total = total;
         entry.state = DownloadManager.STATUS_RUNNING;
+        if (PrivateDownloadParts.isPrivate(kept)) { resumePrivate(app, entry, kept); return null; }
         DownloadService.begin(app);
         new Thread(() -> {
             try {
                 android.os.ParcelFileDescriptor file;
                 try {
-                    file = plain ? android.os.ParcelFileDescriptor.open(new java.io.File(dest.getPath()), android.os.ParcelFileDescriptor.MODE_READ_WRITE)
-                            : app.getContentResolver().openFileDescriptor(dest, "rw");
+                    file = plain ? android.os.ParcelFileDescriptor.open(PrivateDownloadParts.verifyLegacyFile(dest), android.os.ParcelFileDescriptor.MODE_READ_WRITE)
+                            : app.getContentResolver().openFileDescriptor(PrivateDownloadParts.verifyLegacyMedia(app,dest), "rw");
                 }
-                catch (java.io.FileNotFoundException | SecurityException e) { throw new HeldBody.Gone("The kept part is no longer on this phone. Download it again"); }
-                if (file == null) throw new HeldBody.Gone("The kept part is no longer on this phone. Download it again");
+                catch (java.io.FileNotFoundException | SecurityException e) {
+                    keepInterrupted(app, entry, new java.io.IOException("Android could not reopen the kept part; its record has been preserved", e));
+                    return;
+                }
+                if (file == null) { keepInterrupted(app, entry, new java.io.IOException("Android could not reopen the kept part; its record has been preserved")); return; }
                 try (android.os.ParcelFileDescriptor f = file; java.io.FileOutputStream raw = new java.io.FileOutputStream(f.getFileDescriptor())) {
                     long have = f.getStatSize();
                     if (have < 0 || have > total) throw new HeldBody.Gone("The kept part does not fit this file. Download it again");
@@ -2940,7 +3014,7 @@ public final class GeckoBrowserActivity extends Activity {
                     }
                 }
                 if (entry.cancel) throw new InterruptedException("Cancelled");
-                if (plain) legacyDone(app, entry, new java.io.File(dest.getPath()));
+                if (plain) legacyDone(app, entry, PrivateDownloadParts.verifyLegacyFile(dest));
                 else {
                     ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
                     if (app.getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
@@ -4367,7 +4441,7 @@ public final class GeckoBrowserActivity extends Activity {
                 else if (old >= Shields.EXTREME && old != level) new Thread(() -> {
                     try { Shields.reload(GeckoBrowserActivity.this); } catch (Throwable e) { problem("reloading block lists", e); }
                 }).start();
-                if (cur != null && !cur.home) { cur.resetReport(); if (cur != mediaTab && cur != fullTab) cur.session.reload(); }
+                if (cur != null && !cur.home) { cur.resetReport(); if (cur != mediaTab && cur != fullTab && cur.attachmentUrl==null) cur.session.reload(); }
                 updateBar();
             });
         }

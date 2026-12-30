@@ -72,14 +72,15 @@ class H(http.server.BaseHTTPRequestHandler):
         data, plan = FILES[name]["data"], FILES[name]
         with lock:
             plan["asked"].append(self.headers.get("range"))
+            plan.setdefault("requests",[]).append([self.headers.get("range"),self.headers.get("if-range")])
             cut = plan["cuts"].pop(0) if plan["cuts"] else None
         m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("range") or "")
-        part = bool(m) and self.headers.get("if-range", '"v1"') == '"v1"'
+        part = bool(m) and self.headers.get("if-range") == '"v1"'
         a = int(m.group(1)) if part else 0
         b = int(m.group(2)) if part and m.group(2) else len(data) - 1
         self.send_response(206 if part else 200)
         for k, v in (("content-type", "application/octet-stream"), ("etag", '"v1"'), ("accept-ranges", "bytes"), ("content-length", str(b + 1 - a)),
-                     ("content-disposition", 'attachment; filename="%s"' % name), ("connection", "close")): self.send_header(k, v)
+                     ("content-disposition", 'attachment; filename="%s"' % plan.get("filename",name)), ("connection", "close")): self.send_header(k, v)
         if part: self.send_header("content-range", "bytes %d-%d/%d" % (a, b, len(data)))
         self.end_headers()
         self.close_connection = True
@@ -87,6 +88,11 @@ class H(http.server.BaseHTTPRequestHandler):
         try:
             for i in range(a, end, 65536):
                 self.wfile.write(data[i:min(end, i + 65536)])
+                if "staged" in plan and not part:
+                    plan["sent"]=min(end,i+65536)
+                    if plan["sent"]>=plan["staged"] and not plan["release"].is_set():
+                        plan["at_gate"].set()
+                        if not plan["release"].wait(180): return
                 if plan["slow"]: time.sleep(plan["slow"])
         except OSError: pass
     def do_POST(self):
@@ -645,22 +651,104 @@ def downloads():
     rnd = random.Random(51)
     def make(name, mib, cuts=(), slow=0): FILES[name] = {"data": rnd.randbytes(mib * 1048576 + 77), "cuts": list(cuts), "slow": slow, "asked": []}; return hashlib.sha256(FILES[name]["data"]).hexdigest()
     shell("rm -rf '/sdcard/Download/Nepal Browser'")
-    configure(); front(); time.sleep(10)
+    def accept_exact(name):
+        def shown():
+            xml=screen()
+            return name in xml and 'Download file?' in xml and 'text="Download"' in xml
+        return bool(until(shown,30) and tap("Download",10))
+    configure(restore_tabs=False,save_history=False,strict_notice_shown=True)
+    open_("/tab/cut-ready")
+    assert until(lambda:"/tab/cut-ready" in seen and focused(),50)
     want = make("cut.bin", 12, (3000000, 2000000, 4000000))
-    link(HOST + "/file/cut.bin"); ok = tap("Download", 25)
+    link(HOST + "/file/cut.bin"); ok = accept_exact("cut.bin")
     good = until(lambda: saved("cut.bin") == want, 90, 2)
     note("a download cut three times is complete", "pass" if ok and good else "fail", str([ok, FILES["cut.bin"]["asked"]]))
-    want = make("killed.bin", 24, slow=.03)
-    link(HOST + "/file/killed.bin"); ok = tap("Download", 25); time.sleep(4)
-    shell("am", "force-stop", PKG); time.sleep(2); FILES["killed.bin"]["slow"] = 0
-    front(); time.sleep(12); shell("su 0 am start -n %s/%s.DownloadLibrary" % (PKG, BASE)); time.sleep(4); shot("interrupted")
-    row = tap(r".*tap to resume.*", 20); go = tap("Resume", 15)
-    good = until(lambda: saved("killed.bin") == want, 90, 2)
-    asked = FILES["killed.bin"]["asked"]
-    note("a download goes on after Android closed the app", "pass" if row and go and good and any(r and not r.startswith("bytes=0-") for r in asked[1:]) else "fail", str([ok, row, go, bool(good), asked]))
-    configure(parallel_downloads=True); front(); time.sleep(10)
+    # Demonstrate real file bytes before process death. A local server with
+    # an explicit gate cannot finish a download before the test kills it.
+    for index in range(2):
+        # Independent case: no prior download dialog, history or synthetic file can be selected.
+        shell("rm -rf '/sdcard/Download/Nepal Browser'")
+        configure(restore_tabs=False, save_history=False)
+        ready_path="/tab/before-download-"+str(index)
+        open_(ready_path)
+        assert until(lambda:ready_path in seen and focused(),55),"fresh case page unavailable"
+        name="killed-"+str(index)+".bin"
+        want=make(name,24,slow=.015)
+        total=len(FILES[name]["data"])
+        plan=FILES[name]
+        plan.update(staged=6*1048576,sent=0,at_gate=threading.Event(),release=threading.Event())
+        def size_on_disk():
+            from urllib.parse import urlsplit,unquote
+            st=store_state();u=st.get("part",{}).get("file","")
+            parsed=urlsplit(u)
+            if parsed.scheme!="file": return 0
+            path=unquote(parsed.path)
+            if not ("/files/download-parts/" in path or path.startswith("/storage/emulated/0/Download/Nepal Browser/") or path.startswith("/sdcard/Download/Nepal Browser/")):return 0
+            text=shell("run-as "+PKG+" stat -c %s "+shlex.quote(path),timeout=15)
+            values=[int(v) for v in re.findall(r"(?m)^\s*(\d+)\s*$",text)]
+            return max(values) if values else 0
+        def store_state():
+            xml=shell("run-as "+PKG+" cat shared_prefs/nepal_gecko_downloads.xml")
+            (OUT/("resume-state-"+str(index)+".xml")).write_text(xml)
+            try:
+                import xml.etree.ElementTree as E
+                raw=next(n.text for n in E.fromstring(xml).iter("string") if n.get("name")=="list")
+                return next((x for x in json.loads(raw) if x.get("title")==name),{})
+            except Exception: return {}
+        evidence={}
+        try:
+            link(HOST+"/file/"+name)
+            def exact_dialog():
+                xml=screen()
+                (OUT/("resume-prompt-"+str(index)+".xml")).write_text(xml)
+                return name in xml and 'text="Download"' in xml and 'Download file?' in xml
+            dialog=bool(until(exact_dialog,25) and tap("Download",10))
+            gated=bool(until(lambda:plan["at_gate"].is_set() and 1048576<=size_on_disk()<total,45,1))
+            before_size=size_on_disk();old_pid=shell("pidof",PKG).strip();before_state=store_state()
+            if not(dialog and gated and before_state.get("part") and 0<before_size<total):
+                evidence=dict(dialog=dialog,gated=gated,partial=before_size,kept=bool(before_state.get("part")),server_sent=plan["sent"])
+                note("a download goes on after Android closed the app"+(" (repeat)" if index else ""),"fail",json.dumps(evidence))
+                why("resume-precondition-"+str(index));continue
+            # This is only a synthetic test APK and fixture file.
+            shell("am","force-stop",PKG)
+            stopped=bool(until(lambda:not shell("pidof",PKG).strip(),15))
+            time.sleep(1)
+            persisted=size_on_disk()
+            plan["release"].set()
+            # Reopening an actual live page confirms the Gecko runtime is
+            # initialized, unlike sleeping an arbitrary number of seconds.
+            fixture="/tab/resume-ready-"+str(index)
+            open_(fixture)
+            page_ready=bool(until(lambda:fixture in seen and alive() and focused(),50))
+            new_pid=shell("pidof",PKG).strip()
+            shell("su 0 am start -W -n %s/%s.DownloadLibrary"%(PKG,BASE))
+            time.sleep(2)
+            before_ui=screen();(OUT/("resume-before-"+str(index)+".xml")).write_text(before_ui)
+            shot("resume-before-"+str(index))
+            row=bool(name in before_ui and before_ui.count("tap to resume")==1 and tap(r".*tap to resume.*",20))
+            chooser=screen();(OUT/("resume-dialog-"+str(index)+".xml")).write_text(chooser)
+            resume=bool(row and name in chooser and tap("Resume",15))
+            second=bool(until(lambda:len(plan["asked"])>1,60,1))
+            after_ui=screen();(OUT/("resume-after-"+str(index)+".xml")).write_text(after_ui)
+            shot("resume-after-"+str(index))
+            good=bool(until(lambda:saved(name)==want,90,2))
+            after_state=store_state()
+            ranges=list(plan["asked"])
+            expected_range="bytes="+str(persisted)+"-"
+            # Must resume the actual on-disk byte, not restart from zero.
+            exact_range=second and len(ranges)>=2 and ranges[1]==expected_range and plan["requests"][1]==[expected_range,'"v1"']
+            passed=dialog and gated and bool(before_state.get("part")) and stopped and 0<before_size<=persisted<total and old_pid and new_pid and old_pid!=new_pid and page_ready and row and resume and exact_range and good
+            evidence=dict(dialog=dialog,gated=gated,server_sent=plan["sent"],total=total,before_size=before_size,persisted=persisted,kept=bool(before_state.get("part")),old_pid=old_pid,new_pid=new_pid,stopped=stopped,page_ready=page_ready,row=row,resume=resume,second=second,ranges=ranges,request_headers=plan["requests"],expected_range=expected_range,checksum=good,after_state=after_state)
+            note("a download goes on after Android closed the app"+(" (repeat)" if index else ""),"pass" if passed else "fail",json.dumps(evidence))
+            if not passed: why("resume-failure-"+str(index))
+        finally:
+            plan["release"].set()
+            (OUT/("resume-evidence-"+str(index)+".json")).write_text(json.dumps(evidence,indent=2))
+    configure(parallel_downloads=True,restore_tabs=False,save_history=False,strict_notice_shown=True)
+    open_("/tab/parallel-ready")
+    assert until(lambda:"/tab/parallel-ready" in seen and focused(),50)
     want = make("parallel.bin", 40, slow=.04)
-    link(HOST + "/file/parallel.bin"); ok = tap("Download", 25)
+    link(HOST + "/file/parallel.bin"); ok = accept_exact("parallel.bin")
     good = until(lambda: saved("parallel.bin") == want, 180, 2)
     note("a parallel download is complete", "pass" if ok and good and len(FILES["parallel.bin"]["asked"]) > 10 else "fail", str([ok, bool(good), len(FILES["parallel.bin"]["asked"])]))
     FILES.clear(); shell("rm -rf '/sdcard/Download/Nepal Browser'")
@@ -739,13 +827,13 @@ def blocking():
     ads, good = sorted(set(ADS)), sorted(set(GOOD))
     for name, level, engine in (("off", 0, False), ("standard", 1, True), ("maximum", 3, True)):
         # Late in a long run the emulator can lose its own name lookup, so the lists come through the computer's connection.
-        helper = Watch(forward=True) if level == 3 else None
-        configure(level=level, strict_privacy=engine); front(); time.sleep(12); lists = 0
+        lists = 0
         if level == 3:
-            count = lambda: len(re.findall(r'name="at_', shell("run-as " + PKG + " cat shared_prefs/nb.xml")))
-            until(lambda: count() >= 8, 480, 5); time.sleep(40); lists = count()
-            if lists < 8: why("lists"); (OUT / "lists-settings.xml").write_text(shell("run-as " + PKG + " cat shared_prefs/nb.xml"))
-            helper.close()
+            maximum_lists_verified()
+            prefs=stored_prefs()
+            lists=sum(1 for k,v in prefs.items() if k.startswith("sha_") and re.fullmatch("[a-fA-F0-9]{64}",v[1]))
+        else:
+            configure(level=level,strict_privacy=engine);front();time.sleep(12)
         w = Watch()
         try:
             link(HOST + "/bench?" + name); got = until(lambda: latest("bench:" + name, 0), 240)
@@ -754,7 +842,7 @@ def blocking():
         met = set(w.hosts); through = [h for h in ads if h in met]; missing = [h for h in good if h not in met]
         info("ad and tracker hosts, Shields " + name, json.dumps({"stopped": len(ads) - len(through), "of": len(ads), "let through": through, "ordinary hosts stopped": missing, "ordinary": len(good), "lists": lists,
                                                                         "outside list": len(outside), "outside stopped": sum(h not in met for h in outside), "outside let through": [h for h in outside if h in met]}))
-        if level == 3: note("Maximum downloads its lists", "pass" if lists >= 8 else "fail", str(lists))
+        if level == 3: note("Maximum downloads its lists", "pass" if lists == 16 else "fail", str(lists))
         if not level: note("the measurement sees every host without Shields", "pass" if len(through) >= len(ads) * .97 and not missing else "fail", str([len(through), missing]))
         else: note("ordinary hosts still load, Shields " + name, "pass" if len(missing) <= 1 else "fail", str(missing))
 
@@ -902,21 +990,95 @@ def lazy_external_panel():
     after=font_provider_record()
     created_after="Local panel initialized" in adb("logcat","-d","-s","NBPanel:D")
     after_connection=any(PKG in line and "->" in line for line in after.splitlines())
-    settings=bool(tap("Settings",15)) if menu_visible else False
-    settings_visible=bool(until(lambda:"Find feature" in screen(),25)) if settings else False
+    # The menu is scrollable. UIAutomator also reports off-screen virtual
+    # nodes, so the generic tap() may return true without a visible target.
+    import xml.etree.ElementTree as ET
+    display=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
+    w,h=map(int,display[-1])
+    def visible_button(xml,label,menu_row=False):
+        try: tree=ET.fromstring(xml.split("</hierarchy>")[0]+"</hierarchy>")
+        except ET.ParseError: return None
+        parents={child:parent for parent in tree.iter() for child in parent}
+        for node in tree.iter("node"):
+            if label not in (node.get("text"),node.get("content-desc")): continue
+            target=node
+            for _ in range(3):
+                if target.get("clickable")=="true" and target.get("enabled")=="true": break
+                target=parents.get(target)
+                if target is None: break
+            if target is None or target.get("clickable")!="true" or target.get("enabled")!="true": continue
+            m=re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",target.get("bounds",""))
+            if not m: continue
+            x1,y1,x2,y2=map(int,m.groups())
+            if x1<0 or y1<80 or x2>w or y2>h-75 or x2-x1<36 or y2-y1<44 or y2-y1>h*.35: continue
+            if menu_row and y1<h*.20: continue
+            return [x1,y1,x2,y2]
+        return None
+    def visible_text(xml,label):
+        try: tree=ET.fromstring(xml.split("</hierarchy>")[0]+"</hierarchy>")
+        except ET.ParseError: return False
+        for node in tree.iter("node"):
+            if not any(label in (node.get(key) or "") for key in ("text","content-desc")): continue
+            m=re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.get("bounds",""))
+            if not m: continue
+            x1,y1,x2,y2=map(int,m.groups())
+            if x1>=0 and x2<=w and y1>=80 and y2<=h-60 and y2-y1>=20 and x2-x1>=8: return True
+        return False
+    scrolls=0
+    settings_bounds=None
+    if menu_visible:
+        for iteration in range(9):
+            if not focused(): break
+            xml=screen()
+            (OUT/("settings-menu-scroll-"+str(iteration)+".xml")).write_text(xml)
+            settings_bounds=visible_button(xml,"Settings",True)
+            if settings_bounds: break
+            shell("input","swipe",str(w//2),str(round(h*.84)),str(w//2),str(round(h*.34)),"450")
+            scrolls+=1;time.sleep(0.8)
+    settings=bool(settings_bounds and scrolls>0 and focused())
+    if settings:
+        shot("settings-visible-row")
+        x1,y1,x2,y2=settings_bounds
+        shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+    def settings_view():
+        xml=screen()
+        (OUT/"settings-screen.xml").write_text(xml)
+        return xml if visible_button(xml,"Find feature") and visible_text(xml,"Settings ·") else None
+    settings_xml=until(settings_view,25) if settings else None
+    settings_visible=bool(settings_xml and focused())
+    feature_bounds=visible_button(settings_xml,"Find feature") if settings_xml else None
+    feature_open=False
+    if feature_bounds:
+        shot("settings-open")
+        x1,y1,x2,y2=feature_bounds
+        shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+        def feature_view():
+            xml=screen()
+            (OUT/"settings-feature-centre.xml").write_text(xml)
+            return visible_text(xml,"FEATURE CENTRE") and visible_text(xml,"Find a browser feature") and 'resource-id="fc-title"' in xml and 'resource-id="fc-search"' in xml
+        feature_open=bool(until(feature_view,25))
     strict=stored_prefs().get("strict_privacy")==("boolean","true")
+    # Close or Back from Settings to the retained original Gecko page.
+    back=False
+    if settings_visible and feature_open:
+        for _ in range(3):
+            shell("input","keyevent","KEYCODE_BACK");time.sleep(1.5)
+            xml=screen()
+            (OUT/"settings-back.xml").write_text(xml)
+            if "Find feature" not in xml and "lazy-direct-link" in xml and focused():
+                back=True;break
+    strict=strict and stored_prefs().get("strict_privacy")==("boolean","true")
     (OUT/"lazy-panel-provider-records.txt").write_text("BEFORE:\n"+before+"\nRESTORED:\n"+restored_record+"\nAFTER:\n"+after)
     result=dict(loaded=loaded,seconds=elapsed,panel_created_before=created_before,provider_connected_before=before_connection,
                 restored=restored,restore_seconds=restore_seconds,panel_created_on_restore=restore_panel,provider_connected_on_restore=restore_connection,
                 menu=menu,menu_visible=menu_visible,panel_created_after=created_after,provider_connected_after=after_connection,
-                settings=settings,settings_visible=settings_visible,strict=strict)
+                settings=settings,settings_visible=settings_visible,settings_bounds=settings_bounds,scrolls=scrolls,
+                feature_bounds=feature_bounds,feature_open=feature_open,back=back,strict=strict)
     note("cold external link defers local WebView and native menu/settings work on demand",
-         "pass" if loaded and not created_before and not before_connection and restored and not restore_panel and not restore_connection and menu and menu_visible and created_after and settings and settings_visible and strict and alive() else "fail",json.dumps(result))
-    if not (loaded and not created_before and not before_connection and restored and not restore_panel and not restore_connection and menu and menu_visible and created_after and settings and settings_visible and strict):
+         "pass" if loaded and not created_before and not before_connection and restored and not restore_panel and not restore_connection and menu and menu_visible and created_after and settings and settings_visible and feature_open and back and strict and alive() else "fail",json.dumps(result))
+    if not (loaded and not created_before and not before_connection and restored and not restore_panel and not restore_connection and menu and menu_visible and created_after and settings and settings_visible and feature_open and back and strict):
         why("lazy-panel");shot("lazy-panel")
-    # Back to the same normal page and open native normal browsing again.
-    shell("input","keyevent","KEYCODE_BACK");time.sleep(1)
-    shell("input","keyevent","KEYCODE_BACK");time.sleep(1)
+    shot("settings-back")
 
 def startup_google_dependency():
     """Isolate the observed OS provider-loss process exit on an emulator, not a real phone."""
@@ -1138,13 +1300,310 @@ def ordinary_tab_stress():
     last=until(lambda:"/stress17/16" in seen,50)
     note("17-tab session reopens last page", "pass" if last and alive() else "fail")
 
+def download_restore_prompt():
+    """A finished attachment must not be automatically re-requested as a remembered browser tab."""
+    shell("rm -rf '/sdcard/Download/Nepal Browser'")
+    configure(restore_tabs=True, save_history=True, strict_notice_shown=True)
+    page="/tab/before-attachment"
+    open_(page);ready=bool(until(lambda:page in seen and focused(),55))
+    name="restore-probe.bin"
+    data=random.Random(774).randbytes(2*1048576+19)
+    FILES[name]=dict(data=data,cuts=[],slow=0,asked=[])
+    checksum=hashlib.sha256(data).hexdigest()
+    link(HOST+"/file/"+name)
+    def exact():
+        xml=screen()
+        (OUT/"restore-download-prompt.xml").write_text(xml)
+        return name in xml and 'text="Download"' in xml and 'Download file?' in xml
+    dialog=bool(until(exact,25) and tap("Download",10))
+    complete=bool(until(lambda:saved(name)==checksum,90,2))
+    before=stored_prefs().get("session",("", ""))[1]
+    n=len(FILES[name]["asked"])
+    shell("input","keyevent","KEYCODE_HOME");time.sleep(2)
+    shell("am","force-stop",PKG);time.sleep(2)
+    with lock:seen.clear()
+    front();time.sleep(15)
+    ui=screen();(OUT/"restore-download-relaunch.xml").write_text(ui);shot("restore-download-relaunch")
+    after=stored_prefs().get("session",("", ""))[1]
+    there=bool(until(lambda:page in seen,15))
+    duplicate=len(FILES[name]["asked"])>n
+    prompt=name in ui and 'text="Download"' in ui and 'Download file?' in ui
+    note("completed attachment does not re-request or prompt on ordinary browser restart","pass" if ready and dialog and complete and n==1 and not duplicate and not prompt and there and page in after else "fail",json.dumps(dict(ready=ready,dialog=dialog,complete=complete,requests_before=n,requests_after=len(FILES[name]["asked"]),session_before=before,session_after=after,duplicate_request=duplicate,duplicate_prompt=prompt,ordinary_page_restored=there)))
+    if duplicate or prompt:why("restore-attachment")
+
+
+def maximum_lists_verified():
+    """Exact 16 Maximum defaults, actual network policy and a genuine UI action; no app changes."""
+    import xml.etree.ElementTree as E
+    ids="easylist easyprivacy adguard adguardmobile indian hagezi steven oisd adaway anudeep ubo uboprivacy uboquick ubounbreak bravefp braveunbreak".split()
+    def network_metered(name):
+        raw=shell("dumpsys","connectivity",timeout=30)
+        (OUT/("network-"+name+".txt")).write_text(raw)
+        active=re.search(r"(?m)^\s*Active default network:\s*(\d+)",raw)
+        if not active:return None
+        for line in raw.splitlines():
+            if "NetworkAgentInfo" in line and ("{"+active[1]+"}" in line or "network{"+active[1]+"}" in line) and "Capabilities:" in line:
+                return "NOT_METERED" not in line
+        return None
+    def guard_records():
+        prefs=stored_prefs()
+        out={}
+        for i in ids:
+            at=prefs.get("at_"+i,("", "0"))[1]
+            guard=prefs.get("guard_at_"+i,("", "0"))[1]
+            want=prefs.get("sha_"+i,("", ""))[1]
+            rules=prefs.get("rules_"+i,("", "0"))[1]
+            if not(at.isdigit() and int(at)>0 and guard==at and re.fullmatch("[a-fA-F0-9]{64}",want) and rules.isdigit() and int(rules)>0):continue
+            got=shell("run-as "+PKG+" sha256sum files/list_"+i+".txt").split(" ",1)[0].strip()
+            if got.lower()!=want.lower():continue
+            out[i]=dict(at=int(at),guard_at=int(guard),sha256=got,rules=int(rules))
+        return out
+    def count_prefs():
+        p=stored_prefs()
+        return sum(1 for i in ids if p.get("sha_"+i,("", ""))[1] and p.get("rules_"+i,("", "0"))[1].isdigit() and int(p["rules_"+i][1])>0)
+    dims=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"));w,h=map(int,dims[-1])
+    def visible_real_tap(pattern, name):
+        for attempt in range(8):
+            clear_launcher_dialog();xml=screen()
+            (OUT/(name+"-"+str(attempt)+".xml")).write_text(xml)
+            try:
+                tree=E.fromstring(xml.split("</hierarchy>")[0]+"</hierarchy>")
+            except E.ParseError:return False
+            parent={child:p for p in tree.iter() for child in p}
+            for n in tree.iter("node"):
+                label=" ".join((n.get("text",""),n.get("content-desc","")))
+                if not re.search(pattern,label,re.I):continue
+                t=n
+                for j in range(3):
+                    if t is not None and t.get("clickable")=="true" and t.get("enabled")=="true":break
+                    t=parent.get(t) if t is not None else None
+                if t is None or t.get("clickable")!="true":continue
+                match=re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",t.get("bounds",""))
+                if not match:continue
+                x1,y1,x2,y2=map(int,match.groups())
+                if not(0<=x1<x2<=w and 85<=y1<y2<=h-75 and y2-y1>=36 and y2-y1<=h*.4):continue
+                shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+                return True
+            shell("input","swipe",str(w//2),str(round(h*.81)),str(w//2),str(round(h*.35)),"450")
+            time.sleep(.7)
+        return False
+    # First exercise the explicit on-device Maximum choice on the actual
+    # network; unlike automatic background updates this is user-triggered.
+    shell("svc","data","enable");shell("svc","wifi","disable")
+    until(lambda:network_metered("cellular")==True,45,5)
+    metered=network_metered("initial")
+    helper=Watch(forward=True)
+    try:
+        configure(level=1,strict_privacy=True,strict_notice_shown=True)
+        page="/tab/list-ready";open_(page)
+        ready=bool(until(lambda:page in seen and focused(),55))
+        shield=bool(tap("Shields",15)) if ready else False
+        summary=visible_real_tap(r"Shields level for all sites","lists-summary") if shield else False
+        chosen=visible_real_tap(r"Maximum.*Brave.s default lists|^\s*Maximum\s*$","lists-maximum") if summary else False
+        level=bool(until(lambda:stored_prefs().get("level")==("int","3"),20)) if chosen else False
+        if level:until(lambda:count_prefs()==len(ids),650,5)
+        results=guard_records()
+        (OUT/"maximum-list-guard-manual.json").write_text(json.dumps(results,indent=2))
+        (OUT/"maximum-list-hosts-manual.json").write_text(json.dumps(sorted(set(helper.hosts)),indent=2))
+        note("Maximum explicit user selection downloads and verifies all sixteen lists","pass" if ready and shield and summary and chosen and level and len(results)==16 else "fail",json.dumps(dict(metered=metered,ready=ready,shield=shield,summary=summary,chosen=chosen,level=level,verified=len(results),ids=sorted(results),hosts=sorted(set(helper.hosts)))))
+        if len(results)!=16 or not level:why("maximum-manual");shot("maximum-manual")
+    finally:helper.close()
+    # Automatic refresh is allowed only on unmetered networks. The test
+    # emulator can use its ordinary Wi-Fi; do not modify app network policy.
+    shell("svc","wifi","enable");shell("svc","data","disable")
+    try:
+        unmetered=bool(until(lambda:network_metered("wifi")==False,65,5))
+        if unmetered:
+            helper=Watch(forward=True)
+            try:
+                configure(level=3,strict_privacy=True,strict_notice_shown=True)
+                page="/tab/list-auto-ready";open_(page)
+                ready=bool(until(lambda:page in seen and alive(),55))
+                if ready:until(lambda:count_prefs()==16,650,5)
+                got=guard_records()
+                (OUT/"maximum-list-guard-auto.json").write_text(json.dumps(got,indent=2))
+                note("Maximum automatic refresh on confirmed unmetered network","pass" if ready and len(got)==16 else "fail",json.dumps(dict(ready=ready,unmetered=True,verified=len(got),ids=sorted(got))))
+                if len(got)!=16:why("maximum-auto")
+            finally:helper.close()
+        else:
+            info("Unmetered Wi-Fi not available on this emulator","The explicit user-triggered test above remains required; no automatic unmetered result is claimed from this fixture.")
+    finally:
+        shell("svc","data","enable")
+
+
+
+def download_journal_recovery():
+    """Recreate two synthetic crash boundaries using real app-owned final files and exact private bytes."""
+    if int(shell("getprop","ro.build.version.sdk").strip()) < 29:
+        info("Private staging journal not used on Android8/9","Legacy PartFile path is tested by downloads.")
+        return
+    import xml.etree.ElementTree as E
+    def records():
+        raw=shell("run-as "+PKG+" cat shared_prefs/nepal_gecko_downloads.xml")
+        try:return json.loads(next(n.text for n in E.fromstring(raw).iter("string") if n.get("name")=="list"))
+        except Exception:return []
+    def seed(rows):
+        xml='<?xml version="1.0" encoding="utf-8"?><map><string name="list">'+escape(json.dumps(rows))+'</string></map>'
+        shell("run-as "+PKG+" sh -c "+shlex.quote("mkdir -p shared_prefs && printf %s "+shlex.quote(xml)+" > shared_prefs/nepal_gecko_downloads.xml"),check=True)
+    def stage(row,data,uri):
+        uid=row["id"]
+        appdir=shell("run-as "+PKG+" pwd").strip()
+        path=appdir+"/files/download-parts/"+str(uid)+".part"
+        assert appdir.startswith("/data/") and appdir.endswith("/"+PKG),appdir
+        cmd="mkdir -p files/download-parts && cat > files/download-parts/"+str(uid)+".part"
+        p=subprocess.run(["adb","shell","run-as "+PKG+" sh -c "+shlex.quote(cmd)],input=data,capture_output=True,timeout=30)
+        assert p.returncode==0,p.stderr.decode(errors="replace")
+        assert shell("run-as "+PKG+" stat -c %s "+shlex.quote(path)).strip()==str(len(data))
+        meta=dict(private_part=True,ready=True,resumable=False,file="file://"+path,total=len(data))
+        if uri:meta["publish_uri"]=uri
+        row.update(state=16,uri="",error="Interrupted",done=len(data),total=len(data),part=meta)
+        return path
+    def reopen_and_resume(name):
+        open_("/tab/journal-ready-"+name)
+        assert until(lambda:alive() and focused(),40)
+        shell("su 0 am start -W -n %s/%s.DownloadLibrary"%(PKG,BASE));time.sleep(2)
+        ui=screen();(OUT/("journal-before-"+name+".xml")).write_text(ui)
+        row=bool(name in ui and 'tap to resume' in ui and tap(r".*tap to resume.*",15))
+        ui=screen();(OUT/("journal-dialog-"+name+".xml")).write_text(ui)
+        assert row and name in ui and tap("Resume",15),"expected journal resume row missing"
+        def done():
+            return next((x for x in records() if x["title"]==name and x["state"]==8),None)
+        return until(done,60,1)
+    shell("rm -rf '/sdcard/Download/Nepal Browser'")
+    configure(restore_tabs=False,save_history=False)
+    data=random.Random(839).randbytes(2*1048576+31);wanted=hashlib.sha256(data).hexdigest()
+    name="journal-probe.bin";uid=int(time.time()*1000)
+    row=dict(id=uid,when=uid,done=len(data),total=len(data),state=16,title=name,type="application/octet-stream",uri="",error="Interrupted")
+    # Crash before any public destination exists: reconstruct durable private completed part.
+    shell("am","force-stop",PKG)
+    part=stage(row,data,None);seed([row])
+    done=reopen_and_resume(name)
+    prior=done.get("uri","") if done else ""
+    good=bool(done and prior.startswith("content://media/") and saved(name)==wanted and "No such file" in shell("run-as "+PKG+" stat "+shlex.quote(part)))
+    note("completed private journal publishes once after a restart","pass" if good else "fail",json.dumps(dict(saved=good,uri=prior)))
+    if not good:why("journal-before-publish");return
+    # Crash between MediaStore insertion and journal identity commit: the
+    # debug-only fixture creates an app-owned pending row exactly as the real code does.
+    # The production app must find it by its unique token, not create a duplicate.
+    pending_name="journal-pending.bin";pending_id=uid+1
+    second=dict(id=pending_id,when=pending_id,done=len(data),total=len(data),state=16,title=pending_name,type="application/octet-stream",uri="",error="Interrupted")
+    shell("su 0 am start -W -n %s/%s.DebugDownloadJournalActivity --el fixture_id %s"%(PKG,BASE,pending_id))
+    fixture_uri=until(lambda:(lambda v:v if v.startswith("content://media/") else None)(shell("run-as "+PKG+" cat files/debug-journal-fixture-uri").strip()),20)
+    assert fixture_uri,"debug pending MediaStore fixture not created"
+    shell("am","force-stop",PKG)
+    pending_path=stage(second,data,None);seed([done,second])
+    orphan=reopen_and_resume(pending_name)
+    orphan_uri=orphan.get("uri","") if orphan else ""
+    reused=bool(orphan and orphan_uri==fixture_uri and saved(pending_name)==wanted and "No such file" in shell("run-as "+PKG+" stat "+shlex.quote(pending_path)))
+    note("unjournaled owned pending destination is reconciled without duplicate","pass" if reused else "fail",json.dumps(dict(fixture_uri=fixture_uri,final=orphan_uri,sha_match=saved(pending_name)==wanted)))
+    if not reused:why("journal-pending");return
+    # Crash after the public file becomes visible but before the successful journal commit.
+    # The same owned visible URI and byte-identical private copy are retained, then resumed.
+    shell("am","force-stop",PKG)
+    row=dict(done);path=stage(row,data,prior);seed([row,orphan])
+    after=reopen_and_resume(name)
+    final=after.get("uri","") if after else ""
+    count=shell("su 0 sh -c "+shlex.quote("find '/sdcard/Download/Nepal Browser' -type f -name 'journal-probe*'")).splitlines()
+    good2=bool(after and final==prior and saved(name)==wanted and len([x for x in count if "journal-probe" in x])==1 and "No such file" in shell("run-as "+PKG+" stat "+shlex.quote(path)))
+    note("visible completed journal reconciles the same URI without duplicate","pass" if good2 else "fail",json.dumps(dict(saved=good2,prior=prior,final=final,files=count)))
+    if not good2:why("journal-after-publish")
+
+def download_private_guard():
+    configure(private_default=True,strict_notice_shown=True)
+    name="private-forbidden.bin"
+    FILES[name]=dict(data=b"private fixture",cuts=[],slow=0,asked=[])
+    link(HOST+"/file/"+name);time.sleep(8)
+    xml=screen()
+    log=shell("run-as "+PKG+" cat shared_prefs/nepal_gecko_downloads.xml")
+    listing=shell("run-as "+PKG+" ls files/download-parts")
+    note("private tabs do not retain download parts or download history","pass" if name not in log and name not in listing and "Download file?" not in xml and alive() else "fail")
+
+
+
+def download_same_name_and_cancel():
+    """Different content with same user-visible filename must not overwrite, and cancel removes only the private part."""
+    if int(shell("getprop","ro.build.version.sdk").strip()) < 29:return
+    import xml.etree.ElementTree as E
+    def records():
+        raw=shell("run-as "+PKG+" cat shared_prefs/nepal_gecko_downloads.xml")
+        try:return json.loads(next(n.text for n in E.fromstring(raw).iter("string") if n.get("name")=="list"))
+        except Exception:return []
+    def exact_download(name):
+        return bool(until(lambda: (lambda xml:name in xml and 'Download file?' in xml and 'text="Download"' in xml)(screen()),25) and tap("Download",10))
+    # The buffering switch is honored for modern staging and final publication. Identical content must
+    # produce identical SHA-256 results when buffering is explicitly enabled or disabled.
+    payload=random.Random(995).randbytes(2*1048576+113)
+    expected=hashlib.sha256(payload).hexdigest()
+    mode_results=[]
+    for enabled in (True,False):
+        configure(restore_tabs=False,save_history=False,buffer_downloads=enabled)
+        name="buffer-mode-"+str(enabled).lower()+".bin"
+        FILES[name]=dict(data=payload,cuts=[],slow=0,asked=[])
+        page="/tab/buffer-mode-"+str(enabled).lower();open_(page)
+        assert until(lambda:page in seen and focused(),40)
+        link(HOST+"/file/"+name)
+        dialog=exact_download(name)
+        row=until(lambda:next((r for r in records() if r["state"]==8 and r["title"]==name and saved(name)==expected),None),90,2)
+        pref=stored_prefs().get("buffer_downloads")==("boolean",str(enabled).lower())
+        mode_results.append(dict(enabled=enabled,dialog=dialog,pref=pref,sha=saved(name),passed=bool(row and dialog and pref)))
+    note("both download buffering preferences preserve identical bytes","pass" if all(x["passed"] and x["sha"]==expected for x in mode_results) else "fail",json.dumps(mode_results))
+    shell("rm -rf '/sdcard/Download/Nepal Browser'")
+    configure(restore_tabs=False,save_history=False)
+    checks=[]
+    for i in range(2):
+        key="same-source-"+str(i)+".bin";data=random.Random(440+i).randbytes(1024*1024+29)
+        expected=hashlib.sha256(data).hexdigest()
+        FILES[key]=dict(data=data,cuts=[],slow=0,asked=[],filename="same-name.bin")
+        page="/tab/same-ready-"+str(i);open_(page)
+        assert until(lambda:page in seen and focused(),40)
+        link(HOST+"/file/"+key)
+        who=exact_download("same-name.bin")
+        row=until(lambda:next((r for r in records() if r["state"]==8 and r["title"].startswith("same-name") and saved(r["title"])==expected),None),90,2)
+        assert row and who,"same-name download was not saved"
+        checks.append((row["uri"],row["title"],expected))
+    ok=checks[0][0]!=checks[1][0] and checks[0][1]!=checks[1][1] and all(saved(n)==h for _,n,h in checks)
+    note("two same-name completed downloads preserve distinct files and SHA256","pass" if ok else "fail",json.dumps(checks))
+    if not ok:why("same-name")
+    # Cancel an actual held partial via native DownloadLibrary actions.
+    name="cancel-fixture.bin";data=random.Random(880).randbytes(20*1048576+31)
+    plan=dict(data=data,cuts=[],slow=.01,asked=[],staged=4*1048576,sent=0,at_gate=threading.Event(),release=threading.Event())
+    FILES[name]=plan
+    page="/tab/cancel-ready";open_(page);assert until(lambda:page in seen and focused(),40)
+    link(HOST+"/file/"+name)
+    dialog=exact_download(name)
+    try:
+        def part():
+            from urllib.parse import urlsplit,unquote
+            r=next((x for x in records() if x.get("title")==name and x.get("part")),None)
+            if not r:return None
+            path=unquote(urlsplit(r["part"]["file"]).path)
+            if "/files/download-parts/" not in path:return None
+            size=shell("run-as "+PKG+" stat -c %s "+shlex.quote(path)).strip()
+            return (r,path,int(size)) if size.isdigit() and int(size)>1048576 else None
+        staged=until(lambda:part() if plan["at_gate"].is_set() else None,40)
+        assert dialog and staged,"cancel partial did not reach disk"
+        row,path,size=staged
+        shell("su 0 am start -W -n %s/%s.DownloadLibrary"%(PKG,BASE));time.sleep(2)
+        xml=screen();(OUT/"cancel-before.xml").write_text(xml)
+        if name not in xml:raise AssertionError("cancel row missing")
+        assert tap(re.escape(name),15),"cancel row not tapped"
+        choice=bool(tap("Cancel download",15))
+        confirmed=bool(until(lambda:"Cancel this transfer" in screen(),10) and tap("Cancel download",10)) if choice else False
+        plan["release"].set()
+        final=until(lambda:next((r for r in records() if r["title"]==name and r["state"]==16 and r.get("error")=="Cancelled"),None),50,1)
+        removed=bool(final and not final.get("part") and "No such file" in shell("run-as "+PKG+" stat "+shlex.quote(path)) and not saved(name))
+        note("cancel deletes only the confirmed interrupted private part","pass" if removed and confirmed else "fail",json.dumps(dict(part_bytes=size,confirmed=confirmed,removed=removed)))
+        if not removed:why("cancel-part")
+    finally:plan["release"].set()
+
+
 def main():
     for port in (PORT, PORT2): threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever, daemon=True).start()
     adb("install", "-r", "-g", APK, check=True, timeout=300)
     adb("logcat", "-G", "16M")        # the whole run stays readable
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, strict_onboarding, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking, lazy_external_panel, startup_google_dependency)
+    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, strict_onboarding, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking, lazy_external_panel, startup_google_dependency, download_restore_prompt, download_journal_recovery, download_private_guard, download_same_name_and_cancel)
     only = os.environ.get("NB_STEPS", "").split()           # older Android versions run a part of them
     for step in [s for s in steps if not only or s.__name__ in only]:
         try: step()
