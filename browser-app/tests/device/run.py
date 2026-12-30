@@ -537,9 +537,9 @@ def downloads():
     asked = FILES["killed.bin"]["asked"]
     note("a download goes on after Android closed the app", "pass" if row and go and good and any(r and not r.startswith("bytes=0-") for r in asked[1:]) else "fail", str([ok, row, go, bool(good), asked]))
     configure(parallel_downloads=True); front(); time.sleep(10)
-    want = make("parallel.bin", 40, slow=.01)
+    want = make("parallel.bin", 40, slow=.04)
     link(HOST + "/file/parallel.bin"); ok = tap("Download", 25)
-    good = until(lambda: saved("parallel.bin") == want, 120, 2)
+    good = until(lambda: saved("parallel.bin") == want, 180, 2)
     note("a parallel download is complete", "pass" if ok and good and len(FILES["parallel.bin"]["asked"]) > 10 else "fail", str([ok, bool(good), len(FILES["parallel.bin"]["asked"])]))
     FILES.clear(); shell("rm -rf '/sdcard/Download/Nepal Browser'")
 
@@ -557,7 +557,8 @@ www.google.com www.youtube.com i.ytimg.com www.mozilla.org archive.org www.pytho
 tile.openstreetmap.org www.debian.org npmjs.com registry.npmjs.org pypi.org www.apache.org www.eff.org duckduckgo.com www.cloudflare.com maps.googleapis.com player.vimeo.com www.gstatic.com accounts.google.com""".split()
 PAGES["/bench"] = """<!doctype html><title>Bench</title><p>Measuring<script>(async()=>{const hosts=LIST,one=async h=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
 try{await fetch("https://"+h+"/",{mode:"no-cors",credentials:"omit",cache:"no-store",signal:c.signal})}catch(e){}clearTimeout(t)};
-let i=0;await Promise.all([...Array(10)].map(async()=>{while(i<hosts.length)await one(hosts[i++])}));await fetch("/size",{method:"POST",body:JSON.stringify({kind:"bench:TAG",done:i})})})()</script>"""
+let i=0;await Promise.all([...Array(10)].map(async()=>{while(i<hosts.length)await one(hosts[i++])}));
+for(let k=0;k<8;k++){try{await fetch("/size",{method:"POST",body:JSON.stringify({kind:"bench:TAG",done:i})});break}catch(e){await new Promise(r=>setTimeout(r,1500))}}})()</script>"""
 
 class Watch:
     """Android's proxy for a while: writes down which hosts are really asked for. Secure ones are refused or, for the start check, passed on."""
@@ -615,11 +616,14 @@ def blocking():
     PAGES["/bench"] = PAGES["/bench"].replace("LIST", json.dumps(ADS + GOOD + [h for h in outside if h not in ADS]))
     ads, good = sorted(set(ADS)), sorted(set(GOOD))
     for name, level, engine in (("off", 0, False), ("standard", 1, True), ("maximum", 3, True)):
+        # Late in a long run the emulator can lose its own name lookup, so the lists come through the computer's connection.
+        helper = Watch(forward=True) if level == 3 else None
         configure(level=level, strict_privacy=engine); front(); time.sleep(12); lists = 0
         if level == 3:
             count = lambda: len(re.findall(r'name="at_', shell("run-as " + PKG + " cat shared_prefs/nb.xml")))
             until(lambda: count() >= 8, 480, 5); time.sleep(40); lists = count()
             if lists < 8: why("lists"); (OUT / "lists-settings.xml").write_text(shell("run-as " + PKG + " cat shared_prefs/nb.xml"))
+            helper.close()
         w = Watch()
         try:
             link(HOST + "/bench?" + name); got = until(lambda: latest("bench:" + name, 0), 240)
