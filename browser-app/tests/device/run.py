@@ -494,29 +494,89 @@ def tor():
     note("the same address does load without Tor", "pass" if until(lambda: "/open-" + mark in seen, 30) else "fail")
 
 def private_lock():
-    shell("locksettings", "set-pin", "1234"); time.sleep(1)
+    # Synthetic emulator screen PIN only, never user credentials.
+    shell("locksettings","set-pin","1234"); time.sleep(1)
+    trace=[]
+    def top():
+        m=re.search(r"topResumedActivity=.*",shell("dumpsys","activity","activities"))
+        return m.group(0).strip() if m else ""
+    def credential(t):
+        return "com.android.settings" in t and ("Credential" in t or "password." in t)
+    def app_top(): return PKG+"/" in top()
+    def cover():
+        t=top(); xml=screen() if PKG+"/" in t else ""
+        (OUT / ("lock-cover-"+str(len(trace))+".xml")).write_text(xml)
+        trace.append({"top":t[-180:],"cover":"Private tabs are locked" in xml,
+                      "unlock":bool(re.search(r'text="Unlock"',xml))})
+        return "Private tabs are locked" in xml and "Private fixture marker" not in xml
+    def cancel_and_cover():
+        for i in range(7):
+            t=top()
+            if PKG+"/" in t and cover():
+                time.sleep(2)
+                if cover(): return True
+            elif credential(t):
+                shell("input","keyevent","KEYCODE_BACK"); time.sleep(2)
+            else: time.sleep(2)
+        return False
     try:
-        configure(private_lock=True, private_default=True); front(); time.sleep(10)
-        open_("/tab/locked"); time.sleep(5)
-        shell("input", "keyevent", "KEYCODE_HOME"); time.sleep(8); front(); time.sleep(4); shot("lock-question")
-        top = re.search(r"topResumedActivity=.*", shell("dumpsys", "activity", "activities")); top = top.group(0) if top else ""
-        asked = "settings" in top.lower() or "credential" in top.lower()
-        def refuse():
-            # Back once closes only the keyboard; again cancels the question and leaves our own cover.
-            for _ in range(4):
-                if focused(): break
-                shell("input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
-            text = screen(); (OUT / "lock-cover.xml").write_text(text)
-            return "Private tabs are locked" in text
-        covered = refuse()
-        # Leaving a locked app and coming back at once must not open it.
-        shell("input", "keyevent", "KEYCODE_HOME"); time.sleep(.7); front(); time.sleep(2.5)
-        again = refuse()
-        opened = tap("Unlock.*")
-        time.sleep(2); shell("input", "text", "1234"); shell("input", "keyevent", "KEYCODE_ENTER"); time.sleep(4); shot("lock-open")
-        after = "Private tabs are locked" not in screen() and focused()
-        note("private tabs ask for the screen lock", "pass" if asked and covered and again and opened and after else "fail", str([top[-120:], covered, again, opened, after]))
-    finally: shell("locksettings", "clear", "--old", "1234")
+        configure(private_lock=True,private_default=True,pip=False,strict_privacy=True,strict_notice_shown=True)
+        private_page="""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Private fixture marker</title>
+        <style>body{margin:0}button{position:fixed;top:4vh;left:4%;width:92%;height:42vh;font-size:24px}</style></head>
+        <body><button onclick="fetch('/size',{method:'POST',body:JSON.stringify({kind:'private-tap',trusted:event.isTrusted})})">Private fixture marker</button></body></html>"""
+        PAGES["/tab/locked"]=private_page
+        PAGES["/tab/after-authenticated"]=private_page
+        front(); time.sleep(8)
+        open_("/tab/locked"); loaded=bool(until(lambda:"/tab/locked" in seen,30))
+        shell("input","keyevent","KEYCODE_HOME"); time.sleep(9); front()
+        asked=bool(until(lambda:credential(top()),25))
+        trace.append({"initial_auth":top()[-180:]}); shot("lock-question")
+        covered=cancel_and_cover()
+        # A real tap at the synthetic underlying document button must not
+        # reach the private page while the native lock cover is visible.
+        display=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
+        w,h=map(int,display[-1])
+        blocked_since=time.time()
+        shell("input","tap",str(w//2),str(round(h*.28))); time.sleep(3)
+        blocked=covered and not latest("private-tap",blocked_since) and cover()
+        shell("input","keyevent","KEYCODE_HOME"); time.sleep(1); front(); time.sleep(2)
+        again=cancel_and_cover()
+        # An externally delivered deep link must not reveal its page while locked.
+        open_("/tab/after-authenticated"); time.sleep(4)
+        deep_link_covered=cancel_and_cover()
+        deep_since=time.time()
+        shell("input","tap",str(w//2),str(round(h*.28))); time.sleep(3)
+        deep_link_blocked=deep_link_covered and not latest("private-tap",deep_since) and cover()
+        # The cover must exist before we initiate authentication; a blocked or
+        # hidden web view is not evidence of successful lock cancellation.
+        opened=bool(tap("Unlock",15)) if again and deep_link_blocked else False
+        auth=bool(until(lambda:credential(top()),20)) if opened else False
+        if auth:
+            # Wait for Android credential prompt input focus, then deliver the
+            # synthetic test PIN using key events. No live account is involved.
+            time.sleep(3)
+            shell("input","text","1234"); shell("input","keyevent","KEYCODE_ENTER")
+            until(app_top,20)
+            if credential(top()): tap("OK|Confirm|Done|Next",5)
+        after_xml=screen() if until(app_top,20) else ""
+        after=bool("<hierarchy" in after_xml and "Private tabs are locked" not in after_xml and app_top())
+        if after:
+            open_("/tab/after-authenticated")
+            after=bool(until(lambda:"/tab/after-authenticated" in seen,30) and app_top())
+        admitted_since=time.time()
+        if after:
+            shell("input","tap",str(w//2),str(round(h*.28)))
+        admitted=bool(until(lambda:(lambda z:z if z and z.get("trusted") else None)(latest("private-tap",admitted_since)),12)) if after else False
+        trace.append({"after":top()[-180:],"cover_visible":"Private tabs are locked" in after_xml,"uiautomator_available":"<hierarchy" in after_xml,"new_page_loaded":after,"trusted_page_tap":admitted})
+        shot("lock-open")
+        note("private tabs ask for the screen lock","pass" if loaded and asked and covered and blocked and again and deep_link_blocked and opened and auth and after and admitted and alive() else "fail",
+             json.dumps(dict(loaded=loaded,asked=asked,covered=covered,blocked=blocked,again=again,deep_link_blocked=deep_link_blocked,opened=opened,auth=auth,after=after,admitted=admitted,trace=trace)))
+        if not (loaded and asked and covered and blocked and again and deep_link_blocked and opened and auth and after and admitted): why("private-lock")
+    finally:
+        shell("locksettings","clear","--old","1234")
+        PAGES.pop("/tab/locked",None)
+        PAGES.pop("/tab/after-authenticated",None)
+
 
 def saved(name): return shell("sha256sum '/sdcard/Download/Nepal Browser/%s' 2>/dev/null" % name).split(" ")[0]
 def downloads():
@@ -662,59 +722,148 @@ def stored_prefs():
     raw = shell("run-as " + PKG + " cat shared_prefs/nb.xml")
     return {e.attrib["name"]: (e.tag, e.attrib.get("value", e.text or "")) for e in ET.fromstring(raw)}
 
+def strict_onboarding():
+    configure()
+    front(); time.sleep(8)
+    accepted=tap("Keep strict",20)
+    prefs_now=stored_prefs()
+    note("first-launch strict notice keeps protection enabled","pass" if accepted and prefs_now.get("strict_privacy")==("boolean","true") else "fail",
+        json.dumps(dict(accepted=accepted,strict=prefs_now.get("strict_privacy"))))
+    if not accepted: why("strict-onboarding"); shot("strict-onboarding")
+
+def startup_google_dependency():
+    """Isolate the observed OS provider-loss process exit on an emulator, not a real phone."""
+    configure(strict_privacy=True,strict_notice_shown=True,restore_tabs=True,save_history=True)
+    path="/font-provider-recovery"
+    open_(path); loaded=bool(until(lambda:path in seen,50))
+    time.sleep(5)
+    records=shell("dumpsys","activity","providers",timeout=60)
+    (OUT/"providers-before-google-restart.txt").write_text(records)
+    # Save all provider records for diagnosis instead of guessing the library.
+    context=[]
+    lines=records.splitlines()
+    for i,line in enumerate(lines):
+        if "FontsProvider" in line: context.extend(lines[max(0,i-10):i+25])
+    before_pid=shell("pidof",PKG).strip()
+    before=stored_prefs()
+    # Reproduce real observed dependency-loss mechanism only on this synthetic emulator.
+    provider_pid=shell("pidof","com.google.android.gms.persistent").strip()
+    shell("am","force-stop","com.google.android.gms")
+    time.sleep(8)
+    provider_after=shell("pidof","com.google.android.gms.persistent").strip()
+    actual_restart=bool(provider_pid and provider_after!=provider_pid)
+    survived=bool(before_pid and before_pid==shell("pidof",PKG).strip())
+    reasons=exits()
+    with lock: seen.clear()
+    if not survived: front()
+    if survived: open_(path+"-after")
+    recovered=bool(until(lambda:(path+"-after" if survived else path) in seen,50) and alive())
+    after=stored_prefs()
+    retained=path in before.get("session",("",""))[1] and path in after.get("session",("",""))[1]
+    note("Google Play services provider restart leaves browser alive and usable","pass" if loaded and actual_restart and survived and recovered and retained else "fail",
+         json.dumps(dict(loaded=loaded,actual_restart=actual_restart,provider_before=provider_pid,provider_after=provider_after,survived=survived,recovered=recovered,retained=retained,
+                         provider_context=context[:45],exits=reasons))[:10000])
+    if not (survived and recovered): why("google-dependency")
+
 def fullscreen_upgrade():
-    """Previously broken preferences, unchanged package, real Gecko fullscreen callback and process restart."""
-    old_a, old_b = HOST + "/tab/kept-a", HOST + "/tab/kept-b"
-    for case, legacy, mode, shortcut in (("string", "zoom2", "zoom2", True), ("boolean", False, "fit", False),
-                                         ("malformed", 42, "fit", True), ("absent", None, "fit", True)):
-        settings = dict(auto_rotate=False, site_fullscreen=False, save_history=True, restore_tabs=True,
-                        session=old_a+"\n"+old_b+"\n", session_titles="Keep A\nKeep B\n", session_index=1,
-                        bookmarks='[{"u":"https://example.invalid/","t":"Keep bookmark"}]')
-        if legacy is not None: settings["video_fit"] = legacy
-        old_apk = os.environ.get("NB_OLD_APK")
-        if not old_apk: raise RuntimeError("0.5.1 debug baseline APK required for in-place upgrade")
-        adb("install", "-r", "-d", "-g", old_apk, check=True, timeout=300)
+    """Actual package update followed by trusted page input (also on secure Lab), native tools, restart."""
+    import base64
+    local_movie = OUT / "fullscreen-fixture.webm"
+    subprocess.run(["ffmpeg","-loglevel","error","-y","-f","lavfi","-i",
+                    "testsrc2=size=320x180:rate=15","-t","3","-c:v","libvpx","-b:v","140k","-an",str(local_movie)], check=True, timeout=60)
+    # Original synthetic visual pattern only; no audio or external media.
+    encoded=base64.b64encode(local_movie.read_bytes()).decode()
+    old_a,old_b=HOST+"/tab/kept-a",HOST+"/tab/kept-b"
+    for case,legacy,mode,shortcut in (("string","zoom2","zoom2",True),("boolean",False,"fit",False),
+                                     ("malformed",42,"fit",True),("absent",None,"fit",True)):
+        settings=dict(auto_rotate=False,site_fullscreen=False,save_history=True,restore_tabs=True,
+                      strict_privacy=True,strict_notice_shown=True,
+                      session=old_a+"\n"+old_b+"\n",session_titles="Keep A\nKeep B\n",session_index=1,
+                      bookmarks='[{"u":"https://example.invalid/","t":"Keep bookmark"}]')
+        if legacy is not None: settings["video_fit"]=legacy
+        old_apk=os.environ.get("NB_OLD_APK")
+        if not old_apk: raise RuntimeError("0.5.1 debug baseline required")
+        adb("install","-r","-d","-g",old_apk,check=True,timeout=300)
         configure(**settings)
-        old_version = re.search(r"versionName=0\.5\.1(?:\s|$)", shell("dumpsys", "package", PKG))
-        adb("install", "-r", "-g", APK, check=True, timeout=300)
-        new_version = re.search(r"versionName=0\.5\.2(?:\s|$)", shell("dumpsys", "package", PKG))
-        if not old_version or not new_version: raise RuntimeError("expected 0.5.1 -> 0.5.2 package upgrade")
-        # The original harness draws each frame locally (no third-party content or music).
-        body = PLAYER.replace("KIND", "upgrade"+case).replace("</body>", """
-          <button id="fs" style="position:fixed;left:10%;top:40%;width:80%;height:15%;z-index:9999"
-            onclick="document.querySelector('video').requestFullscreen()">Enter fullscreen</button>
-          <script>
-          document.addEventListener('fullscreenchange',()=>fetch('/size',{method:'POST',
-            body:JSON.stringify({kind:'entered-CASE',full:!!document.fullscreenElement})}).catch(()=>{}));
-          </script></body>""".replace("CASE",case))
-        path = "/upgrade-"+case
-        PAGES[path] = body
-        adb("logcat", "-c")
-        open_(path)
-        playing = settled("upgrade"+case, 75, lambda x:x["playing"])
-        time.sleep(4)   # wait for the extension's media report before the real fullscreen gesture
-        tapped = tap("Enter fullscreen", 15)
-        marker = "Tools ready; size shortcut=" + str(shortcut).lower()
-        entered = until(lambda: latest("entered-"+case,0), 15)
-        tools = until(lambda: marker in adb("logcat", "-d", "-s", "NBFullscreen:D"), 20)
-        fresh = stored_prefs()
-        expected = ("boolean","false") if not shortcut else None
-        prefs_ok = fresh.get("video_fit_mode")==("string",mode) and fresh.get("video_fit")==expected
-        kept = all(url in fresh.get("session",("", ""))[1] for url in (old_a,old_b)) and "Keep bookmark" in fresh.get("bookmarks",("", ""))[1]
-        good = bool(playing and tapped and entered and entered.get("full") and tools and prefs_ok and kept and alive())
-        note("legacy "+case+" prefs -> native fullscreen", "pass" if good else "fail",
-             json.dumps(dict(video=bool(playing),tap=bool(tapped),fullscreen=bool(entered and entered.get("full")),
-                             native_tools=bool(tools),mode=prefs_ok,prior_data=kept,alive=alive())))
-        if not good: why("upgrade-"+case)
-        shell("input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
-        shell("input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-        shell("am", "force-stop", PKG); time.sleep(2)
+        old_version=re.search(r"versionName=0\.5\.1(?:\s|$)",shell("dumpsys","package",PKG))
+        adb("install","-r","-g",APK,check=True,timeout=300)
+        new_version=re.search(r"versionName=0\.5\.2(?:\s|$)",shell("dumpsys","package",PKG))
+        if not old_version or not new_version: raise RuntimeError("expected package upgrade 0.5.1 -> 0.5.2")
+        body="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Fullscreen regression CASE</title><style>
+        html,body{margin:0;background:#fff;color:#000;height:100%;overflow:hidden}
+        #enter{position:fixed;left:5%;top:4vh;width:90%;height:42vh;z-index:2147483647;color:black;background:#ffff80;font:700 24px sans-serif;}
+        #player{position:absolute;left:0;top:50vh;width:100%;height:50vh;background:black;display:flex;align-items:center;justify-content:center}
+        video{width:100%;height:100%;object-fit:contain}
+        #player:fullscreen{top:0;width:100vw;height:100vh}
+        </style></head><body><button id="enter">Enter fullscreen</button>
+        <div id="player"><video id="v" autoplay muted loop playsinline src="data:video/webm;base64,VIDEO"></video></div>
+        <script>
+        const c="CASE",button=document.getElementById("enter"),v=document.getElementById("v"),player=document.getElementById("player");
+        const post=(type,detail)=>fetch("/size",{method:"POST",body:JSON.stringify({kind:type+"-"+c,...detail})}).catch(()=>{});
+        let tries=0;
+        button.addEventListener("click",e=>{
+          tries++;
+          const target=tries===1?player:tries===2?v:document.documentElement;
+          post("gesture",{trusted:e.isTrusted,activation:navigator.userActivation?navigator.userActivation.isActive:null,
+               enabled:document.fullscreenEnabled,target:target.id||"document",tries});
+          try {
+            Promise.resolve(target.requestFullscreen()).then(()=>post("request",{ok:true,tries})).catch(x=>post("request",{ok:false,error:String(x),tries}));
+          } catch(x){post("request",{ok:false,error:String(x),tries})}
+        });
+        document.addEventListener("fullscreenchange",()=>post("entered",{full:!!document.fullscreenElement}));
+        document.addEventListener("fullscreenerror",()=>post("error",{error:true}));
+        v.play().catch(()=>{});
+        setInterval(()=>{const r=button.getBoundingClientRect();post("ready",{playing:!v.paused&&v.videoWidth>0,
+            button:[r.left,r.top,r.width,r.height],win:[innerWidth,innerHeight],dpr:devicePixelRatio,
+            enabled:document.fullscreenEnabled})},500);
+        </script></body></html>""".replace("CASE",case).replace("VIDEO",encoded)
+        path="/upgrade-"+case
+        PAGES[path]=body
+        adb("logcat","-c"); open_(path)
+        ready=until(lambda: (lambda z:z if z and z.get("playing") else None)(latest("ready-"+case,0)),90)
+        time.sleep(5)
+        # The fixture uses a giant top-area button. On secure Lab, accessibility
+        # may not expose web content. A physical touch at the button's centre
+        # is still a real input event; require the page's own trusted proof.
+        marker="Tools ready; size shortcut="+str(shortcut).lower()
+        entered=None; gesture=None; request=None; tools=False
+        physical=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
+        assert physical,"emulator display size unavailable"
+        w,h=map(int,physical[-1])
+        for attempt in range(3):
+            began=time.time()
+            if attempt==0:
+                tapped=tap("Enter fullscreen",7)
+                if not tapped: shell("input","tap",str(w//2),str(round(h*.28)))
+            else:
+                shell("input","tap",str(w//2),str(round(h*.28)))
+            gesture=until(lambda:latest("gesture-"+case,began),10)
+            if not gesture: continue
+            request=until(lambda:latest("request-"+case,began),10)
+            entered=until(lambda:(lambda z:z if z and z.get("full") else None)(latest("entered-"+case,began)),12)
+            if entered:
+                tools=bool(until(lambda:marker in adb("logcat","-d","-s","NBFullscreen:D"),20))
+                break
+        fresh=stored_prefs()
+        expected=("boolean","false") if not shortcut else None
+        prefs_ok=fresh.get("video_fit_mode")==("string",mode) and fresh.get("video_fit")==expected
+        kept=all(url in fresh.get("session",("",""))[1] for url in (old_a,old_b)) and "Keep bookmark" in fresh.get("bookmarks",("",""))[1]
+        good=bool(ready and gesture and gesture.get("trusted") and gesture.get("activation") is not False and request and request.get("ok")
+                   and entered and tools and prefs_ok and kept and alive())
+        note("legacy "+case+" prefs -> native fullscreen","pass" if good else "fail",
+             json.dumps(dict(ready=ready,gesture=gesture,request=request,entered=entered,native_tools=tools,
+                             mode=prefs_ok,prior_data=kept,alive=alive())))
+        if not good: why("upgrade-"+case); shot("upgrade-"+case)
+        shell("input","keyevent","KEYCODE_BACK"); time.sleep(2)
+        shell("input","keyevent","KEYCODE_HOME"); time.sleep(2)
+        shell("am","force-stop",PKG); time.sleep(2)
         with lock: seen.clear()
         front()
-        reopened = bool(until(lambda:path in seen, 50))
-        after = stored_prefs()
-        note("relaunch after "+case+" fullscreen", "pass" if reopened and alive() and after.get("video_fit_mode")==("string",mode)
-             and after.get("video_fit")==expected and "Keep bookmark" in after.get("bookmarks",("", ""))[1] else "fail")
+        reopened=bool(until(lambda:path in seen,50))
+        after=stored_prefs()
+        note("relaunch after "+case+" fullscreen","pass" if reopened and alive() and after.get("video_fit_mode")==("string",mode)
+             and after.get("video_fit")==expected and "Keep bookmark" in after.get("bookmarks",("",""))[1] else "fail")
         del PAGES[path]
 
 def ordinary_tab_stress():
@@ -751,7 +900,7 @@ def main():
     adb("logcat", "-G", "16M")        # the whole run stays readable
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking)
+    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, strict_onboarding, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking, startup_google_dependency)
     only = os.environ.get("NB_STEPS", "").split()           # older Android versions run a part of them
     for step in [s for s in steps if not only or s.__name__ in only]:
         try: step()
