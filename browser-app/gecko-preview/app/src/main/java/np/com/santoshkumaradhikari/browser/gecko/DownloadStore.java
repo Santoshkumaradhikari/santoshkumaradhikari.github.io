@@ -125,7 +125,13 @@ final class DownloadStore {
         JSONObject kept = e.part;
         if (kept == null || e.state != DownloadManager.STATUS_FAILED) return;
         e.part = null;
-        try { c.getContentResolver().delete(android.net.Uri.parse(kept.optString("file")), null, null); } catch (RuntimeException ignored) { }
+        discard(c, android.net.Uri.parse(kept.optString("file")));
+    }
+
+    /** Deletes an unfinished file: a plain ".part" on Android 8 and 9, an entry of the media store after that. */
+    static void discard(Context c, android.net.Uri file) {
+        if ("file".equals(file.getScheme())) { PartFile.drop(file.getPath()); return; }
+        try { c.getContentResolver().delete(file, null, null); } catch (RuntimeException ignored) { }
     }
 
     static String detail(Entry e) {

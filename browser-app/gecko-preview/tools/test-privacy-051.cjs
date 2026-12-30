@@ -109,6 +109,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   ok(/private void leaving\(\)[\s\S]{0,640}coverPrivate\(\)/.test(app) && /onStop\(\) \{\s*leaving\(\);/.test(app), "private tabs are covered when the app leaves the screen");
   ok(/if \(lockCover == null\) leftAt = /.test(app), "leaving a locked app does not start the seconds of grace again");
   ok(/level >= Shields\.EXTREME \? categories : categories & ~ContentBlocking\.AntiTracking\.CONTENT/.test(app), "script libraries, fonts and players that sites need are left alone below Extreme");
+  ok(/again = failed > 0/.test(app) && /refreshLists\(turn \+ 1\)/.test(app), "lists that did not arrive are asked for again");
   ok(/torWaiting = u;/.test(app) && /if \(torConfirmed && !was\)/.test(app), "a Tor page that came too early opens when the protection is ready");
   ok(!/\.apply\((this|copy|ctx), arguments\)/.test(read("assets/nbext/farble.js")), "page functions never get this script's own argument list");
   ok(/closePrivateTabs\(\);\s*identity\+\+;\s*pushConfig\(\);/.test(app), "a new identity ends the old one first");

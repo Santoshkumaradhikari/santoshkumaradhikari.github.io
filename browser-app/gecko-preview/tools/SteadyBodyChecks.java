@@ -162,6 +162,20 @@ public final class SteadyBodyChecks {
         ok(SteadyBody.validator(200, -1, null, null, "\"a\"", null) == null, "unknown length");
         ok(SteadyBody.validator(200, 9, null, "none", "\"a\"", null) == null, "ranges refused");
         ok(SteadyBody.validator(200, 9, null, null, "\"a\r\nX: y\"", null) == null, "no header injection");
+        // Android 8 and 9: parts and finished names.
+        java.io.File dir = new java.io.File(java.nio.file.Files.createTempDirectory("part").toFile(), "Nepal Browser");
+        java.io.File one = PartFile.begin(dir, "film.mp4"), two = PartFile.begin(dir, "film.mp4");
+        ok(one.getName().equals("film.mp4.part") && two.getName().equals("film (1).mp4.part"), "two parts of the same name: " + one + two);
+        java.nio.file.Files.write(one.toPath(), new byte[]{1}); java.nio.file.Files.write(two.toPath(), new byte[]{2, 2});
+        java.io.File other = new java.io.File(dir, "film.mp4"); java.nio.file.Files.write(other.toPath(), new byte[]{9, 9, 9});
+        java.io.File whole = PartFile.finish(one);
+        ok(whole.getName().equals("film (1).mp4") && whole.length() == 1 && other.length() == 3 && !one.exists(), "a finished file never replaces another: " + whole);
+        ok(PartFile.finish(two).getName().equals("film (1) (1).mp4"), "a taken name gets a number");
+        ok(PartFile.begin(dir, "film.mp4").getName().equals("film (2).mp4.part"), "a new part avoids finished names");
+        ok(PartFile.begin(dir, "README").getName().equals("README.part"), "no ending");
+        PartFile.drop(other.getPath()); ok(other.exists(), "only parts are deleted");
+        PartFile.drop(new java.io.File(dir, "README.part").getPath()); ok(!new java.io.File(dir, "README.part").exists(), "a dropped part is gone");
+        String wrong = null; try { PartFile.finish(other); } catch (IOException e) { wrong = e.getMessage(); } ok(wrong != null && other.exists(), "not a part");
         System.out.println("SteadyBody: " + n + " checks passed");
         System.exit(0);
     }

@@ -186,7 +186,7 @@ def clean_starts():
         whole = ok and bool(until(lambda: all(p in seen for p in parts), 30))
         if ok and not whole: print("missing parts:", [p for p in parts if p not in seen], flush=True)
         ok = whole
-        good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), exits(), flush=True)
+        good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), [f for f in exits() if f["process"] == PKG and "clear data" not in f["why"]], flush=True)
         if not ok: why("start-%d" % n)
         time.sleep(6); shot("first-start-%d" % n)
     note("a new installation opens a link", "pass" if all(good) else "unclear" if all(good[1:]) else "fail", str(good))
@@ -618,7 +618,8 @@ def blocking():
         configure(level=level, strict_privacy=engine); front(); time.sleep(12); lists = 0
         if level == 3:
             count = lambda: len(re.findall(r'name="at_', shell("run-as " + PKG + " cat shared_prefs/nb.xml")))
-            until(lambda: count() >= 8, 240, 5); time.sleep(40); lists = count()
+            until(lambda: count() >= 8, 480, 5); time.sleep(40); lists = count()
+            if lists < 8: why("lists"); (OUT / "lists-settings.xml").write_text(shell("run-as " + PKG + " cat shared_prefs/nb.xml"))
         w = Watch()
         try:
             link(HOST + "/bench?" + name); got = until(lambda: latest("bench:" + name, 0), 240)
@@ -627,6 +628,7 @@ def blocking():
         met = set(w.hosts); through = [h for h in ads if h in met]; missing = [h for h in good if h not in met]
         info("ad and tracker hosts, Shields " + name, json.dumps({"stopped": len(ads) - len(through), "of": len(ads), "let through": through, "ordinary hosts stopped": missing, "ordinary": len(good), "lists": lists,
                                                                         "outside list": len(outside), "outside stopped": sum(h not in met for h in outside), "outside let through": [h for h in outside if h in met]}))
+        if level == 3: note("Maximum downloads its lists", "pass" if lists >= 8 else "fail", str(lists))
         if not level: note("the measurement sees every host without Shields", "pass" if len(through) >= len(ads) * .97 and not missing else "fail", str([len(through), missing]))
         else: note("ordinary hosts still load, Shields " + name, "pass" if len(missing) <= 1 else "fail", str(missing))
 

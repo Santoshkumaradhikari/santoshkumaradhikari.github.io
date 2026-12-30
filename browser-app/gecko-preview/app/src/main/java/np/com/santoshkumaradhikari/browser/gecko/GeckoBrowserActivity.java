@@ -367,14 +367,33 @@ public final class GeckoBrowserActivity extends Activity {
             try {
                 Shields.load(this);
                 NepalShield.ensure(this, Shields.level(this), on("adblock_only", false) && Shields.level(this) > 0, lowMemoryPhone());
-                // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
-                if (!safeStart && Shields.level(this) > 0 && unmetered()) Shields.downloadAll(this, true, null);
-                List<String> refused = ListGuard.check(this);
-                if (!refused.isEmpty()) NepalShield.recheck();
+                refreshLists(0);
             } catch (Throwable e) { problem("loading block lists", e); }
             ui(() -> { pushConfig(); notifyPanel(); });
         }, "shields").start();
         ui.postDelayed(() -> CrashLog.started(this), 2000);
+    }
+
+    private static final long[] LIST_WAITS = {60000, 5 * 60000, 20 * 60000};
+    /**
+     * Maximum level: keeps the block lists fresh (once a week, only on Wi-Fi or other unmetered internet). The app can start
+     * before the connection is there, so lists that did not come are asked for again while it is open. Not on the screen's thread.
+     */
+    private void refreshLists(int turn) {
+        boolean again = false;
+        if (!safeStart && Shields.level(this) > 0) {
+            int failed = unmetered() ? Shields.downloadAll(this, true, null) : 1;
+            again = failed > 0 || failed == -2;         // -2: another update is running
+        }
+        List<String> refused = ListGuard.check(this);
+        if (!refused.isEmpty()) NepalShield.recheck();
+        if (again && turn < LIST_WAITS.length) ui.postDelayed(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            new Thread(() -> {
+                try { refreshLists(turn + 1); } catch (Throwable e) { problem("loading block lists", e); }
+                ui(() -> { pushConfig(); notifyPanel(); });
+            }, "shields-again").start();
+        }, LIST_WAITS[turn]);
     }
 
     private String launchLink;      // the link this screen was opened with, until its page begins to load
@@ -2767,6 +2786,7 @@ public final class GeckoBrowserActivity extends Activity {
         final String address = kept.optString("address"), referer = kept.optString("referer", null), validator = kept.optString("validator");
         final long total = kept.optLong("total");
         final Uri dest = Uri.parse(kept.optString("file"));
+        final boolean plain = "file".equals(dest.getScheme());          // Android 8 and 9
         final boolean recover = Shields.prefs(app).getBoolean("resume_downloads", true);
         entry.cancel = false; entry.error = ""; entry.total = total;
         entry.state = DownloadManager.STATUS_RUNNING;
@@ -2774,7 +2794,10 @@ public final class GeckoBrowserActivity extends Activity {
         new Thread(() -> {
             try {
                 android.os.ParcelFileDescriptor file;
-                try { file = app.getContentResolver().openFileDescriptor(dest, "rw"); }
+                try {
+                    file = plain ? android.os.ParcelFileDescriptor.open(new java.io.File(dest.getPath()), android.os.ParcelFileDescriptor.MODE_READ_WRITE)
+                            : app.getContentResolver().openFileDescriptor(dest, "rw");
+                }
                 catch (java.io.FileNotFoundException | SecurityException e) { throw new HeldBody.Gone("The kept part is no longer on this phone. Download it again"); }
                 if (file == null) throw new HeldBody.Gone("The kept part is no longer on this phone. Download it again");
                 try (android.os.ParcelFileDescriptor f = file; java.io.FileOutputStream raw = new java.io.FileOutputStream(f.getFileDescriptor())) {
@@ -2794,15 +2817,18 @@ public final class GeckoBrowserActivity extends Activity {
                     }
                 }
                 if (entry.cancel) throw new InterruptedException("Cancelled");
-                ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
-                if (app.getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
-                entry.part = null; entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                if (plain) legacyDone(app, entry, new java.io.File(dest.getPath()));
+                else {
+                    ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    if (app.getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
+                    entry.part = null; entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                }
                 DownloadStore.finish(app, entry);
                 say(app, "Saved to Downloads/Nepal Browser/" + entry.title);
             } catch (Throwable e) {
                 if (DownloadStore.keepsPart(entry, e)) { cutOff(app, entry); return; }
                 entry.part = null;
-                try { app.getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { }
+                DownloadStore.discard(app, dest);
                 entry.error = entry.cancel ? "Cancelled" : e.getMessage() == null ? "Download failed" : e.getMessage();
                 entry.state = DownloadManager.STATUS_FAILED;
                 DownloadStore.finish(app, entry);
@@ -2812,6 +2838,16 @@ public final class GeckoBrowserActivity extends Activity {
         return null;
     }
 
+    /** Android 8 and 9: the whole file gets its own name and is made known to other apps. */
+    private static void legacyDone(android.content.Context app, DownloadStore.Entry entry, java.io.File part) throws java.io.IOException {
+        java.io.File file = PartFile.finish(part);
+        entry.part = null;
+        entry.title = file.getName();
+        entry.uri = LegacyDownloads.uri(app, file).toString(); entry.total = entry.done;
+        android.media.MediaScannerConnection.scanFile(app, new String[]{file.getAbsolutePath()}, new String[]{entry.type}, null);
+        entry.state = DownloadManager.STATUS_SUCCESSFUL;
+    }
+
     private void legacyDownload(InputStream body, String name, String type, long total) {
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
         DownloadStore.follow(entry, body);
@@ -2819,20 +2855,11 @@ public final class GeckoBrowserActivity extends Activity {
                 entry.done, entry.total, 0, DownloadStore.detail(entry)));
         DownloadService.begin(this);
         new Thread(() -> {
-            java.io.File file = null;
-            boolean reserved = false;
+            java.io.File part = null;
             try {
-                java.io.File dir = new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nepal Browser");
-                if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IllegalStateException("Storage unavailable");
-                file = new java.io.File(dir, name);
-                int dot = name.lastIndexOf('.');
-                String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
-                for (int i = 1; !file.createNewFile(); i++) {
-                    if (i >= 1000) throw new java.io.IOException("No unused file name available");
-                    file = new java.io.File(dir, stem + " (" + i + ")" + ext);
-                }
-                reserved = true;
-                try (InputStream in = body; OutputStream out = downloadSink(new java.io.FileOutputStream(file))) {
+                part = PartFile.begin(new java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Nepal Browser"), name);
+                if (body instanceof SteadyBody) DownloadStore.keep(this, entry, (SteadyBody) body, Uri.fromFile(part));
+                try (InputStream in = body; OutputStream out = downloadSink(new java.io.FileOutputStream(part))) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) != -1) {
                         if (entry.cancel) throw new InterruptedException("Cancelled");
@@ -2841,16 +2868,15 @@ public final class GeckoBrowserActivity extends Activity {
                     }
                 }
                 if (entry.cancel) throw new InterruptedException("Cancelled");
-                entry.title = file.getName();
-                entry.uri = LegacyDownloads.uri(this, file).toString(); entry.total = entry.done;
-                android.media.MediaScannerConnection.scanFile(this, new String[]{file.getAbsolutePath()}, new String[]{type}, null);
-                entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                legacyDone(this, entry, part);
                 DownloadStore.finish(this, entry);
-                final String shown = file.getName();
+                final String shown = entry.title;
                 ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + shown));
             } catch (Throwable e) {
-                if (file != null && reserved) file.delete();
                 closeQuietly(body);
+                if (DownloadStore.keepsPart(entry, e)) { cutOff(this, entry); return; }
+                entry.part = null;
+                if (part != null) PartFile.drop(part.getPath());
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
                 entry.state = DownloadManager.STATUS_FAILED;
                 DownloadStore.finish(this, entry);
