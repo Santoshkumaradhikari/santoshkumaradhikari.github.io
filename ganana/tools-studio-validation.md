@@ -1,5 +1,5 @@
 # Ganana Tools Studio — web implementation and validation
-30 December 2026 · second expansion batch
+30 December 2026 · third expansion batch
 
 ## Scope and implementation
 - 25 named reference sites researched; 1,356 link-derived candidate records, including overlapping tools, aliases and some guide/category records. The current source register is not a claim of complete site parity. Dynamically hidden items and external datasets are not assumed present. Each entry has a status and source link.
@@ -32,3 +32,11 @@
 - IPv4 point-to-point /31 convention: RFC 3021 (https://www.rfc-editor.org/rfc/rfc3021).
 - All finance models are cash-flow illustrations, not official APR, payroll, benefit, taxation or lending determinations. Engineering models are geometry/quantity/physics calculations, not professional structural design. Calorie and nutrient inputs are arithmetic scenarios, not personal prescriptions.
 - Second-batch 20 additional simulated DOM interaction checks passed: calculator input and reset, search, amortisation schedule, color contrast, subnet, and reference status filters.
+
+
+## Third batch: local language and document creation
+- Added three language conversion paths plus Romanized-to-legacy convenience: Preeti to Unicode, Unicode to Preeti, Romanized to Unicode and Romanized to Preeti. Engine pinned to https://github.com/iammanoj807/nepali-unicode-tools/tree/3f12807b3bb8ddacdba7a561a64805e8c20b1c25, MIT copyright (c) 2026 Manoj Kumar Thapa; full notice distributed. Original engine unchanged apart from attribution comments. No font binary included. Mixed scripts, unsupported glyphs and ambiguous transliteration require human review; no claim of lossless conversion.
+- Local PDF header/footer, Bates numbers, rotation-aware page number placement, selectable text to escaped HTML, metadata and selected PDF structural indicators. Privacy report does not sanitise a PDF or attest that it is free of active or hidden content.
+- Seven printable authoring templates: plain notes, CSV table, CV, letter/letterhead, invoice, contact card and flyer. Escaped text, decimal integer invoice calculation with per-line half-up rounding to two decimal places, user-entered tax rate; no statutory invoice certification. Browser print can save PDF, but layout/font depend on browser.
+- 1,476 existing core checks still pass; 76 independent language, rotated-stamp geometry, invoice and HTML-escaping checks; 5 upstream test groups passed; 21 real PDFLib DOM checks (including headers, footers, Bates numbering and privacy); 27 document maker simulated DOM checks. PDF rendering/printing on physical phones and conversion accuracy across unusual legacy documents are not independently certified.
+- Source inventory remains 1,356 rows: 162 working equivalents, 363 related basic, 85 working/basic, 23 companion, 66 guide/reference, 4 excluded and 653 pending. New mappings reflect tested implementations and limitations, not complete competitor parity.
