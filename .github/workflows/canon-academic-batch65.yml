@@ -1,0 +1,494 @@
+name: Canon academic audit batch 65
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/canon-academic-batch65.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: canon-academic-remediation
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Apply exact reviewed patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d <<'PAYLOAD' | gzip -d > /tmp/canon-academic-batch65.patch
+          H4sIAAAAAAACA+19y3IcSZbdvr4ijGalAoyZeJHFIokqqkEQ7IKGBDkAa8paG1lkhmdmNCMjssMjAWSvWr1qmVaakZk2+oreaD/a
+          z0fUl+iec697eCRQ/SqNbFrNRTcLmRke/rjve+71opzNsvF4XnZZvl/W1853TevH07xu6v3pIl91rvXyH+PDg6PxrKzzelrm1XjZ
+          FK4ad265qvLO+b1Ft6yyyU8c4LOyLtxtVhRPJl89nuztFU8Pvsq/nGSHBwdPHj/+bDwe/+Q5fvbw4cOfPs+f/SwbHz49GB0eZQ/t
+          35/97LMsy75evbhwq7wqs9Z1eVll8UVZ3rpR1tRZt3DZzaKp5K9JXlSbzLv22hXZZCNflW0xXuVtt5Hnvcvb6WIve9k2H12bz122
+          aNbe+Wy1nlSlX2R1IxOSUdZdNm2u9Selxyj1KFuvCplvNmvdr9aunm7wTdm2br6u8naU5XXBmZT11NVdee0y37XrabduXdbMsjyb
+          xLf+8Jv/LhMup4tMJlR7eddyWXpfylqwnHVb4+UjTCesL59O120uL5Whyk5m3JZTl3V5O3fyFwYsGlkInmjdTd7qXD7K8eOJaVNj
+          T3JMS2bq/Xq56uR1467Nay/bIzPOeC5VWc9lKXGX5cXdOq9kU2vnCr+XXZ29fHeRLXJsml/ILs/kRxPXyVlnRemnVeOxYt/Jfsg0
+          fIalcDIbWazXfbo4e3919oV8d1Nns5LvxK6WrVvKTLwML9tXLletPFzoeWCENr/JlnIGrZAR1/yrtZysaysc7qppOw5fy3z7v9+/
+          P5Gtma458Ci7uHyZTct2ijPTffNdWVVcUNfIQrA7bjmpZGWYaVnL+CshPaUn3yxdU7u97MMi78JfmRcyqgo8vGnWe1/vr14Y5Z7o
+          poJScDK5HJsryim2XhYyFbKSoc47fJ/35FJkNzkPepl/xNbIoG1yaD67Ln0pM8SE8Z131Wwkk5E9kkndLJyRTPIEaCprsI1c403b
+          yLhYPdaIZWQ32AV8IiNmwsLCRC5zt3L8srtKrFgqiZhP5cUv116m3o3kXOR9OOQcb26bG8y6sUMjZ+K/PPilxibkdTnNGiHwG2Fj
+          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
+          PAYLOAD
+          sleep 45
+          for attempt in 1 2 3; do
+          git fetch --depth=1 origin main
+          git reset --hard FETCH_HEAD
+          if git apply --reverse --check /tmp/canon-academic-batch65.patch; then
+            echo 'Patch already applied'
+          else
+            git apply --check /tmp/canon-academic-batch65.patch
+            git apply /tmp/canon-academic-batch65.patch
+          fi
+          python3 investors-canon/data/record_2_preflight.py --self-test
+          python3 investors-canon/data/two_scorer_agreement_checked.py --self-test
+          python3 investors-canon/data/record-2-form-integrity-v2.py --self-test
+          python3 investors-canon/data/ft3_archive_inputs.py --self-test
+          python3 investors-canon/data/hydro_example_yearly_v2.py > /tmp/hydro-v2-results.txt
+          cmp /tmp/hydro-v2-results.txt investors-canon/data/hydro-example-yearly-results-v2.txt
+          printf '%s\n' \
+            'd621b30d31301cb9aff8910a5e3f55b42a82afa871ca474dec813b65326008e3  investors-canon/data/two-scorer-form-record-2.csv' \
+            '6ff05cb459786a2323d4b73930dca1bb723b4807c9ad0e51d5ed6d21730e261f  investors-canon/data/two_scorer_agreement.py' \
+            'e0f9e434f07d43448c8ce5bd71d4b10890e532dcf5bf1187df123c32808d964b  investors-canon/data/forward_test_3_selling_rule.py' | sha256sum -c -
+          printf '%s\n' '7b831ae90be477ba13683a7228b4741cc0e4275ff6ad97ad584ea302f9796f9c  investors-canon/data/record_2_freeze.py' | sha256sum -c -
+          printf '%s\n' '95dd32fe5b36e367ce2f036301cbc69c1b38b49cfd5a506ffab8fbbfca013a29  investors-canon/data/share_correlation_2015_2026.py' | sha256sum -c -
+          python3 - <<'PYCLASS'
+          import csv,math,tempfile,subprocess
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as t:
+              for i,sym in enumerate(['GBBL','JBBL','KSBBL','LBBL','MNBBL','MLBBL','NUBL','ADBL','GBIME','AHPC','AKJCL']):
+                  with open(Path(t)/(sym+'.csv'),'w',newline='') as f:
+                      w=csv.writer(f);w.writerow(['published_date','per_change'])
+                      for k in range(120):w.writerow([f'{2015+k//12}-{k%12+1:02d}-01',3*math.sin(k*.4+i)])
+              out=subprocess.check_output(['python3','investors-canon/data/share_correlation_classification_sensitivity_2026.py',t],text=True)
+              print(out)
+              assert 'within Development banks' in out and '(10 pairs)' in out
+              assert 'within Microfinance' not in out
+              print('Synthetic five-symbol classification regression PASS; historical script unchanged')
+          PYCLASS
+          printf '%s\n' 'cfcb9161aae30335092dd7d3c334d2917002ea1639648e90a6d0b9971903deac  investors-canon/data/checklist-64b-v0.4-reference.py' | sha256sum -c -
+          python3 investors-canon/data/checklist-64b-evidence-preflight-v1.py --selftest
+          printf '%s\n' '63500d2c2846ffe06d3a3129a2959a26e50e16ac071a4670d7a882cdfed2af41  investors-canon/data/nrb-kfi-2026-10-bank-capital-npl.csv' 'e4749a5cc73e5537f891d38ed60d21c26d2740cb55d2e14ba06d05097387ffe1  investors-canon/data/playbook_checks_2026.py' | sha256sum -c -
+          python3 investors-canon/data/ipo-allotment-odds-v2-2026-12-30.py > /tmp/ipo-odds-v2.csv
+          cmp /tmp/ipo-odds-v2.csv investors-canon/data/ipo-allotment-odds-v2-2026-12-30.csv
+          python3 - <<'PYKFI'
+          import csv
+          from decimal import Decimal
+          data='investors-canon/data/'
+          original=list(csv.DictReader(open(data+'nrb-kfi-2026-10-bank-capital-npl.csv')))
+          corrected=list(csv.DictReader(open(data+'nrb-kfi-2026-10-bank-capital-npl-v2.csv')))
+          assert len(original)==len(corrected)==21
+          assert [x['bank'] for x in original]==[x['bank'] for x in corrected]
+          for old,new in zip(original,corrected):
+              if old['bank']=='RBB': assert old['gross_npl_percent']=='0.89' and new['gross_npl_percent']=='3.89'
+              else: assert old==new
+          a=[Decimal(x['gross_npl_percent']) for x in corrected if x['bank']!='Class A aggregate']
+          assert len(a)==20 and sum(a)/20==Decimal('5.641')
+          print('Versioned IPO and KFI corrections reproduced; historical files unchanged')
+          PYKFI
+          python3 investors-canon/data/portfolio-performance-ledger-v1.py --selftest
+          python3 investors-canon/data/portfolio-exposure-worksheet-v1.py --selftest
+          python3 investors-canon/data/himal_khola_debt_schedule_v2.py > /tmp/himal-v2.csv
+          cmp /tmp/himal-v2.csv investors-canon/data/himal-khola-debt-schedule-v2.csv
+          python3 - <<'PYCOMPANION'
+          import csv,json,math
+          from pathlib import Path
+          c=Path('investors-canon')
+          terms={x['id']:x['definition'] for x in json.loads((c/'data/glossary-terms.json').read_text())}
+          assert len(terms)==351 and 'settle later' in terms['book-closure'] and 'annexures' in terms['solvency-ratio']
+          rows=list(csv.DictReader((c/'data/formula-register.csv').open()))
+          assert len(rows)==205 and any('not official Canon sell rule' in x['name'] for x in rows)
+          assert any('75=20+15+15+15+10' in x['formula'] and '25=10+15' in x['formula'] for x in rows)
+          s=(c/'first-purchase.html').read_text()
+          cf=[12,15,18,20,21];r=.11;g=.04
+          pv=sum(x/(1+r)**(i+1) for i,x in enumerate(cf))
+          tv=cf[-1]*(1+g)/(r-g)/(1+r)**5
+          v=(pv+tv)/3
+          assert round(v,2)==82.31 and round(v*.65,2)==53.50
+          assert 'Himalaya Foods Ltd.' in s and 'Himalaya Hydro Power (HHPL)' not in s and 'Rs 82.31' in s and 'Rs 53.50' in s
+          assert 'academic-learning-outcomes' in (c/'study-guide.html').read_text()
+          print('Academic companion cross-checks pass')
+          PYCOMPANION
+          python3 - <<'PYINSURANCE'
+          import re,csv,subprocess
+          from pathlib import Path
+          p='investors-canon/chapters/ch-64-seven-dimension-score.html'
+          def band(t):
+              x=re.search(r'<table class="figures">\s*<tr><th scope="col">Solvency cushion \(insurers, interim\).*?</table>',t,re.S)
+              assert x
+              return [re.sub('<[^>]*>','',a).strip() for a in re.findall(r'<tr><td>[^<]*(?:<[^>]*>[^<]*)*?</td><td>(.*?)</td></tr>',x[0],re.S)]
+          assert band(subprocess.check_output(['git','show','HEAD:'+p],text=True))==band(Path(p).read_text())==['7','5','3','0']
+          rows=list(csv.DictReader(open('investors-canon/data/what-is-proven-2026-12-30.csv')))
+          assert len(rows)==123 and len({x['chapter'] for x in rows})==123
+          assert 'historical' in next(x['what_the_evidence_says'] for x in rows if x['chapter']=='74').lower()
+          print('Evidence summary coverage and unchanged insurer band points confirmed')
+          PYINSURANCE
+          printf '%s\n' '24006c5f7b571305fed75416c7f8987cf452db007bbacf6783f60524f305bf3d  investors-canon/data/regime-test-data-2015-2026.csv' | sha256sum -c -
+          python3 investors-canon/data/credit-association-hac-v1.py --selftest
+          python3 investors-canon/data/credit-association-hac-v1.py > /tmp/credit-hac-v1.txt
+          cmp /tmp/credit-hac-v1.txt investors-canon/data/credit-association-hac-results-v1.txt
+          python3 - <<'PYWORKSHOPS'
+          from pathlib import Path
+          chapters={'ch-0-1-credit-cycle':5,'ch-0-2-nrb-transmission':7,'ch-0-3-liquidity-regimes':8,'ch-01-nrb-monetary-policy':6,'ch-02-credit-policy-impact':6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('32 individual foundational workshops checked')
+          PYWORKSHOPS
+          python3 investors-canon/data/macro-event-worksheet-v1.py --selftest
+          python3 investors-canon/data/macro-event-worksheet-v1.py > /tmp/macro-event-v1.txt
+          cmp /tmp/macro-event-v1.txt investors-canon/data/macro-event-worksheet-results-v1.txt
+          python3 - <<'PYMACROLESSONS'
+          from pathlib import Path
+          chapters=['ch-03-nrb-policy-transmission','ch-04-external-sector','ch-05-india-economy','ch-06-global-macro-risk']
+          for stem in chapters:
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==6
+          print('24 distinct macroeconomic academic workshops checked')
+          PYMACROLESSONS
+          python3 investors-canon/data/order-book-worksheet-v1.py --selftest
+          python3 investors-canon/data/order-book-worksheet-v1.py > /tmp/order-book-v1.txt
+          cmp /tmp/order-book-v1.txt investors-canon/data/order-book-worksheet-results-v1.txt
+          python3 - <<'PYMARKETLESSONS'
+          from pathlib import Path
+          chapters={'ch-07-nepse-reality':8,'ch-08-regulatory-architecture':9,'ch-09-market-participants':8,'ch-10-trading-mechanics':10,'ch-11-liquidity-problem':7,'ch-12-microstructure-failures':8}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('50 distinct market structure workshops checked')
+          PYMARKETLESSONS
+          python3 investors-canon/data/instrument-return-worksheet-v1.py --selftest
+          python3 investors-canon/data/instrument-return-worksheet-v1.py > /tmp/instrument-return-v1.txt
+          cmp /tmp/instrument-return-v1.txt investors-canon/data/instrument-return-worksheet-results-v1.txt
+          python3 - <<'PYINSTRUMENTLESSONS'
+          from pathlib import Path
+          chapters={'ch-13-ordinary-shares': 5, 'ch-14-ipos': 8, 'ch-15-rights-issues-fpos': 5, 'ch-16-mutual-funds': 6, 'ch-17-debentures-bonds': 6, 'ch-18-what-doesnt-exist': 7}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('37 distinct instrument workshops checked')
+          PYINSTRUMENTLESSONS
+          python3 - <<'PYGOVERNANCELESSONS'
+          from pathlib import Path
+          chapters={'ch-19-governance-landscape': 6, 'ch-20-promoter-behaviour': 6, 'ch-21-insider-trading': 6, 'ch-22-conglomerate-crossholdings': 6, 'ch-23-governance-scoring': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('30 distinct governance workshops checked')
+          PYGOVERNANCELESSONS
+          python3 - <<'PYACCOUNTINGLESSONS'
+          from pathlib import Path
+          chapters={'ch-24-reading-financial-statements': 6, 'ch-25-balance-sheet': 6, 'ch-26-income-statement': 6, 'ch-27-cash-flow-statement': 6, 'ch-28-red-flags': 6, 'ch-29-banking-accounting': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('36 distinct financial reporting workshops checked')
+          PYACCOUNTINGLESSONS
+          python3 - <<'PYSECTORLESSONS'
+          from pathlib import Path
+          chapters={'ch-30-development-bank-finance': 6, 'ch-31-microfinance-accounting': 6, 'ch-32-hydropower-accounting': 6, 'ch-33-insurance-accounting': 6, 'ch-34-manufacturing-trading-hotel': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('30 distinct sector accounting workshops checked')
+          PYSECTORLESSONS
+          python3 - <<'PYTAXRATIOLESSONS'
+          from pathlib import Path
+          chapters={'ch-35-capital-gains-tax': 6, 'ch-36-dividend-interest-tax': 6, 'ch-37-rights-bonus-tax': 6, 'ch-38-tax-planning': 6, 'ch-39-valuation-ratios': 6, 'ch-40-profitability-ratios': 6, 'ch-41-asset-quality-ratios': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('42 distinct taxation and financial ratio workshops checked')
+          PYTAXRATIOLESSONS
+          python3 investors-canon/data/academic-dcf-worksheet-v1.py --selftest
+          python3 investors-canon/data/academic-dcf-worksheet-v1.py > /tmp/academic-dcf-v1.txt
+          cmp /tmp/academic-dcf-v1.txt investors-canon/data/academic-dcf-worksheet-results-v1.txt
+          python3 - <<'PYDCFLESSONS'
+          from pathlib import Path
+          chapters={'ch-42-project-finance': 6, 'ch-43-hydropower-financial-model': 6, 'ch-44-evaluating-hydropower-stock': 6, 'ch-45-philosophy-valuation': 6, 'ch-46-dcf-valuation': 6, 'ch-47-relative-valuation-comps': 6, 'ch-48-dividend-discount-model': 6, 'ch-49-book-value-nav': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('48 distinct project finance and valuation workshops checked')
+          PYDCFLESSONS
+          python3 - <<'PYSCORELESSONS'
+          from pathlib import Path
+          chapters={'ch-63-canon-scoring-philosophy': 6, 'ch-50-why-nepali-investors-lose': 6, 'ch-66-using-canon-score-portfolio': 6, 'ch-53-behavioural-training-exercises': 6, 'ch-64a-two-banks-scored': 11, 'ch-51-core-behavioural-biases': 6, 'ch-64b-simple-safety-checklist': 7, 'ch-58-circuit-trap-exit-modelling': 6, 'ch-55-exit-risk': 6, 'ch-64-seven-dimension-score': 6, 'ch-54-liquidity-first-order-risk': 6, 'ch-56-adv-rule': 6, 'ch-57-free-float-allocation-limits': 6, 'ch-59-asset-allocation': 7, 'ch-65-sector-subscore-adjustments': 6, 'ch-61-portfolio-risk-management': 6, 'ch-52-building-investor-temperament': 6, 'ch-62-systematic-disciplined-investing': 6, 'ch-60-equity-portfolio-construction': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          print('121 distinct behavioural, liquidity, portfolio and scoring workshops checked')
+          PYSCORELESSONS
+          python3 - <<'PYRESEARCHLESSONS'
+          from pathlib import Path
+          chapters={'ch-74-insurance-sector-playbook': 6, 'ch-72-hydropower-sector-playbook': 6, 'ch-81-testing-refining-exit-rules': 6, 'ch-76-liquidity-entry-exit-playbook': 6, 'ch-73-microfinance-sector-playbook': 6, 'ch-69-ipo-rights-sector-rotation': 6, 'ch-67-long-term-value-investing': 6, 'ch-79-backtesting-mindset': 6, 'ch-71-banking-sector-playbook': 6, 'ch-68-dividend-income-strategy': 6, 'ch-70-research-tracking-systems': 6, 'ch-82-measuring-managing-model-drift': 6, 'ch-78-rights-issue-playbook': 6, 'ch-80-calibrating-scoring-model': 11, 'ch-77-ipo-playbook': 6, 'ch-75-manufacturing-hotel-playbook': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          assert next(Path('investors-canon/chapters').glob('ch-76-*.html')).read_text().count('data-academic-supplement="2026-12-30"')==1
+          assert next(Path('investors-canon/chapters').glob('ch-64b-*.html')).read_text().count('data-academic-supplement="2026-12-30"')==2
+          assert 'missing operative instrument' not in next(Path('investors-canon/chapters').glob('ch-35-*.html')).read_text()
+          print('101 numbered workshops, 3 supplemental sections and rate source consistency checked')
+          PYRESEARCHLESSONS
+          python3 - <<'PYCASELESSONS'
+          import re,html,subprocess
+          from pathlib import Path
+          chapters={'ch-93-case-study-hotel-investment': 8, 'ch-87-case-study-rights-issue': 8, 'ch-90-case-study-nepse-mania': 6, 'ch-86-case-study-manufacturing-company': 6, 'ch-91-case-study-hydropower-overrun': 8, 'ch-84-case-study-hydropower-plant': 7, 'ch-92-case-study-insurance-company': 8, 'ch-88-case-study-ipo-analysis': 8, 'ch-85-case-study-microfinance-institution': 6, 'ch-89-case-study-bank-failure': 6, 'ch-83-case-study-commercial-bank': 6}
+          def table_points(s):
+              def strip(t):return ' '.join(html.unescape(re.sub(r'<[^>]+>',' ',t)).split())
+              for t in re.findall(r'<table[^>]*>.*?</table>',s,re.S):
+                  if all(k in t for k in ('Financial Strength','Growth Trajectory','Liquidity')):
+                      return [[strip(d) for d in re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>',r,re.S)[:3]] for r in re.findall(r'<tr[^>]*>.*?</tr>',t,re.S)]
+              raise AssertionError('Historical score table absent')
+          for stem,n in chapters.items():
+              p=Path('investors-canon/chapters')/(stem+'.html')
+              after=p.read_text()
+              assert after.count('data-academic-revision="2026-12-30"')==n
+              before=subprocess.check_output(['git','show','HEAD:'+str(p)],text=True)
+              assert table_points(before)==table_points(after),stem
+          print('77 case study workshops; original historical score table points exactly preserved')
+          PYCASELESSONS
+          python3 - <<'PYOPERATINGLESSONS'
+          from pathlib import Path
+          import csv,html
+          chapters={'ch-102-financial-model-templates': 6, 'ch-108-adapting-to-market-evolution': 6, 'ch-96-overriding-the-model': 6, 'ch-95-investment-constitution': 6, 'ch-99-full-investment-memo': 6, 'ch-94-daily-weekly-monthly-annual-routines': 6, 'ch-97-drawdown-loss-rules': 6, 'ch-103-position-sizing-portfolio-tools': 6, 'ch-104-performance-monitoring-tools': 6, 'ch-106-nepse-data-handbook-almanac': 6, 'ch-105-canon-data-pipeline': 6, 'ch-98-constitution-review-protocol': 6, 'ch-107-keeping-canon-current': 6, 'ch-100-portfolio-construction-walkthrough': 6, 'ch-101-pre-buy-checklists': 6}
+          for stem,n in chapters.items():
+              assert (Path('investors-canon/chapters')/(stem+'.html')).read_text().count('data-academic-revision="2026-12-30"')==n
+          rows=list(csv.DictReader(Path('investors-canon/data/formula-register.csv').open()))
+          assert len(rows)==205
+          p=Path('investors-canon/formula-register.html').read_text()
+          selected={'Capital gains tax on listed shares','Dividend and interest withholding','Interest withholding on individuals','The 365-day cliff'}
+          for row in rows:
+              if row['name'] in selected:
+                  for col in ('formula','world_source','nepal_use','check'):
+                      assert html.escape(row[col],quote=False) in p,row['name']
+          assert 'original Nepal Gazette Vol76 extra issue40' in p
+          print('90 operating/research workshops and formula register source consistency passed')
+          PYOPERATINGLESSONS
+          python3 investors-canon/data/checklist-64b-path-integrity-v1.py --selftest
+          python3 investors-canon/data/liquidity-runway-worksheet-v1.py --selftest
+          python3 investors-canon/data/liquidity-runway-worksheet-v1.py investors-canon/data/liquidity-runway-example-v1.csv --holding 1000 --limit 95 --deadline 2027-01-07 --fee-rate .01 --flat-per-fill 10 > /tmp/canon-liquidity-runway-results.json
+          cmp /tmp/canon-liquidity-runway-results.json investors-canon/data/liquidity-runway-results-v1.json
+          python3 tools/build-academic-lesson-index.py
+          python3 build.py
+          python3 tools/build-book.py
+          python3 - <<'PYFROZEN'
+          from pathlib import Path
+          import subprocess
+          p=next(Path('investors-canon/chapters').glob('ch-80-*'))
+          def protected(s):
+              i=s.index('<h2 id="lesson-80-9');j=s.index('<h2 id="lesson-80-11',i);return s[i:j]
+          assert protected(subprocess.check_output(['git','show','HEAD:'+str(p)],text=True))==protected(p.read_text())
+          print('Frozen prospective record and validation protocol are unchanged')
+          PYFROZEN
+          python3 tools/test-academic-coverage.py
+          python3 tools/sync-summary-tables.py --check
+          python3 tools/test-publication.py
+          python3 investors-canon/data/canon_score_reconcile_v1_6_0.py
+          python3 investors-canon/data/canon_score_reference_v1_6_1_rc1.py
+          python3 investors-canon/data/canon_score_properties_v1_6_1_rc1.py
+          python3 tools/test-canon-edge-cases-v1.6.1-rc1.py
+          node tools/test-canon-engine.js
+          node tools/test-canon-release-candidate.js
+          node tools/test-canon-checklist.js
+          node tools/test-canon-academic-gate.js
+          printf '%s\n' '450e5819072bb32b01853cf8c196bb57d7246a8369a900b463b397c9487b7384  investors-canon/js/canon-engine-v1.6.1-rc3.js' | sha256sum -c -
+          npm install --prefix "$RUNNER_TEMP/canon-gate-test" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.51.1
+          export NODE_PATH="$RUNNER_TEMP/canon-gate-test/node_modules"
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          node tools/test-canon-academic-gate-browser.js
+          python3 - <<'PYTEST'
+          import subprocess
+          allowed = set(['.canon-cache.json', 'investors-canon/app/book.json', 'investors-canon/app/find.json', 'investors-canon/book.html', 'investors-canon/chapters/ch-102-financial-model-templates.html', 'investors-canon/chapters/ch-64-seven-dimension-score.html'])
+          actual = set(subprocess.check_output(['git','diff','--name-only'],text=True).splitlines()) | set(subprocess.check_output(['git','ls-files','--others','--exclude-standard'],text=True).splitlines())
+          if actual - allowed:
+              raise SystemExit('Unexpected changes: ' + str(sorted(actual - allowed)))
+          print('Verified only intended source and generated Canon files changed:', len(actual))
+          PYTEST
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- .canon-cache.json investors-canon/app/book.json investors-canon/app/find.json investors-canon/book.html investors-canon/chapters/ch-102-financial-model-templates.html investors-canon/chapters/ch-64-seven-dimension-score.html
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Canon academic edition: clarify financial model templates and Canon input evidence'
+          if git push origin HEAD:main; then exit 0; fi
+          echo 'Concurrent main change; rebuilding against current main'
+          done
+          exit 1
