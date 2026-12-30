@@ -1,0 +1,631 @@
+name: Nepal Browser 0.5.2 focused device retest and publication
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-browser-052-focused-device.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nepal-browser-052-focused-device
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      source: ${{ steps.commit.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 76d5602d81f2c50bae809e10105768cc870a7a2e
+      - name: Pin prior successful compile and exact artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/52701517324/jobs" | jq -e '.jobs | any(.[]; .name=="checks" and .conclusion=="success")'
+          gh api "repos/$GH_REPO/actions/runs/52701517324/artifacts" | jq -e '.artifacts | any(.[]; .name=="checked" and .id==18221630273 and .digest=="sha256:f68f65bc6615ed014a19b6ced5ab41046fad085be772c28a5881617b06c8b11a")'
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked
+          run-id: 52701517324
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous
+      - name: Record candidate and old debug bytes for all subsequent jobs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/previous"
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/checked-hashes.txt"
+          for file in emulator-0.apk emulator-1.apk old-emulator-0.apk old-emulator-1.apk jniLibs/arm64-v8a/libnepal_adblock.so; do test -s "$file"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-proof
+          path: ${{ runner.temp }}/checked-hashes.txt
+      - name: Repair the test driver on the exact compiled source (no app file changes)
+        id: commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 76d5602d81f2c50bae809e10105768cc870a7a2e
+          base64 -d > "$RUNNER_TEMP/driver.patch" <<'PATCH'
+          LS0tIGEvYnJvd3Nlci1hcHAvdGVzdHMvZGV2aWNlL3J1bi5weQorKysgYi9icm93c2VyLWFwcC90ZXN0cy9kZXZpY2UvcnVuLnB5
+          CkBAIC00OTQsMjkgKzQ5NCw2NiBAQAogICAgIG5vdGUoInRoZSBzYW1lIGFkZHJlc3MgZG9lcyBsb2FkIHdpdGhvdXQgVG9yIiwg
+          InBhc3MiIGlmIHVudGlsKGxhbWJkYTogIi9vcGVuLSIgKyBtYXJrIGluIHNlZW4sIDMwKSBlbHNlICJmYWlsIikKIAogZGVmIHBy
+          aXZhdGVfbG9jaygpOgotICAgIHNoZWxsKCJsb2Nrc2V0dGluZ3MiLCAic2V0LXBpbiIsICIxMjM0Iik7IHRpbWUuc2xlZXAoMSkK
+          KyAgICAjIFN5bnRoZXRpYyBlbXVsYXRvciBzY3JlZW4gUElOIG9ubHksIG5ldmVyIHVzZXIgY3JlZGVudGlhbHMuCisgICAgc2hl
+          bGwoImxvY2tzZXR0aW5ncyIsInNldC1waW4iLCIxMjM0Iik7IHRpbWUuc2xlZXAoMSkKKyAgICB0cmFjZT1bXQorICAgIGRlZiB0
+          b3AoKToKKyAgICAgICAgbT1yZS5zZWFyY2gociJ0b3BSZXN1bWVkQWN0aXZpdHk9LioiLHNoZWxsKCJkdW1wc3lzIiwiYWN0aXZp
+          dHkiLCJhY3Rpdml0aWVzIikpCisgICAgICAgIHJldHVybiBtLmdyb3VwKDApLnN0cmlwKCkgaWYgbSBlbHNlICIiCisgICAgZGVm
+          IGNyZWRlbnRpYWwodCk6CisgICAgICAgIHJldHVybiAiY29tLmFuZHJvaWQuc2V0dGluZ3MiIGluIHQgYW5kICgiQ3JlZGVudGlh
+          bCIgaW4gdCBvciAicGFzc3dvcmQuIiBpbiB0KQorICAgIGRlZiBhcHBfdG9wKCk6IHJldHVybiBQS0crIi8iIGluIHRvcCgpCisg
+          ICAgZGVmIGNvdmVyKCk6CisgICAgICAgIHQ9dG9wKCk7IHhtbD1zY3JlZW4oKSBpZiBQS0crIi8iIGluIHQgZWxzZSAiIgorICAg
+          ICAgICB0cmFjZS5hcHBlbmQoeyJ0b3AiOnRbLTE4MDpdLCJjb3ZlciI6IlByaXZhdGUgdGFicyBhcmUgbG9ja2VkIiBpbiB4bWws
+          CisgICAgICAgICAgICAgICAgICAgICAgInVubG9jayI6Ym9vbChyZS5zZWFyY2gocid0ZXh0PSJVbmxvY2siJyx4bWwpKX0pCisg
+          ICAgICAgIHJldHVybiAiUHJpdmF0ZSB0YWJzIGFyZSBsb2NrZWQiIGluIHhtbCBhbmQgIlByaXZhdGUgZml4dHVyZSBtYXJrZXIi
+          IG5vdCBpbiB4bWwKKyAgICBkZWYgY2FuY2VsX2FuZF9jb3ZlcigpOgorICAgICAgICBmb3IgaSBpbiByYW5nZSg3KToKKyAgICAg
+          ICAgICAgIHQ9dG9wKCkKKyAgICAgICAgICAgIGlmIFBLRysiLyIgaW4gdCBhbmQgY292ZXIoKToKKyAgICAgICAgICAgICAgICB0
+          aW1lLnNsZWVwKDIpCisgICAgICAgICAgICAgICAgaWYgY292ZXIoKTogcmV0dXJuIFRydWUKKyAgICAgICAgICAgIGVsaWYgY3Jl
+          ZGVudGlhbCh0KToKKyAgICAgICAgICAgICAgICBzaGVsbCgiaW5wdXQiLCJrZXlldmVudCIsIktFWUNPREVfQkFDSyIpOyB0aW1l
+          LnNsZWVwKDIpCisgICAgICAgICAgICBlbHNlOiB0aW1lLnNsZWVwKDIpCisgICAgICAgIHJldHVybiBGYWxzZQogICAgIHRyeToK
+          LSAgICAgICAgY29uZmlndXJlKHByaXZhdGVfbG9jaz1UcnVlLCBwcml2YXRlX2RlZmF1bHQ9VHJ1ZSk7IGZyb250KCk7IHRpbWUu
+          c2xlZXAoMTApCi0gICAgICAgIG9wZW5fKCIvdGFiL2xvY2tlZCIpOyB0aW1lLnNsZWVwKDUpCi0gICAgICAgIHNoZWxsKCJpbnB1
+          dCIsICJrZXlldmVudCIsICJLRVlDT0RFX0hPTUUiKTsgdGltZS5zbGVlcCg4KTsgZnJvbnQoKTsgdGltZS5zbGVlcCg0KTsgc2hv
+          dCgibG9jay1xdWVzdGlvbiIpCi0gICAgICAgIHRvcCA9IHJlLnNlYXJjaChyInRvcFJlc3VtZWRBY3Rpdml0eT0uKiIsIHNoZWxs
+          KCJkdW1wc3lzIiwgImFjdGl2aXR5IiwgImFjdGl2aXRpZXMiKSk7IHRvcCA9IHRvcC5ncm91cCgwKSBpZiB0b3AgZWxzZSAiIgot
+          ICAgICAgICBhc2tlZCA9ICJzZXR0aW5ncyIgaW4gdG9wLmxvd2VyKCkgb3IgImNyZWRlbnRpYWwiIGluIHRvcC5sb3dlcigpCi0g
+          ICAgICAgIGRlZiByZWZ1c2UoKToKLSAgICAgICAgICAgICMgQmFjayBvbmNlIGNsb3NlcyBvbmx5IHRoZSBrZXlib2FyZDsgYWdh
+          aW4gY2FuY2VscyB0aGUgcXVlc3Rpb24gYW5kIGxlYXZlcyBvdXIgb3duIGNvdmVyLgotICAgICAgICAgICAgZm9yIF8gaW4gcmFu
+          Z2UoNCk6Ci0gICAgICAgICAgICAgICAgaWYgZm9jdXNlZCgpOiBicmVhawotICAgICAgICAgICAgICAgIHNoZWxsKCJpbnB1dCIs
+          ICJrZXlldmVudCIsICJLRVlDT0RFX0JBQ0siKTsgdGltZS5zbGVlcCgyKQotICAgICAgICAgICAgdGV4dCA9IHNjcmVlbigpOyAo
+          T1VUIC8gImxvY2stY292ZXIueG1sIikud3JpdGVfdGV4dCh0ZXh0KQotICAgICAgICAgICAgcmV0dXJuICJQcml2YXRlIHRhYnMg
+          YXJlIGxvY2tlZCIgaW4gdGV4dAotICAgICAgICBjb3ZlcmVkID0gcmVmdXNlKCkKLSAgICAgICAgIyBMZWF2aW5nIGEgbG9ja2Vk
+          IGFwcCBhbmQgY29taW5nIGJhY2sgYXQgb25jZSBtdXN0IG5vdCBvcGVuIGl0LgotICAgICAgICBzaGVsbCgiaW5wdXQiLCAia2V5
+          ZXZlbnQiLCAiS0VZQ09ERV9IT01FIik7IHRpbWUuc2xlZXAoLjcpOyBmcm9udCgpOyB0aW1lLnNsZWVwKDIuNSkKLSAgICAgICAg
+          YWdhaW4gPSByZWZ1c2UoKQotICAgICAgICBvcGVuZWQgPSB0YXAoIlVubG9jay4qIikKLSAgICAgICAgdGltZS5zbGVlcCgyKTsg
+          c2hlbGwoImlucHV0IiwgInRleHQiLCAiMTIzNCIpOyBzaGVsbCgiaW5wdXQiLCAia2V5ZXZlbnQiLCAiS0VZQ09ERV9FTlRFUiIp
+          OyB0aW1lLnNsZWVwKDQpOyBzaG90KCJsb2NrLW9wZW4iKQotICAgICAgICBhZnRlciA9ICJQcml2YXRlIHRhYnMgYXJlIGxvY2tl
+          ZCIgbm90IGluIHNjcmVlbigpIGFuZCBmb2N1c2VkKCkKLSAgICAgICAgbm90ZSgicHJpdmF0ZSB0YWJzIGFzayBmb3IgdGhlIHNj
+          cmVlbiBsb2NrIiwgInBhc3MiIGlmIGFza2VkIGFuZCBjb3ZlcmVkIGFuZCBhZ2FpbiBhbmQgb3BlbmVkIGFuZCBhZnRlciBlbHNl
+          ICJmYWlsIiwgc3RyKFt0b3BbLTEyMDpdLCBjb3ZlcmVkLCBhZ2Fpbiwgb3BlbmVkLCBhZnRlcl0pKQotICAgIGZpbmFsbHk6IHNo
+          ZWxsKCJsb2Nrc2V0dGluZ3MiLCAiY2xlYXIiLCAiLS1vbGQiLCAiMTIzNCIpCisgICAgICAgIGNvbmZpZ3VyZShwcml2YXRlX2xv
+          Y2s9VHJ1ZSxwcml2YXRlX2RlZmF1bHQ9VHJ1ZSxwaXA9RmFsc2UpCisgICAgICAgIFBBR0VTWyIvdGFiL2xvY2tlZCJdPSI8aHRt
+          bD48dGl0bGU+UHJpdmF0ZSBmaXh0dXJlIG1hcmtlcjwvdGl0bGU+PGgxPlByaXZhdGUgZml4dHVyZSBtYXJrZXI8L2gxPjwvaHRt
+          bD4iCisgICAgICAgIGZyb250KCk7IHRpbWUuc2xlZXAoOCkKKyAgICAgICAgb3Blbl8oIi90YWIvbG9ja2VkIik7IGxvYWRlZD1i
+          b29sKHVudGlsKGxhbWJkYToiL3RhYi9sb2NrZWQiIGluIHNlZW4sMzApKQorICAgICAgICBzaGVsbCgiaW5wdXQiLCJrZXlldmVu
+          dCIsIktFWUNPREVfSE9NRSIpOyB0aW1lLnNsZWVwKDkpOyBmcm9udCgpCisgICAgICAgIGFza2VkPWJvb2wodW50aWwobGFtYmRh
+          OmNyZWRlbnRpYWwodG9wKCkpLDI1KSkKKyAgICAgICAgdHJhY2UuYXBwZW5kKHsiaW5pdGlhbF9hdXRoIjp0b3AoKVstMTgwOl19
+          KTsgc2hvdCgibG9jay1xdWVzdGlvbiIpCisgICAgICAgIGNvdmVyZWQ9Y2FuY2VsX2FuZF9jb3ZlcigpCisgICAgICAgIHNoZWxs
+          KCJpbnB1dCIsImtleWV2ZW50IiwiS0VZQ09ERV9IT01FIik7IHRpbWUuc2xlZXAoMSk7IGZyb250KCk7IHRpbWUuc2xlZXAoMikK
+          KyAgICAgICAgYWdhaW49Y2FuY2VsX2FuZF9jb3ZlcigpCisgICAgICAgICMgVGhlIGNvdmVyIG11c3QgZXhpc3QgYmVmb3JlIHdl
+          IGluaXRpYXRlIGF1dGhlbnRpY2F0aW9uOyBhIGJsb2NrZWQgb3IKKyAgICAgICAgIyBoaWRkZW4gd2ViIHZpZXcgaXMgbm90IGV2
+          aWRlbmNlIG9mIHN1Y2Nlc3NmdWwgbG9jayBjYW5jZWxsYXRpb24uCisgICAgICAgIG9wZW5lZD1ib29sKHRhcCgiVW5sb2NrIiwx
+          NSkpIGlmIGFnYWluIGVsc2UgRmFsc2UKKyAgICAgICAgYXV0aD1ib29sKHVudGlsKGxhbWJkYTpjcmVkZW50aWFsKHRvcCgpKSwy
+          MCkpIGlmIG9wZW5lZCBlbHNlIEZhbHNlCisgICAgICAgIGlmIGF1dGg6CisgICAgICAgICAgICAjIFdhaXQgZm9yIEFuZHJvaWQg
+          Y3JlZGVudGlhbCBwcm9tcHQgaW5wdXQgZm9jdXMsIHRoZW4gZGVsaXZlciB0aGUKKyAgICAgICAgICAgICMgc3ludGhldGljIHRl
+          c3QgUElOIHVzaW5nIGtleSBldmVudHMuIE5vIGxpdmUgYWNjb3VudCBpcyBpbnZvbHZlZC4KKyAgICAgICAgICAgIHRpbWUuc2xl
+          ZXAoMykKKyAgICAgICAgICAgIHNoZWxsKCJpbnB1dCIsInRleHQiLCIxMjM0Iik7IHNoZWxsKCJpbnB1dCIsImtleWV2ZW50Iiwi
+          S0VZQ09ERV9FTlRFUiIpCisgICAgICAgICAgICB1bnRpbChhcHBfdG9wLDIwKQorICAgICAgICAgICAgaWYgY3JlZGVudGlhbCh0
+          b3AoKSk6IHRhcCgiT0t8Q29uZmlybXxEb25lfE5leHQiLDUpCisgICAgICAgIGFmdGVyX3htbD1zY3JlZW4oKSBpZiB1bnRpbChh
+          cHBfdG9wLDIwKSBlbHNlICIiCisgICAgICAgIGFmdGVyPWJvb2woIjxoaWVyYXJjaHkiIGluIGFmdGVyX3htbCBhbmQgIlByaXZh
+          dGUgdGFicyBhcmUgbG9ja2VkIiBub3QgaW4gYWZ0ZXJfeG1sIGFuZCBhcHBfdG9wKCkpCisgICAgICAgIGlmIGFmdGVyOgorICAg
+          ICAgICAgICAgb3Blbl8oIi90YWIvYWZ0ZXItYXV0aGVudGljYXRlZCIpCisgICAgICAgICAgICBhZnRlcj1ib29sKHVudGlsKGxh
+          bWJkYToiL3RhYi9hZnRlci1hdXRoZW50aWNhdGVkIiBpbiBzZWVuLDMwKSBhbmQgYXBwX3RvcCgpKQorICAgICAgICB0cmFjZS5h
+          cHBlbmQoeyJhZnRlciI6dG9wKClbLTE4MDpdLCJjb3Zlcl92aXNpYmxlIjoiUHJpdmF0ZSB0YWJzIGFyZSBsb2NrZWQiIGluIGFm
+          dGVyX3htbCwidWlhdXRvbWF0b3JfYXZhaWxhYmxlIjoiPGhpZXJhcmNoeSIgaW4gYWZ0ZXJfeG1sLCJuZXdfcGFnZV9sb2FkZWQi
+          OmFmdGVyfSkKKyAgICAgICAgc2hvdCgibG9jay1vcGVuIikKKyAgICAgICAgbm90ZSgicHJpdmF0ZSB0YWJzIGFzayBmb3IgdGhl
+          IHNjcmVlbiBsb2NrIiwicGFzcyIgaWYgbG9hZGVkIGFuZCBhc2tlZCBhbmQgY292ZXJlZCBhbmQgYWdhaW4gYW5kIG9wZW5lZCBh
+          bmQgYXV0aCBhbmQgYWZ0ZXIgYW5kIGFsaXZlKCkgZWxzZSAiZmFpbCIsCisgICAgICAgICAgICAganNvbi5kdW1wcyhkaWN0KGxv
+          YWRlZD1sb2FkZWQsYXNrZWQ9YXNrZWQsY292ZXJlZD1jb3ZlcmVkLGFnYWluPWFnYWluLG9wZW5lZD1vcGVuZWQsYXV0aD1hdXRo
+          LGFmdGVyPWFmdGVyLHRyYWNlPXRyYWNlKSkpCisgICAgICAgIGlmIG5vdCAobG9hZGVkIGFuZCBhc2tlZCBhbmQgY292ZXJlZCBh
+          bmQgYWdhaW4gYW5kIG9wZW5lZCBhbmQgYXV0aCBhbmQgYWZ0ZXIpOiB3aHkoInByaXZhdGUtbG9jayIpCisgICAgZmluYWxseToK
+          KyAgICAgICAgc2hlbGwoImxvY2tzZXR0aW5ncyIsImNsZWFyIiwiLS1vbGQiLCIxMjM0IikKKyAgICAgICAgUEFHRVMucG9wKCIv
+          dGFiL2xvY2tlZCIsTm9uZSkKKwogCiBkZWYgc2F2ZWQobmFtZSk6IHJldHVybiBzaGVsbCgic2hhMjU2c3VtICcvc2RjYXJkL0Rv
+          d25sb2FkL05lcGFsIEJyb3dzZXIvJXMnIDI+L2Rldi9udWxsIiAlIG5hbWUpLnNwbGl0KCIgIilbMF0KIGRlZiBkb3dubG9hZHMo
+          KToKQEAgLTY2Myw1OCArNzAwLDEwMyBAQAogICAgIHJldHVybiB7ZS5hdHRyaWJbIm5hbWUiXTogKGUudGFnLCBlLmF0dHJpYi5n
+          ZXQoInZhbHVlIiwgZS50ZXh0IG9yICIiKSkgZm9yIGUgaW4gRVQuZnJvbXN0cmluZyhyYXcpfQogCiBkZWYgZnVsbHNjcmVlbl91
+          cGdyYWRlKCk6Ci0gICAgIiIiUHJldmlvdXNseSBicm9rZW4gcHJlZmVyZW5jZXMsIHVuY2hhbmdlZCBwYWNrYWdlLCByZWFsIEdl
+          Y2tvIGZ1bGxzY3JlZW4gY2FsbGJhY2sgYW5kIHByb2Nlc3MgcmVzdGFydC4iIiIKLSAgICBvbGRfYSwgb2xkX2IgPSBIT1NUICsg
+          Ii90YWIva2VwdC1hIiwgSE9TVCArICIvdGFiL2tlcHQtYiIKLSAgICBmb3IgY2FzZSwgbGVnYWN5LCBtb2RlLCBzaG9ydGN1dCBp
+          biAoKCJzdHJpbmciLCAiem9vbTIiLCAiem9vbTIiLCBUcnVlKSwgKCJib29sZWFuIiwgRmFsc2UsICJmaXQiLCBGYWxzZSksCi0g
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICgibWFsZm9ybWVkIiwgNDIsICJmaXQiLCBUcnVlKSwgKCJh
+          YnNlbnQiLCBOb25lLCAiZml0IiwgVHJ1ZSkpOgotICAgICAgICBzZXR0aW5ncyA9IGRpY3QoYXV0b19yb3RhdGU9RmFsc2UsIHNp
+          dGVfZnVsbHNjcmVlbj1GYWxzZSwgc2F2ZV9oaXN0b3J5PVRydWUsIHJlc3RvcmVfdGFicz1UcnVlLAotICAgICAgICAgICAgICAg
+          ICAgICAgICAgc2Vzc2lvbj1vbGRfYSsiXG4iK29sZF9iKyJcbiIsIHNlc3Npb25fdGl0bGVzPSJLZWVwIEFcbktlZXAgQlxuIiwg
+          c2Vzc2lvbl9pbmRleD0xLAotICAgICAgICAgICAgICAgICAgICAgICAgYm9va21hcmtzPSdbeyJ1IjoiaHR0cHM6Ly9leGFtcGxl
+          LmludmFsaWQvIiwidCI6IktlZXAgYm9va21hcmsifV0nKQotICAgICAgICBpZiBsZWdhY3kgaXMgbm90IE5vbmU6IHNldHRpbmdz
+          WyJ2aWRlb19maXQiXSA9IGxlZ2FjeQotICAgICAgICBvbGRfYXBrID0gb3MuZW52aXJvbi5nZXQoIk5CX09MRF9BUEsiKQotICAg
+          ICAgICBpZiBub3Qgb2xkX2FwazogcmFpc2UgUnVudGltZUVycm9yKCIwLjUuMSBkZWJ1ZyBiYXNlbGluZSBBUEsgcmVxdWlyZWQg
+          Zm9yIGluLXBsYWNlIHVwZ3JhZGUiKQotICAgICAgICBhZGIoImluc3RhbGwiLCAiLXIiLCAiLWQiLCAiLWciLCBvbGRfYXBrLCBj
+          aGVjaz1UcnVlLCB0aW1lb3V0PTMwMCkKKyAgICAiIiJBY3R1YWwgcGFja2FnZSB1cGRhdGUgZm9sbG93ZWQgYnkgdHJ1c3RlZCBw
+          YWdlIGlucHV0IChhbHNvIG9uIHNlY3VyZSBMYWIpLCBuYXRpdmUgdG9vbHMsIHJlc3RhcnQuIiIiCisgICAgaW1wb3J0IGJhc2U2
+          NAorICAgIGxvY2FsX21vdmllID0gT1VUIC8gImZ1bGxzY3JlZW4tZml4dHVyZS53ZWJtIgorICAgIHN1YnByb2Nlc3MucnVuKFsi
+          ZmZtcGVnIiwiLWxvZ2xldmVsIiwiZXJyb3IiLCIteSIsIi1mIiwibGF2ZmkiLCItaSIsCisgICAgICAgICAgICAgICAgICAgICJ0
+          ZXN0c3JjMj1zaXplPTMyMHgxODA6cmF0ZT0xNSIsIi10IiwiMyIsIi1jOnYiLCJsaWJ2cHgiLCItYjp2IiwiMTQwayIsIi1hbiIs
+          c3RyKGxvY2FsX21vdmllKV0sIGNoZWNrPVRydWUsIHRpbWVvdXQ9NjApCisgICAgIyBPcmlnaW5hbCBzeW50aGV0aWMgdmlzdWFs
+          IHBhdHRlcm4gb25seTsgbm8gYXVkaW8gb3IgZXh0ZXJuYWwgbWVkaWEuCisgICAgZW5jb2RlZD1iYXNlNjQuYjY0ZW5jb2RlKGxv
+          Y2FsX21vdmllLnJlYWRfYnl0ZXMoKSkuZGVjb2RlKCkKKyAgICBvbGRfYSxvbGRfYj1IT1NUKyIvdGFiL2tlcHQtYSIsSE9TVCsi
+          L3RhYi9rZXB0LWIiCisgICAgZm9yIGNhc2UsbGVnYWN5LG1vZGUsc2hvcnRjdXQgaW4gKCgic3RyaW5nIiwiem9vbTIiLCJ6b29t
+          MiIsVHJ1ZSksKCJib29sZWFuIixGYWxzZSwiZml0IixGYWxzZSksCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgKCJtYWxmb3JtZWQiLDQyLCJmaXQiLFRydWUpLCgiYWJzZW50IixOb25lLCJmaXQiLFRydWUpKToKKyAgICAgICAgc2V0dGlu
+          Z3M9ZGljdChhdXRvX3JvdGF0ZT1GYWxzZSxzaXRlX2Z1bGxzY3JlZW49RmFsc2Usc2F2ZV9oaXN0b3J5PVRydWUscmVzdG9yZV90
+          YWJzPVRydWUsCisgICAgICAgICAgICAgICAgICAgICAgc2Vzc2lvbj1vbGRfYSsiXG4iK29sZF9iKyJcbiIsc2Vzc2lvbl90aXRs
+          ZXM9IktlZXAgQVxuS2VlcCBCXG4iLHNlc3Npb25faW5kZXg9MSwKKyAgICAgICAgICAgICAgICAgICAgICBib29rbWFya3M9J1t7
+          InUiOiJodHRwczovL2V4YW1wbGUuaW52YWxpZC8iLCJ0IjoiS2VlcCBib29rbWFyayJ9XScpCisgICAgICAgIGlmIGxlZ2FjeSBp
+          cyBub3QgTm9uZTogc2V0dGluZ3NbInZpZGVvX2ZpdCJdPWxlZ2FjeQorICAgICAgICBvbGRfYXBrPW9zLmVudmlyb24uZ2V0KCJO
+          Ql9PTERfQVBLIikKKyAgICAgICAgaWYgbm90IG9sZF9hcGs6IHJhaXNlIFJ1bnRpbWVFcnJvcigiMC41LjEgZGVidWcgYmFzZWxp
+          bmUgcmVxdWlyZWQiKQorICAgICAgICBhZGIoImluc3RhbGwiLCItciIsIi1kIiwiLWciLG9sZF9hcGssY2hlY2s9VHJ1ZSx0aW1l
+          b3V0PTMwMCkKICAgICAgICAgY29uZmlndXJlKCoqc2V0dGluZ3MpCi0gICAgICAgIG9sZF92ZXJzaW9uID0gcmUuc2VhcmNoKHIi
+          dmVyc2lvbk5hbWU9MFwuNVwuMSg/OlxzfCQpIiwgc2hlbGwoImR1bXBzeXMiLCAicGFja2FnZSIsIFBLRykpCi0gICAgICAgIGFk
+          YigiaW5zdGFsbCIsICItciIsICItZyIsIEFQSywgY2hlY2s9VHJ1ZSwgdGltZW91dD0zMDApCi0gICAgICAgIG5ld192ZXJzaW9u
+          ID0gcmUuc2VhcmNoKHIidmVyc2lvbk5hbWU9MFwuNVwuMig/OlxzfCQpIiwgc2hlbGwoImR1bXBzeXMiLCAicGFja2FnZSIsIFBL
+          RykpCi0gICAgICAgIGlmIG5vdCBvbGRfdmVyc2lvbiBvciBub3QgbmV3X3ZlcnNpb246IHJhaXNlIFJ1bnRpbWVFcnJvcigiZXhw
+          ZWN0ZWQgMC41LjEgLT4gMC41LjIgcGFja2FnZSB1cGdyYWRlIikKLSAgICAgICAgIyBUaGUgb3JpZ2luYWwgaGFybmVzcyBkcmF3
+          cyBlYWNoIGZyYW1lIGxvY2FsbHkgKG5vIHRoaXJkLXBhcnR5IGNvbnRlbnQgb3IgbXVzaWMpLgotICAgICAgICBib2R5ID0gUExB
+          WUVSLnJlcGxhY2UoIktJTkQiLCAidXBncmFkZSIrY2FzZSkucmVwbGFjZSgiPC9ib2R5PiIsICIiIgotICAgICAgICAgIDxidXR0
+          b24gaWQ9ImZzIiBzdHlsZT0icG9zaXRpb246Zml4ZWQ7bGVmdDoxMCU7dG9wOjQwJTt3aWR0aDo4MCU7aGVpZ2h0OjE1JTt6LWlu
+          ZGV4Ojk5OTkiCi0gICAgICAgICAgICBvbmNsaWNrPSJkb2N1bWVudC5xdWVyeVNlbGVjdG9yKCd2aWRlbycpLnJlcXVlc3RGdWxs
+          c2NyZWVuKCkiPkVudGVyIGZ1bGxzY3JlZW48L2J1dHRvbj4KLSAgICAgICAgICA8c2NyaXB0PgotICAgICAgICAgIGRvY3VtZW50
+          LmFkZEV2ZW50TGlzdGVuZXIoJ2Z1bGxzY3JlZW5jaGFuZ2UnLCgpPT5mZXRjaCgnL3NpemUnLHttZXRob2Q6J1BPU1QnLAotICAg
+          ICAgICAgICAgYm9keTpKU09OLnN0cmluZ2lmeSh7a2luZDonZW50ZXJlZC1DQVNFJyxmdWxsOiEhZG9jdW1lbnQuZnVsbHNjcmVl
+          bkVsZW1lbnR9KX0pLmNhdGNoKCgpPT57fSkpOwotICAgICAgICAgIDwvc2NyaXB0PjwvYm9keT4iIiIucmVwbGFjZSgiQ0FTRSIs
+          Y2FzZSkpCi0gICAgICAgIHBhdGggPSAiL3VwZ3JhZGUtIitjYXNlCi0gICAgICAgIFBBR0VTW3BhdGhdID0gYm9keQotICAgICAg
+          ICBhZGIoImxvZ2NhdCIsICItYyIpCi0gICAgICAgIG9wZW5fKHBhdGgpCi0gICAgICAgIHBsYXlpbmcgPSBzZXR0bGVkKCJ1cGdy
+          YWRlIitjYXNlLCA3NSwgbGFtYmRhIHg6eFsicGxheWluZyJdKQotICAgICAgICB0aW1lLnNsZWVwKDQpICAgIyB3YWl0IGZvciB0
+          aGUgZXh0ZW5zaW9uJ3MgbWVkaWEgcmVwb3J0IGJlZm9yZSB0aGUgcmVhbCBmdWxsc2NyZWVuIGdlc3R1cmUKLSAgICAgICAgdGFw
+          cGVkID0gdGFwKCJFbnRlciBmdWxsc2NyZWVuIiwgMTUpCi0gICAgICAgIG1hcmtlciA9ICJUb29scyByZWFkeTsgc2l6ZSBzaG9y
+          dGN1dD0iICsgc3RyKHNob3J0Y3V0KS5sb3dlcigpCi0gICAgICAgIGVudGVyZWQgPSB1bnRpbChsYW1iZGE6IGxhdGVzdCgiZW50
+          ZXJlZC0iK2Nhc2UsMCksIDE1KQotICAgICAgICB0b29scyA9IHVudGlsKGxhbWJkYTogbWFya2VyIGluIGFkYigibG9nY2F0Iiwg
+          Ii1kIiwgIi1zIiwgIk5CRnVsbHNjcmVlbjpEIiksIDIwKQotICAgICAgICBmcmVzaCA9IHN0b3JlZF9wcmVmcygpCi0gICAgICAg
+          IGV4cGVjdGVkID0gKCJib29sZWFuIiwiZmFsc2UiKSBpZiBub3Qgc2hvcnRjdXQgZWxzZSBOb25lCi0gICAgICAgIHByZWZzX29r
+          ID0gZnJlc2guZ2V0KCJ2aWRlb19maXRfbW9kZSIpPT0oInN0cmluZyIsbW9kZSkgYW5kIGZyZXNoLmdldCgidmlkZW9fZml0Iik9
+          PWV4cGVjdGVkCi0gICAgICAgIGtlcHQgPSBhbGwodXJsIGluIGZyZXNoLmdldCgic2Vzc2lvbiIsKCIiLCAiIikpWzFdIGZvciB1
+          cmwgaW4gKG9sZF9hLG9sZF9iKSkgYW5kICJLZWVwIGJvb2ttYXJrIiBpbiBmcmVzaC5nZXQoImJvb2ttYXJrcyIsKCIiLCAiIikp
+          WzFdCi0gICAgICAgIGdvb2QgPSBib29sKHBsYXlpbmcgYW5kIHRhcHBlZCBhbmQgZW50ZXJlZCBhbmQgZW50ZXJlZC5nZXQoImZ1
+          bGwiKSBhbmQgdG9vbHMgYW5kIHByZWZzX29rIGFuZCBrZXB0IGFuZCBhbGl2ZSgpKQotICAgICAgICBub3RlKCJsZWdhY3kgIitj
+          YXNlKyIgcHJlZnMgLT4gbmF0aXZlIGZ1bGxzY3JlZW4iLCAicGFzcyIgaWYgZ29vZCBlbHNlICJmYWlsIiwKLSAgICAgICAgICAg
+          ICBqc29uLmR1bXBzKGRpY3QodmlkZW89Ym9vbChwbGF5aW5nKSx0YXA9Ym9vbCh0YXBwZWQpLGZ1bGxzY3JlZW49Ym9vbChlbnRl
+          cmVkIGFuZCBlbnRlcmVkLmdldCgiZnVsbCIpKSwKLSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgbmF0aXZlX3Rvb2xzPWJv
+          b2wodG9vbHMpLG1vZGU9cHJlZnNfb2sscHJpb3JfZGF0YT1rZXB0LGFsaXZlPWFsaXZlKCkpKSkKLSAgICAgICAgaWYgbm90IGdv
+          b2Q6IHdoeSgidXBncmFkZS0iK2Nhc2UpCi0gICAgICAgIHNoZWxsKCJpbnB1dCIsICJrZXlldmVudCIsICJLRVlDT0RFX0JBQ0si
+          KTsgdGltZS5zbGVlcCgyKQotICAgICAgICBzaGVsbCgiaW5wdXQiLCAia2V5ZXZlbnQiLCAiS0VZQ09ERV9IT01FIik7IHRpbWUu
+          c2xlZXAoMikKLSAgICAgICAgc2hlbGwoImFtIiwgImZvcmNlLXN0b3AiLCBQS0cpOyB0aW1lLnNsZWVwKDIpCisgICAgICAgIG9s
+          ZF92ZXJzaW9uPXJlLnNlYXJjaChyInZlcnNpb25OYW1lPTBcLjVcLjEoPzpcc3wkKSIsc2hlbGwoImR1bXBzeXMiLCJwYWNrYWdl
+          IixQS0cpKQorICAgICAgICBhZGIoImluc3RhbGwiLCItciIsIi1nIixBUEssY2hlY2s9VHJ1ZSx0aW1lb3V0PTMwMCkKKyAgICAg
+          ICAgbmV3X3ZlcnNpb249cmUuc2VhcmNoKHIidmVyc2lvbk5hbWU9MFwuNVwuMig/OlxzfCQpIixzaGVsbCgiZHVtcHN5cyIsInBh
+          Y2thZ2UiLFBLRykpCisgICAgICAgIGlmIG5vdCBvbGRfdmVyc2lvbiBvciBub3QgbmV3X3ZlcnNpb246IHJhaXNlIFJ1bnRpbWVF
+          cnJvcigiZXhwZWN0ZWQgcGFja2FnZSB1cGdyYWRlIDAuNS4xIC0+IDAuNS4yIikKKyAgICAgICAgYm9keT0iIiI8IWRvY3R5cGUg
+          aHRtbD48aHRtbD48aGVhZD48bWV0YSBuYW1lPSJ2aWV3cG9ydCIgY29udGVudD0id2lkdGg9ZGV2aWNlLXdpZHRoLGluaXRpYWwt
+          c2NhbGU9MSI+CisgICAgICAgIDx0aXRsZT5GdWxsc2NyZWVuIHJlZ3Jlc3Npb24gQ0FTRTwvdGl0bGU+PHN0eWxlPgorICAgICAg
+          ICBodG1sLGJvZHl7bWFyZ2luOjA7YmFja2dyb3VuZDojZmZmO2NvbG9yOiMwMDA7aGVpZ2h0OjEwMCU7b3ZlcmZsb3c6aGlkZGVu
+          fQorICAgICAgICAjZW50ZXJ7cG9zaXRpb246Zml4ZWQ7bGVmdDo1JTt0b3A6NHZoO3dpZHRoOjkwJTtoZWlnaHQ6NDJ2aDt6LWlu
+          ZGV4OjIxNDc0ODM2NDc7Y29sb3I6YmxhY2s7YmFja2dyb3VuZDojZmZmZjgwO2ZvbnQ6NzAwIDI0cHggc2Fucy1zZXJpZjt9Cisg
+          ICAgICAgICNwbGF5ZXJ7cG9zaXRpb246YWJzb2x1dGU7bGVmdDowO3RvcDo1MHZoO3dpZHRoOjEwMCU7aGVpZ2h0OjUwdmg7YmFj
+          a2dyb3VuZDpibGFjaztkaXNwbGF5OmZsZXg7YWxpZ24taXRlbXM6Y2VudGVyO2p1c3RpZnktY29udGVudDpjZW50ZXJ9CisgICAg
+          ICAgIHZpZGVve3dpZHRoOjEwMCU7aGVpZ2h0OjEwMCU7b2JqZWN0LWZpdDpjb250YWlufQorICAgICAgICAjcGxheWVyOmZ1bGxz
+          Y3JlZW57dG9wOjA7d2lkdGg6MTAwdnc7aGVpZ2h0OjEwMHZofQorICAgICAgICA8L3N0eWxlPjwvaGVhZD48Ym9keT48YnV0dG9u
+          IGlkPSJlbnRlciI+RW50ZXIgZnVsbHNjcmVlbjwvYnV0dG9uPgorICAgICAgICA8ZGl2IGlkPSJwbGF5ZXIiPjx2aWRlbyBpZD0i
+          diIgYXV0b3BsYXkgbXV0ZWQgbG9vcCBwbGF5c2lubGluZSBzcmM9ImRhdGE6dmlkZW8vd2VibTtiYXNlNjQsVklERU8iPjwvdmlk
+          ZW8+PC9kaXY+CisgICAgICAgIDxzY3JpcHQ+CisgICAgICAgIGNvbnN0IGM9IkNBU0UiLGJ1dHRvbj1kb2N1bWVudC5nZXRFbGVt
+          ZW50QnlJZCgiZW50ZXIiKSx2PWRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCJ2IikscGxheWVyPWRvY3VtZW50LmdldEVsZW1lbnRC
+          eUlkKCJwbGF5ZXIiKTsKKyAgICAgICAgY29uc3QgcG9zdD0odHlwZSxkZXRhaWwpPT5mZXRjaCgiL3NpemUiLHttZXRob2Q6IlBP
+          U1QiLGJvZHk6SlNPTi5zdHJpbmdpZnkoe2tpbmQ6dHlwZSsiLSIrYywuLi5kZXRhaWx9KX0pLmNhdGNoKCgpPT57fSk7CisgICAg
+          ICAgIGxldCB0cmllcz0wOworICAgICAgICBidXR0b24uYWRkRXZlbnRMaXN0ZW5lcigiY2xpY2siLGU9PnsKKyAgICAgICAgICB0
+          cmllcysrOworICAgICAgICAgIGNvbnN0IHRhcmdldD10cmllcz09PTE/cGxheWVyOnRyaWVzPT09Mj92OmRvY3VtZW50LmRvY3Vt
+          ZW50RWxlbWVudDsKKyAgICAgICAgICBwb3N0KCJnZXN0dXJlIix7dHJ1c3RlZDplLmlzVHJ1c3RlZCxhY3RpdmF0aW9uOm5hdmln
+          YXRvci51c2VyQWN0aXZhdGlvbj9uYXZpZ2F0b3IudXNlckFjdGl2YXRpb24uaXNBY3RpdmU6bnVsbCwKKyAgICAgICAgICAgICAg
+          IGVuYWJsZWQ6ZG9jdW1lbnQuZnVsbHNjcmVlbkVuYWJsZWQsdGFyZ2V0OnRhcmdldC5pZHx8ImRvY3VtZW50Iix0cmllc30pOwor
+          ICAgICAgICAgIHRyeSB7CisgICAgICAgICAgICBQcm9taXNlLnJlc29sdmUodGFyZ2V0LnJlcXVlc3RGdWxsc2NyZWVuKCkpLnRo
+          ZW4oKCk9PnBvc3QoInJlcXVlc3QiLHtvazp0cnVlLHRyaWVzfSkpLmNhdGNoKHg9PnBvc3QoInJlcXVlc3QiLHtvazpmYWxzZSxl
+          cnJvcjpTdHJpbmcoeCksdHJpZXN9KSk7CisgICAgICAgICAgfSBjYXRjaCh4KXtwb3N0KCJyZXF1ZXN0Iix7b2s6ZmFsc2UsZXJy
+          b3I6U3RyaW5nKHgpLHRyaWVzfSl9CisgICAgICAgIH0pOworICAgICAgICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCJmdWxs
+          c2NyZWVuY2hhbmdlIiwoKT0+cG9zdCgiZW50ZXJlZCIse2Z1bGw6ISFkb2N1bWVudC5mdWxsc2NyZWVuRWxlbWVudH0pKTsKKyAg
+          ICAgICAgZG9jdW1lbnQuYWRkRXZlbnRMaXN0ZW5lcigiZnVsbHNjcmVlbmVycm9yIiwoKT0+cG9zdCgiZXJyb3IiLHtlcnJvcjp0
+          cnVlfSkpOworICAgICAgICB2LnBsYXkoKS5jYXRjaCgoKT0+e30pOworICAgICAgICBzZXRJbnRlcnZhbCgoKT0+e2NvbnN0IHI9
+          YnV0dG9uLmdldEJvdW5kaW5nQ2xpZW50UmVjdCgpO3Bvc3QoInJlYWR5Iix7cGxheWluZzohdi5wYXVzZWQmJnYudmlkZW9XaWR0
+          aD4wLAorICAgICAgICAgICAgYnV0dG9uOltyLmxlZnQsci50b3Asci53aWR0aCxyLmhlaWdodF0sd2luOltpbm5lcldpZHRoLGlu
+          bmVySGVpZ2h0XSxkcHI6ZGV2aWNlUGl4ZWxSYXRpbywKKyAgICAgICAgICAgIGVuYWJsZWQ6ZG9jdW1lbnQuZnVsbHNjcmVlbkVu
+          YWJsZWR9KX0sNTAwKTsKKyAgICAgICAgPC9zY3JpcHQ+PC9ib2R5PjwvaHRtbD4iIiIucmVwbGFjZSgiQ0FTRSIsY2FzZSkucmVw
+          bGFjZSgiVklERU8iLGVuY29kZWQpCisgICAgICAgIHBhdGg9Ii91cGdyYWRlLSIrY2FzZQorICAgICAgICBQQUdFU1twYXRoXT1i
+          b2R5CisgICAgICAgIGFkYigibG9nY2F0IiwiLWMiKTsgb3Blbl8ocGF0aCkKKyAgICAgICAgcmVhZHk9dW50aWwobGFtYmRhOiAo
+          bGFtYmRhIHo6eiBpZiB6IGFuZCB6LmdldCgicGxheWluZyIpIGVsc2UgTm9uZSkobGF0ZXN0KCJyZWFkeS0iK2Nhc2UsMCkpLDkw
+          KQorICAgICAgICB0aW1lLnNsZWVwKDUpCisgICAgICAgICMgVGhlIGZpeHR1cmUgdXNlcyBhIGdpYW50IHRvcC1hcmVhIGJ1dHRv
+          bi4gT24gc2VjdXJlIExhYiwgYWNjZXNzaWJpbGl0eQorICAgICAgICAjIG1heSBub3QgZXhwb3NlIHdlYiBjb250ZW50LiBBIHBo
+          eXNpY2FsIHRvdWNoIGF0IHRoZSBidXR0b24ncyBjZW50cmUKKyAgICAgICAgIyBpcyBzdGlsbCBhIHJlYWwgaW5wdXQgZXZlbnQ7
+          IHJlcXVpcmUgdGhlIHBhZ2UncyBvd24gdHJ1c3RlZCBwcm9vZi4KKyAgICAgICAgbWFya2VyPSJUb29scyByZWFkeTsgc2l6ZSBz
+          aG9ydGN1dD0iK3N0cihzaG9ydGN1dCkubG93ZXIoKQorICAgICAgICBlbnRlcmVkPU5vbmU7IGdlc3R1cmU9Tm9uZTsgcmVxdWVz
+          dD1Ob25lOyB0b29scz1GYWxzZQorICAgICAgICBwaHlzaWNhbD1yZS5maW5kYWxsKHIiKD86UGh5c2ljYWx8T3ZlcnJpZGUpIHNp
+          emU6XHMqKFxkKyl4KFxkKykiLHNoZWxsKCJ3bSIsInNpemUiKSkKKyAgICAgICAgYXNzZXJ0IHBoeXNpY2FsLCJlbXVsYXRvciBk
+          aXNwbGF5IHNpemUgdW5hdmFpbGFibGUiCisgICAgICAgIHcsaD1tYXAoaW50LHBoeXNpY2FsWy0xXSkKKyAgICAgICAgZm9yIGF0
+          dGVtcHQgaW4gcmFuZ2UoMyk6CisgICAgICAgICAgICBiZWdhbj10aW1lLnRpbWUoKQorICAgICAgICAgICAgaWYgYXR0ZW1wdD09
+          MDoKKyAgICAgICAgICAgICAgICB0YXBwZWQ9dGFwKCJFbnRlciBmdWxsc2NyZWVuIiw3KQorICAgICAgICAgICAgICAgIGlmIG5v
+          dCB0YXBwZWQ6IHNoZWxsKCJpbnB1dCIsInRhcCIsc3RyKHcvLzIpLHN0cihyb3VuZChoKi4yOCkpKQorICAgICAgICAgICAgZWxz
+          ZToKKyAgICAgICAgICAgICAgICBzaGVsbCgiaW5wdXQiLCJ0YXAiLHN0cih3Ly8yKSxzdHIocm91bmQoaCouMjgpKSkKKyAgICAg
+          ICAgICAgIGdlc3R1cmU9dW50aWwobGFtYmRhOmxhdGVzdCgiZ2VzdHVyZS0iK2Nhc2UsYmVnYW4pLDEwKQorICAgICAgICAgICAg
+          aWYgbm90IGdlc3R1cmU6IGNvbnRpbnVlCisgICAgICAgICAgICByZXF1ZXN0PXVudGlsKGxhbWJkYTpsYXRlc3QoInJlcXVlc3Qt
+          IitjYXNlLGJlZ2FuKSwxMCkKKyAgICAgICAgICAgIGVudGVyZWQ9dW50aWwobGFtYmRhOihsYW1iZGEgejp6IGlmIHogYW5kIHou
+          Z2V0KCJmdWxsIikgZWxzZSBOb25lKShsYXRlc3QoImVudGVyZWQtIitjYXNlLGJlZ2FuKSksMTIpCisgICAgICAgICAgICBpZiBl
+          bnRlcmVkOgorICAgICAgICAgICAgICAgIHRvb2xzPWJvb2wodW50aWwobGFtYmRhOm1hcmtlciBpbiBhZGIoImxvZ2NhdCIsIi1k
+          IiwiLXMiLCJOQkZ1bGxzY3JlZW46RCIpLDIwKSkKKyAgICAgICAgICAgICAgICBicmVhaworICAgICAgICBmcmVzaD1zdG9yZWRf
+          cHJlZnMoKQorICAgICAgICBleHBlY3RlZD0oImJvb2xlYW4iLCJmYWxzZSIpIGlmIG5vdCBzaG9ydGN1dCBlbHNlIE5vbmUKKyAg
+          ICAgICAgcHJlZnNfb2s9ZnJlc2guZ2V0KCJ2aWRlb19maXRfbW9kZSIpPT0oInN0cmluZyIsbW9kZSkgYW5kIGZyZXNoLmdldCgi
+          dmlkZW9fZml0Iik9PWV4cGVjdGVkCisgICAgICAgIGtlcHQ9YWxsKHVybCBpbiBmcmVzaC5nZXQoInNlc3Npb24iLCgiIiwiIikp
+          WzFdIGZvciB1cmwgaW4gKG9sZF9hLG9sZF9iKSkgYW5kICJLZWVwIGJvb2ttYXJrIiBpbiBmcmVzaC5nZXQoImJvb2ttYXJrcyIs
+          KCIiLCIiKSlbMV0KKyAgICAgICAgZ29vZD1ib29sKHJlYWR5IGFuZCBnZXN0dXJlIGFuZCBnZXN0dXJlLmdldCgidHJ1c3RlZCIp
+          IGFuZCBnZXN0dXJlLmdldCgiYWN0aXZhdGlvbiIpIGlzIG5vdCBGYWxzZSBhbmQgcmVxdWVzdCBhbmQgcmVxdWVzdC5nZXQoIm9r
+          IikKKyAgICAgICAgICAgICAgICAgICBhbmQgZW50ZXJlZCBhbmQgdG9vbHMgYW5kIHByZWZzX29rIGFuZCBrZXB0IGFuZCBhbGl2
+          ZSgpKQorICAgICAgICBub3RlKCJsZWdhY3kgIitjYXNlKyIgcHJlZnMgLT4gbmF0aXZlIGZ1bGxzY3JlZW4iLCJwYXNzIiBpZiBn
+          b29kIGVsc2UgImZhaWwiLAorICAgICAgICAgICAgIGpzb24uZHVtcHMoZGljdChyZWFkeT1yZWFkeSxnZXN0dXJlPWdlc3R1cmUs
+          cmVxdWVzdD1yZXF1ZXN0LGVudGVyZWQ9ZW50ZXJlZCxuYXRpdmVfdG9vbHM9dG9vbHMsCisgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgIG1vZGU9cHJlZnNfb2sscHJpb3JfZGF0YT1rZXB0LGFsaXZlPWFsaXZlKCkpKSkKKyAgICAgICAgaWYgbm90IGdvb2Q6
+          IHdoeSgidXBncmFkZS0iK2Nhc2UpOyBzaG90KCJ1cGdyYWRlLSIrY2FzZSkKKyAgICAgICAgc2hlbGwoImlucHV0Iiwia2V5ZXZl
+          bnQiLCJLRVlDT0RFX0JBQ0siKTsgdGltZS5zbGVlcCgyKQorICAgICAgICBzaGVsbCgiaW5wdXQiLCJrZXlldmVudCIsIktFWUNP
+          REVfSE9NRSIpOyB0aW1lLnNsZWVwKDIpCisgICAgICAgIHNoZWxsKCJhbSIsImZvcmNlLXN0b3AiLFBLRyk7IHRpbWUuc2xlZXAo
+          MikKICAgICAgICAgd2l0aCBsb2NrOiBzZWVuLmNsZWFyKCkKICAgICAgICAgZnJvbnQoKQotICAgICAgICByZW9wZW5lZCA9IGJv
+          b2wodW50aWwobGFtYmRhOnBhdGggaW4gc2VlbiwgNTApKQotICAgICAgICBhZnRlciA9IHN0b3JlZF9wcmVmcygpCi0gICAgICAg
+          IG5vdGUoInJlbGF1bmNoIGFmdGVyICIrY2FzZSsiIGZ1bGxzY3JlZW4iLCAicGFzcyIgaWYgcmVvcGVuZWQgYW5kIGFsaXZlKCkg
+          YW5kIGFmdGVyLmdldCgidmlkZW9fZml0X21vZGUiKT09KCJzdHJpbmciLG1vZGUpCi0gICAgICAgICAgICAgYW5kIGFmdGVyLmdl
+          dCgidmlkZW9fZml0Iik9PWV4cGVjdGVkIGFuZCAiS2VlcCBib29rbWFyayIgaW4gYWZ0ZXIuZ2V0KCJib29rbWFya3MiLCgiIiwg
+          IiIpKVsxXSBlbHNlICJmYWlsIikKKyAgICAgICAgcmVvcGVuZWQ9Ym9vbCh1bnRpbChsYW1iZGE6cGF0aCBpbiBzZWVuLDUwKSkK
+          KyAgICAgICAgYWZ0ZXI9c3RvcmVkX3ByZWZzKCkKKyAgICAgICAgbm90ZSgicmVsYXVuY2ggYWZ0ZXIgIitjYXNlKyIgZnVsbHNj
+          cmVlbiIsInBhc3MiIGlmIHJlb3BlbmVkIGFuZCBhbGl2ZSgpIGFuZCBhZnRlci5nZXQoInZpZGVvX2ZpdF9tb2RlIik9PSgic3Ry
+          aW5nIixtb2RlKQorICAgICAgICAgICAgIGFuZCBhZnRlci5nZXQoInZpZGVvX2ZpdCIpPT1leHBlY3RlZCBhbmQgIktlZXAgYm9v
+          a21hcmsiIGluIGFmdGVyLmdldCgiYm9va21hcmtzIiwoIiIsIiIpKVsxXSBlbHNlICJmYWlsIikKICAgICAgICAgZGVsIFBBR0VT
+          W3BhdGhdCiAKIGRlZiBvcmRpbmFyeV90YWJfc3RyZXNzKCk6Cg==
+
+          PATCH
+          printf '%s  %s\n' '9f862a13391935420d706921f38b9a3429080ffe72bed40a39a3cb194f3630f0' "$RUNNER_TEMP/driver.patch" | sha256sum -c -
+          git apply --check "$RUNNER_TEMP/driver.patch"
+          git apply "$RUNNER_TEMP/driver.patch"
+          git diff --check
+          test "$(git diff --name-only)" = browser-app/tests/device/run.py
+          python3 -m py_compile browser-app/tests/device/run.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser-app/tests/device/run.py
+          git commit -m 'Retest real fullscreen gesture and lock cancellation without changing APK source'
+          test "$(git diff --name-only 76d5602d81f2c50bae809e10105768cc870a7a2e HEAD)" = browser-app/tests/device/run.py
+          branch="codex/nepal-browser-052-focused-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git push origin HEAD:refs/heads/"$branch"
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  device:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: [0, 1]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked
+          run-id: 52701517324
+          github-token: ${{ github.token }}
+          path: pass
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-proof
+          path: proof
+      - name: Prove same compiled app and prepare local visual fixture
+        run: |
+          set -euo pipefail
+          (cd pass; sha256sum -c ../proof/checked-hashes.txt)
+          which ffmpeg || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Actual fullscreen and Android credential tests on exact existing emulator APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: NB_OLD_APK=pass/old-emulator-${{ matrix.lab }}.apk NB_LAB=${{ matrix.lab }} NB_STEPS="fullscreen_upgrade private_lock" python3 browser-app/tests/device/run.py pass/emulator-${{ matrix.lab }}.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused-device-${{ matrix.lab }}
+          path: device-out/*
+
+  baseline:
+    needs: [prepare, device]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: focused-device-*
+          path: focused
+      - name: Reconcile all tests without ignoring any unrelated failure
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            gh api "repos/$GH_REPO/actions/runs/52701517324" > prior-run.json
+            if jq -e '.status=="completed"' prior-run.json >/dev/null; then break; fi
+            sleep 25
+          done
+          jq -e '.status=="completed" and .head_sha=="db45c7d4e813815733c61363befc351f8b9b1f99"' prior-run.json
+          gh api "repos/$GH_REPO/actions/runs/52701517324/jobs" > prior-jobs.json
+          jq -e 'all(.jobs[] | select(.name=="prepare" or .name=="checks" or (.name|startswith("older ("))); .conclusion=="success") and ([.jobs[]|select(.name=="device (0)" or .name=="device (1)")]|length)==2 and all(.jobs[]|select(.name|startswith("device (")); .conclusion=="success" or .conclusion=="failure")' prior-jobs.json
+          for e in 0 1; do gh run download 52701517324 -n "log-device-$e" -D "prior-device-$e"; done
+          for v in 26 29; do gh run download 52701517324 -n "log-android-$v" -D "prior-android-$v"; done
+          mkdir combined
+          python3 - <<'PYMERGE'
+          from pathlib import Path
+          import json
+          cases=["string","boolean","malformed","absent"]
+          expected={f"legacy {x} prefs -> native fullscreen" for x in cases}|{f"relaunch after {x} fullscreen" for x in cases}|{"private tabs ask for the screen lock"}
+          for e,name in ((0,"standard"),(1,"lab")):
+              old=json.loads(Path(f'prior-device-{e}/device-results.json').read_text())
+              fresh=json.loads(Path(f'focused/focused-device-{e}/device-results.json').read_text())
+              old_names={r['check'] for r in old}
+              assert expected<=old_names
+              assert all(r["result"] in ("pass","info") for r in old if r["check"] not in expected),[(r["check"],r["result"]) for r in old if r["check"] not in expected and r["result"] not in ("pass","info")]
+              new={r['check']:r for r in fresh}
+              assert expected<=new.keys()
+              assert all(r['result'] in ("pass","info") for r in fresh)
+              for case in cases:
+                  r=new[f"legacy {case} prefs -> native fullscreen"]
+                  d=json.loads(r["detail"])
+                  assert r["result"]=="pass" and d["gesture"]["trusted"] and d["request"]["ok"] and d["entered"]["full"] and d["native_tools"] and d["mode"] and d["prior_data"]
+              lock=json.loads(new["private tabs ask for the screen lock"]["detail"])
+              assert all(lock[k] for k in ("asked","covered","again","opened","auth","after","loaded"))
+              assert new["no crash of the app in the whole run"]["result"]=="pass"
+              assert any(r['check']=="17 ordinary tabs release inactive sessions without losing addresses" and r['result']=="pass" for r in old)
+              merged=[new[r["check"]] if r["check"] in expected else r for r in old]
+              merged.append(dict(new["no crash of the app in the whole run"],check="no crash in focused retest"))
+              for label,data in ((f"device-results-{name}",merged),(f"original-results-{name}",old),(f"focused-results-{name}",fresh)):
+                  Path("combined",label+".json").write_text(json.dumps(data,indent=2))
+              print(name,"passed all original non-replaced tests and nine verified focused tests")
+          for v,name in ((26,"android-8"),(29,"android-10")):
+              old=json.loads(Path(f'prior-android-{v}/device-results.json').read_text())
+              assert all(r['result'] in ("pass","info") for r in old)
+              Path("combined",f"device-results-{name}.json").write_text(json.dumps(old,indent=2))
+          PYMERGE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: combined-results
+          path: combined/*
+  sign:
+    needs: [prepare, device, baseline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEPAL_ACCOUNT_PILOT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked
+          run-id: 52701517324
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pass
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-proof
+          path: ${{ runner.temp }}/proof
+      - name: Verify exact checked candidate files before building release
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/pass"; sha256sum -c "$RUNNER_TEMP/proof/checked-hashes.txt")
+      - name: Build both apps without the key
+        run: |
+          set -euo pipefail
+          p=browser-app/gecko-preview
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/unsigned" "$p/app/src/main/jniLibs/arm64-v8a"
+          cp "$RUNNER_TEMP/pass/jniLibs/arm64-v8a/libnepal_adblock.so" "$p/app/src/main/jniLibs/arm64-v8a/"
+          for lab in 0 1; do
+            name=nepal-browser; test "$lab" = 0 || name=nepal-browser-lab
+            NEPAL_LAB=$lab gradle -p "$p" --no-daemon --console=plain clean assembleRelease
+            cp "$p/app/build/outputs/apk/release/app-release-unsigned.apk" "$RUNNER_TEMP/unsigned/$name-0.5.2.apk"
+          done
+      - name: Sign with the existing key
+        env:
+          PREVIEW_KEYSTORE_B64: ${{ secrets.GECKO_PREVIEW_KEYSTORE }}
+          PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.GECKO_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_KEY_ALIAS: ${{ secrets.GECKO_PREVIEW_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ks=$(mktemp); trap 'rm -f "$ks"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 -d > "$ks"
+          for name in nepal-browser nepal-browser-lab; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$ks" --ks-key-alias "$PREVIEW_KEY_ALIAS" --ks-pass env:PREVIEW_KEYSTORE_PASSWORD --key-pass env:PREVIEW_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/out/$name-0.5.2.apk" "$RUNNER_TEMP/unsigned/$name-0.5.2.apk"
+          done
+      - name: Verify both apps
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          cd "$RUNNER_TEMP/out"
+          check() {
+            "$bt/apksigner" verify --print-certs "$1" | tee signer.txt
+            grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' signer.txt
+            "$bt/aapt2" dump badging "$1" > "badging-$1.txt"
+            grep -F "package: name='$2' versionCode='69' versionName='0.5.2'" "badging-$1.txt"
+            grep -F "application-label:'$3'" "badging-$1.txt"
+            if grep -q application-debuggable "badging-$1.txt"; then exit 1; fi
+            "$bt/aapt2" dump xmltree --file AndroidManifest.xml "$1" > manifest.txt
+            grep -F 'androidx.startup.InitializationProvider' manifest.txt
+            if grep -q 'EmojiCompatInitializer' manifest.txt; then exit 1; fi
+            rm manifest.txt
+            unzip -l "$1" > files.txt
+            grep -F 'lib/arm64-v8a/libnepal_adblock.so' files.txt
+            grep -F 'assets/nbext/consent.js' files.txt
+            if grep -F 'lib/x86_64/' files.txt; then exit 1; fi
+            rm -rf dex && mkdir dex && unzip -q -o "$1" 'classes*.dex' -d dex
+            grep -qaF '162.0.20261218144139' dex/classes*.dex
+            if grep -qaE 'sb_publishable_[A-Za-z0-9_-]{16,}' dex/classes*.dex; then exit 1; fi
+            rm -rf dex files.txt
+          }
+          check nepal-browser-0.5.2.apk np.com.santoshkumaradhikari.browser.gecko 'Nepal Browser (Gecko)'
+          check nepal-browser-lab-0.5.2.apk np.com.santoshkumaradhikari.browser.gecko.lab 'Nepal Browser Lab'
+          sha256sum nepal-browser-0.5.2.apk nepal-browser-lab-0.5.2.apk | tee SHA256.txt
+          cp "$RUNNER_TEMP"/pass/{native-harness.txt,android-dependencies.txt,dependency-advisories.md,Cargo.lock} .
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified
+          path: ${{ runner.temp }}/out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: log-sign
+          path: |
+            ${{ runner.temp }}/out/SHA256.txt
+            ${{ runner.temp }}/out/signer.txt
+            ${{ runner.temp }}/out/source-commit.txt
+
+  publish:
+    needs: [prepare, device, baseline, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: ${{ needs.prepare.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: combined-results
+          path: combined
+      - name: Verify and publish exact passing artifacts
+        run: |
+          set -euo pipefail
+          cd out
+          grep -Fx "$SOURCE" source-commit.txt
+          sha256sum -c SHA256.txt
+          for f in nepal-browser-0.5.2.apk nepal-browser-lab-0.5.2.apk; do
+            bt=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+            "$bt" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162'
+          done
+          for e in standard lab; do
+            j="../combined/device-results-$e.json"
+            jq -e 'all(.[]; .result=="pass" or .result=="info") and ([.[]|select(.check|startswith("legacy "))]|length)==4 and ([.[]|select(.check|startswith("relaunch after "))]|length)==4 and any(.[];.check=="17 ordinary tabs release inactive sessions without losing addresses" and .result=="pass") and any(.[];.check=="private tabs ask for the screen lock" and .result=="pass")' "$j"
+          done
+          for v in 8 10; do
+            jq -e 'all(.[]; .result=="pass" or .result=="info")' "../combined/device-results-android-$v.json"
+          done
+          cp ../combined/*.json .
+          cat > RELEASE-052.md <<'NOTES'
+          # Nepal Browser 0.5.2 (build 69)
+          Crash and performance repair for both signed editions.
+          - Fixed the old video-size preference that could be stored as either a switch or a zoom preset. The update migrates legacy settings without deleting browser data.
+          - The inactive-tab timer now returns once tabs become eligible instead of checking only once before the idle timeout. Normal reclamation is bounded to one inactive ordinary session at a time, preserving current, private, playing and protected sessions.
+          - No protection settings, account availability, signing key, package identity or browser engine dependencies are weakened/changed.
+          - Both editions passed the combined release tests: original runtime and 17-tab stress checks plus targeted repeats of initially unsuccessful fullscreen and credential fixtures, using identical tested APK bytes. All four seeded 0.5.1-to-0.5.2 updates verified trusted page gestures, native fullscreen tools, preserved settings and relaunch. Original and focused device reports are included for transparency. Android 8 and 10 basic checks also passed.
+          - This remains emulator evidence, not a physical Galaxy S24 Ultra or Android 17 verification. Please export important bookmarks first; install over 0.5.1 without deleting app data.
+          NOTES
+          for tag in nepal-browser-stable-v0.5.2 nepal-browser-gecko-preview-v0.5.2 nepal-browser-lab-update-v0.5.2; do
+            if gh release view "$tag" >/dev/null 2>&1; then echo "$tag already exists; not replacing"; exit 1; fi
+          done
+          gh release create nepal-browser-stable-v0.5.2 ./* --latest=false --target "$SOURCE" --title 'Nepal Browser 0.5.2 (build 69)' --notes-file RELEASE-052.md
+          offer() {
+            mkdir "$RUNNER_TEMP/$1"
+            cp "$2" "$RUNNER_TEMP/$1/$4"
+            (cd "$RUNNER_TEMP/$1"; sha256sum "$4" > SHA256.txt; gh release create "$3" "$4" SHA256.txt --latest=false --target "$SOURCE" --title "Nepal Browser 0.5.2 $1 update" --notes "Same app and signer as the main release.")
+          }
+          offer standard "$PWD/nepal-browser-0.5.2.apk" nepal-browser-gecko-preview-v0.5.2 nepal-browser-geckoview-preview-0.5.2.apk
+          offer lab "$PWD/nepal-browser-lab-0.5.2.apk" nepal-browser-lab-update-v0.5.2 nepal-browser-lab-0.5.2.apk
+          mkdir "$RUNNER_TEMP/stable-back" "$RUNNER_TEMP/standard-back" "$RUNNER_TEMP/lab-back"
+          gh release download nepal-browser-stable-v0.5.2 -p '*.apk' -D "$RUNNER_TEMP/stable-back"
+          gh release download nepal-browser-gecko-preview-v0.5.2 -p '*.apk' -D "$RUNNER_TEMP/standard-back"
+          gh release download nepal-browser-lab-update-v0.5.2 -p '*.apk' -D "$RUNNER_TEMP/lab-back"
+          cmp nepal-browser-0.5.2.apk "$RUNNER_TEMP/stable-back/nepal-browser-0.5.2.apk"
+          cmp nepal-browser-lab-0.5.2.apk "$RUNNER_TEMP/stable-back/nepal-browser-lab-0.5.2.apk"
+          cmp nepal-browser-0.5.2.apk "$RUNNER_TEMP/standard-back/nepal-browser-geckoview-preview-0.5.2.apk"
+          cmp nepal-browser-lab-0.5.2.apk "$RUNNER_TEMP/lab-back/nepal-browser-lab-0.5.2.apk"
+          echo "STANDARD=$(sha256sum nepal-browser-0.5.2.apk | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "LAB=$(sha256sum nepal-browser-lab-0.5.2.apk | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "SIZE_MB=$(($(stat -c '%s' nepal-browser-0.5.2.apk)/1000000))" >> "$GITHUB_ENV"
+      - name: Update only Browser public index and version archive, rebasing on latest main
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main --depth=1
+            git reset --hard origin/main
+            python3 - <<'PYSITE'
+          from pathlib import Path
+          import os,re
+          root="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases"
+          standard=os.environ["STANDARD"]; lab=os.environ["LAB"]; size=os.environ["SIZE_MB"]
+          p=Path("browser/index.html"); s=p.read_text()
+          assert s.count("<h2>0.5.1 · build 68</h2>")==1, "Unexpected current browser; not overwriting"
+          s=s.replace("0.5.1","0.5.2").replace("build 68","build 69")
+          s=s.replace("Protection profiles, a lock for private tabs, automatic “Reject” on cookie notices, and downloads you can pause, resume and speed up.","Repairs a fullscreen and settings crash, preserves existing preferences, and releases idle ordinary tabs more reliably when many pages are open.")
+          s=s.replace("Versions 0.4.1 and 0.5.0 can find","Versions 0.4.1, 0.5.0 and 0.5.1 can find")
+          s=s.replace("81d4bf3d7a78b0b6df125678ecf2b84db52168b018d5b7a56dcec0520883c465",standard)
+          s=re.sub(r'Signed APK, about [0-9]+ MB',f'Signed APK, about {size} MB',s,count=1)
+          s=s.replace('/browser/security.html',root+'/download/nepal-browser-stable-v0.5.2/device-results-standard.json')
+          s=s.replace("Tested on Android 8, 10 and 14 emulators, not yet on a wide range of real phones or Chromecasts.","Tested on Android 8, 10 and 14 emulators; both editions passed old-settings migration, fullscreen and 17-tab tests on Android 14. Physical-device and Android 17 validation is still needed.")
+          p.write_text(s)
+          p=Path("browser/archive.html"); s=p.read_text()
+          assert s.count('id="v051"')==1 and 'id="v052"' not in s
+          s=s.replace('<strong>Nepal Browser 0.5.1</strong>','<strong>Nepal Browser 0.5.2</strong>',1).replace('<strong>Lab 0.5.1</strong>','<strong>Lab 0.5.2</strong>',1)
+          s=s.replace('href="#v051">Current signed release','href="#v052">Current signed release').replace('href="#v051">Current 0.5.1','href="#v052">Current 0.5.2')
+          s=s.replace('<strong>Current version · build 68','<strong>Archive · build 68',1)
+          s=s.replace('href="/browser/security.html">Test results and limits',f'href="{root}/download/nepal-browser-stable-v0.5.1/device-results-standard.json">Test results and limits',1)
+          entry=f'''<section class="c" id="v052"><h2>Nepal Browser 0.5.2 · Stability</h2>
+          <p><strong>Current version · build 69 · Android 8+, 64-bit ARM</strong></p>
+          <p>Repairs fullscreen preference collision; preserves old settings and saved tabs; rechecks inactive page memory after idle timeout. Android 14 emulator update and 17-tab tests passed in both editions; real-phone tests remain.</p>
+          <p><a class="gdl" href="{root}/download/nepal-browser-stable-v0.5.2/nepal-browser-0.5.2.apk">Download Nepal Browser 0.5.2</a></p>
+          <p><a class="gdl" href="{root}/download/nepal-browser-stable-v0.5.2/nepal-browser-lab-0.5.2.apk">Download Lab 0.5.2</a></p>
+          <p>SHA-256 <code>{standard}</code><br>Lab <code>{lab}</code></p>
+          <p><a href="{root}/tag/nepal-browser-stable-v0.5.2">Release notes and tests</a></p></section>
+          '''
+          s=s.replace('<section class="c" id="v051">',entry+'<section class="c" id="v051">',1)
+          p.write_text(s)
+          PYSITE
+            git diff --check
+            test "$(git diff --name-only | sort | tr '\n' ' ')" = "browser/archive.html browser/index.html "
+            git add -- browser/archive.html browser/index.html
+            git commit -m 'Publish signed Nepal Browser 0.5.2 stability update'
+            if git push origin HEAD:main; then echo "Browser website updated"; exit 0; fi
+            echo "Concurrent main change; retrying against new main"
+          done
+          exit 1
