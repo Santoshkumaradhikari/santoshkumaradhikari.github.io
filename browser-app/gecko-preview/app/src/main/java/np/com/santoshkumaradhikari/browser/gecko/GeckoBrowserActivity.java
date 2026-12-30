@@ -1447,7 +1447,11 @@ public final class GeckoBrowserActivity extends Activity {
                 if (retired(t)) { closeQuietly(response.body); return; }
                 saveResponse(response, t.priv);
             }
-            @Override public void onFullScreen(GeckoSession s, boolean active) { if (!retired(t) && t == cur) setFullscreen(active); }
+            @Override public void onFullScreen(GeckoSession s, boolean active) {
+                boolean current = !retired(t) && t == cur;
+                android.util.Log.d("NBFullscreen", "Gecko callback active=" + active + "; current=" + current);
+                if (current) setFullscreen(active);
+            }
             @Override public void onCloseRequest(GeckoSession s) { closeTab(t); }
             @Override public void onContextMenu(GeckoSession s, int x, int y, ContextElement e) {
                 if (retired(t)) return;
@@ -3341,15 +3345,42 @@ public final class GeckoBrowserActivity extends Activity {
         getWindow().setAttributes(attrs);
     }
 
+    private int fullscreenProbeGeneration;
+
+    /** One bounded, isolated-document refresh when the media bridge missed its
+     * initial state. Never treat an arbitrary page message as a video signal. */
+    private void refreshFullscreenMedia(Tab tab, int generation, int attempt) {
+        if (generation != fullscreenProbeGeneration || !fullscreen || siteFullscreen || lockCover != null
+                || tab != cur || tab != fullTab || retired(tab) || toolsOverlay != null) return;
+        final String doc = tab.doc;
+        final WebExtension.Port port = tab.port;
+        if (port != null && doc != null && !doc.isEmpty()) {
+            try {
+                call(tab, new JSONObject().put("op", "fullscreen-media"), value -> {
+                    if (generation != fullscreenProbeGeneration || !fullscreen || siteFullscreen || lockCover != null
+                            || tab != cur || tab != fullTab || retired(tab) || toolsOverlay != null
+                            || port != tab.port || !doc.equals(tab.doc) || !(value instanceof String)) return;
+                    String state = (String) value;
+                    if (!state.matches("1,[01],1,[1-9][0-9]{0,5},[1-9][0-9]{0,5},[01],0,[0-9.]{1,12}")) return;
+                    android.util.Log.d("NBFullscreen", "Recovered current fullscreen video state from isolated document");
+                    onMedia(tab, state, tab.title);
+                }, 1100L);
+            } catch (Exception ignored) { }
+        }
+        if (attempt < 3) ui.postDelayed(() -> refreshFullscreenMedia(tab, generation, attempt + 1), 1300L);
+    }
+
     private void setFullscreen(boolean active) {
         if (fullscreen == active) return;
         fullscreen = active;
+        final int generation = ++fullscreenProbeGeneration;
         if (active) {
             hidePanel();
             fullTab = cur;
             siteFullscreen = on("site_fullscreen", false);
             previousOrientation = getRequestedOrientation();
             if (!siteFullscreen && cur == mediaTab && mediaVideo) addFullscreenTools();
+            else if (!siteFullscreen && cur != null) refreshFullscreenMedia(cur, generation, 1);
             videoCutoutMode(true);
             // Fullscreen can arrive before the media report, including for a player inside a frame.
             // Rotate on the fullscreen event itself; the page-wide fullscreen command is separate.

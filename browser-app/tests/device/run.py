@@ -909,22 +909,28 @@ def fullscreen_upgrade():
         <script>
         const c="CASE",button=document.getElementById("enter"),v=document.getElementById("v"),player=document.getElementById("player");
         const post=(type,detail)=>fetch("/size",{method:"POST",body:JSON.stringify({kind:type+"-"+c,...detail})}).catch(()=>{});
-        let tries=0;
+        let tries=0,lastGesture=null,lastRequest=null,lastEntered=null;
         button.addEventListener("click",e=>{
-          tries++;
-          const target=tries===1?player:tries===2?v:document.documentElement;
-          post("gesture",{trusted:e.isTrusted,activation:navigator.userActivation?navigator.userActivation.isActive:null,
-               enabled:document.fullscreenEnabled,target:target.id||"document",tries});
+          const attempt=++tries;
+          const target=attempt===1?player:attempt===2?v:document.documentElement;
+          lastGesture={trusted:e.isTrusted,activation:navigator.userActivation?navigator.userActivation.isActive:null,
+               enabled:document.fullscreenEnabled,target:target.id||"document",tries:attempt};
+          lastRequest=null;lastEntered=null;post("gesture",lastGesture);
+          const record=(ok,error)=>{lastRequest={ok,error,tries:attempt};post("request",lastRequest)};
           try {
-            Promise.resolve(target.requestFullscreen()).then(()=>post("request",{ok:true,tries})).catch(x=>post("request",{ok:false,error:String(x),tries}));
-          } catch(x){post("request",{ok:false,error:String(x),tries})}
+            Promise.resolve(target.requestFullscreen()).then(()=>record(true)).catch(x=>record(false,String(x)));
+          } catch(x){record(false,String(x))}
         });
-        document.addEventListener("fullscreenchange",()=>post("entered",{full:!!document.fullscreenElement}));
+        document.addEventListener("fullscreenchange",e=>{
+          lastEntered={full:!!document.fullscreenElement,tries,trusted:e.isTrusted};
+          post("entered",lastEntered);
+        });
         document.addEventListener("fullscreenerror",()=>post("error",{error:true}));
         v.play().catch(()=>{});
         setInterval(()=>{const r=button.getBoundingClientRect();post("ready",{playing:!v.paused&&v.videoWidth>0,
             button:[r.left,r.top,r.width,r.height],win:[innerWidth,innerHeight],dpr:devicePixelRatio,
-            enabled:document.fullscreenEnabled})},500);
+            enabled:document.fullscreenEnabled,gesture:lastGesture,request:lastRequest,
+            entered:lastEntered,full:!!document.fullscreenElement})},500);
         </script></body></html>""".replace("CASE",case).replace("VIDEO",encoded)
         path="/upgrade-"+case
         PAGES[path]=body
@@ -939,33 +945,50 @@ def fullscreen_upgrade():
         physical=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
         assert physical,"emulator display size unavailable"
         w,h=map(int,physical[-1])
+        callback=False
+        attempts=[]
         for attempt in range(5):
             clear_launcher_dialog()
-            # Native media reports can follow the DOM event. Retry a genuine
-            # fullscreen gesture if tools did not appear; don't waive the gate.
+            # Each consolidated report contains the genuine browser event
+            # fields from one click, preserving proof across lost POSTs.
+            before=latest("ready-"+case,0) or {}
+            before_tries=(before.get("gesture") or {}).get("tries",0)
             began=time.time()
+            adb("logcat","-c")
             if attempt==0:
                 tapped=tap("Enter fullscreen",7)
                 if not tapped: shell("input","tap",str(w//2),str(round(h*.28)))
             else:
                 shell("input","tap",str(w//2),str(round(h*.28)))
-            gesture=until(lambda:latest("gesture-"+case,began),10)
-            if not gesture: continue
-            request=until(lambda:latest("request-"+case,began),10)
-            entered=until(lambda:(lambda z:z if z and z.get("full") else None)(latest("entered-"+case,began)),12)
-            if entered:
+            def completed_attempt():
+                row=latest("ready-"+case,began)
+                if not row: return None
+                g,r,e=(row.get(k) or {} for k in ("gesture","request","entered"))
+                if g.get("tries",0)<=before_tries or not g.get("trusted") or g.get("activation") is False: return None
+                if r.get("tries")!=g["tries"] or not r.get("ok") or e.get("tries")!=g["tries"] or not e.get("trusted") or not e.get("full") or not row.get("full"): return None
+                return g,r,e
+            triplet=until(completed_attempt,20)
+            if triplet:
+                gesture,request,entered=triplet
                 tools=bool(until(lambda:marker in adb("logcat","-d","-s","NBFullscreen:D"),30))
-                if tools: break
-                shell("input","keyevent","KEYCODE_BACK"); time.sleep(3)
+                callback="Gecko callback active=true; current=true" in adb("logcat","-d","-s","NBFullscreen:D")
+                attempts.append(dict(gesture=gesture,request=request,entered=entered,callback=callback,tools=tools))
+                if tools and callback: break
+            else:
+                attempts.append(dict(ready=latest("ready-"+case,began)))
+            if (latest("ready-"+case,0) or {}).get("full"):
+                shell("input","keyevent","KEYCODE_BACK")
+                until(lambda:not (latest("ready-"+case,0) or {}).get("full"),8)
+                time.sleep(2)
         fresh=stored_prefs()
         expected=("boolean","false") if not shortcut else None
         prefs_ok=fresh.get("video_fit_mode")==("string",mode) and fresh.get("video_fit")==expected
         kept=all(url in fresh.get("session",("",""))[1] for url in (old_a,old_b)) and "Keep bookmark" in fresh.get("bookmarks",("",""))[1]
         good=bool(ready and gesture and gesture.get("trusted") and gesture.get("activation") is not False and request and request.get("ok")
-                   and entered and tools and prefs_ok and kept and alive())
+                   and entered and tools and callback and prefs_ok and kept and alive())
         note("legacy "+case+" prefs -> native fullscreen","pass" if good else "fail",
              json.dumps(dict(ready=ready,gesture=gesture,request=request,entered=entered,native_tools=tools,
-                             mode=prefs_ok,prior_data=kept,alive=alive())))
+                             callback=callback,mode=prefs_ok,prior_data=kept,alive=alive(),attempts=attempts)))
         if not good: why("upgrade-"+case); shot("upgrade-"+case)
         shell("input","keyevent","KEYCODE_BACK"); time.sleep(2)
         shell("input","keyevent","KEYCODE_HOME"); time.sleep(2)

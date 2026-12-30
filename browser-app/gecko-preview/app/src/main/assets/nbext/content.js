@@ -46,6 +46,13 @@
       try { reply(m.id, youtubeFullscreen()); } catch (_) { reply(m.id, "unavailable"); }
       return;
     }
+    if (m.op === "fullscreen-media") {
+      // A native fullscreen callback may race the first normal media report.
+      // Only answer from this isolated world, using the actual fullscreen DOM.
+      // No address, metadata, source, DRM or external request is read or sent.
+      try { reply(m.id, fullscreenMediaState()); } catch (_) { reply(m.id, ""); }
+      return;
+    }
     if (m.op === "diagnostics") {
       // This runs only after the user requests diagnostics in the app. No URL, title, cookie,
       // network request, DRM negotiation or playback attempt is part of the report.
@@ -100,6 +107,21 @@
     button.focus({preventScroll:true});
     setTimeout(() => { button.remove(); if (youtubeFullscreenPrompt === button) youtubeFullscreenPrompt = null; }, 12000);
     return "ready";
+  }
+
+  function fullscreenMediaState() {
+    const root = document.fullscreenElement;
+    if (!root || !root.isConnected) return "";
+    const videos = root.tagName === "VIDEO" ? [root] : Array.from(root.querySelectorAll("video")).slice(0, 20);
+    const usable = videos.filter(v => v.isConnected && v.videoWidth > 0 && v.videoHeight > 0
+      && v.readyState >= 1 && !v.error && v.getClientRects().length > 0);
+    usable.sort((a,b) => Number(!b.paused && !b.ended) - Number(!a.paused && !a.ended)
+      || b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
+    const v = usable[0];
+    if (!v) return "";
+    const rate = Number.isFinite(v.playbackRate) ? Math.min(16, Math.max(0, v.playbackRate)) : 1;
+    return [1, !v.paused && !v.ended ? 1 : 0, 1, Math.min(999999,v.videoWidth),
+      Math.min(999999,v.videoHeight), v.ended ? 1 : 0, 0, rate.toFixed(4)].join(",");
   }
 
   function mediaDiagnostics() {

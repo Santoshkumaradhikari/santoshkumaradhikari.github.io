@@ -1,0 +1,12 @@
+const fs=require('fs'),assert=require('assert'),vm=require('vm');
+let code=fs.readFileSync(process.argv[2],'utf8').split('  function fullscreenMediaState() {')[1].split('  function mediaDiagnostics() {')[0];
+let document={fullscreenElement:null};let state=vm.runInNewContext('(function fullscreenMediaState(){'+code.replace(/\s+$/,'')+')', {document});
+const make=(x={})=>Object.assign({tagName:'VIDEO',isConnected:true,videoWidth:1920,videoHeight:1080,readyState:3,error:null,getClientRects:()=>[{}],paused:false,ended:false,playbackRate:1,clientWidth:1920,clientHeight:1080},x);
+assert.equal(state(),'');
+document.fullscreenElement=make({isConnected:false});assert.equal(state(),'');
+document.fullscreenElement=make({videoWidth:0});assert.equal(state(),'');
+document.fullscreenElement=make({getClientRects:()=>[]});assert.equal(state(),'');
+document.fullscreenElement=make();assert.equal(state(),'1,1,1,1920,1080,0,0,1.0000');
+document.fullscreenElement=make({paused:true});assert.equal(state(),'1,0,1,1920,1080,0,0,1.0000');
+document.fullscreenElement={tagName:'DIV',isConnected:true,querySelectorAll:()=>[make({paused:true,clientWidth:2000}),make({videoWidth:720,videoHeight:480})]};assert.equal(state(),'1,1,1,720,480,0,0,1.0000');
+console.log('7 isolated fullscreen media checks passed');
