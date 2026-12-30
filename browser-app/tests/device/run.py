@@ -9,8 +9,7 @@ The pages come from this script and report their own sizes, so nothing has to be
 6. Privacy (0.5.1): what a page can read, Tor routing through a recording proxy, what private tabs leave on the phone,
    the private-tab lock, downloads over broken connections, and a small ad-blocking measurement.
 """
-import hashlib, http.server, json, os, pathlib, random, re, shlex, socket, subprocess, sys, threading, time, urllib.request
-from concurrent.futures import ThreadPoolExecutor
+import hashlib, http.server, json, os, pathlib, random, re, shlex, socket, subprocess, sys, threading, time
 from xml.sax.saxutils import escape
 
 APK, OUT = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -141,8 +140,11 @@ def network():
     ok = until(there, 90, 1)
     print("network", "ready" if ok else "not seen", flush=True)
 
-def why():
-    """What to read in the job's log when a start fails."""
+def why(name=None):
+    """What to read in the job's log when a start fails; with a name, the whole log of that moment is kept too."""
+    if name:
+        (OUT / ("log-%s.txt" % name)).write_text(adb("logcat", "-d")[-900_000:] + "\n===== activities\n" + shell("dumpsys", "activity", "activities")[-60000:]
+                                                 + "\n===== events\n" + adb("logcat", "-b", "events", "-d")[-60000:] + "\n===== asked\n" + "\n".join(seen[-40:]))
     keep = [l for l in adb("logcat", "-d").splitlines() if re.search(r"NepalBrowser|Gecko|ActivityTaskManager|AndroidRuntime|Exception|" + re.escape(PKG), l)]
     print("pages asked for:", seen[-10:], "| running:", alive(), flush=True)
     print("\n".join("LOG " + l[:300] for l in keep[-90:]), flush=True)
@@ -157,7 +159,7 @@ def local_fixture_config():
 def clean_starts():
     """A new installation that is opened by a link from another app, right after the emulator started and three more times."""
     good = []
-    for n in range(4):
+    for n in range(8):
         if n:
             shell("pm", "clear", PKG); time.sleep(3); adb("logcat", "-c")
         # Clearing the app also takes this permission away. Without it Android's own question covers the first video,
@@ -174,8 +176,8 @@ def clean_starts():
         if ok and not whole: print("missing parts:", [p for p in parts if p not in seen], flush=True)
         ok = whole
         good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), flush=True)
+        if not ok: why("start-%d" % n)
         time.sleep(6); shot("first-start-%d" % n)
-        if not ok: why()
     note("a new installation opens a link", "pass" if all(good) else "unclear" if all(good[1:]) else "fail", str(good))
     # Do not reinstall the identical package here: that stops its process just as the first video is opened.
     # The four fresh-install/start paths above still ran.
@@ -300,15 +302,17 @@ def random_taps():
 # ================= privacy (0.5.1) =================
 
 PORT2, SOCKS = 8124, 9050
-PAGES["/probe"] = """<!doctype html><title>Probe</title><body><canvas id=c width=200 height=40></canvas><script>
+PAGES["/probe"] = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Probe</title><body><canvas id=c width=200 height=40></canvas><script>
 (async()=>{const r={kind:"probe:TAG"},put=(k,f)=>{try{r[k]=f()}catch(e){r[k]="error "+e}};
 put("cores",()=>navigator.hardwareConcurrency);put("zone",()=>Intl.DateTimeFormat().resolvedOptions().timeZone);put("offset",()=>new Date(2026,6,1).getTimezoneOffset());
 put("screen",()=>[screen.width,screen.height]);put("win",()=>[innerWidth,innerHeight]);put("memory",()=>"deviceMemory" in navigator);
 put("wasm",()=>typeof WebAssembly);put("gpc",()=>navigator.globalPrivacyControl===true);put("audio",()=>typeof AudioContext);put("rtc",()=>typeof RTCPeerConnection);
 put("agent",()=>navigator.userAgent);put("languages",()=>navigator.languages.join());
 put("gpu",()=>{const g=document.createElement("canvas").getContext("webgl");if(!g)return null;const e=g.getExtension("WEBGL_debug_renderer_info");return g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)});
-const hash=()=>{const c=document.getElementById("c"),g=c.getContext("2d");g.fillStyle="#f60";g.fillRect(5,5,60,20);g.fillStyle="#069";g.font="16px sans-serif";g.fillText("Nepal 1,2.3",4,22);let h=0;for(const x of c.toDataURL())h=(h*31+x.charCodeAt(0))|0;return h};
-put("canvas",()=>[hash(),hash()]);
+const hash=()=>{const c=document.getElementById("c"),g=c.getContext("2d");g.clearRect(0,0,200,40);g.fillStyle="#f60";g.fillRect(5,5,60,20);g.fillStyle="#069";g.font="16px sans-serif";g.fillText("Nepal 1,2.3",4,22);let h=0;for(const x of c.toDataURL())h=(h*31+x.charCodeAt(0))|0;return h};
+put("canvas",()=>[hash(),hash()]);put("pixels",()=>document.getElementById("c").getContext("2d").getImageData(0,0,200,40).data.length);
+put("glpixels",()=>{const c=document.createElement("canvas");c.width=c.height=8;const g=c.getContext("webgl");if(!g)return null;g.clearColor(1,.5,0,1);g.clear(g.COLOR_BUFFER_BIT);const d=new Uint8Array(256);g.readPixels(0,0,8,8,g.RGBA,g.UNSIGNED_BYTE,d);return [d[0],d[1],d[3]]});
+try{const o=new OfflineAudioContext(1,2000,44100),s=o.createOscillator();s.connect(o.destination);s.start();const d=(await o.startRendering()).getChannelData(0);r.sound=[d.length,d.some(x=>x!==0)]}catch(e){r.sound="error "+e}
 r.addresses=[];try{const pc=new RTCPeerConnection();pc.createDataChannel("x");pc.onicecandidate=e=>{if(e.candidate)r.addresses.push(e.candidate.candidate)};await pc.setLocalDescription(await pc.createOffer());await new Promise(k=>setTimeout(k,3000));pc.close()}catch(e){}
 const i=new Image();i.referrerPolicy="unsafe-url";i.src="http://10.0.2.2:8124/referrer?TAG";await new Promise(k=>setTimeout(k,1500));
 await fetch("/size",{method:"POST",body:JSON.stringify(r)})})()</script>"""
@@ -410,6 +414,9 @@ def readings():
     info("readings, recommended settings", json.dumps(a))
     ref = [r for p, r in referers if p == "/referrer?standard"]
     note("other sites do not learn the page you came from", "pass" if ref and ref[-1] in (None, "", HOST + "/") else "fail", str(ref))
+    wrong = {k: v for k, v in a.items() if isinstance(v, str) and v.startswith("error")}
+    note("canvas, WebGL and audio still work for pages", "pass" if not wrong and a["pixels"] == 32000 and a["glpixels"] and a["glpixels"][0] > 240 and a["sound"][1] else "fail", json.dumps([wrong, a["pixels"], a["glpixels"], a["sound"]]))
+    note("two equal drawings read the same", "pass" if isinstance(a["canvas"], list) and a["canvas"][0] == a["canvas"][1] else "fail", str(a["canvas"]))
     own = [x for x in a["addresses"] if re.search(r" (10|192|172|fe80|fd)[.:0-9a-f]", x)]
     note("video calls do not show the phone's own address", "pass" if not own else "fail", str(a["addresses"]))
     note("the Do Not Sell signal is sent; memory size is not", "pass" if a["gpc"] is True and a["memory"] is False else "fail")
@@ -466,7 +473,9 @@ def tor():
         users = {h: hosts[h]["user"] for h in ("www.one.example", "www.two.example") if h in hosts}
         note("each site has its own Tor route", "pass" if len(set(users.values())) == 2 and all(users.values()) else "fail", str(users))
         note("no video-call addresses in a Tor tab", "pass" if p.reports and all(not r["addresses"] for r in p.reports) else "fail", json.dumps(p.reports)[:600])
-    finally: p.close(); adb("reverse", "--remove", "tcp:%d" % SOCKS)
+    finally:
+        if len(p.reports) < 2: shot("tor"); why("tor")
+        p.close(); adb("reverse", "--remove", "tcp:%d" % SOCKS)
     time.sleep(2)
     link(HOST + "/closed-" + mark); link("http://10.0.2.2:%d/closed2-%s" % (PORT2, mark)); time.sleep(20)
     note("Tor gone: nothing loads, nothing goes out directly", "pass" if not [s for s in seen if mark in s and "closed" in s] and alive() else "fail", str([s for s in seen if mark in s]))
@@ -481,12 +490,21 @@ def private_lock():
         shell("input", "keyevent", "KEYCODE_HOME"); time.sleep(8); front(); time.sleep(4); shot("lock-question")
         top = re.search(r"topResumedActivity=.*", shell("dumpsys", "activity", "activities")); top = top.group(0) if top else ""
         asked = "settings" in top.lower() or "credential" in top.lower()
-        shell("input", "keyevent", "KEYCODE_BACK"); time.sleep(3); shot("lock-cover")
-        covered = "Private tabs are locked" in screen()
-        opened = tap("Unlock")
+        def refuse():
+            # Back once closes only the keyboard; again cancels the question and leaves our own cover.
+            for _ in range(4):
+                if focused(): break
+                shell("input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+            text = screen(); (OUT / "lock-cover.xml").write_text(text)
+            return "Private tabs are locked" in text
+        covered = refuse()
+        # Leaving a locked app and coming back at once must not open it.
+        shell("input", "keyevent", "KEYCODE_HOME"); time.sleep(.7); front(); time.sleep(2.5)
+        again = refuse()
+        opened = tap("Unlock.*")
         time.sleep(2); shell("input", "text", "1234"); shell("input", "keyevent", "KEYCODE_ENTER"); time.sleep(4); shot("lock-open")
         after = "Private tabs are locked" not in screen() and focused()
-        note("private tabs ask for the screen lock", "pass" if asked and covered and opened and after else "fail", str([top[-120:], covered, opened, after]))
+        note("private tabs ask for the screen lock", "pass" if asked and covered and again and opened and after else "fail", str([top[-120:], covered, again, opened, after]))
     finally: shell("locksettings", "clear", "--old", "1234")
 
 def saved(name): return shell("sha256sum '/sdcard/Download/Nepal Browser/%s' 2>/dev/null" % name).split(" ")[0]
@@ -526,28 +544,87 @@ mc.yandex.ru an.yandex.ru top-fwz1.mail.ru chartbeat.com static.chartbeat.com ne
 GOOD = """www.wikipedia.org en.wikipedia.org github.com raw.githubusercontent.com cdn.jsdelivr.net cdnjs.cloudflare.com unpkg.com fonts.googleapis.com fonts.gstatic.com ajax.googleapis.com code.jquery.com www.bbc.com
 www.google.com www.youtube.com i.ytimg.com www.mozilla.org archive.org www.python.org www.gnu.org www.kernel.org stackoverflow.com i.stack.imgur.com www.w3.org www.nasa.gov www.who.int openstreetmap.org
 tile.openstreetmap.org www.debian.org npmjs.com registry.npmjs.org pypi.org www.apache.org www.eff.org duckduckgo.com www.cloudflare.com maps.googleapis.com player.vimeo.com www.gstatic.com accounts.google.com""".split()
-PAGES["/bench"] = """<!doctype html><title>Bench</title><p>Measuring<script>(async()=>{const hosts=LIST,out={},one=async h=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
-try{await fetch("https://"+h+"/",{mode:"no-cors",credentials:"omit",cache:"no-store",signal:c.signal});out[h]=1}catch(e){out[h]=c.signal.aborted?2:0}clearTimeout(t)};
-let i=0;await Promise.all([...Array(10)].map(async()=>{while(i<hosts.length)await one(hosts[i++])}));await fetch("/size",{method:"POST",body:JSON.stringify({kind:"bench:TAG",out})})})()</script>"""
+PAGES["/bench"] = """<!doctype html><title>Bench</title><p>Measuring<script>(async()=>{const hosts=LIST,one=async h=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
+try{await fetch("https://"+h+"/",{mode:"no-cors",credentials:"omit",cache:"no-store",signal:c.signal})}catch(e){}clearTimeout(t)};
+let i=0;await Promise.all([...Array(10)].map(async()=>{while(i<hosts.length)await one(hosts[i++])}));await fetch("/size",{method:"POST",body:JSON.stringify({kind:"bench:TAG",done:i})})})()</script>"""
+
+class Watch:
+    """Android's proxy for a while: writes down which hosts are really asked for. Secure ones are refused or, for the start check, passed on."""
+    def __init__(self, forward=False):
+        self.hosts, self.forward, self.open = [], forward, True
+        self.s = socket.socket(); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind(("0.0.0.0", 0)); self.s.listen(100)
+        threading.Thread(target=self.loop, daemon=True).start()
+        shell("settings", "put", "global", "http_proxy", "10.0.2.2:%d" % self.s.getsockname()[1]); time.sleep(4)
+    def loop(self):
+        while self.open:
+            try: c, _ = self.s.accept()
+            except OSError: return
+            threading.Thread(target=self.serve, args=(c,), daemon=True).start()
+    def pump(self, a, b):
+        try:
+            while d := a.recv(65536): b.sendall(d)
+        except OSError: pass
+        for x in (a, b):
+            try: x.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+    def serve(self, c):
+        try:
+            c.settimeout(60); head = b""
+            while b"\r\n\r\n" not in head:
+                d = c.recv(65536)
+                if not d: return
+                head += d
+            way, where, _ = head.split(b"\r\n", 1)[0].decode("latin-1").split(" ", 2)
+            host, port = (where.rsplit(":", 1) if way == "CONNECT" else ((m := re.match(r"http://([^/:]+)(?::(\d+))?", where)).group(1), m.group(2) or 80))
+            with lock: self.hosts.append(host)
+            if host == "10.0.2.2":
+                o = socket.create_connection(("127.0.0.1", int(port)), 20)
+                first, rest = head.split(b"\r\n", 1)
+                path = re.sub(r"^http://[^/]+", "", where) or "/"
+                o.sendall(("%s %s HTTP/1.1\r\nConnection: close\r\n" % (way, path)).encode() + re.sub(rb"(?im)^(proxy-)?connection:.*\r\n", b"", rest))
+            elif self.forward:
+                o = socket.create_connection((host, int(port)), 20)
+                if way == "CONNECT": c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+                else: o.sendall(head)
+            else: c.sendall(b"HTTP/1.1 502 Closed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"); return
+            threading.Thread(target=self.pump, args=(c, o), daemon=True).start(); self.pump(o, c)
+        except (OSError, ValueError, AttributeError): pass
+        finally: c.close()
+    def close(self):
+        self.open = False; shell("settings", "put", "global", "http_proxy", ":0"); self.s.close(); time.sleep(3)
+
 def blocking():
-    """Known advertising and tracking hosts, chosen by hand and not from the app's lists, asked for by a page. Only hosts that answer this machine count."""
+    """Known advertising and tracking hosts, chosen by hand and not from the app's lists, asked for by a page.
+    Counted is which of them the phone really tries to reach, seen from outside the app."""
     PAGES["/bench"] = PAGES["/bench"].replace("LIST", json.dumps(ADS + GOOD))
-    def answers(h):
-        try: urllib.request.urlopen(urllib.request.Request("https://" + h + "/", headers={"User-Agent": "Mozilla/5.0"}), timeout=10); return True
-        except urllib.error.HTTPError: return True
-        except Exception: return False
-    with ThreadPoolExecutor(20) as pool: up = {h for h, ok in zip(ADS + GOOD, pool.map(answers, ADS + GOOD)) if ok}
-    for name, level in (("off", 0), ("standard", 1), ("maximum", 3)):
-        configure(level=level); front(); time.sleep(12)
+    ads, good = sorted(set(ADS)), sorted(set(GOOD))
+    for name, level, engine in (("off", 0, False), ("standard", 1, True), ("maximum", 3, True)):
+        configure(level=level, strict_privacy=engine); front(); time.sleep(12); lists = 0
         if level == 3:
             count = lambda: len(re.findall(r'name="at_', shell("run-as " + PKG + " cat shared_prefs/nb.xml")))
             until(lambda: count() >= 8, 240, 5); time.sleep(40); lists = count()
-        link(HOST + "/bench?" + name); got = until(lambda: latest("bench:" + name, 0), 240)
-        if not got: info("ad and tracker hosts, Shields " + name, "no answer"); continue
-        ads, good = [h for h in ADS if h in up], [h for h in GOOD if h in up]
-        stopped = [h for h in ads if got["out"].get(h) != 1]; broken = [h for h in good if got["out"].get(h) != 1]
-        info("ad and tracker hosts, Shields " + name, json.dumps({"stopped": len(stopped), "of": len(ads), "let through": [h for h in ads if h not in stopped][:60], "ordinary hosts stopped": broken, "ordinary": len(good), "lists": lists if level == 3 else 0}))
-        if level: note("ordinary hosts still load, Shields " + name, "pass" if len(broken) <= 1 else "fail", str(broken))
+        w = Watch()
+        try:
+            link(HOST + "/bench?" + name); got = until(lambda: latest("bench:" + name, 0), 240)
+        finally: w.close()
+        if not got: note("ad and tracker hosts, Shields " + name, "fail", "no answer"); continue
+        met = set(w.hosts); through = [h for h in ads if h in met]; missing = [h for h in good if h not in met]
+        info("ad and tracker hosts, Shields " + name, json.dumps({"stopped": len(ads) - len(through), "of": len(ads), "let through": through, "ordinary hosts stopped": missing, "ordinary": len(good), "lists": lists}))
+        if not level: note("the measurement sees every host without Shields", "pass" if len(through) >= len(ads) * .97 and not missing else "fail", str([len(through), missing]))
+        else: note("ordinary hosts still load, Shields " + name, "pass" if len(missing) <= 1 else "fail", str(missing))
+
+def own_connections():
+    """Which hosts the app reaches by itself after a start, with no page opened. The same time without the app is the comparison."""
+    shell("am", "force-stop", PKG); w = Watch(forward=True)
+    try:
+        time.sleep(75); others = set(w.hosts)
+        configure(daily_update=True)
+        with lock: w.hosts.clear()
+        front(); time.sleep(100); mine = sorted(set(w.hosts) - others)
+    finally: w.close()
+    info("hosts the app contacts by itself after a first start", json.dumps({"app": mine, "phone without it": sorted(others)}))
+    strange = [h for h in mine if not re.search(r"(^|\.)(github\.com|githubusercontent\.com|github\.io|jsdelivr\.net|santoshkumaradhikari\.com\.np|mozilla\.(com|net|org)|firefox\.com|easylist\.to|easylist-downloads\.adblockplus\.org|adguard(team)?\.(com|github\.io)|filters\.adtidy\.org|gitlab\.com|googleapis\.com|gstatic\.com|google\.com|android\.com)$", h)]
+    note("no unknown hosts after a start", "pass" if not strange else "fail", str(strange))
 
 def memory():
     m = re.findall(r"^\s*([\d,]+)K: (\S*" + re.escape(PKG) + r"\S*)", shell("dumpsys", "meminfo", timeout=120), re.M)
@@ -560,7 +637,7 @@ def main():
     adb("logcat", "-G", "16M")        # the whole run stays readable
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    for step in (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, readings, traces, tor, private_lock, downloads, blocking):
+    for step in (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, readings, traces, tor, private_lock, downloads, own_connections, blocking):
         try: step()
         except Exception as e: note(step.__name__, "fail", "test error: " + repr(e))
     found, text = crashes()

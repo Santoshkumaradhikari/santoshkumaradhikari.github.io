@@ -19,6 +19,13 @@ public final class PrivacyEngineChecks {
         public void setFingerprintingProtectionOverrides(String value){overrides=value;writes++;}
         public void setFingerprintingProtection(boolean enabled){if(refuseFingerprint)throw new IllegalStateException();if(!badReadback)fp=enabled;writes++;}
     }
+    public static final class Unset {
+        Integer mode; String uri; boolean refuse;
+        public int getTrustedRecusiveResolverMode(){return mode.intValue();}
+        public String getTrustedRecursiveResolverUri(){return uri;}
+        public void setTrustedRecursiveResolverMode(int m){if(refuse)throw new IllegalArgumentException();mode=m;}
+        public void setTrustedRecursiveResolverUri(String u){uri=u;}
+    }
     static void ok(boolean v){if(!v)throw new AssertionError("check "+(checks+1));checks++;}
     public static void main(String[] args){
         Fake f=new Fake();PrivacyEngineOptions p=new PrivacyEngineOptions(f);
@@ -32,6 +39,14 @@ public final class PrivacyEngineChecks {
         ok(!PrivacyEngineOptions.dnsAllowed("https://untrusted.invalid/"));ok(PrivacyEngineOptions.dnsAllowed("quad9"));
         Fake fail=new Fake();String before=fail.uri;fail.refuseMode=true;PrivacyEngineOptions failed=new PrivacyEngineOptions(fail);
         failed.apply("quad9",false);ok(fail.mode==0);ok(fail.uri.equals(before));ok(failed.dnsStatus().contains("restored"));
+        // As the real engine behaves: the mode cannot be read until it has been set once.
+        for(String id:new String[]{"system","quad9","cloudflare"}){
+            Unset u=new Unset();PrivacyEngineOptions fresh=new PrivacyEngineOptions(u);ok(!fresh.systemDnsReady());
+            fresh.apply(id,false);ok(u.mode==("system".equals(id)?5:3));ok(!fresh.dnsStatus().contains("failed"));ok(fresh.systemDnsReady()=="system".equals(id));
+            fresh.apply("default",false);ok(u.mode==0);ok(fresh.dnsStatus().contains("restored"));
+        }
+        Unset refusing=new Unset();refusing.refuse=true;PrivacyEngineOptions stays=new PrivacyEngineOptions(refusing);
+        stays.apply("system",false);ok(!stays.systemDnsReady());ok(stays.dnsStatus().contains("failed"));
         Fake noFp=new Fake();noFp.fp=null;PrivacyEngineOptions unsupported=new PrivacyEngineOptions(noFp);
         unsupported.apply("default",true);ok(noFp.writes==0);ok(unsupported.fingerprintStatus().contains("unavailable"));
         Fake initiallyOn=new Fake();initiallyOn.fp=true;PrivacyEngineOptions original=new PrivacyEngineOptions(initiallyOn);

@@ -33,7 +33,7 @@ vm.runInContext(bg.slice(bg.indexOf('function hostOf'),bg.indexOf('// Video file
  ok(activity.includes('if (!shieldsReady()) return -1;'),'requests wait for the lists at start');
  ok(manifest.includes('org.torproject.android'),'Orbot visibility');
  ok(!activity.includes('BuildConfig.LAB && t.priv && on("tor_private"'),'both editions same guard');
- ok(activity.includes('privateExtensionAllowed && enginePrivacy != null && enginePrivacy.systemDnsReady()'),'private permission and DNS readback');
+ ok(activity.includes('boolean dns = enginePrivacy != null && enginePrivacy.systemDnsReady()') && activity.includes('torConfirmed = privateExtensionAllowed && dns && m.optBoolean("on") && on("tor_private", false) && m.optBoolean("ready");'),'private permission and DNS readback');
  ok(activity.includes('Close all private tabs before changing Tor routing'),'no routing change with private tabs');
  ok(activity.includes('ps.setAllowFileAccess(false)')&&activity.includes('ps.setBlockNetworkLoads(true)'),'no network/files in privileged UI');
  ok(panel.includes("frame-src 'none'")&&panel.includes("img-src data:")&&panel.includes("connect-src 'none'"),'CSP isolates UI resources');

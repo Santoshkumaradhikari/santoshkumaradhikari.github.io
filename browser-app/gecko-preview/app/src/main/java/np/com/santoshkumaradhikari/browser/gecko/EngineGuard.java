@@ -26,7 +26,8 @@ final class EngineGuard {
     static EngineGuard speculation() {
         return new EngineGuard("Background connections").want("network.http.speculative-parallel-limit", 0)
                 .want("network.dns.disablePrefetch", true).want("network.dns.disablePrefetchFromHTTPS", true)
-                .want("network.prefetch-next", false).want("network.early-hints.enabled", false);
+                .want("network.prefetch-next", false).want("network.early-hints.enabled", false)
+                .want("network.captive-portal-service.enabled", false).want("network.connectivity-service.enabled", false);
     }
     /** Fewer engine parts that attacks have used: no run-time compiled code, WebAssembly, MathML or complex fonts. */
     static EngineGuard hardened() {

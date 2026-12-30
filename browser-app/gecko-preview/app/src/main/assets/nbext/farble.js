@@ -59,6 +59,11 @@
 
   // ---------- Firefox's way of changing page objects from an isolated script ----------
   const W = window.wrappedJSObject || window;
+  // In Firefox a page function's own .apply() cannot read a list that belongs to this script ("Permission denied to
+  // access property length"), which broke canvas, WebGL and audio on pages. Reflect.apply hands over each argument.
+  const call = Reflect.apply;
+  // Arrays from the page arrive wrapped, and their numbers cannot be changed through the wrapper.
+  const raw = x => (x && x.wrappedJSObject) || x;
   const exp = typeof exportFunction === "function"
     ? (fn, target, name) => exportFunction(fn, target, { defineAs: name })
     : (fn, target, name) => { target[name] = fn; return fn; };
@@ -106,8 +111,8 @@
     }
   }
   wrap(C2D, "getImageData", orig => function () {
-    const img = orig.apply(this, arguments);
-    try { noisePixels(img.data, img.width, img.height); } catch (e) { }
+    const img = call(orig, this, arguments);
+    try { const m = raw(img); noisePixels(m.data, m.width, m.height); } catch (e) { }
     return img;
   });
   // toDataURL / toBlob: draw the canvas onto a copy, add the same noise there, export the copy.
@@ -125,12 +130,12 @@
     return copy;
   }
   wrap(CANVAS, "toDataURL", orig => function () {
-    try { const copy = noisyCopy(this); if (copy) return orig.apply(copy, arguments); } catch (e) { }
-    return orig.apply(this, arguments);
+    try { const copy = noisyCopy(this); if (copy) return call(orig, copy, arguments); } catch (e) { }
+    return call(orig, this, arguments);
   });
   wrap(CANVAS, "toBlob", orig => function () {
-    try { const copy = noisyCopy(this); if (copy) return orig.apply(copy, arguments); } catch (e) { }
-    return orig.apply(this, arguments);
+    try { const copy = noisyCopy(this); if (copy) return call(orig, copy, arguments); } catch (e) { }
+    return call(orig, this, arguments);
   });
   if (OFFSCREEN) wrap(OFFSCREEN, "convertToBlob", orig => function () {
     try {
@@ -141,14 +146,14 @@
         origPutImageData.call(ctx, img, 0, 0);
       }
     } catch (e) { }
-    return orig.apply(this, arguments);
+    return call(orig, this, arguments);
   });
 
   // ---------- WebGL ----------
   function glReadPixels(orig) {
     return function (x, y, w, h, format, type, pixels) {
-      const r = orig.apply(this, arguments);
-      try { if (pixels && pixels.length >= w * h * 4) noisePixels(pixels, w, h); } catch (e) { }
+      const r = call(orig, this, arguments);
+      try { const p = raw(pixels); if (p && p.length >= w * h * 4) noisePixels(p, w, h); } catch (e) { }
       return r;
     };
   }
@@ -156,7 +161,7 @@
     return function (p) {
       // Strict mode hides the graphics chip's name (UNMASKED_VENDOR_WEBGL / UNMASKED_RENDERER_WEBGL).
       if (STRICT && (p === 37445 || p === 37446)) return p === 37445 ? "Mozilla" : "Mozilla";
-      return orig.apply(this, arguments);
+      return call(orig, this, arguments);
     };
   }
   for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) {
@@ -173,23 +178,23 @@
   const touched = new WeakSet();
   function scale(arr) { for (let i = 0; i < arr.length; i++) arr[i] = arr[i] * factor; }
   wrap(AB, "getChannelData", orig => function () {
-    const data = orig.apply(this, arguments);
-    try { if (!touched.has(data)) { touched.add(data); scale(data); } } catch (e) { }
+    const data = call(orig, this, arguments);
+    try { const d = raw(data); if (!touched.has(d)) { touched.add(d); scale(d); } } catch (e) { }
     return data;
   });
   wrap(AB, "copyFromChannel", orig => function (dest) {
-    const r = orig.apply(this, arguments);
-    try { scale(dest); } catch (e) { }
+    const r = call(orig, this, arguments);
+    try { scale(raw(dest)); } catch (e) { }
     return r;
   });
   wrap(AN, "getFloatFrequencyData", orig => function (arr) {
-    const r = orig.apply(this, arguments);
-    try { for (let i = 0; i < arr.length; i++) arr[i] = arr[i] + (factor - 1) * 10; } catch (e) { }
+    const r = call(orig, this, arguments);
+    try { const a = raw(arr); for (let i = 0; i < a.length; i++) a[i] = a[i] + (factor - 1) * 10; } catch (e) { }
     return r;
   });
   wrap(AN, "getFloatTimeDomainData", orig => function (arr) {
-    const r = orig.apply(this, arguments);
-    try { scale(arr); } catch (e) { }
+    const r = call(orig, this, arguments);
+    try { scale(raw(arr)); } catch (e) { }
     return r;
   });
 

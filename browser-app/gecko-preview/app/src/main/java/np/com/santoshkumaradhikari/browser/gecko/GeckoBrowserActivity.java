@@ -183,6 +183,7 @@ public final class GeckoBrowserActivity extends Activity {
         String upgradedFrom;             // HTTPS first: the http address this https load replaced
         String loading;                  // the page that started last (about:blank included)
         boolean detectedVideo;
+        String torWaiting;               // an address that waits until Tor protection is confirmed
         String httpAllowed;              // HTTPS first: the site (host) you chose to open over plain HTTP
         GeckoSession.ProgressDelegate.SecurityInformation security;   // of the page now shown
         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
@@ -219,6 +220,7 @@ public final class GeckoBrowserActivity extends Activity {
     private static PrivacyEngineOptions enginePrivacy;
     private static final HardwarePrivacy hardwarePrivacy = new HardwarePrivacy();
     private static final EngineGuard referrerGuard = EngineGuard.referrer(), speculationGuard = EngineGuard.speculation(), hardenedGuard = EngineGuard.hardened();
+    private static String dnsLogged = "";
     private static int identity;     // "New identity" counts up: other Tor routes and other per-site randomisation from then on
     private GeckoRuntime runtime;
     final List<Tab> tabs = new ArrayList<>();
@@ -1072,8 +1074,10 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void load(Tab t, String u) {
         if (t.priv && on("tor_private", false) && !torConfirmed && (u.startsWith("http://") || u.startsWith("https://"))) {
-            pushConfig(); toast("Tor protection is not ready. Connect Orbot, wait, then retry."); return;
+            t.torWaiting = u;
+            pushConfig(); toast("Preparing Tor protection. The page opens when it is ready."); return;
         }
+        t.torWaiting = null;
         invalidateStudioDocument(t);
         t.state = null;
         t.recoveryPending = false;
@@ -1662,7 +1666,8 @@ public final class GeckoBrowserActivity extends Activity {
 
     /** The app goes out of sight: cover it at once, so that nothing private is there when it comes back. */
     private void leaving() {
-        leftAt = android.os.SystemClock.elapsedRealtime();
+        // The few seconds of grace count from an open app. Leaving while it is still locked must not start them again.
+        if (lockCover == null) leftAt = android.os.SystemClock.elapsedRealtime();
         if (!inPip) prefs.edit().putLong("away_at", System.currentTimeMillis()).apply();
         if (!unlocking && !refreshingWindow && !inPip && lockCover == null && on("private_lock", false) && hasPrivateTabs()) coverPrivate();
     }
@@ -2267,6 +2272,7 @@ public final class GeckoBrowserActivity extends Activity {
         // Saved user choices take precedence over the new HTTPS-only default.
         s.setAllowInsecureConnections(on("https_only", true) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
         if (enginePrivacy != null) enginePrivacy.apply(on("tor_private", false) ? "system" : prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict, optionalTargets());
+        if (enginePrivacy != null && !enginePrivacy.dnsStatus().equals(dnsLogged)) android.util.Log.i("NepalBrowserGecko", "dns " + (dnsLogged = enginePrivacy.dnsStatus()));
         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
         Runnable repaint = () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); };
         referrerGuard.apply(on("referrer_trim", true), repaint);
@@ -4505,7 +4511,14 @@ public final class GeckoBrowserActivity extends Activity {
         String type = m.optString("type");
         if ("filter-degraded".equals(type)) { filterDegraded = true; return; }
         if ("filter-healthy".equals(type)) { filterDegraded = false; return; }
-        if ("tor-ready".equals(type)) { torConfirmed = privateExtensionAllowed && enginePrivacy != null && enginePrivacy.systemDnsReady() && m.optBoolean("on") && on("tor_private", false) && m.optBoolean("ready"); notifyPanel(); return; }
+        if ("tor-ready".equals(type)) {
+            boolean dns = enginePrivacy != null && enginePrivacy.systemDnsReady(), was = torConfirmed;
+            torConfirmed = privateExtensionAllowed && dns && m.optBoolean("on") && on("tor_private", false) && m.optBoolean("ready");
+            if (on("tor_private", false)) android.util.Log.i("NepalBrowserGecko", "tor mode confirmed " + torConfirmed + ": private tabs " + privateExtensionAllowed + ", dns " + dns + ", proxy " + m.optBoolean("ready"));
+            // A link that came in before the protection was ready opens now, not only when the person tries again.
+            if (torConfirmed && !was) for (Tab t : new ArrayList<>(tabs)) if (t.priv && t.torWaiting != null) { String u = t.torWaiting; t.torWaiting = null; load(t, u); }
+            notifyPanel(); return;
+        }
         if ("blocked".equals(type)) {
             int tabId = m.optInt("tabId", -1);
             int reason = m.optInt("reason", 0);
