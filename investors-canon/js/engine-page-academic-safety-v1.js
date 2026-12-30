@@ -141,9 +141,33 @@
 
   /* ---------- run ---------- */
   var DIMS = { fin: ['Financial Strength', 20], gov: ['Governance', 15], liq: ['Liquidity', 10], val: ['Valuation', 15], dur: ['Durability', 15], gro: ['Growth', 15], div: ['Dividends', 10] };
+  function actualPartInputs() {
+    var parts=new Set();
+    fields.forEach(function(el){
+      var container=el.closest('[data-part]');
+      if (!container || el.closest('[hidden]')) return;
+      var entered = el.type==='checkbox' ? el.checked && !el.defaultChecked :
+          el.tagName==='SELECT' ? el.value!=='' && el.value!==el.options[0].value :
+          String(el.value).trim()!=='';
+      if (entered) parts.add(container.getAttribute('data-part'));
+    });
+    return parts;
+  }
+  function hasHardInput(f) { return !!(f.problematic || f.disclaimer || f.fraud || f.restated); }
+  function noScore(f) {
+    page.querySelectorAll('[data-out], [data-dim]').forEach(function(el){el.textContent='—';});
+    resultBox.innerHTML='<p><strong>No score yet.</strong> Enter actual scoring evidence or load the fictional example. No blank worksheet is a scored company.</p>';
+    summary.textContent='No score yet · enter actual figures or load the fictional example';
+    tbody.innerHTML='';
+    sizeBox.textContent='No actionable ceiling: enter company evidence first.';
+    answerBox.className='ce-answer a-wait';answerBox.textContent='Wait. No company score and no order authorised.';
+    save(f);
+  }
   function run() {
     var f = readForm();
     applyVisibility(f);
+    var entered=actualPartInputs();
+    if (!entered.size && !hasHardInput(f)) { noScore(f); return; }
     var r;
     var inp = toEngine(f);
     try { r = E.scoreCompany(inp); } catch (err) {
@@ -196,8 +220,8 @@
     }).join('');
 
     var size = sizing(r, f, gate);
-    summary.innerHTML = (current ? '<strong>' + esc(current) + '</strong> · ' : '') + done + ' of ' + r.parts.length + ' parts scored · ' +
-      (r.excluded ? '<span class="ce-bad">excluded</span>' : done === 0 ? 'enter figures, or press "Load an example"' : 'candidate total ' + r.total + ' · ' + esc(shortBand(r.band)) + ' · '+esc(gate.state));
+    summary.innerHTML = (current ? '<strong>' + esc(current) + '</strong> · ' : '') + entered.size + ' of ' + r.parts.length + ' parts have entered inputs · ' +
+      (r.excluded ? '<span class="ce-bad">excluded</span>' : 'candidate total ' + r.total + ' · ' + esc(shortBand(r.band)) + ' · '+esc(gate.state));
     if (done === 0 && !r.excluded) { resultBox.innerHTML = '<p>No figures yet. Choose the type of company, then fill in each part from the company\'s reports. The score updates as you type.</p>'; }
     answer(r, size, gate);
     save(f);
@@ -264,7 +288,11 @@
     if (act === 'print') { window.print(); }
     if (act === 'example') { current = 'Example: Ramesh\'s Bank A (made-up)'; nameInput.value = current; writeForm(EXAMPLE); run(); }
     if (act === 'export') {
-      var inp = toEngine(readForm()), result; try { result=E.scoreCompany(inp); } catch(err) { answerBox.textContent='Cannot export invalid inputs: '+err.message; return; } var data={tool:'Canon Score Engine',rubric:E.VERSION, company:current,saved_on:new Date().toISOString(),inputs:readForm(), result:result, academic_evidence_review:G.evidence(inp,result,today())};
+      var f=readForm(), inp=toEngine(f), result=null, review={state:'review',issues:['Blank worksheet: no company evidence entered.'],alerts:[]};
+      if (actualPartInputs().size || hasHardInput(f)) {
+        try { result=E.scoreCompany(inp); review=G.evidence(inp,result,today()); } catch(err) { answerBox.textContent='Cannot export invalid inputs: '+err.message; return; }
+      }
+      var data={tool:'Canon Score Engine',rubric:E.VERSION, company:current,saved_on:new Date().toISOString(),inputs:f,result:result,academic_evidence_review:review};
       var blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
       a.download = 'canon-score-' + (current || 'company').replace(/[^\w-]+/g, '-') + '.json';
