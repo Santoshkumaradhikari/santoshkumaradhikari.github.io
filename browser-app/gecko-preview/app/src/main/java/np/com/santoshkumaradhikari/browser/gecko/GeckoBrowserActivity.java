@@ -347,7 +347,9 @@ public final class GeckoBrowserActivity extends Activity {
         userAddons = new UserAddons(this, runtime.getWebExtensionController(), () -> on("tor_private", false), address -> { if (cur != null && !cur.priv && !inPip && !on("tor_private", false)) newTab(address, false); });
         applyRuntime();
         buildChrome();
-        makePanel();
+        // Web links and restored ordinary pages already have Gecko content.
+        // Construct the local platform WebView only when its UI is requested.
+        // A new home tab still creates it immediately through showPanel().
         refreshToday();
         installExtension();
         try { registerPipButtons(); } catch (Throwable e) { problem("floating-video buttons", e); }
@@ -628,12 +630,12 @@ public final class GeckoBrowserActivity extends Activity {
         if (fullscreen && cur != null) { endVideoFullscreen(cur); return; }
         if (immersivePage != null) { clearPageFullscreen(); return; }
         if (cur != null && cur.offlineFile != null && !cur.canBack) { goHome(cur); return; }
-        if (panel.getVisibility() == View.VISIBLE && "settings".equals(panelMode) && panelReady) {
+        if (panelVisible() && "settings".equals(panelMode) && panelReady) {
             // A settings page goes back to the settings list first.
             panel.evaluateJavascript("window.spBack?spBack():false", r -> { if (!"true".equals(r)) hidePanel(); });
             return;
         }
-        if (panel.getVisibility() == View.VISIBLE && !"home".equals(panelMode)) { hidePanel(); return; }
+        if (panelVisible() && !"home".equals(panelMode)) { hidePanel(); return; }
         if (url.hasFocus()) { hideKeyboard(); return; }
         if (cur == null) { moveTaskToBack(true); return; }
         if (!cur.home && cur.canBack) { cur.session.goBack(); return; }
@@ -765,8 +767,10 @@ public final class GeckoBrowserActivity extends Activity {
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void makePanel() {
+        if (panel != null) return;
         panelReady = false;
         panel = new WebView(this);
+        android.util.Log.d("NBPanel", "Local panel initialized");
         panel.setBackgroundColor(0);
         WebSettings ps = panel.getSettings();
         ps.setJavaScriptEnabled(true);
@@ -793,16 +797,28 @@ public final class GeckoBrowserActivity extends Activity {
                         new java.io.ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView v, String u) {
+                if (v != panel || u == null || !(PANEL.equals(u) || u.startsWith(PANEL + "#"))) return;
                 panelReady = true;
-                if (pendingMode != null) { String m = pendingMode; pendingMode = null; showPanel(m); }
+                if (pendingMode != null) {
+                    String m = pendingMode; pendingMode = null;
+                    if ("suggest".equals(m)) suggest(url.getText().toString());
+                    else if ("ctx".equals(m)) showContextPanel();
+                    else showPanel(m);
+                }
             }
             @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
-                boolean shown = panel.getVisibility() == View.VISIBLE;
+                boolean current = v == panel;
+                boolean shown = current && panelVisible();
                 String mode = panelMode;
-                content.removeView(panel);
-                try { panel.destroy(); } catch (Throwable ignored) { }
-                makePanel();
-                if (shown && mode.length() > 0) pendingMode = mode;
+                content.removeView(v);
+                try { v.destroy(); } catch (Throwable ignored) { }
+                if (current) {
+                    panel = null; panelReady = false; pendingMode = null;
+                    if (shown && mode.length() > 0) {
+                        pendingMode = mode;
+                        makePanel();
+                    }
+                }
                 return true;
             }
         });
@@ -811,7 +827,15 @@ public final class GeckoBrowserActivity extends Activity {
         panel.loadUrl(PANEL);
     }
 
+    private boolean panelVisible() { return panel != null && panel.getVisibility() == View.VISIBLE; }
+
+    private void hidePanelView() {
+        pendingMode = null;
+        if (panel != null) panel.setVisibility(View.GONE);
+    }
+
     private void showPanel(String mode) {
+        makePanel();
         if ("tabs".equals(mode)) captureStudioPreview(cur);
         else if ("tabs".equals(panelMode)) clearPaintedStudioPreviews();
         if (!"suggest".equals(mode)) hideKeyboard();
@@ -828,7 +852,7 @@ public final class GeckoBrowserActivity extends Activity {
         secureWindow();
         float d = getResources().getDisplayMetrics().density;
         boolean find = "find".equals(panelMode);
-        panel.setLayoutParams(new FrameLayout.LayoutParams(-1, find ? (int) (64 * d) : -1, find ? Gravity.BOTTOM : Gravity.TOP));
+        if (panel != null) panel.setLayoutParams(new FrameLayout.LayoutParams(-1, find ? (int) (64 * d) : -1, find ? Gravity.BOTTOM : Gravity.TOP));
     }
 
     private void hidePanel() {
@@ -838,7 +862,7 @@ public final class GeckoBrowserActivity extends Activity {
         panelMode = "";
         refreshChromeVisibility();
         secureWindow();
-        panel.setVisibility(View.GONE);
+        hidePanelView();
     }
 
     void refreshUpdatePanel() { notifyPanel(); }
@@ -861,14 +885,26 @@ public final class GeckoBrowserActivity extends Activity {
 
     private void suggest(String text) {
         if (text.isEmpty()) {
-            if ("suggest".equals(panelMode)) { panelMode = ""; if (cur != null && cur.home) showPanel("home"); else panel.setVisibility(View.GONE); }
+            if ("suggest".equals(panelMode)) { panelMode = ""; if (cur != null && cur.home) showPanel("home"); else hidePanelView(); }
             return;
         }
+        makePanel();
         panelMode = "suggest";
         layoutPanel();
         panel.bringToFront();
         panel.setVisibility(View.VISIBLE);
         if (panelReady) panel.evaluateJavascript("window.UI&&UI.suggest(" + q(text) + ")", null);
+        else pendingMode = "suggest";
+    }
+
+    private void showContextPanel() {
+        makePanel();
+        panelMode = "ctx";
+        layoutPanel();
+        panel.bringToFront();
+        panel.setVisibility(View.VISIBLE);
+        if (panelReady) panel.evaluateJavascript("window.UI&&UI.ctx(" + q(ctxLink == null ? "" : ctxLink) + "," + q(ctxImage == null ? "" : ctxImage) + ")", null);
+        else pendingMode = "ctx";
     }
 
     // ================= tabs =================
@@ -876,13 +912,18 @@ public final class GeckoBrowserActivity extends Activity {
     private Tab newTab(String target, boolean priv) {
         Tab t = makeTab(priv, true);
         tabs.add(t);
-        select(t);
+        String u = target == null ? null : address(target);
+        select(t, panel == null && u != null);
         if (priv && on("tor_private", false)) {
             if (!torConfirmed) pushConfig();
             toast(orbotInstalled() ? "Private tab · through Tor (Orbot)" : "Tor mode is on · install and connect Orbot to load pages");
         }
-        String u = target == null ? null : address(target);
-        if (u != null) load(t, u); else showPanel("home");
+        if (u != null) {
+            load(t, u);
+            // Tor waiting, refused schemes and other early returns must still
+            // leave the normal home tools available.
+            if (t.home && panel == null) showPanel("home");
+        } else showPanel("home");
         return t;
     }
 
@@ -900,7 +941,9 @@ public final class GeckoBrowserActivity extends Activity {
         return t;
     }
 
-    private void select(Tab t) {
+    private void select(Tab t) { select(t, false); }
+
+    private void select(Tab t, boolean deferHomePanel) {
         if (t == null || !tabs.contains(t) || t.closing || t.engineOpening) return;
         if (cur != t) {
             if (!"tabs".equals(panelMode)) captureStudioPreview(cur);
@@ -931,8 +974,8 @@ public final class GeckoBrowserActivity extends Activity {
         if (t.pending != null) { String p = t.pending; t.pending = null; if (t.state != null && !t.priv) wake(t, p); else load(t, p); }
         t.session.setFocused(true);
         updateBar();
-        if (t.home) showPanel("home");
-        else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { clearPaintedStudioPreviews(); panelMode = ""; panel.setVisibility(View.GONE); refreshChromeVisibility(); }
+        if (t.home && !deferHomePanel) showPanel("home");
+        else if ("home".equals(panelMode) || "tabs".equals(panelMode)) { clearPaintedStudioPreviews(); panelMode = ""; hidePanelView(); refreshChromeVisibility(); }
         secureWindow();
         updateScreenOn();
         updatePip();
@@ -1149,7 +1192,7 @@ public final class GeckoBrowserActivity extends Activity {
         syncTracking(t, t.host);
         if (!t.priv && was != null && !was.equals(t.host)) maybeForget(was);
         t.session.loadUri(u);
-        if (t == cur) { hideKeyboard(); if (panel.getVisibility() == View.VISIBLE && !"find".equals(panelMode)) { if ("tabs".equals(panelMode)) clearPaintedStudioPreviews(); panelMode = ""; panel.setVisibility(View.GONE); refreshChromeVisibility(); } updateBar(); }
+        if (t == cur) { hideKeyboard(); if (panelVisible() && !"find".equals(panelMode)) { if ("tabs".equals(panelMode)) clearPaintedStudioPreviews(); panelMode = ""; hidePanelView(); refreshChromeVisibility(); } updateBar(); }
     }
 
     private void goHome(Tab t) {
@@ -1318,7 +1361,7 @@ public final class GeckoBrowserActivity extends Activity {
                 if (u == null || u.equals("about:blank")) { if (t == cur) updateBar(); return; }
                 if (savedCopy(u) && t.offlineFile != null) {
                     t.home = false; t.url = t.offlineFile; t.host = null;
-                    if (t == cur) { updateBar(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
+                    if (t == cur) { updateBar(); if ("home".equals(panelMode)) { panelMode = ""; hidePanelView(); } }
                     return;
                 }
                 if (t.offlineFile != null) {           // left the saved page: scripts back on
@@ -1340,7 +1383,7 @@ public final class GeckoBrowserActivity extends Activity {
                     syncTracking(t, h);
                     if (!t.priv && was != null) maybeForget(was);
                 }
-                if (t == cur) { updateBar(); updateCastFab(); if ("home".equals(panelMode)) { panelMode = ""; panel.setVisibility(View.GONE); } }
+                if (t == cur) { updateBar(); updateCastFab(); if ("home".equals(panelMode)) { panelMode = ""; hidePanelView(); } }
                 saveSession();
             }
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s, LoadRequest r) {
@@ -1455,15 +1498,11 @@ public final class GeckoBrowserActivity extends Activity {
             @Override public void onCloseRequest(GeckoSession s) { closeTab(t); }
             @Override public void onContextMenu(GeckoSession s, int x, int y, ContextElement e) {
                 if (retired(t)) return;
-                if (t != cur) return;
+                if (t != cur || lockCover != null) return;
                 ctxLink = e.linkUri;
                 ctxImage = e.type == ContextElement.TYPE_IMAGE ? e.srcUri : null;
                 if (ctxLink == null && ctxImage == null) return;
-                panelMode = "ctx";
-                layoutPanel();
-                panel.bringToFront();
-                panel.setVisibility(View.VISIBLE);
-                if (panelReady) panel.evaluateJavascript("window.UI&&UI.ctx(" + q(ctxLink == null ? "" : ctxLink) + "," + q(ctxImage == null ? "" : ctxImage) + ")", null);
+                showContextPanel();
             }
             @Override public void onCrash(GeckoSession s) { CrashLog.note(GeckoBrowserActivity.this, "web engine crashed; tabs: " + tabs.size()); recover(t); }
             @Override public void onKill(GeckoSession s) { CrashLog.note(GeckoBrowserActivity.this, "web engine was closed by Android to free memory; tabs: " + tabs.size()); recover(t); }
@@ -1774,6 +1813,7 @@ public final class GeckoBrowserActivity extends Activity {
         preLockAccessibility = main.getImportantForAccessibility();
         preLockFocusability = main.getDescendantFocusability();
         main.clearFocus();
+        if (cur != null && cur.session.isOpen()) cur.session.setFocused(false);
         main.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         // Gecko's virtual accessibility nodes are exposed with the importance
@@ -1794,6 +1834,11 @@ public final class GeckoBrowserActivity extends Activity {
         main.setImportantForAccessibility(preLockAccessibility);
         main.setDescendantFocusability(preLockFocusability);
         main.setVisibility(View.VISIBLE);
+        if (cur != null && !cur.home && cur.view != null && cur.session.isOpen()) {
+            cur.session.setActive(visibleNow);
+            cur.view.requestFocus();
+            cur.session.setFocused(visibleNow);
+        }
         secureWindow();
         updatePip();
         offerStrictNotice();
@@ -4007,7 +4052,7 @@ public final class GeckoBrowserActivity extends Activity {
         /** Only the app's own page may use these functions. Nothing else can load there; this is a second lock. */
         private boolean trusted() {
             String u = panel == null ? null : panel.getUrl();
-            return lockCover == null && (u == null || u.equals(PANEL) || u.startsWith(PANEL + "#"));
+            return lockCover == null && panel != null && (u == null || u.equals(PANEL) || u.startsWith(PANEL + "#"));
         }
 
         @JavascriptInterface public boolean batteryFree() {
@@ -5240,7 +5285,7 @@ public final class GeckoBrowserActivity extends Activity {
                 content.addView(castFab);
             }
             if (castFab != null) {
-                boolean visible = show && panel.getVisibility() != View.VISIBLE;
+                boolean visible = show && !panelVisible();
                 boolean dlShown = dlFab != null && dlFab.getVisibility() == View.VISIBLE;
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) castFab.getLayoutParams();
                 // Shorts, Reels and TikTok have their own buttons down the right side: there it sits on the left, above the name.
@@ -5386,7 +5431,7 @@ public final class GeckoBrowserActivity extends Activity {
                 content.addView(dlFab);
             }
             if (dlFab != null) {
-                dlFab.setVisibility(show && panel.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+                dlFab.setVisibility(show && !panelVisible() ? View.VISIBLE : View.GONE);
                 if (show) dlFab.bringToFront();
             }
         } catch (Throwable e) { problem("download button", e); }

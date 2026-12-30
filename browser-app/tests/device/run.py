@@ -539,11 +539,48 @@ def private_lock():
         configure(private_lock=True,private_default=True,pip=False,strict_privacy=True,strict_notice_shown=True)
         private_page="""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Private fixture marker</title>
         <style>body{margin:0}button{position:fixed;top:4vh;left:4%;width:92%;height:42vh;font-size:24px}</style></head>
-        <body><button onclick="fetch('/size',{method:'POST',body:JSON.stringify({kind:'private-tap',trusted:event.isTrusted})})">Private fixture marker</button><script>document.addEventListener('keydown',e=>fetch('/size',{method:'POST',body:JSON.stringify({kind:'private-key',trusted:e.isTrusted})}));</script></body></html>"""
+        <body><button id="marker">Private fixture marker</button><script>
+        let marker=document.getElementById('marker');
+        const post=(kind,fields)=>fetch('/size',{method:'POST',body:JSON.stringify({kind,path:location.pathname,...fields})}).catch(()=>{});
+        marker.addEventListener('click',e=>post('private-tap',{trusted:e.isTrusted}));
+        document.addEventListener('keydown',e=>post('private-key',{trusted:e.isTrusted}));
+        setInterval(()=>{let r=marker.getBoundingClientRect();post('private-ready:'+location.pathname,{visible:!document.hidden&&r.width>0&&r.height>0,box:[r.left,r.top,r.width,r.height]})},500);
+        </script></body></html>"""
         PAGES["/tab/locked"]=private_page
         PAGES["/tab/after-authenticated"]=private_page
+        def fixture_tap(path, label):
+            import xml.etree.ElementTree as ET
+            began=time.time()
+            ready=until(lambda:(lambda z:z if z and z.get("visible") else None)(latest("private-ready:"+path,began)),25)
+            actual_focus=bool(until(focused,15))
+            bounds=None
+            last_xml=""
+            for attempt in range(3):
+                if not ready or not actual_focus or not app_top(): break
+                last_xml=screen()
+                (OUT/("lock-"+label+"-"+str(attempt)+".xml")).write_text(last_xml)
+                try:
+                    tree=ET.fromstring(last_xml.split("</hierarchy>")[0]+"</hierarchy>")
+                    for node in tree.iter("node"):
+                        if node.get("text")=="Private fixture marker" and node.get("class","").endswith("Button") and node.get("clickable")=="true" and node.get("enabled")=="true":
+                            match=re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",node.get("bounds",""))
+                            if match:
+                                x1,y1,x2,y2=map(int,match.groups())
+                                if x2>x1 and y2>y1: bounds=((x1+x2)//2,(y1+y2)//2); break
+                except ET.ParseError: pass
+                if bounds is None: continue
+                touched=time.time()
+                shell("input","tap",*map(str,bounds))
+                got=until(lambda:(lambda z:z if z and z.get("trusted") and z.get("path")==path else None)(latest("private-tap",touched)),10)
+                if got:
+                    trace.append(dict(stage=label,ready=ready,focused=actual_focus,bounds=bounds,trusted=True)); return bounds,True
+            trace.append(dict(stage=label,ready=ready,focused=actual_focus,bounds=bounds,trusted=False))
+            return bounds,False
         front(); time.sleep(8)
-        open_("/tab/locked"); loaded=bool(until(lambda:"/tab/locked" in seen,30))
+        open_("/tab/locked")
+        loaded=bool(until(lambda:"/tab/locked" in seen,30))
+        initial_bounds,initial_tap=fixture_tap("/tab/locked","before-lock")
+        loaded=loaded and initial_tap
         shell("input","keyevent","KEYCODE_HOME"); time.sleep(9); front()
         asked=bool(until(lambda:credential(top()),25))
         trace.append({"initial_auth":top()[-180:]}); shot("lock-question")
@@ -553,7 +590,8 @@ def private_lock():
         display=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
         w,h=map(int,display[-1])
         blocked_since=time.time()
-        shell("input","tap",str(w//2),str(round(h*.28))); time.sleep(3)
+        x,y=initial_bounds or (w//2,round(h*.28))
+        shell("input","tap",str(x),str(y)); time.sleep(3)
         shell("input","keyevent","KEYCODE_A"); time.sleep(1)
         blocked=covered and not latest("private-tap",blocked_since) and not latest("private-key",blocked_since) and cover()
         shell("input","keyevent","KEYCODE_HOME"); time.sleep(1); front(); time.sleep(2)
@@ -562,7 +600,7 @@ def private_lock():
         open_("/tab/after-authenticated"); time.sleep(4)
         deep_link_covered=cancel_and_cover()
         deep_since=time.time()
-        shell("input","tap",str(w//2),str(round(h*.28))); time.sleep(3)
+        shell("input","tap",str(x),str(y)); time.sleep(3)
         deep_link_blocked=deep_link_covered and not latest("private-tap",deep_since) and cover() and "/tab/after-authenticated" not in seen
         shell("am","start","-W","-a","android.intent.action.SEND","-t","text/plain","--es","android.intent.extra.TEXT","https://example.invalid/locked-share","-n",ACT)
         time.sleep(2)
@@ -581,16 +619,17 @@ def private_lock():
             until(app_top,20)
             if credential(top()): tap("OK|Confirm|Done|Next",5)
         after_xml=screen() if until(app_top,20) else ""
+        (OUT/"lock-after-authentication.xml").write_text(after_xml)
         after=bool("<hierarchy" in after_xml and "Private tabs are locked" not in after_xml and
                    "Private fixture marker" in after_xml and app_top())
-        if after:
+        _,original_admitted=fixture_tap("/tab/locked","restored-original") if after else (None,False)
+        if after and original_admitted:
             open_("/tab/after-authenticated")
             after=bool(until(lambda:"/tab/after-authenticated" in seen,30) and app_top())
-        admitted_since=time.time()
-        if after:
-            shell("input","tap",str(w//2),str(round(h*.28)))
-        admitted=bool(until(lambda:(lambda z:z if z and z.get("trusted") else None)(latest("private-tap",admitted_since)),12)) if after else False
-        trace.append({"after":top()[-180:],"cover_visible":"Private tabs are locked" in after_xml,"uiautomator_available":"<hierarchy" in after_xml,"new_page_loaded":after,"trusted_page_tap":admitted})
+        else: after=False
+        _,new_admitted=fixture_tap("/tab/after-authenticated","new-page") if after else (None,False)
+        admitted=original_admitted and new_admitted
+        trace.append({"after":top()[-180:],"cover_visible":"Private tabs are locked" in after_xml,"uiautomator_available":"<hierarchy" in after_xml,"new_page_loaded":after,"restored_page_tap":original_admitted,"trusted_page_tap":new_admitted})
         shot("lock-open")
         note("private tabs ask for the screen lock","pass" if loaded and asked and covered and blocked and again and deep_link_blocked and opened and auth and after and admitted and alive() else "fail",
              json.dumps(dict(loaded=loaded,asked=asked,covered=covered,blocked=blocked,again=again,deep_link_blocked=deep_link_blocked,opened=opened,auth=auth,after=after,admitted=admitted,trace=trace)))
@@ -827,20 +866,87 @@ public class Probe extends Activity {
     exit_text=shell("dumpsys","activity","exit-info",probe)
     (OUT/"platform-webview-provider.txt").write_text(native+"\n\nWEBVIEW:\n"+web+"\n\nEXITS:\n"+exit_text)
     result=dict(native_alive=native_alive,native_connected=native_connected,web_alive=web_alive,web_connected=web_connected,
-                provider_restarted=bool(before and before!=after),web_killed=web_killed,dependency_died="DEPENDENCY_DIED" in exit_text)
+                provider_restarted=bool(before and before!=after),web_killed=web_killed,dependency_died=bool(re.search(r"DEPENDENCY[ _]DIED",exit_text,re.I) and "FontsProvider" in exit_text))
     info("platform-only WebView FontsProvider control",json.dumps(result))
     shell("pm","uninstall",probe)
     return all([native_alive,not native_connected,web_alive,web_connected,result["provider_restarted"],web_killed,result["dependency_died"]])
 
+def font_provider_record():
+    raw=shell("dumpsys","activity","providers",timeout=60)
+    match=re.search(r"(?m)^  \* ContentProviderRecord\{[^\n]*FontsProvider\}[^\n]*\n(.*?)(?=^  \* ContentProviderRecord|\Z)",raw,re.S|re.M)
+    return match.group(0) if match else ""
+
+def lazy_external_panel():
+    """Direct link startup must not create WebView. Home tools remain usable on demand."""
+    configure(strict_privacy=True,strict_notice_shown=True,restore_tabs=True,save_history=True)
+    adb("logcat","-c")
+    path="/tab/lazy-direct-link"
+    began=time.monotonic();open_(path)
+    parts=[path,"/style.css?"+path[5:],"/photo.png?"+path[5:]]
+    loaded=bool(until(lambda:all(x in seen for x in parts) and alive() and focused(),45))
+    elapsed=round(time.monotonic()-began,3)
+    before=font_provider_record()
+    created_before="Local panel initialized" in adb("logcat","-d","-s","NBPanel:D")
+    before_connection=any(PKG in line and "->" in line for line in before.splitlines())
+    shell("am","force-stop",PKG);time.sleep(2)
+    adb("logcat","-c")
+    with lock: seen.clear()
+    restore_began=time.monotonic();front()
+    restored=bool(until(lambda:all(x in seen for x in parts) and alive() and focused(),45))
+    restore_seconds=round(time.monotonic()-restore_began,3)
+    restored_record=font_provider_record()
+    restore_panel="Local panel initialized" in adb("logcat","-d","-s","NBPanel:D")
+    restore_connection=any(PKG in line and "->" in line for line in restored_record.splitlines())
+    menu=bool(tap("Menu",15))
+    menu_visible=bool(until(lambda:(lambda xml:"Ad controls" in xml and "Settings" in xml)(screen()),25))
+    after=font_provider_record()
+    created_after="Local panel initialized" in adb("logcat","-d","-s","NBPanel:D")
+    after_connection=any(PKG in line and "->" in line for line in after.splitlines())
+    settings=bool(tap("Settings",15)) if menu_visible else False
+    settings_visible=bool(until(lambda:"Find feature" in screen(),25)) if settings else False
+    strict=stored_prefs().get("strict_privacy")==("boolean","true")
+    (OUT/"lazy-panel-provider-records.txt").write_text("BEFORE:\n"+before+"\nRESTORED:\n"+restored_record+"\nAFTER:\n"+after)
+    result=dict(loaded=loaded,seconds=elapsed,panel_created_before=created_before,provider_connected_before=before_connection,
+                restored=restored,restore_seconds=restore_seconds,panel_created_on_restore=restore_panel,provider_connected_on_restore=restore_connection,
+                menu=menu,menu_visible=menu_visible,panel_created_after=created_after,provider_connected_after=after_connection,
+                settings=settings,settings_visible=settings_visible,strict=strict)
+    note("cold external link defers local WebView and native menu/settings work on demand",
+         "pass" if loaded and not created_before and not before_connection and restored and not restore_panel and not restore_connection and menu and menu_visible and created_after and settings and settings_visible and strict and alive() else "fail",json.dumps(result))
+    if not (loaded and not created_before and not before_connection and restored and not restore_panel and not restore_connection and menu and menu_visible and created_after and settings and settings_visible and strict):
+        why("lazy-panel");shot("lazy-panel")
+    # Back to the same normal page and open native normal browsing again.
+    shell("input","keyevent","KEYCODE_BACK");time.sleep(1)
+    shell("input","keyevent","KEYCODE_BACK");time.sleep(1)
+
 def startup_google_dependency():
     """Isolate the observed OS provider-loss process exit on an emulator, not a real phone."""
-    configure(strict_privacy=True,strict_notice_shown=True,restore_tabs=True,save_history=True)
     try: platform_cause=platform_webview_probe()
     except Exception as e:
         info("platform-only control could not run",repr(e))
         platform_cause=False
+    # The control intentionally stops the browser and GMS. Configure only
+    # after it has finished, and wait for the provider to restart.
+    configure(strict_privacy=True,strict_notice_shown=True,restore_tabs=True,save_history=True)
+    until(lambda:shell("pidof","com.google.android.gms.persistent").strip(),20)
     path="/font-provider-recovery"
-    open_(path); loaded=bool(until(lambda:path in seen,50))
+    open_(path); loaded=bool(until(lambda:path in seen,50) and alive())
+    pure_pid=shell("pidof",PKG).strip()
+    pure_provider=font_provider_record()
+    no_pure_link=not any(PKG in line and "->" in line for line in pure_provider.splitlines())
+    pure_gms=shell("pidof","com.google.android.gms.persistent").strip()
+    shell("am","force-stop","com.google.android.gms");time.sleep(7)
+    pure_restart=bool(pure_gms and pure_gms!=shell("pidof","com.google.android.gms.persistent").strip())
+    pure_survived=bool(pure_pid and pure_pid==shell("pidof",PKG).strip())
+    note("external Gecko page survives actual Google Play provider restart without local WebView",
+         "pass" if loaded and no_pure_link and pure_restart and pure_survived else "fail",
+         json.dumps(dict(loaded=loaded,no_provider_link=no_pure_link,restarted=pure_restart,survived=pure_survived)))
+    if not pure_survived: front();time.sleep(4)
+    # Actual user action creates the local WebView now. The second forced
+    # restart verifies the original observed provider-dependent case.
+    menu=bool(tap("Menu",15))
+    menu_visible=bool(until(lambda:"Settings" in screen(),25))
+    loaded=loaded and menu and menu_visible and alive()
+    shell("input","keyevent","KEYCODE_BACK");time.sleep(1)
     time.sleep(5)
     records=shell("dumpsys","activity","providers",timeout=60)
     (OUT/"providers-before-google-restart.txt").write_text(records)
@@ -850,7 +956,10 @@ def startup_google_dependency():
     for i,line in enumerate(lines):
         if "FontsProvider" in line: context.extend(lines[max(0,i-10):i+25])
     before_pid=shell("pidof",PKG).strip()
-    before=stored_prefs()
+    def read_prefs():
+        try: return stored_prefs()
+        except Exception: return None
+    before=until(lambda:read_prefs() or None,12) or {}
     # Reproduce real observed dependency-loss mechanism only on this synthetic emulator.
     provider_pid=shell("pidof","com.google.android.gms.persistent").strip()
     shell("am","force-stop","com.google.android.gms")
@@ -863,10 +972,10 @@ def startup_google_dependency():
     if not survived: front()
     if survived: open_(path+"-after")
     recovered=bool(until(lambda:(path+"-after" if survived else path) in seen,50) and alive())
-    after=stored_prefs()
+    after=until(lambda:read_prefs() or None,12) or {}
     retained=path in before.get("session",("",""))[1] and path in after.get("session",("",""))[1]
     dependency_proven=platform_cause and any(PKG in line and "->" in line for line in context) and any(
-        r["pid"]==before_pid and "DEPENDENCY_DIED" in r["reason"] for r in reasons)
+        r["pid"]==before_pid and re.search(r"DEPENDENCY[ _]DIED",r["reason"],re.I) and "FontsProvider" in r["why"] for r in reasons)
     note("Google Play services provider restart: survival or independently attributed platform loss with recovery",
          "pass" if loaded and actual_restart and (survived or dependency_proven) and recovered and retained else "fail",
          json.dumps(dict(loaded=loaded,actual_restart=actual_restart,provider_before=provider_pid,provider_after=provider_after,survived=survived,recovered=recovered,retained=retained,
@@ -1035,7 +1144,7 @@ def main():
     adb("logcat", "-G", "16M")        # the whole run stays readable
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, strict_onboarding, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking, startup_google_dependency)
+    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, strict_onboarding, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking, lazy_external_panel, startup_google_dependency)
     only = os.environ.get("NB_STEPS", "").split()           # older Android versions run a part of them
     for step in [s for s in steps if not only or s.__name__ in only]:
         try: step()
