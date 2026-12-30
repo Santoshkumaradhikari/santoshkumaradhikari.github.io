@@ -180,36 +180,70 @@ final class HlsStream {
         return p;
     }
 
-    /** All the pieces as one stream, fetched one after another (each piece is tried three times). */
-    static InputStream open(Plan p, String referer, String agent) {
-        return new InputStream() {
-            int next; InputStream in; boolean closed;
-            private boolean advance() throws IOException {
-                if (in != null) { in.close(); in = null; }
-                if (closed || next >= p.parts.size()) return false;
-                String u = p.parts.get(next++);
-                IOException last = null;
-                for (int attempt = 0; attempt < 3; attempt++) {
-                    try { in = connect(u, referer, agent).getInputStream(); return true; }
-                    catch (IOException e) { last = e; try { Thread.sleep(800L * (attempt + 1)); } catch (InterruptedException x) { throw new IOException("Cancelled"); } }
-                }
-                throw new IOException("Piece " + next + " of " + p.parts.size() + " failed: " + (last == null ? "" : last.getMessage()));
+    interface Pieces { InputStream open(String address) throws IOException; }
+
+    /** All the pieces as one stream, fetched one after another. */
+    static InputStream open(Plan p, String referer, String agent, boolean recover) {
+        return new Body(p.parts, u -> connect(u, referer, agent).getInputStream(), recover, HeldBody.WAITS);
+    }
+
+    /**
+     * The pieces of a stream, one after another. Each piece is complete in memory before any of it is handed on, so a
+     * piece whose connection broke is simply fetched again, and a pause waits between two pieces.
+     */
+    static final class Body extends HeldBody {
+        static final int MAX_PIECE = 96 * 1024 * 1024;
+        private final List<String> parts;
+        private final Pieces pieces;
+        private int next, at;
+        private byte[] now;
+        private InputStream in;
+
+        Body(List<String> parts, Pieces pieces, boolean recover, long[] waits) {
+            super(recover, waits);
+            this.parts = parts; this.pieces = pieces;
+        }
+
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) return 0;
+            while (now == null || at >= now.length) {
+                check();
+                if (next >= parts.size()) return -1;
+                if (held()) waitWhileHeld();
+                try { now = whole(parts.get(next)); at = 0; next++; moved(); }
+                catch (Refused e) { throw e; }
+                catch (IOException e) { failed(new IOException("Piece " + (next + 1) + " of " + parts.size() + " failed: " + e.getMessage())); }
             }
-            @Override public int read() throws IOException { byte[] b = new byte[1]; int n = read(b, 0, 1); return n < 0 ? -1 : b[0] & 255; }
-            @Override public int read(byte[] b, int off, int len) throws IOException {
-                while (true) {
-                    if (in == null && !advance()) return -1;
-                    int n = in.read(b, off, len);
-                    if (n >= 0) return n;
-                    in.close(); in = null;
+            int n = Math.min(len, now.length - at);
+            System.arraycopy(now, at, b, off, n);
+            at += n;
+            return n;
+        }
+
+        private byte[] whole(String address) throws IOException {
+            in = pieces.open(address);
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) != -1) {
+                    check();
+                    out.write(b, 0, n);
+                    if (out.size() > MAX_PIECE) throw new Refused("A piece of this video is too large to save");
                 }
-            }
-            @Override public void close() throws IOException { closed = true; if (in != null) in.close(); in = null; }
-        };
+                return out.toByteArray();
+            } finally { drop(); }
+        }
+
+        @Override void drop() { InputStream old = in; in = null; quiet(old); }
     }
 
     /** One request with the page as referrer; follows up to five redirects, also between http and https. */
     static HttpURLConnection connect(String url, String referer, String agent) throws IOException {
+        return connect(url, referer, agent, -1, -1, null);
+    }
+
+    /** With an offset: asks only for the rest of a file, and leaves it to the caller to judge the answer. */
+    static HttpURLConnection connect(String url, String referer, String agent, long from, long to, String validator) throws IOException {
         String u = url;
         for (int hop = 0; hop < 6; hop++) {
             if (!web(u)) throw new IOException("Blocked address");
@@ -220,12 +254,18 @@ final class HlsStream {
             String ref = MediaPolicy.referrer(referer, u);
             if (ref == null && referer != null && referer.startsWith("https://") && u.startsWith("https://")) ref = origin(referer);
             if (ref != null) c.setRequestProperty("Referer", ref);
+            if (from >= 0) {
+                c.setRequestProperty("Range", SteadyBody.range(from, to));
+                c.setRequestProperty("If-Range", validator);
+                c.setRequestProperty("Accept-Encoding", "identity");
+            }
             int code = c.getResponseCode();
             if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
                 u = resolve(u, c.getHeaderField("Location"));
                 c.disconnect();
                 continue;
             }
+            if (from >= 0) return c;
             if (code == 401 || code == 403) { c.disconnect(); throw new Refused("The site refused the download (it allows this video only inside its own player)"); }
             if (code / 100 != 2) { c.disconnect(); throw new IOException("The server answered " + code); }
             return c;

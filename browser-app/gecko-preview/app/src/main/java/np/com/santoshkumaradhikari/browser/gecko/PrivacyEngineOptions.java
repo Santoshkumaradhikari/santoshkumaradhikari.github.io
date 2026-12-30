@@ -8,7 +8,7 @@ final class PrivacyEngineOptions {
     private Boolean initialFingerprint;
     private Boolean initialPrivate;
     private String initialOverrides;
-    private Integer appliedProfile;
+    private String appliedProfile;
     private String strictStatus = "Compatibility profile; native defaults";
     static final String[] STRICT_TARGETS = {"NavigatorUserAgent","HttpUserAgent","NavigatorAppVersion",
             "NavigatorPlatform","NavigatorOscpu","DeviceSensors","AudioContext","AudioSampleRate",
@@ -22,6 +22,10 @@ final class PrivacyEngineOptions {
     static final String[] EXTREME_EXTRA = {"PointerEvents","KeyboardEvents",
             "MaxTouchPoints","Gamepad","WindowScreenXY","WindowInnerScreenXY",
             "ScreenPixelDepth","NavigatorBuildID","ReduceTimerPrecision","NetworkConnection"};
+    /** Optional targets with their own switches. They need the Strict profile, which turns the engine's protection on. */
+    static final String[] CLOCK_TARGETS = {"JSDateTimeUTC"};
+    static final String[] SCREEN_TARGETS = {"ScreenRect","ScreenAvailRect","WindowOuterSize","CSSDeviceSize"};
+    static final String[] FONT_TARGETS = {"FontVisibilityBaseSystem","FontVisibilityLangPack"};
     private static final String TOUCH_COLLAPSE = "MaxTouchPointsCollapse";
     private Integer initialDnsMode; private String initialDnsUri;
     private String appliedDns = "", dnsStatus = "Engine default; not measured";
@@ -68,8 +72,12 @@ final class PrivacyEngineOptions {
         apply(dns, fingerprint, strict, false);
     }
     void apply(String dns, boolean fingerprint, boolean strict, boolean extreme) {
+        apply(dns, fingerprint, strict, extreme, java.util.Collections.<String>emptyList());
+    }
+    void apply(String dns, boolean fingerprint, boolean strict, boolean extreme, java.util.List<String> optional) {
         extreme = strict && extreme;
-        int profile = extreme ? 2 : strict ? 1 : 0;
+        final java.util.List<String> more = strict ? optional : java.util.Collections.<String>emptyList();
+        String profile = (extreme ? "2" : strict ? "1" : "0") + more;
         // PrefWithoutDefault getters can be null before the embedding app sets a value.
         // Use explicit compatibility policy values, but only for APIs that actually exist.
         if (strict) {
@@ -80,7 +88,7 @@ final class PrivacyEngineOptions {
             } catch (Exception ignored) {}
         }
         apply(dns, fingerprint || strict);
-        if (appliedProfile != null && appliedProfile == profile) return;
+        if (profile.equals(appliedProfile)) return;
         if (!strict && appliedProfile == null) { appliedProfile = profile; return; }
         appliedProfile = profile;
         if (initialOverrides == null || initialPrivate == null) {
@@ -92,8 +100,8 @@ final class PrivacyEngineOptions {
         try {
             previousOverrides = (String)get("getFingerprintingProtectionOverrides");
             previousPrivate = (Boolean)get("getFingerprintingProtectionPrivateBrowsing");
-            String desired = extreme ? extremeOverrides(initialOverrides) :
-                    strict ? strictOverrides(initialOverrides) : initialOverrides;
+            String desired = withTargets(extreme ? extremeOverrides(initialOverrides) :
+                    strict ? strictOverrides(initialOverrides) : initialOverrides, more);
             boolean privateDesired = strict || initialPrivate;
             set("setFingerprintingProtectionOverrides", String.class, desired);
             set("setFingerprintingProtectionPrivateBrowsing", boolean.class, privateDesired);
@@ -113,6 +121,11 @@ final class PrivacyEngineOptions {
             strictStatus = restored ? "Native target update failed; previous rules restored. Protection unverified." :
                     "Native privacy target configuration incomplete; unverified";
         }
+    }
+    static String withTargets(String rules, java.util.List<String> targets) {
+        StringBuilder b = new StringBuilder(rules);
+        for (String t : targets) b.append(b.length() > 0 ? "," : "").append('+').append(t);
+        return b.toString();
     }
     static String strictOverrides(String original) {
         return configuredOverrides(original, false);

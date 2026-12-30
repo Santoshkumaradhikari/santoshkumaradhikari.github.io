@@ -6,12 +6,26 @@ const keys=java.match(/String\[\] keys = \{("strip_tracking"[\s\S]*?)\};/)[1].re
 const defs=java.match(/boolean\[\] defs = \{(true, false, true,[\s\S]*?)\};/)[1].split(/,\s*/);
 assert.equal(keys.length,defs.length);
 assert.equal(new Set(keys).size,keys.length);
-for(const k of keys.slice(-9).concat(["cast_controls","https_only"])){
+const ON=["video_speed","video_timeline","video_player","video_fit","video_restore","buffer_downloads","show_rate","cast_full","save_full","resume_downloads","cookie_reject","referrer_trim","limit_prefetch","temp_permissions","cast_controls","https_only"];
+const OFF=["private_lock","private_default","clear_idle","utc_time","screen_guard","font_guard","safer_js","letterbox","parallel_downloads"];
+for(const k of OFF){assert.equal(defs[keys.indexOf(k)],"false",k);assert(ui.includes('data-set="'+k+'"'),k);}
+for(const k of ON){
  assert.equal(defs[keys.indexOf(k)],"true");
  assert(ui.includes('data-set="'+k+'"'));
 }
 assert.equal(defs[keys.indexOf("fingerprint_guard")],"false");
 assert.equal(java.match(/OutputStream out = downloadSink/g).length,2);
+// Every reader of a switch must use the default that Settings shows, in every class of the app.
+const dir="java/np/com/santoshkumaradhikari/browser/gecko/";
+for(const f of fs.readdirSync(__dirname+"/../app/src/main/"+dir).filter(x=>x.endsWith(".java")))
+ for(const m of read(dir+f).matchAll(/(?:\bon|getBoolean)\("([a-z0-9_]+)",\s*(true|false)\)/g))
+  if(ON.concat(OFF).includes(m[1])) assert.equal(m[2],defs[keys.indexOf(m[1])],f+": "+m[1]);
+// Every switch shown in Settings is one the app accepts, and has a rank and a reason.
+const extra=["daily_update","extreme_fingerprint","tor_private"];
+for(const [,k] of ui.matchAll(/data-set="([a-z0-9_]+)"/g)) assert(keys.includes(k)||extra.includes(k),"unknown switch "+k);
+for(const k of ON.concat(OFF)) if(k!=="cast_controls") assert(new RegExp('"'+k+'":\\[\\d,"[^"]+"\\]').test(ui),"rank "+k);
+assert.equal((java.match(/on\("daily_update", true\)/g)||[]).length,2);assert(!java.includes('"daily_update", false'));
+assert(/"daily_update":\[\d,"[^"]+"\]/.test(ui));
 const paint=ui.match(/function paintCastHub\(\)\{[\s\S]*?\n\}/)[0];
 for(const priv of [false,true])for(const cast_controls of [false,true])for(const cast_button of [false,true]){
  const views={},box={},control={};

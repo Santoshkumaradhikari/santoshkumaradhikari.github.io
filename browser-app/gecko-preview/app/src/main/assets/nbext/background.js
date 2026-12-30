@@ -19,7 +19,7 @@ function connect() {
   try {
     port = browser.runtime.connectNative(APP);
     port.onMessage.addListener(m => {
-      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); syncFarble(m); }
+      if (m && m.type === "config") { config = m; invalidateDecisions(); syncYouTubeCleaner(m.ytClean !== false); resetScriptlets(); syncTor(m); syncWebRTC(m.webrtc); syncDeAmp(m.amp !== false); syncConsent(m); syncTorCircuits(m); syncFarble(m); }
     });
     port.onDisconnect.addListener(() => { port = null; invalidateDecisions(); setTimeout(connect, 1000); });
     port.postMessage({ type: "ready" });
@@ -93,8 +93,11 @@ browser.webRequest.onBeforeRequest.addListener(d => decideRequest(d, 0), { urls:
 function decideRequest(d, tries) {
   if (torOn === true && !(d.incognito === false && Number.isInteger(d.tabId) && d.tabId >= 0) && !torPrivacyReady) return {cancel:true};
   if (d.type === "main_frame") return {};
-  const page = pageOf(d);
-  if (!/^https?:/.test(page) || !/^(https?|wss?):/.test(d.url)) return {};
+  let page = pageOf(d);
+  if (!/^(https?|wss?):/.test(d.url)) return {};
+  // A page address that is not a website (extension or browser pages) keeps the engine's own protection only. No page
+  // address at all (workers, beacons sent while a page closes) is still checked against the lists.
+  if (!/^https?:/.test(page)) { if (page || d.type === "speculative") return {}; page = "https://unknown-page.invalid/"; }
   if (config.noImages && (d.type === "image" || d.type === "imageset")) return { cancel: true };
   if (!config.level) return {};
   const method = String(d.method || "GET").toUpperCase();
@@ -350,13 +353,55 @@ function syncDeAmp(on) {
   });
 }
 
+// "Reject optional cookies": consent.js presses a consent tool's own reject button. Sites where Shields are off are left alone.
+let consentWanted = "", consentReg = null, consentBusy = Promise.resolve();
+function syncConsent(m) {
+  const off = Array.isArray(m.consentOff) ? m.consentOff.filter(x => typeof x === "string" && /^[a-z0-9.-]{1,253}$/.test(x)).slice(0, 500) : [];
+  const want = m.consent === true ? JSON.stringify(off) : "";
+  if (want === consentWanted) return;
+  consentWanted = want;
+  consentBusy = consentBusy.then(async () => {
+    if (consentWanted !== want) return;
+    if (consentReg) { try { await consentReg.unregister(); } catch (e) { } consentReg = null; }
+    if (!want) return;
+    try {
+      const options = { js: [{ file: "consent.js" }], matches: ["http://*/*", "https://*/*"], allFrames: true, runAt: "document_idle" };
+      if (off.length) options.excludeMatches = off.flatMap(h => ["*://" + h + "/*", "*://*." + h + "/*"]);
+      consentReg = await browser.contentScripts.register(options);
+    } catch (e) { consentWanted = ""; if (port) port.postMessage({ type: "log", text: "cookie choices: " + e }); }
+  });
+}
+
+// Tor keeps connections with different proxy names on different routes (IsolateSOCKSAuth, on by default). Each site
+// in a private tab gets its own name, so two sites do not share a route; "New identity" changes the secret part.
+let circuitSecret = "", circuitId = -1;
+function syncTorCircuits(m) {
+  const id = Number.isInteger(m.identity) ? m.identity : 0;
+  if (id === circuitId && circuitSecret) return;
+  // syncFarble runs right after this and registers its script again with the new key.
+  if (circuitId >= 0) { farbleKey = null; farbleWanted = "new"; }     // other noise per site for the new identity
+  circuitId = id;
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  circuitSecret = Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+}
+function circuitSite(d) {
+  // Must never throw: an error in a proxy listener could let the request go out directly.
+  try {
+    const h = hostOf(d.type === "main_frame" ? d.url : pageOf(d)) || "none";
+    const p = h.split(".");
+    return (p.length > 2 ? p.slice(-(p[p.length - 1].length === 2 && p[p.length - 2].length <= 3 ? 3 : 2)).join(".") : h).slice(0, 200);
+  } catch (_) { return "none"; }
+}
+
 function torProxyDecision(d) {
   if (torOn === false) return { type: "direct" };
   // Known regular tabs remain direct. Unknown/worker requests are conservatively proxied during Tor mode.
   if (d.incognito === false && Number.isInteger(d.tabId) && d.tabId >= 0) return { type: "direct" };
   // MDN proxy.onRequest: the terminal null explicitly disables default/browser proxy fallback.
   // Returning only the SOCKS object can fall back; do not silently expose the real IP.
-  return [{ type: "socks", host: "127.0.0.1", port: torPort, proxyDNS: true, failoverTimeout: 1 }, null];
+  return [{ type: "socks", host: "127.0.0.1", port: torPort, proxyDNS: true, failoverTimeout: 1,
+    username: circuitSite(d), password: circuitSecret || "start" }, null];
 }
 if (browser.proxy && browser.proxy.onRequest) {
   try {

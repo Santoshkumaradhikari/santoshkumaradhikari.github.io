@@ -22,11 +22,17 @@ final class DownloadStore {
         volatile int state = DownloadManager.STATUS_RUNNING;
         String title = "download", type = "", uri = "", error = "";
         volatile boolean cancel;
+        volatile HeldBody steady;           // set while this transfer can be paused
+        volatile String hold = "";          // why it is not moving now
+        volatile JSONObject part;           // what is needed to continue this file after the app was closed
+        volatile boolean canResume;         // only in copies for the screen
 
         JSONObject json() throws Exception {
             JSONObject o = new JSONObject();
             o.put("id", id); o.put("done", done); o.put("total", total); o.put("when", when);
             o.put("state", state); o.put("title", title); o.put("type", type); o.put("uri", uri); o.put("error", error);
+            JSONObject kept = part;
+            if (kept != null) o.put("part", kept);
             return o;
         }
 
@@ -34,9 +40,9 @@ final class DownloadStore {
             Entry e = new Entry();
             e.id = o.optLong("id"); e.done = o.optLong("done"); e.total = o.optLong("total", -1); e.when = o.optLong("when");
             e.state = o.optInt("state", DownloadManager.STATUS_FAILED); e.title = o.optString("title", "download");
-            e.type = o.optString("type", ""); e.uri = o.optString("uri", ""); e.error = o.optString("error", "");
+            e.type = o.optString("type", ""); e.uri = o.optString("uri", ""); e.error = o.optString("error", ""); e.part = o.optJSONObject("part");
             // A transfer cannot survive the app being closed: show it as failed instead of stuck.
-            if (e.state == DownloadManager.STATUS_RUNNING || e.state == DownloadManager.STATUS_PENDING) {
+            if (e.state == DownloadManager.STATUS_RUNNING || e.state == DownloadManager.STATUS_PENDING || e.state == DownloadManager.STATUS_PAUSED) {
                 e.state = DownloadManager.STATUS_FAILED; e.error = "Interrupted";
             }
             return e;
@@ -65,7 +71,7 @@ final class DownloadStore {
         for (Entry e : entries) {
             Entry x = new Entry();
             x.id = e.id; x.done = e.done; x.total = e.total; x.when = e.when; x.state = e.state;
-            x.title = e.title; x.type = e.type; x.uri = e.uri; x.error = e.error;
+            x.title = e.title; x.type = e.type; x.uri = e.uri; x.error = e.error; x.hold = e.hold; x.steady = e.steady; x.canResume = e.part != null;
             copy.add(x);
         }
         return copy;
@@ -87,19 +93,60 @@ final class DownloadStore {
         return null;
     }
 
+    /** Connects a transfer that can be paused with its record (before the first read). */
+    static void follow(Entry e, java.io.InputStream body) {
+        if (!(body instanceof HeldBody)) return;
+        final HeldBody s = (HeldBody) body;
+        s.attach(() -> e.cancel, () -> {
+            int now = s.state();
+            e.hold = now == HeldBody.PAUSED ? "Paused" : now == HeldBody.RECONNECTING ? "Reconnecting…"
+                    : now == HeldBody.STALLED ? "No connection · Resume in Downloads" : "";
+            e.state = now == HeldBody.GOING ? DownloadManager.STATUS_RUNNING : DownloadManager.STATUS_PAUSED;
+        });
+        e.steady = s;
+    }
+
+    /** Saves where the file comes from and where its part is, so that it can go on after the app was closed. */
+    static synchronized void keep(Context c, Entry e, SteadyBody from, android.net.Uri file) {
+        if (from.address == null) return;
+        try {
+            e.part = new JSONObject().put("address", from.address).put("referer", from.referer).put("engine", from.byEngine)
+                    .put("validator", from.validator).put("total", from.total).put("file", file.toString());
+        } catch (Exception x) { e.part = null; }
+        save(c);
+    }
+
+    /** A broken connection keeps the part; a cancelled, changed or refused file does not. */
+    static boolean keepsPart(Entry e, Throwable why) {
+        return e.part != null && !e.cancel && e.done > 0 && why instanceof java.io.IOException && !(why instanceof HeldBody.Gone);
+    }
+
+    private static void dropPart(Context c, Entry e) {
+        JSONObject kept = e.part;
+        if (kept == null || e.state != DownloadManager.STATUS_FAILED) return;
+        e.part = null;
+        try { c.getContentResolver().delete(android.net.Uri.parse(kept.optString("file")), null, null); } catch (RuntimeException ignored) { }
+    }
+
+    static String detail(Entry e) {
+        return !e.hold.isEmpty() ? e.hold : "Cancelled".equals(e.error) ? "Download cancelled" : e.part != null ? "Interrupted · resume in Downloads" : "Download failed";
+    }
+
     static synchronized void finish(Context c, Entry e) {
+        e.steady = null; e.hold = "";
         e.when = System.currentTimeMillis();
         save(c);
     }
 
     static synchronized void remove(Context c, long id) {
         load(c);
-        for (int i = entries.size() - 1; i >= 0; i--) if (entries.get(i).id == id) entries.remove(i);
+        for (int i = entries.size() - 1; i >= 0; i--) if (entries.get(i).id == id) dropPart(c, entries.remove(i));
         save(c);
     }
 
     static synchronized void clear(Context c) {
         load(c);
+        for (Entry e : entries) dropPart(c, e);
         entries.clear();
         save(c);
     }

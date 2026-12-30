@@ -11,7 +11,8 @@ ctx.browser={privacy:{network:net},proxy:{onRequest:{addListener:f=>{ctx.proxyLi
 vm.createContext(ctx);
 const run=(s)=>vm.runInContext(s,ctx);
 run(src.slice(src.indexOf('let torOn = null'),src.indexOf('// WebRTC IP handling')));
-run(src.slice(src.indexOf('function torProxyDecision'),src.indexOf('// Requests from a page')));
+run(src.slice(src.indexOf('function hostOf'),src.indexOf('// Nepal Shield: stand-in')));
+run(src.slice(src.indexOf('let circuitSecret'),src.indexOf('// Requests from a page')));
 run(src.slice(src.indexOf('function safeRewrite'),src.indexOf('function remember')));
 async function test(){
   check(ctx.proxyListener!=null,'proxy registered');

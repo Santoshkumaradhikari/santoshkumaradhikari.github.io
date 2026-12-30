@@ -450,7 +450,7 @@ public final class NativePlayback extends Activity {
         if(Build.VERSION.SDK_INT>=26 && floatingVideoEnabled()
                 && getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
             button(extras,"PiP",v->enterVideoPip()).setContentDescription("Picture in picture");
-        if(Shields.prefs(this).getBoolean("cast_controls",false))
+        if(Shields.prefs(this).getBoolean("cast_controls",true))
             button(extras,"Cast",v->{openingCast=true;refreshPip();ScreenCast.show(this);});
         LinearLayout.LayoutParams extraLp=new LinearLayout.LayoutParams(-1,-2);
         extraLp.topMargin=dp(6);

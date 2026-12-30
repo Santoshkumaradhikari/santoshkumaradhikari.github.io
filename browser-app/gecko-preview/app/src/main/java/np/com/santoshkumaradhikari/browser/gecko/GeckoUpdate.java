@@ -134,14 +134,17 @@ final class GeckoUpdate {
         return hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
     }
 
-    void check(Activity a) {
-        if (checking || ready != null) { message(a, "Update check already open"); return; }
+    void check(Activity a) { check(a, false); }
+
+    /** quiet: the daily check speaks only when there is something newer. */
+    void check(Activity a, boolean quiet) {
+        if (checking || ready != null) { if (!quiet) message(a, "Update check already open"); return; }
         checking = true;
         channelStatus = "Checking GitHub Releases…";
         channelVersion = "";
         checkedAt = 0;
         updatePanel(a);
-        message(a, "Checking for a newer Nepal Browser…");
+        if (!quiet) message(a, "Checking for a newer Nepal Browser…");
         new Thread(() -> {
             String status = "Could not check for updates";
             String[] found = null;
@@ -186,7 +189,7 @@ final class GeckoUpdate {
                 checkedAt = System.currentTimeMillis();
                 channelStatus = offer != null ? "Newer version listed; APK not yet verified" : result;
                 updatePanel(a);
-                if (offer == null) { checking = false; message(a, result); return; }
+                if (offer == null) { checking = false; if (!quiet) message(a, result); return; }
                 if (a.isFinishing() || a.isDestroyed()) { checking = false; return; }
                 long mb = Math.max(1, Long.parseLong(offer[3]) / (1024 * 1024));
                 new AlertDialog.Builder(a).setTitle("Nepal Browser " + offer[0])

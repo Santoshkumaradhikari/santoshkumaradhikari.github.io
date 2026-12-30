@@ -729,8 +729,9 @@ public final class Shields {
             java.util.List<String> want = new java.util.ArrayList<String>();
             long week = 7L * 24 * 3600 * 1000;
             for (String[] l : LISTS) {
-                if (!chosen(c,l) || tier(l) > upTo || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 boolean have = has(c, l[0]);
+                // A list you added yourself is kept fresh at every level; missing ones are only fetched for their own level.
+                if (!chosen(c,l) || tier(l) > upTo && !(update && have) || prefs(c).getBoolean("removed_" + l[0], false)) continue;
                 if (!have && l.length > 6 && "manual".equals(l[6])) continue;
                 if (!have || (update && !prefs(c).getBoolean("hold_"+l[0],false) && System.currentTimeMillis() - prefs(c).getLong("at_" + l[0], 0) > LabPrivacy.refreshMillis(l[0]))) want.add(l[0]);
             }

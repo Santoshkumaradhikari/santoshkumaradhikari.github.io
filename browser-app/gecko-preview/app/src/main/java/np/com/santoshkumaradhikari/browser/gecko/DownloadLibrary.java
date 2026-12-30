@@ -36,7 +36,8 @@ public final class DownloadLibrary extends Activity {
     private static class Item {
         long id,done,total,changed,rate,when;
         int state;
-        String title,type,category,uri,error;
+        String title,type,category,uri,error,hold;
+        boolean steady,resumable;
         boolean saved(){return state==STATUS_SUCCESSFUL;}
         boolean active(){return !saved() && state!=STATUS_FAILED;}
         String size(){
@@ -141,7 +142,7 @@ public final class DownloadLibrary extends Activity {
         for(DownloadStore.Entry e:DownloadStore.all(this)){
             Item x=new Item();x.id=e.id;x.title=e.title==null||e.title.isEmpty()?"Untitled":e.title;
             x.type=e.type;x.category=kind(x.title,x.type);x.done=e.done;x.total=e.total;x.state=e.state;
-            x.changed=e.when;x.uri=e.uri;x.error=e.error;x.when=now;
+            x.changed=e.when;x.uri=e.uri;x.error=e.error;x.when=now;x.hold=e.hold;x.steady=e.steady!=null;x.resumable=e.canResume && e.state==STATUS_FAILED;
             Item prior=old.get(x.id);
             if(prior!=null && x.state==STATUS_RUNNING && now>prior.when && x.done>prior.done)
                 x.rate=(long)((x.done-prior.done)*1000.0/(now-prior.when));
@@ -199,7 +200,9 @@ public final class DownloadLibrary extends Activity {
             ((TextView)detail.getChildAt(0)).setText(x.title);
             TextView state=(TextView)detail.getChildAt(1);
             String label=status(x.state,x.done,x.total);
-            if(x.state==STATUS_FAILED)label+=" · "+(x.error==null||x.error.isEmpty()?"Download failed":x.error);
+            if(x.active() && !x.hold.isEmpty()){int part=percent(x.done,x.total);label=x.hold+(part<0?"":" · "+part+"%");}
+            if(x.resumable){int part=percent(x.done,x.total);label="Interrupted"+(part<=0?"":" at "+part+"%")+" · tap to resume";}
+            else if(x.state==STATUS_FAILED)label+=" · "+(x.error==null||x.error.isEmpty()?"Download failed":x.error);
             state.setTextColor(x.state==STATUS_FAILED?WARN:ACCENT);
             state.setText(x.category+" · "+label+(x.saved()?(media(x)?" · ▶ Play":isApk(x.title,x.type)?" · Install":" · Open"):""));
             ProgressBar bar=(ProgressBar)detail.getChildAt(2);
@@ -223,12 +226,14 @@ public final class DownloadLibrary extends Activity {
     }
     private void menu(Item x){
         String[] choices=x.saved()?new String[]{media(x)?"Play":isApk(x.title,x.type)?"Install":"Open","Open with","Share","Details","Delete file"}:
-            x.active()?new String[]{"Details","Cancel download"}:new String[]{"Details","Remove failed entry"};
+            x.active()?activeChoices(x):x.resumable?new String[]{"Resume","Details","Remove failed entry"}:new String[]{"Details","Remove failed entry"};
         new AlertDialog.Builder(this).setTitle(x.title).setItems(choices,(d,i)->{
             String choice=choices[i];
             switch(choice){
                 case "Play":case "Install":case "Open":open(x,false,false);break;
                 case "Open with":open(x,true,false);break;
+                case "Pause":hold(x,true);break;
+                case "Resume":case "Try now":hold(x,false);break;
                 case "Share":open(x,true,true);break;
                 case "Details":
                     Uri uri=x.saved()?fileUri(x):null;
@@ -239,13 +244,32 @@ public final class DownloadLibrary extends Activity {
             }
         }).show();
     }
+    private static String[] activeChoices(Item x){
+        if(!x.steady)return new String[]{"Details","Cancel download"};
+        if(x.state!=STATUS_PAUSED)return new String[]{"Pause","Details","Cancel download"};
+        return x.hold.startsWith("Reconnecting")?new String[]{"Try now","Pause","Details","Cancel download"}:new String[]{"Resume","Details","Cancel download"};
+    }
+    private void hold(Item x,boolean pause){
+        if(x.resumable && !pause){
+            String why=GeckoBrowserActivity.resumeKept(this,x.id);
+            if(why!=null)note(why);
+            ui.postDelayed(this::read,400);
+            return;
+        }
+        DownloadStore.Entry e=DownloadStore.live(x.id);
+        HeldBody s=e==null?null:e.steady;
+        if(s==null)note("This download has already ended");
+        else if(pause){s.pause();note("Pausing");}
+        else s.resume();
+        ui.postDelayed(this::read,400);
+    }
     private void confirm(Item x,String choice){
         String warning=x.active()?"Cancel this transfer? Any partial file will be deleted.":
-            x.saved()?"Permanently delete this file from Downloads?":"Remove this failed record?";
+            x.saved()?"Permanently delete this file from Downloads?":x.resumable?"Remove this record and the part that is already saved?":"Remove this failed record?";
         new AlertDialog.Builder(this).setTitle(x.title).setMessage(warning).setNegativeButton("Back",null)
             .setPositiveButton(choice,(dialog,i)->{
                 DownloadStore.Entry current=DownloadStore.live(x.id);
-                if(current==null || current.state!=x.state && !(x.active() && current.state==STATUS_RUNNING)){
+                if(current==null || current.state!=x.state && !(x.active() && (current.state==STATUS_RUNNING || current.state==STATUS_PAUSED))){
                     note("Download changed. Refresh and try again.");read();return;
                 }
                 if(x.active()){

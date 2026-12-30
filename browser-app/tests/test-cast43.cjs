@@ -132,7 +132,9 @@ function loadBackground() {
     await ui.goto("https://cast-panel.example/");
     await ui.evaluate(() => UI.show("castHub"));
     const now = ui.getByRole("button", { name: "Cast this page's media" });
-    ok(await now.isVisible() && await now.isEnabled(), "the hub's Cast button works without the older opt-in");
+    ok(await now.isHidden(), "Chromecast controls off hides the hub's Cast button");
+    await ui.evaluate(() => { window.mode.set.cast_controls = true; UI.refresh(); });
+    ok(await now.isVisible() && await now.isEnabled(), "Chromecast controls on shows the hub's Cast button");
     await now.click();
     ok((await ui.evaluate(() => window.calls)).includes("cast_media"), "it asks the app to cast this page");
     const box = ui.locator('#castNow [data-set="cast_button"]');
@@ -151,11 +153,13 @@ function loadBackground() {
   // ---------- source contracts ----------
   const app = fs.readFileSync(path.join(J, "GeckoBrowserActivity.java"), "utf8");
   const cast = fs.readFileSync(path.join(J, "DirectCastActivity.java"), "utf8");
-  ok(/private boolean canCast\(Tab t\) \{\s*return t != null && !t\.priv && !t\.home && on\("cast_button", true\)/.test(app), "no Cast button in private tabs or home");
-  ok(/castMedia\(Tab t\) \{\s*if \(t == null \|\| t != cur \|\| t\.priv/.test(app), "casting only from the current regular tab");
+  ok(/private boolean canCast\(Tab t\) \{\s*return t != null && !t\.priv && !t\.home && on\("cast_controls", true\) && on\("cast_button", true\)/.test(app), "no Cast button in private tabs or home");
+  ok(/castMedia\(Tab t\) \{\s*if \(!on\("cast_controls", true\)\) return;\s*if \(t == null \|\| t != cur \|\| t\.priv/.test(app), "casting only from the current regular tab");
   ok(app.includes('page(t, "castInfo"'), "asks the player at the moment you tap");
   ok(app.includes('setPackage("com.google.android.youtube")') && app.includes("CastMedia.youtubeLink(id, ms)"), "YouTube goes to its app at the same moment");
-  ok(app.includes('"cname_uncloak", "cast_button"};') && app.includes("true, BuildConfig.LAB, true, true};"), "the setting defaults to on");
+  const list = (re) => app.match(re)[1].split(/,\s*/);
+  const keys = list(/String\[\] keys = \{("strip_tracking"[\s\S]*?)\};/), defs = list(/boolean\[\] defs = \{(true, false, true,[\s\S]*?)\};/);
+  ok(defs[keys.indexOf('"cast_button"')] === "true", "the setting defaults to on");
   ok(app.includes("t.castSeen.clear();"), "a new page forgets the old addresses");
   ok(app.includes('if (m.optBoolean("castOnly")) return;'), "music and DASH never reach the download button");
   ok(app.includes('case "cast_media":'), "the hub's button is handled");

@@ -15,7 +15,7 @@ const copy=v=>JSON.parse(JSON.stringify(v));
     webRequest:{onBeforeRequest:before,onHeadersReceived:headers},tabs:{onRemoved:removed},
     scripting:{unregisterContentScripts:async()=>{},registerContentScripts:async()=>{}}
   };
-  vm.runInNewContext(fs.readFileSync(path.join(ext,'background.js'),'utf8'),{browser,URL,Date:{now:()=>clock},setTimeout(){}});
+  vm.runInNewContext(fs.readFileSync(path.join(ext,'background.js'),'utf8'),{browser,URL,crypto:globalThis.crypto,Date:{now:()=>clock},setTimeout(){}});
   const conf=(level=1,noImages=false)=>incoming.listeners[0]({type:'config',level,noImages});
   const req={type:'script',tabId:7,documentUrl:'https://example.test/page',url:'https://cdn.example.test/script'};
   const request=async (d=req)=>copy(await before.listeners[0](d));

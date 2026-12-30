@@ -64,6 +64,8 @@ import org.mozilla.geckoview.MediaSession;
 import org.mozilla.geckoview.PictureInPictureController;
 import org.mozilla.geckoview.StorageController;
 import org.mozilla.geckoview.WebExtension;
+import org.mozilla.geckoview.GeckoWebExecutor;
+import org.mozilla.geckoview.WebRequest;
 import org.mozilla.geckoview.WebRequestError;
 import org.mozilla.geckoview.WebResponse;
 
@@ -144,6 +146,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void refreshChromeVisibility() {
+        letterbox();
         bar.setVisibility(fullscreen || immersivePage != null || inPip || "tabs".equals(panelMode)
                 ? View.GONE : View.VISIBLE);
     }
@@ -181,6 +184,7 @@ public final class GeckoBrowserActivity extends Activity {
         String loading;                  // the page that started last (about:blank included)
         boolean detectedVideo;
         String httpAllowed;              // HTTPS first: the site (host) you chose to open over plain HTTP
+        GeckoSession.ProgressDelegate.SecurityInformation security;   // of the page now shown
         MediaSession gmedia;             // Gecko's own media controls for this tab (used when the page script is off)
         // Video files and HLS streams this page loaded (from the page tools extension), newest last; cleared on a new page.
         final java.util.LinkedHashMap<String, Found> found = new java.util.LinkedHashMap<>();
@@ -214,6 +218,8 @@ public final class GeckoBrowserActivity extends Activity {
     private static GeckoRuntime sharedRuntime;
     private static PrivacyEngineOptions enginePrivacy;
     private static final HardwarePrivacy hardwarePrivacy = new HardwarePrivacy();
+    private static final EngineGuard referrerGuard = EngineGuard.referrer(), speculationGuard = EngineGuard.speculation(), hardenedGuard = EngineGuard.hardened();
+    private static int identity;     // "New identity" counts up: other Tor routes and other per-site randomisation from then on
     private GeckoRuntime runtime;
     final List<Tab> tabs = new ArrayList<>();
     private final List<PendingWindow> pendingWindows = new ArrayList<>();
@@ -350,7 +356,7 @@ public final class GeckoBrowserActivity extends Activity {
         boolean kept = restoreSession();
         if (state != null && launch != null) for (Tab t : tabs) if (launch.equals(t.url)) { select(t); launch = null; break; }
         launchLink = launch;
-        if (!kept || launch != null) newTab(launch, false);
+        if (!kept || launch != null) newOwnTab(launch);
         offerCrashReport();
         if (state == null && isShare) confirmSharedText(incoming);
         pruneHistory();
@@ -360,7 +366,7 @@ public final class GeckoBrowserActivity extends Activity {
                 Shields.load(this);
                 NepalShield.ensure(this, Shields.level(this), on("adblock_only", false) && Shields.level(this) > 0, lowMemoryPhone());
                 // Maximum level: keep the block lists fresh (once a week, only on Wi-Fi or other unmetered internet)
-                if (!safeStart && Shields.level(this) >= Shields.MAXIMUM && unmetered()) Shields.downloadAll(this, true, null);
+                if (!safeStart && Shields.level(this) > 0 && unmetered()) Shields.downloadAll(this, true, null);
                 List<String> refused = ListGuard.check(this);
                 if (!refused.isEmpty()) NepalShield.recheck();
             } catch (Throwable e) { problem("loading block lists", e); }
@@ -403,7 +409,7 @@ public final class GeckoBrowserActivity extends Activity {
         String data = intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) ? null : webLink(intent.getDataString());
         if (data != null) {
             dismissSharedText();
-            newTab(data, false);
+            newOwnTab(data);
         }
     }
 
@@ -426,12 +432,12 @@ public final class GeckoBrowserActivity extends Activity {
         final SharedText choice = incomingText;
         sharedTextDialog = new AlertDialog.Builder(this)
                 .setTitle(choice.link ? "Open shared link?" : "Search shared text?")
-                .setMessage(choice.value + (choice.link ? "\n\nOpens in a regular tab." :
-                        "\n\nSends this text to your selected search engine and opens a regular tab."))
+                .setMessage(choice.value + (choice.link ? "\n\nOpens in a new tab." :
+                        "\n\nSends this text to your selected search engine and opens a new tab."))
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(choice.link ? "Open link" : "Search", (dialog, which) -> {
                     if (!exiting && !isFinishing() && !isDestroyed()) {
-                        newTab(choice.link ? choice.value : searchUrl(choice.value), false);
+                        newOwnTab(choice.link ? choice.value : searchUrl(choice.value));
                     }
                 }).create();
         sharedTextDialog.setOnDismissListener(dialog -> { if (sharedTextDialog == dialog) sharedTextDialog = null; });
@@ -455,6 +461,7 @@ public final class GeckoBrowserActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         visibleNow = true;
+        returning();
         openingCast = false;
         updatePip();
     }
@@ -466,6 +473,7 @@ public final class GeckoBrowserActivity extends Activity {
         screenResumed = true;
         ui.removeCallbacks(checkStableUpdates);
         ui.postDelayed(checkStableUpdates, 8000);
+        ui.postDelayed(this::expireGrants, 5000);
         android.util.Log.i(WINDOW_LOG, "resumed; left for floating " + leftForPip);
         watchLostWindow();
         if (cur != null) cur.session.setActive(true);
@@ -477,14 +485,14 @@ public final class GeckoBrowserActivity extends Activity {
 
     private final Runnable checkStableUpdates = () -> {
         if (!this.screenResumed || isFinishing() || isDestroyed() || inPip || fullscreen
-                || updates == null || cur == null || cur.priv || !cur.home
-                || !on("daily_update", false) || on("tor_private", false)) return;
+                || updates == null || cur == null || cur.priv || this.lockCover != null
+                || !on("daily_update", true) || on("tor_private", false)) return;
         for (Tab tab : tabs) if (tab.priv) return;
         long now = System.currentTimeMillis();
         long last = Math.max(updates.checkedAt(), prefs.getLong("daily_attempt", 0L));
         if (now >= last && now - last < 86400000L) return;
         prefs.edit().putLong("daily_attempt", now).apply();
-        updates.check(this);
+        updates.check(this, true);
     };
 
     @Override protected void onPause() {
@@ -505,6 +513,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        leaving();
         dismissSharedText();
         visibleNow = false;
         clearStudioPreviews();
@@ -575,6 +584,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (lockCover != null) { moveTaskToBack(true); return; }
         if (fullscreen && cur != null) { endVideoFullscreen(cur); return; }
         if (immersivePage != null) { clearPageFullscreen(); return; }
         if (cur != null && cur.offlineFile != null && !cur.canBack) { goHome(cur); return; }
@@ -629,6 +639,7 @@ public final class GeckoBrowserActivity extends Activity {
         progress = findViewById(R.id.progress);
         content = findViewById(R.id.content);
         stage = new TouchFrame(this);
+        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) ui.post(this::letterbox); });
         content.addView(stage, 0, new FrameLayout.LayoutParams(-1, -1));
 
         shieldBtn.setOnClickListener(v -> showPanel("shields"));
@@ -994,7 +1005,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (t.extTab >= 0) extTabs.remove(t.extTab);
         if (t.view != null) stage.removeView(t.view);
         closeSession(t);
-        if (tabs.isEmpty()) { cur = null; newTab(null, false); if (on("close_all_exits", false)) moveTaskToBack(true); }
+        if (tabs.isEmpty()) { cur = null; newOwnTab(null); if (on("close_all_exits", false)) moveTaskToBack(true); }
         else if (t == cur) { cur = null; select(tabs.get(Math.max(0, i - 1))); }
         else updateBar();
         saveSession();
@@ -1122,6 +1133,8 @@ public final class GeckoBrowserActivity extends Activity {
         if ("google".equals(engine)) return "https://www.google.com/search?q=" + e;
         if ("bing".equals(engine)) return "https://www.bing.com/search?q=" + e;
         if ("startpage".equals(engine)) return "https://www.startpage.com/do/search?q=" + e;
+        if ("mojeek".equals(engine)) return "https://www.mojeek.com/search?q=" + e;
+        if ("qwant".equals(engine)) return "https://www.qwant.com/?q=" + e;
         if ("ecosia".equals(engine)) return "https://www.ecosia.org/search?q=" + e;
         return "https://duckduckgo.com/?q=" + e;
     }
@@ -1212,6 +1225,7 @@ public final class GeckoBrowserActivity extends Activity {
                 progress.setProgress(value);
                 progress.setVisibility(value >= 100 || fullscreen || immersivePage != null || inPip ? View.GONE : View.VISIBLE);
             }
+            @Override public void onSecurityChange(GeckoSession s, SecurityInformation info) { if (!retired(t)) t.security = info; }
             @Override public void onPageStop(GeckoSession s, boolean success) {
                 if (retired(t)) return;
                 if (t == cur) progress.setVisibility(View.GONE);
@@ -1448,7 +1462,13 @@ public final class GeckoBrowserActivity extends Activity {
     /** The release's "HTTPS unavailable" choice: stay safe, or open the plain HTTP address once. */
     private void httpsUnavailable(Tab t, String back, String secure) {
         if (!tabs.contains(t) || t != cur || t.home || isFinishing() || isDestroyed()) return;
-        if (on("https_only", true)) { toast("HTTPS-only is on. Insecure pages are not allowed."); return; }
+        if (on("https_only", true)) {
+            new AlertDialog.Builder(this).setTitle("This site has no secure version")
+                    .setMessage(Uri.parse(back).getHost() + " could not be opened over HTTPS. HTTPS-only is on, so it was not opened without encryption.\n\nIf you need this site, turn HTTPS-only off in Settings → Security. HTTPS first then still asks before each insecure site.")
+                    .setPositiveButton("Stay safe", null)
+                    .setNegativeButton("Open settings", (d, w) -> showPanel("settings")).show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("HTTPS unavailable")
                 .setMessage("An unencrypted connection to " + Uri.parse(back).getHost() + " could expose your data.")
@@ -1594,6 +1614,248 @@ public final class GeckoBrowserActivity extends Activity {
                         }).show();
             }
         };
+    }
+
+    private static final long GRANT_MS = 24 * 3600000L;
+    private long grantsLookedAt;
+
+    /** A site permission you gave ends after a day ("Site permissions end after a day"): the site has to ask again. */
+    private void expireGrants() {
+        long up = android.os.SystemClock.elapsedRealtime();
+        if (!on("temp_permissions", true) || runtime == null || grantsLookedAt != 0 && up - grantsLookedAt < 1800000L) return;
+        grantsLookedAt = up;
+        try {
+            runtime.getStorageController().getAllPermissions().accept(all -> {
+                if (all == null) return;
+                JSONObject before, after = new JSONObject();
+                try { before = new JSONObject(prefs.getString("grant_times", "{}")); } catch (Exception e) { before = new JSONObject(); }
+                long now = System.currentTimeMillis();
+                for (GeckoSession.PermissionDelegate.ContentPermission c : all) {
+                    if (c.privateMode || c.value != GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW || !endingGrant(c.permission)) continue;
+                    String key = c.permission + " " + c.uri;
+                    long since = before.optLong(key, now);
+                    if (since > now) since = now;                       // the phone's clock was set back
+                    if (now - since >= GRANT_MS) runtime.getStorageController().setPermission(c, GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT);
+                    else try { after.put(key, since); } catch (Exception ignored) { }
+                }
+                prefs.edit().putString("grant_times", after.toString()).apply();
+            }, e -> { });
+        } catch (RuntimeException ignored) { }
+    }
+
+    private static boolean endingGrant(int p) {
+        return p == GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION || p == GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS
+                || p == GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS || p == GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS;
+    }
+
+    // ================= private-tab lock, timed clearing, profiles (0.5.1) =================
+
+    private static final int REQ_UNLOCK = 725;
+    private static final long LOCK_GRACE_MS = 5000, IDLE_MS = 30 * 60000L;
+    private View lockCover;
+    private boolean unlocking;
+    private long leftAt;
+
+    private boolean hasPrivateTabs() { for (Tab t : tabs) if (t.priv) return true; return false; }
+    private android.app.KeyguardManager keyguard() { return (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE); }
+
+    /** The app goes out of sight: cover it at once, so that nothing private is there when it comes back. */
+    private void leaving() {
+        leftAt = android.os.SystemClock.elapsedRealtime();
+        if (!inPip) prefs.edit().putLong("away_at", System.currentTimeMillis()).apply();
+        if (!unlocking && !refreshingWindow && !inPip && lockCover == null && on("private_lock", false) && hasPrivateTabs()) coverPrivate();
+    }
+
+    private void returning() {
+        if (lockCover != null && !unlocking) {
+            if (android.os.SystemClock.elapsedRealtime() - leftAt < LOCK_GRACE_MS) uncover();
+            else ui.postDelayed(this::unlockPrivate, 300);
+        }
+        clearAfterIdle();
+    }
+
+    private void coverPrivate() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(getColor(R.color.bar_private));
+        box.setClickable(true); box.setFocusable(true); box.setFocusableInTouchMode(true);
+        int p = (int) (24 * getResources().getDisplayMetrics().density);
+        box.setPadding(p, p, p, p);
+        TextView words = new TextView(this);
+        words.setText("Private tabs are locked");
+        words.setTextColor(getColor(R.color.ink_private)); words.setTextSize(20); words.setGravity(Gravity.CENTER);
+        words.setPadding(0, 0, 0, p);
+        android.widget.Button open = new android.widget.Button(this), close = new android.widget.Button(this);
+        open.setText("Unlock"); open.setOnClickListener(v -> unlockPrivate());
+        close.setText("Close private tabs"); close.setOnClickListener(v -> { closePrivateTabs(); uncover(); });
+        box.addView(words); box.addView(open); box.addView(close);
+        lockCover = box;
+        main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        addContentView(box, new FrameLayout.LayoutParams(-1, -1));
+        hideKeyboard();
+        box.requestFocus();
+    }
+
+    private void uncover() {
+        if (lockCover == null) return;
+        if (lockCover.getParent() instanceof ViewGroup) ((ViewGroup) lockCover.getParent()).removeView(lockCover);
+        lockCover = null;
+        main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
+    /** Android's own question: fingerprint, face or the phone's PIN. The app never sees any of them. */
+    @SuppressWarnings("deprecation")
+    private void unlockPrivate() {
+        if (lockCover == null || unlocking || isFinishing() || isDestroyed()) return;
+        android.app.KeyguardManager km = keyguard();
+        Intent ask = km == null || !km.isDeviceSecure() ? null : km.createConfirmDeviceCredentialIntent("Private tabs", "Confirm it is you to see your private tabs");
+        if (ask == null) { toast("Your phone has no screen lock any more. Private tabs were closed"); closePrivateTabs(); uncover(); return; }
+        try { unlocking = true; startActivityForResult(ask, REQ_UNLOCK); }
+        catch (RuntimeException e) { unlocking = false; toast("Could not open the screen lock"); }
+    }
+
+    private void closePrivateTabs() { for (Tab t : new ArrayList<>(tabs)) if (t.priv) closeTab(t); }
+
+    /** "Clear after 30 minutes away": counts from when the app went out of sight, also when Android closed it since. */
+    private void clearAfterIdle() {
+        long away = prefs.getLong("away_at", 0), now = System.currentTimeMillis();
+        prefs.edit().remove("away_at").apply();
+        if (!on("clear_idle", false) || away == 0 || now >= away && now - away < IDLE_MS || mediaPlaying || DownloadService.busy()) return;
+        closePrivateTabs();
+        if (lockCover != null) uncover();
+        clearData(true, true, true);
+        toast("Cleared after 30 minutes away");
+    }
+
+    /** New private tabs, links and empty starts ("Open new tabs as private"). */
+    private Tab newOwnTab(String target) { return newTab(target, on("private_default", false)); }
+
+    /**
+     * Ends every private session and starts another that sites cannot link to it by storage, noise or Tor route.
+     * The engine drops private data when its last private page is gone, so for a moment there is none at all.
+     */
+    private void newIdentity() {
+        hidePanel();
+        boolean regular = false;
+        for (Tab t : tabs) if (!t.priv) regular = true;
+        final Tab bridge = regular ? null : newTab(null, false);
+        closePrivateTabs();
+        identity++;
+        pushConfig();
+        ui.postDelayed(() -> {
+            if (isDestroyed() || isFinishing() || exiting) return;
+            newTab(null, true);
+            if (bridge != null && tabs.contains(bridge) && bridge.home) closeTab(bridge);
+        }, 900);
+        toast(on("tor_private", false) ? "New identity · new Tor routes for private tabs" : "New private session · your IP address stays the same without Tor");
+    }
+
+    private void askProfile(String name) {
+        final boolean strict = "strict".equals(name), extreme = "extreme".equals(name);
+        new AlertDialog.Builder(this).setTitle(extreme ? "Use the Extreme profile?" : strict ? "Use the Strict profile?" : "Use the Standard profile?")
+                .setMessage(extreme ? "Strongest settings: Shields Extreme, extra fingerprint masks, hardened engine, no camera, microphone, location, WebGL or web audio, UTC time zone, no saved history, and cookies cleared on Exit. Many sites, games, calls and sign-ins will not work."
+                        : strict ? "Shields Maximum with downloaded lists, location blocked, screen details reduced and safer video-call addresses. Some sites may need Shields off."
+                        : "The recommended settings: strong protection that keeps nearly all sites working.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Use it", (d, w) -> applyProfile(name)).show();
+    }
+
+    private void applyProfile(String name) {
+        final boolean strict = "strict".equals(name), extreme = "extreme".equals(name);
+        SharedPreferences.Editor e = prefs.edit();
+        for (String k : new String[]{"strict_privacy", "https_only", "https_first", "block_3p", "gpc", "strip_tracking", "safe_browsing", "block_popups",
+                "amp_redirect", "debounce", "no_autoplay", "cookie_reject", "referrer_trim", "limit_prefetch", "temp_permissions", "js"}) e.putBoolean(k, true);
+        e.putBoolean("adblock_only", false);
+        for (String k : new String[]{"block_location", "screen_guard"}) e.putBoolean(k, strict || extreme);
+        for (String k : new String[]{"extreme_fingerprint", "hardware_lockdown", "safer_js", "utc_time", "letterbox", "clear_on_exit", "block_camera", "block_mic"}) e.putBoolean(k, extreme);
+        if (extreme) e.putBoolean("save_history", false).putBoolean("restore_tabs", false).putBoolean("recent_tabs", false).remove("session").remove("session_titles");
+        else e.remove("save_history").remove("restore_tabs").remove("recent_tabs");
+        e.putString("webrtc_policy", extreme ? "disable_non_proxied_udp" : strict ? "default_public_interface_only" : "default");
+        e.putString("privacy_profile", name).apply();
+        if (extreme) closed.clear();
+        for (Tab t : tabs) if (t.offlineFile == null) t.session.getSettings().setAllowJavascript(!t.scriptsOff);
+        letterbox();
+        new Bridge().setLevel(extreme ? Shields.EXTREME : strict ? Shields.MAXIMUM : 1);
+        toast("Profile applied · reload open pages");
+        notifyPanel();
+    }
+
+    /** "Restore recommended protection": the Standard profile, and no site keeps an exception. */
+    private void restorePrivacy() {
+        new AlertDialog.Builder(this).setTitle("Restore recommended protection?")
+                .setMessage("Uses the Standard profile, turns Shields back on for every site where you switched them off, and ends all ten-minute pauses. Bookmarks, history and sign-ins stay.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Restore", (d, w) -> {
+                    for (String host : new ArrayList<>(Shields.allow)) Shields.setSite(this, host, true);
+                    for (Tab t : tabs) { t.pausedHost = null; syncTracking(t, t.host); }
+                    applyProfile("standard");
+                }).show();
+    }
+
+    private java.util.List<String> optionalTargets() {
+        java.util.List<String> more = new ArrayList<>();
+        if (on("utc_time", false)) java.util.Collections.addAll(more, PrivacyEngineOptions.CLOCK_TARGETS);
+        if (on("screen_guard", false)) java.util.Collections.addAll(more, PrivacyEngineOptions.SCREEN_TARGETS);
+        if (on("font_guard", false)) java.util.Collections.addAll(more, PrivacyEngineOptions.FONT_TARGETS);
+        return more;
+    }
+
+    /** Rounds the page's size down to steps many phones share (50 wide, 100 high), with a plain border around it. */
+    private void letterbox() {
+        if (stage == null) return;
+        int side = 0, below = 0;
+        if (on("letterbox", false) && !fullscreen && !inPip && immersivePage == null && stage.getWidth() > 0 && stage.getHeight() > 0) {
+            float d = getResources().getDisplayMetrics().density;
+            int w = (int) (stage.getWidth() / d), h = (int) (stage.getHeight() / d);
+            if (w >= 200) side = Math.max(0, stage.getWidth() - Math.round(w / 50 * 50 * d));
+            if (h >= 300) below = Math.max(0, stage.getHeight() - Math.round(h / 100 * 100 * d));
+        }
+        if (stage.getPaddingLeft() != side / 2 || stage.getPaddingRight() != side - side / 2 || stage.getPaddingBottom() != below)
+            stage.setPadding(side / 2, 0, side - side / 2, below);
+    }
+
+    /** Shields → Site privacy report: what the app and the engine know about this page, in plain words. */
+    private void siteReport() {
+        final Tab t = cur;
+        if (t == null || t.home || t.host == null) { toast("Open a website first"); return; }
+        StringBuilder b = new StringBuilder();
+        GeckoSession.ProgressDelegate.SecurityInformation s = t.security;
+        b.append("CONNECTION\n");
+        if (!t.url.startsWith("https://")) b.append("Not encrypted. Others on the network can read and change this page.");
+        else if (s == null || !s.isSecure) b.append(s != null && s.isException ? "Encrypted, but you allowed a certificate problem." : "Encrypted address; the engine has not confirmed the certificate.");
+        else {
+            b.append("Encrypted");
+            if (s.certificate != null) b.append(", certificate from ").append(issuer(s.certificate.getIssuerX500Principal().getName()))
+                    .append(", valid until ").append(android.text.format.DateFormat.getDateFormat(this).format(s.certificate.getNotAfter()));
+            b.append('.');
+            if (s.mixedModeActive == GeckoSession.ProgressDelegate.SecurityInformation.CONTENT_LOADED || s.mixedModePassive == GeckoSession.ProgressDelegate.SecurityInformation.CONTENT_LOADED)
+                b.append(" Some parts of the page came without encryption.");
+        }
+        b.append("\n\nTRACKERS AND ADS\n").append(!protectedPage(t) ? "Shields are off or paused here." : t.blocked.get() + " requests blocked on this page.");
+        if (!t.priv && t.trackerHits.get() > 0) b.append(' ').append(t.trackerHits.get()).append(" were known trackers.");
+        b.append("\n\nCOOKIES\n").append(adblockOnly() ? "All allowed (Adblock-only mode)." : strictOn() ? "Only this site's own; other sites inside it cannot store any." : "Kept apart per site.");
+        if (!t.priv) b.append(forgetSite(t.host) ? " Deleted when you close the site." : " Kept until you clear them.");
+        else b.append(" Private tab: gone when private tabs close.");
+        b.append("\n\nFINGERPRINTING\n").append(strictOn() ? on("extreme_fingerprint", false) ? "Strict and Extreme masks requested." : "Strict masks requested." : farbleOn() ? "Readings differ per site." : "No masks.");
+        b.append("\n\nPERMISSIONS\n");
+        final String head = b.toString();
+        runtime.getStorageController().getPermissions(t.url, t.priv).accept(all -> {
+            StringBuilder p = new StringBuilder();
+            if (all != null) for (GeckoSession.PermissionDelegate.ContentPermission c : all)
+                if (c.value == GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW && endingGrant(c.permission))
+                    p.append(p.length() > 0 ? ", " : "").append(permissionLabel(c.permission));
+            showReport(t, head + (p.length() == 0 ? "None given." : p + " allowed" + (on("temp_permissions", true) ? ", for up to a day." : ".")));
+        }, e -> showReport(t, head + "Could not be read."));
+    }
+
+    private void showReport(Tab t, String text) {
+        if (cur != t || isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this).setTitle(t.host).setMessage(text)
+                .setPositiveButton("Close", null).setNeutralButton("Permissions", (d, w) -> sitePermissions()).show();
+    }
+
+    private static String issuer(String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|,)O=((?:\\\\.|[^,])+)").matcher(name);
+        return m.find() ? m.group(1).replace("\\", "").replace("\"", "") : "an unnamed authority";
     }
 
     /** Menu → Site permissions: every choice Gecko keeps (location, storage, protected media), each can be reset. */
@@ -1814,6 +2076,7 @@ public final class GeckoBrowserActivity extends Activity {
             return;
         }
         super.onActivityResult(req, res, data);
+        if (req == REQ_UNLOCK) { unlocking = false; if (res == RESULT_OK) uncover(); return; }
         if (req == REQ_PLAYER) { nativeOpen = false; returnYoutube(data); updatePip(); return; }
         if (req == GeckoUpdate.SAVE) { updates.save(this, res == RESULT_OK && data != null ? data.getData() : null); return; }
         if (req == StyleExtensions.PICK) { if (res == RESULT_OK && data != null) extensions.load(data.getData()); return; }
@@ -2002,8 +2265,12 @@ public final class GeckoBrowserActivity extends Activity {
         s.setJavaScriptEnabled(on("js", true));
         // Saved user choices take precedence over the new HTTPS-only default.
         s.setAllowInsecureConnections(on("https_only", true) ? GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL);
-        if (enginePrivacy != null) enginePrivacy.apply(on("tor_private", false) ? "system" : prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict);
+        if (enginePrivacy != null) enginePrivacy.apply(on("tor_private", false) ? "system" : prefs.getString("privacy_dns", "default"), on("fingerprint_guard", false) && !adblockOnly(), strict, on("extreme_fingerprint", false) && strict, optionalTargets());
         hardwarePrivacy.apply(on("hardware_lockdown", false), () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); });
+        Runnable repaint = () -> { if (!isDestroyed() && !isFinishing()) notifyPanel(); };
+        referrerGuard.apply(on("referrer_trim", true), repaint);
+        speculationGuard.apply(on("limit_prefetch", true), repaint);
+        hardenedGuard.apply(on("safer_js", false), repaint);
         s.setPreferredColorScheme(on("dark_pages", true) ? GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
         s.setAutomaticFontSizeAdjustment(false);
         s.setFontSizeFactor(Math.max(50, Math.min(200, prefs.getInt("text_zoom", 100))) / 100f);
@@ -2241,8 +2508,9 @@ public final class GeckoBrowserActivity extends Activity {
         long total = -1;
         try { String len = header(response, "content-length"); if (len != null) total = Long.parseLong(len.trim()); } catch (Exception ignored) { }
         final String name = withExtension(safeName(filename), mime);
-        final InputStream body = response.body;
-        if (body == null) { toast("This download could not be saved"); return; }
+        if (response.body == null) { toast("This download could not be saved"); return; }
+        final InputStream body = steady(response.body, response.statusCode, total, header(response, "content-encoding"), header(response, "accept-ranges"),
+                header(response, "etag"), header(response, "last-modified"), response.uri, null, true, engineSource(runtime, response.uri));
         if (downloadPrompt != null) {
             closeQuietly(body);
             toast("Finish the current download prompt, then try this link again");
@@ -2267,6 +2535,49 @@ public final class GeckoBrowserActivity extends Activity {
             if (downloadPrompt == prompt) downloadPrompt = null;
         });
         prompt.show();
+    }
+
+    /** A download that the site can continue: it can be paused, and a dropped connection does not end it. */
+    private InputStream steady(InputStream body, int status, long total, String encoding, String ranges, String etag, String modified,
+                               String address, String referer, boolean byEngine, SteadyBody.Source source) {
+        String validator = address != null && address.matches("(?i)^https?://.*") ? SteadyBody.validator(status, total, encoding, ranges, etag, modified) : null;
+        if (validator == null) return body;
+        InputStream first = on("parallel_downloads", false) ? FastBody.around(body, total, validator, source) : body;
+        SteadyBody steady = new SteadyBody(first, 0, total, validator, source, on("resume_downloads", true), HeldBody.WAITS);
+        steady.address = address; steady.referer = referer; steady.byEngine = byEngine;
+        return steady;
+    }
+
+    private static void sameSafety(String first, String now, InputStream body) throws java.io.IOException {
+        if (!first.regionMatches(true, 0, "https:", 0, 6) || now != null && now.regionMatches(true, 0, "https:", 0, 6)) return;
+        closeQuietly(body);
+        throw new HeldBody.Gone("The site no longer uses a secure connection for this file");
+    }
+
+    /** The rest of a file through the engine, so the site gets the same cookies, DNS and proxy as before. */
+    private static SteadyBody.Source engineSource(GeckoRuntime engine, String address) {
+        return (from, to, validator) -> {
+            WebResponse r;
+            try {
+                r = new GeckoWebExecutor(engine).fetch(new WebRequest.Builder(address).header("Range", SteadyBody.range(from, to))
+                        .header("If-Range", validator).header("Accept-Encoding", "identity").cacheMode(WebRequest.CACHE_MODE_NO_STORE).build()).poll(30000);
+            } catch (Throwable e) { throw new java.io.IOException("No connection"); }
+            if (r == null) throw new java.io.IOException("No connection");
+            sameSafety(address, r.uri, r.body);
+            return new SteadyBody.Part(SteadyBody.plain(header(r, "content-encoding")) ? r.statusCode : 416, header(r, "content-range"), r.body);
+        };
+    }
+
+    /** The rest of a video file that the app itself asked for, with the same page as referrer. */
+    private static SteadyBody.Source fileSource(String address, String referer) {
+        return (from, to, validator) -> {
+            HttpURLConnection c = HlsStream.connect(address, referer, agent(), from, to, validator);
+            int code = c.getResponseCode();
+            InputStream rest = code < 400 ? c.getInputStream() : null;
+            if (rest == null) c.disconnect();
+            sameSafety(address, c.getURL().toString(), rest);
+            return new SteadyBody.Part(SteadyBody.plain(c.getContentEncoding()) ? code : 416, c.getHeaderField("Content-Range"), rest);
+        };
     }
 
     private long popupToastAt;
@@ -2374,9 +2685,9 @@ public final class GeckoBrowserActivity extends Activity {
             return;
         }
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
+        DownloadStore.follow(entry, body);
         downloadBanner.start(name, () -> new DownloadBanner.Snapshot(entry.title, entry.state,
-                entry.done, entry.total, 0,
-                "Cancelled".equals(entry.error) ? "Download cancelled" : "Download failed"));
+                entry.done, entry.total, 0, DownloadStore.detail(entry)));
         DownloadService.begin(this);
         new Thread(() -> {
             Uri dest = null;
@@ -2391,6 +2702,7 @@ public final class GeckoBrowserActivity extends Activity {
                 // Android renames a second file of the same name ("page (1).pdf"): show the name it really has.
                 String saved = savedName(dest);
                 if (saved != null) entry.title = saved;
+                if (body instanceof SteadyBody) DownloadStore.keep(this, entry, (SteadyBody) body, dest);
                 try (InputStream in = body; OutputStream out = downloadSink(getContentResolver().openOutputStream(dest, "w"))) {
                     byte[] buf = new byte[65536]; int n;
                     while ((n = in.read(buf)) != -1) {
@@ -2402,13 +2714,15 @@ public final class GeckoBrowserActivity extends Activity {
                 if (entry.cancel) throw new InterruptedException("Cancelled");
                 ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
                 if (getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
-                entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                entry.part = null; entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
                 DownloadStore.finish(this, entry);
                 final String shown = entry.title;
                 ui.post(() -> toast("Saved to Downloads/Nepal Browser/" + shown));
             } catch (Throwable e) {
-                if (dest != null) { try { getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { } }
                 closeQuietly(body);
+                if (DownloadStore.keepsPart(entry, e)) { cutOff(this, entry); return; }
+                entry.part = null;
+                if (dest != null) { try { getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { } }
                 entry.error = entry.cancel ? "Cancelled" : (e.getMessage() == null ? "Download failed" : e.getMessage());
                 entry.state = DownloadManager.STATUS_FAILED;
                 DownloadStore.finish(this, entry);
@@ -2417,11 +2731,81 @@ public final class GeckoBrowserActivity extends Activity {
         }, "gecko-download").start();
     }
 
+    private static void say(android.content.Context c, String text) {
+        final android.content.Context app = c.getApplicationContext();
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, text, Toast.LENGTH_LONG).show());
+    }
+
+    /** The connection broke for good, but what is already saved can be continued later from Downloads. */
+    private static void cutOff(android.content.Context c, DownloadStore.Entry entry) {
+        entry.error = "Interrupted";
+        entry.state = DownloadManager.STATUS_FAILED;
+        DownloadStore.finish(c, entry);
+        say(c, "Download interrupted · resume it in Downloads");
+    }
+
+    /** Continues a download from the part that is already on the phone, also after the app was closed. Null when it starts. */
+    static String resumeKept(android.content.Context c, long id) {
+        final android.content.Context app = c.getApplicationContext();
+        DownloadStore.load(app);
+        final DownloadStore.Entry entry = DownloadStore.live(id);
+        final JSONObject kept = entry == null ? null : entry.part;
+        if (kept == null || entry.state != DownloadManager.STATUS_FAILED) return "This download cannot be continued";
+        final boolean engine = kept.optBoolean("engine");
+        if (engine && sharedRuntime == null) return "Open a page in Nepal Browser first, then tap Resume again";
+        final String address = kept.optString("address"), referer = kept.optString("referer", null), validator = kept.optString("validator");
+        final long total = kept.optLong("total");
+        final Uri dest = Uri.parse(kept.optString("file"));
+        final boolean recover = Shields.prefs(app).getBoolean("resume_downloads", true);
+        entry.cancel = false; entry.error = ""; entry.total = total;
+        entry.state = DownloadManager.STATUS_RUNNING;
+        DownloadService.begin(app);
+        new Thread(() -> {
+            try {
+                android.os.ParcelFileDescriptor file;
+                try { file = app.getContentResolver().openFileDescriptor(dest, "rw"); }
+                catch (java.io.FileNotFoundException | SecurityException e) { throw new HeldBody.Gone("The kept part is no longer on this phone. Download it again"); }
+                if (file == null) throw new HeldBody.Gone("The kept part is no longer on this phone. Download it again");
+                try (android.os.ParcelFileDescriptor f = file; java.io.FileOutputStream raw = new java.io.FileOutputStream(f.getFileDescriptor())) {
+                    long have = f.getStatSize();
+                    if (have < 0 || have > total) throw new HeldBody.Gone("The kept part does not fit this file. Download it again");
+                    raw.getChannel().position(have);
+                    entry.done = have;
+                    SteadyBody body = new SteadyBody(null, have, total, validator, engine ? engineSource(sharedRuntime, address) : fileSource(address, referer), recover, HeldBody.WAITS);
+                    DownloadStore.follow(entry, body);
+                    try (InputStream in = body; OutputStream out = new java.io.BufferedOutputStream(raw, 256 * 1024)) {
+                        byte[] buf = new byte[65536]; int n;
+                        while ((n = in.read(buf)) != -1) {
+                            if (entry.cancel) throw new InterruptedException("Cancelled");
+                            out.write(buf, 0, n);
+                            entry.done += n;
+                        }
+                    }
+                }
+                if (entry.cancel) throw new InterruptedException("Cancelled");
+                ContentValues done = new ContentValues(); done.put(MediaStore.Downloads.IS_PENDING, 0);
+                if (app.getContentResolver().update(dest, done, null, null) <= 0) throw new java.io.IOException("Could not make file visible");
+                entry.part = null; entry.uri = dest.toString(); entry.total = entry.done; entry.state = DownloadManager.STATUS_SUCCESSFUL;
+                DownloadStore.finish(app, entry);
+                say(app, "Saved to Downloads/Nepal Browser/" + entry.title);
+            } catch (Throwable e) {
+                if (DownloadStore.keepsPart(entry, e)) { cutOff(app, entry); return; }
+                entry.part = null;
+                try { app.getContentResolver().delete(dest, null, null); } catch (Throwable ignored) { }
+                entry.error = entry.cancel ? "Cancelled" : e.getMessage() == null ? "Download failed" : e.getMessage();
+                entry.state = DownloadManager.STATUS_FAILED;
+                DownloadStore.finish(app, entry);
+                say(app, entry.cancel ? "Download cancelled" : "Download failed");
+            } finally { new Handler(Looper.getMainLooper()).post(() -> DownloadService.end(app)); }
+        }, "gecko-resume").start();
+        return null;
+    }
+
     private void legacyDownload(InputStream body, String name, String type, long total) {
         DownloadStore.Entry entry = DownloadStore.start(this, name, type, total);
+        DownloadStore.follow(entry, body);
         downloadBanner.start(name, () -> new DownloadBanner.Snapshot(entry.title, entry.state,
-                entry.done, entry.total, 0,
-                "Cancelled".equals(entry.error) ? "Download cancelled" : "Download failed"));
+                entry.done, entry.total, 0, DownloadStore.detail(entry)));
         DownloadService.begin(this);
         new Thread(() -> {
             java.io.File file = null;
@@ -3003,6 +3387,10 @@ public final class GeckoBrowserActivity extends Activity {
                 }
                 break;
             case "siteperms": hidePanel(); sitePermissions(); break;
+            case "site_report": hidePanel(); siteReport(); break;
+            case "new_identity": newIdentity(); break;
+            case "profile_standard": case "profile_strict": case "profile_extreme": askProfile(a.substring(8)); break;
+            case "restore_privacy": restorePrivacy(); break;
             case "ytlibrary":
                 // Sign in to YouTube here, then land on your Library. Already signed in: straight to the Library.
                 if (t != null) { hidePanel(); go(YOUTUBE_SIGN_IN); }
@@ -3295,7 +3683,10 @@ public final class GeckoBrowserActivity extends Activity {
                 "amp_redirect", "debounce", "forget_all", "allow_fb", "allow_x", "allow_linkedin", "adblock_only",
                 "close_all_exits", "yt_hide_shorts", "yt_hide_recs", "yt_hide_comments", "yt_hide_thumbs",
                 "fp_farble", "fp_farble_strict", "cname_uncloak", "cast_button",
-                "video_speed", "video_timeline", "video_player", "video_fit", "video_restore", "buffer_downloads", "show_rate", "cast_full", "save_full"};
+                "video_speed", "video_timeline", "video_player", "video_fit", "video_restore", "buffer_downloads", "show_rate", "cast_full", "save_full", "resume_downloads",
+                "cookie_reject", "referrer_trim", "limit_prefetch", "temp_permissions",
+                "private_lock", "private_default", "clear_idle", "utc_time", "screen_guard", "font_guard", "safer_js", "letterbox", "parallel_downloads"};
+        if (switches == null) switches = new java.util.HashSet<>(java.util.Arrays.asList(keys));
         boolean hist = on("save_history", true);
         // Match the runtime defaults. Preserve saved preferences.
         boolean[] defs = {true, false, true, true, true, true, true, false, true, true,
@@ -3304,13 +3695,17 @@ public final class GeckoBrowserActivity extends Activity {
                 false, false, true, true, true, true, true, false, false, false,
                 false, true, false, true, false, true, true, false, true, true,
                 false, false, false, false, false, false, false, true, BuildConfig.LAB, true,
-                true, true, true, true, true, true, true, true, true, true};
+                true, true, true, true, true, true, true, true, true, true, true,
+                true, true, true, true,
+                false, false, false, false, false, false, false, false, false};
         for (int i = 0; i < keys.length; i++) b.append(i > 0 ? "," : "").append(q(keys[i])).append(':').append(on(keys[i], defs[i]));
-        b.append(",\"daily_update\":").append(on("daily_update", false));
+        b.append(",\"daily_update\":").append(on("daily_update", true));
         b.append(",\"extreme_fingerprint\":").append(on("strict_privacy", true) && on("extreme_fingerprint", false));
         b.append(",\"tor_private\":").append(on("tor_private", false));
         b.append(",\"engine\":").append(q(prefs.getString("engine", "ddg"))).append(",\"zoom\":").append(prefs.getInt("text_zoom", 100))
                 .append(",\"fit\":").append(q(videoFit)).append(",\"speed\":").append(q(speedName())).append('}');
+        b.append(",\"guards\":").append(q(referrerGuard.status() + " · " + speculationGuard.status() + " · " + hardenedGuard.status()))
+                .append(",\"profile\":").append(q(prefs.getString("privacy_profile", "")));
         b.append(",\"historyDays\":").append(historyDays()).append(",\"webrtc\":").append(q(webrtcPolicy()));
         b.append(",\"privacyDns\":").append(q(prefs.getString("privacy_dns", "default")))
                 .append(",\"dnsStatus\":").append(q(enginePrivacy == null ? "Unknown" : enginePrivacy.dnsStatus()))
@@ -3324,6 +3719,12 @@ public final class GeckoBrowserActivity extends Activity {
         b.append(",\"today\":").append(q(todayText));
         return b.append('}').toString();
     }
+
+    private java.util.Set<String> switches;
+    private boolean knownSwitch(String key) {
+        return switches != null && switches.contains(key) || "daily_update".equals(key) || "extreme_fingerprint".equals(key) || "tor_private".equals(key);
+    }
+    private static boolean needsStrict(String key) { return "utc_time".equals(key) || "screen_guard".equals(key) || "font_guard".equals(key); }
 
     private void applyStudioPictures(boolean enabled) {
         if (!"tabs".equals(panelMode) || on("secure_regular", false)) return;
@@ -3459,7 +3860,12 @@ public final class GeckoBrowserActivity extends Activity {
             }
             return out[0] == null ? fallback : out[0];
         }
-        private void run(Runnable r) { ui.post(r); }
+        private void run(Runnable r) { ui.post(() -> { if (trusted()) r.run(); }); }
+        /** Only the app's own page may use these functions. Nothing else can load there; this is a second lock. */
+        private boolean trusted() {
+            String u = panel == null ? null : panel.getUrl();
+            return u == null || u.equals(PANEL) || u.startsWith(PANEL + "#");
+        }
 
         @JavascriptInterface public boolean batteryFree() {
             try {
@@ -3584,6 +3990,11 @@ public final class GeckoBrowserActivity extends Activity {
         @JavascriptInterface public void action(String a) { run(() -> doAction(a == null ? "" : a)); }
         @JavascriptInterface public void set(String key, boolean v) {
             run(() -> {
+                if (!knownSwitch(key)) { android.util.Log.w("NepalBrowserGecko", "unknown switch refused"); return; }
+                if ("private_lock".equals(key) && v && (keyguard() == null || !keyguard().isDeviceSecure())) {
+                    toast("Set a screen lock (PIN, pattern, fingerprint or face) on your phone first"); notifyPanel(); return;
+                }
+                if (needsStrict(key) && v && !on("strict_privacy", true)) { toast("Turn on the Strict privacy profile first"); notifyPanel(); return; }
                 if ("extreme_fingerprint".equals(key) && v && !on("strict_privacy", true)) {
                     toast("Enable Strict privacy before using Extreme fingerprint protection");
                     notifyPanel();
@@ -3647,6 +4058,12 @@ public final class GeckoBrowserActivity extends Activity {
                     toast(v ? "Adblock-only mode · privacy protections are off · reload pages" : "Privacy protections back on · reload pages");
                     notifyPanel();
                 }
+                if ("cookie_reject".equals(key)) pushConfig();
+                if ("letterbox".equals(key)) letterbox();
+                if ("temp_permissions".equals(key) && v) { grantsLookedAt = 0; expireGrants(); }
+                if ("safer_js".equals(key)) toast("Engine parts changed · close and reopen the browser");
+                if (needsStrict(key)) toast("Fingerprint masks changed · reload open pages");
+                if (key.endsWith("_guard") || "safer_js".equals(key) || "utc_time".equals(key)) prefs.edit().remove("privacy_profile").apply();
                 if ("tor_private".equals(key)) {
                     torConfirmed = false;
                     pushConfig();
@@ -4261,6 +4678,7 @@ public final class GeckoBrowserActivity extends Activity {
                 .put("ytClean", Shields.loaded && level > 0 && on("js", true) && on("yt_ads_enabled", true) && Shields.onFor(this, "youtube.com"))
                 .put("lab", BuildConfig.LAB).put("tor", on("tor_private", false)).put("torPort", TOR_SOCKS_PORT)
                 .put("webrtc", webrtcPolicy()).put("amp", on("amp_redirect", true))
+                .put("consent", on("cookie_reject", true) && level > 0).put("consentOff", farbleOff()).put("identity", identity)
                 .put("farble", farbleOn()).put("farbleStrict", on("fp_farble_strict", BuildConfig.LAB) || level >= Shields.PRO)
                 .put("farbleOff", farbleOff())); }
         catch (Exception ignored) { }
@@ -4269,8 +4687,12 @@ public final class GeckoBrowserActivity extends Activity {
     /** The release's onPageFinished styles: ad boxes (Aggressive up, or the setting) and cookie notices. */
     private void pageStyles(Tab t) {
         if (!protectedPage(t)) return;
-        String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 ? Shields.COOKIE_CSS : "");
+        // A cookie notice is hidden only after its reject button could be pressed: a hidden notice answers nothing.
+        boolean later = level >= 2 && on("cookie_reject", true);
+        String css = (level >= 2 || on("cosmetic", false) ? Shields.CSS : "") + (level >= 2 && !later ? Shields.COOKIE_CSS : "");
         if (css.length() > 0) insertCss(t, css);
+        final String page = t.url;
+        if (later) ui.postDelayed(() -> { if (tabs.contains(t) && !t.home && java.util.Objects.equals(page, t.url) && protectedPage(t)) insertCss(t, Shields.COOKIE_CSS); }, 3500);
     }
 
     /** Maximum and higher: element-hiding rules of the downloaded lists (the release's hideAds). */
@@ -5011,7 +5433,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (selected.height > 0) name += " " + selected.height + "p";
         final String file = name + "." + plan.ext;
         confirmSelectedVideo(t, pageUrl, generation, file, selected.quality() + " · " + streamSize(selected, plan.seconds),
-                () -> writeDownload(HlsStream.open(plan, pageUrl, agent()), file, plan.mime, -1));
+                () -> writeDownload(HlsStream.open(plan, pageUrl, agent(), on("resume_downloads", true)), file, plan.mime, -1));
     }
 
     private void confirmSelectedVideo(Tab t, String pageUrl, long generation, String name, String detail, Runnable start) {
@@ -5040,12 +5462,13 @@ public final class GeckoBrowserActivity extends Activity {
                 String disposition = c.getHeaderField("Content-Disposition");
                 String given = dispositionName(disposition);
                 if (given != null) name = given;
-                InputStream in = c.getInputStream();
                 long len = c.getContentLengthLong();
+                InputStream in = steady(c.getInputStream(), c.getResponseCode(), len, c.getContentEncoding(), c.getHeaderField("Accept-Ranges"),
+                        c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"), src, referer, false, fileSource(src, referer));
                 final String finalName = withExtension(safeName(name), type);
                 ui.post(() -> writeDownload(in, finalName, type, len));
             } catch (HlsStream.Refused e) { ui.post(() -> toast(e.getMessage()));
-            } catch (Throwable e) { ui.post(() -> toast("Download failed: " + (e.getMessage() == null ? "no connection" : e.getMessage()))); }
+            } catch (Throwable e) { ui.post(() -> toast("Download failed: " + (e.getMessage() == null ? "no connection" : e.getMessage().contains("leartext") ? "the site offers this file only without encryption" : e.getMessage()))); }
         }, "gecko-video").start();
     }
 

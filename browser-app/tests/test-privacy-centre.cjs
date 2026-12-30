@@ -40,8 +40,8 @@ el('privacyFilter').value='missing';vm.runInContext('filterPrivacyCatalogue()',c
 el('privacyFilter').value='';vm.runInContext('filterPrivacyCatalogue()',context);eq(rows.map(r=>!!r.hidden),[false,false]);
 for(const key of inputs.map(e=>e.dataset.set)){ok(java.includes('"'+key+'"'));}
 ok(java.includes('GeckoRuntimeSettings.HTTPS_ONLY : GeckoRuntimeSettings.ALLOW_ALL'));
-ok(java.includes('if (on("https_only", false)) { toast'));
-ok(java.includes('&& !on("https_only", false)'));
+ok(/if \(on\("https_only", true\)\) \{\s*new AlertDialog[\s\S]{0,700}return;/.test(java));
+ok(java.includes('&& !on("https_only", true)'));
 ok(java.includes('on("secure_regular", false) || cur != null && cur.priv'));
 ok(java.includes('for (String p : perms) if (blockedAndroidPermission(p))'));
 ok(java.includes('PrivacyEngineOptions.blocksMedia(v, a'));

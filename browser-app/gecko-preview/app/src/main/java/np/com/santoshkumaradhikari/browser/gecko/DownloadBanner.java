@@ -45,7 +45,7 @@ final class DownloadBanner {
     private TextView name, detail;
     private ProgressBar bar;
     private String fallbackName;
-    private long started, finishAt;
+    private long started, finishAt, rateAt, rateBase;
     private int generation;
     private boolean resumed, destroyed, querying;
 
@@ -67,7 +67,7 @@ final class DownloadBanner {
     void start(String filename,Reader source) {
         if (destroyed) return;
         dismiss();
-        reader=source;fallbackName=filename;started=SystemClock.elapsedRealtime();
+        reader=source;fallbackName=filename;started=SystemClock.elapsedRealtime();rateAt=started;rateBase=0;
         refresh();
     }
     void resume() { resumed=true;refresh(); }
@@ -154,10 +154,14 @@ final class DownloadBanner {
     private void paint(Snapshot s) {
         name.setText(s.name==null||s.name.isEmpty()?fallbackName:s.name);
         String line=Downloads.bannerStatus(s.state,s.done,s.total,s.reason,s.detail);
-        long elapsed = SystemClock.elapsedRealtime() - started;
-        if (s.state == DownloadManager.STATUS_RUNNING && elapsed >= 1000 && s.done > 0
+        if (s.state == DownloadManager.STATUS_PAUSED) {
+            rateAt = SystemClock.elapsedRealtime(); rateBase = Math.max(0, s.done);
+            if (s.detail != null && !s.detail.isEmpty()) line = s.detail + " · " + Downloads.bytes(s.done) + (s.total > 0 ? " of " + Downloads.bytes(s.total) : "");
+        }
+        long elapsed = SystemClock.elapsedRealtime() - rateAt;
+        if (s.state == DownloadManager.STATUS_RUNNING && elapsed >= 1000 && s.done > rateBase
                 && Shields.prefs(activity).getBoolean("show_rate", true)) {
-            long rate = (long) (s.done * 1000.0 / elapsed);
+            long rate = (long) ((s.done - rateBase) * 1000.0 / elapsed);
             if (rate > 0) {
                 line += " · avg " + Downloads.bytes(rate) + "/s";
                 if (s.total > s.done) {
