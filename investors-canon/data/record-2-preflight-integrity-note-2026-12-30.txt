@@ -1,0 +1,37 @@
+Record 2 — evidence-only preflight safeguard, 30 December 2026
+
+The existing registered freeze code and model are unchanged. The forensic review
+found that the original mechanical readiness test could accept an invented bank,
+unverified flags, missing sources and data published after the cutoff. This is an
+input-integrity defect, not a reason to change the score, weights, caps, rivals,
+dates or outcomes. No Record 2 scores or results were computed.
+
+Before any Record 2 scoring, the independent custodian should run:
+    python3 record_2_preflight.py record-2-evidence-workbook.json
+for preliminary workbook review, then after the actual registered close:
+    python3 record_2_preflight.py record-2-evidence-workbook.json --prices AS_OF_FOLDER
+
+The first command intentionally reports that the price archive is not checked.
+The final check requires the exact 19-bank universe; rejects duplicate JSON keys,
+nonfinite or malformed values, unsupported mandatory answers and non-null values
+labelled as gaps; requires source and public-availability date for scored values,
+with a timezone-aware timestamp for evidence published on the freeze day; and
+rejects duplicate, invalid, stale or post-cutoff price rows. A gap with no value
+remains a documented gap; it is not guessed or automatically scored by this tool.
+Estimated mandatory numerical inputs still need a dated source and explicit
+status; mandatory yes/no flags require verifiable evidence and may not be assumed
+false. Positive/negative accounting numbers are not universally invalid; rules
+and actual reporting context matter. The original code remains unmodified.
+
+The script prints only validation issues and hashes; no score, rank, selected
+portfolio or outcome. Freeze must not proceed on a failed check. Publish the
+dated evidence manifest and receipts, verify the actual NEPSE session and all
+vendor calendar coverage independently, resolve applicable institution-specific
+capital minima, verify source documents and all hard-limit flags, and preserve
+both independent scorer submissions before comparison. Hash the exact workbook
+and immutable as-of source folder; recheck those hashes before scoring. Any
+manual change should be separately dated and documented before the freeze.
+A mechanical pass cannot certify the evidence, independence, or predictive power.
+
+23 synthetic tests passed using invented inputs only. The tool is a conservative
+candidate safeguard, not a new method, and requires independent custodian review.
