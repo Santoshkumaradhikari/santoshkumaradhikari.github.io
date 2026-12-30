@@ -559,6 +559,9 @@ def main():
     print("  ✓ sitemap.xml generated")
 
     write(cache_path, json.dumps(cache, indent=1))
+    # Website search index and companion counts use the same chapter inventory.
+    if subprocess.run([sys.executable, str(root / "tools" / "build-canon-navigation-index.py")]).returncode:
+        fail("build-canon-navigation-index.py stopped; see the message above")
     # the reading app: contents, offline search and the list of files to save
     if subprocess.run([sys.executable, str(root / "tools" / "build-app.py")]).returncode:
         fail("build-app.py stopped; see the message above")

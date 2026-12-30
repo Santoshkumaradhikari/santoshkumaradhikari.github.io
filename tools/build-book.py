@@ -359,6 +359,7 @@ TEMPLATE = """<!DOCTYPE html>
       <a href="glossary.html">Glossary</a>
       <a href="explore.html" class="is-explore">Explore</a>
       <a href="#site-menu" data-sna-open>All pages</a>
+      <button type="button" class="nav-search-btn" aria-label="Search chapters and lessons">Search</button>
       <button type="button" class="nav-translate-btn notranslate" aria-pressed="false" aria-label="Read this page in Nepali (Google Translate)" title="Read this page in Nepali (Google Translate)">नेपाली</button>
     </nav>
   </div>
@@ -421,6 +422,7 @@ TEMPLATE = """<!DOCTYPE html>
 </script>
 <script src="js/canon-charts.js" defer></script>
 <script src="js/translate.js" defer></script>
+<script src="js/search.js" defer></script>
 <!-- Visitor counting: GoatCounter, no cookies (see /analytics.js) -->
 <script src="/analytics.js" defer></script>
 <script data-goatcounter="https://santoshcanon.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>

@@ -9,7 +9,7 @@
 
   function getCookie() {
     var m = document.cookie.match(/(?:^|;\s*)googtrans=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : '';
+    try { return m ? decodeURIComponent(m[1]) : ''; } catch (_) { return ''; }
   }
 
   function setCookie(value) {
@@ -43,8 +43,22 @@
     }
   }
 
+  var notice;
+  function showNotice(message) {
+    if (!notice) {
+      notice=document.createElement('p');
+      notice.className='canon-translation-notice notranslate';
+      notice.setAttribute('role','status');
+      var main=document.querySelector('main')||document.body;
+      main.prepend(notice);
+    }
+    notice.textContent=message;
+  }
   window.canonTranslateInit = function () {
     /* global google */
+    if (!window.google || !google.translate || !google.translate.TranslateElement) {
+      showNotice('Translation unavailable. The original English page is still readable. Switch to EN or retry online.'); return;
+    }
     new google.translate.TranslateElement(
       { pageLanguage: 'en', includedLanguages: 'ne,en', autoDisplay: false },
       'google_translate_element'
@@ -53,6 +67,7 @@
 
   function loadWidget() {
     if (document.getElementById('canon-gt-script')) return;
+    showNotice('Automatic Nepali translation uses Google Translate. Check legal rules, numbers and financial terms against the original English.');
     var holder = document.createElement('div');
     holder.id = 'google_translate_element';
     holder.className = 'gt-hidden notranslate';
@@ -61,6 +76,7 @@
     s.id = 'canon-gt-script';
     s.src = 'https://translate.google.com/translate_a/element.js?cb=canonTranslateInit';
     s.defer = true;
+    s.onerror = function () { showNotice('Translation unavailable or offline. The original English page remains readable. Switch to EN or retry online.'); };
     document.body.appendChild(s);
   }
 
