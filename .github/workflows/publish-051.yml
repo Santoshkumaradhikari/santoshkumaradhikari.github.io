@@ -1,0 +1,66 @@
+name: Publish Nepal Browser 0.5.1
+# Publishes exactly the apps that one named, successful test run produced. It builds nothing.
+on:
+  push:
+    branches: [claude/nepal-browser-051]
+    paths: ['.github/workflows/publish-051.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: nepal-browser-051-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: '52678634151'
+      SOURCE: '29c4c9d0ed9081fdfae79d0f3c46bd4f958a2655'
+      STANDARD: '81d4bf3d7a78b0b6df125678ecf2b84db52168b018d5b7a56dcec0520883c465'
+      LAB: '56bd39046d9e228abe2d7776b3c93e3582b69ed3e27c78e76cdd066eef83b4fa'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/release-notes
+      - name: Take the apps of the tested run, and check them again
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg s "$SOURCE" '.conclusion=="success" and .head_sha==$s and .head_branch=="claude/nepal-browser-051" and .path==".github/workflows/nepal-browser-051.yml"'
+          gh run download "$RUN" -n verified -D "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out"
+          grep -Fx "$SOURCE" source-commit.txt
+          printf '%s  nepal-browser-0.5.1.apk\n%s  nepal-browser-lab-0.5.1.apk\n' "$STANDARD" "$LAB" | sha256sum -c -
+          sha256sum -c SHA256.txt
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in nepal-browser-0.5.1.apk nepal-browser-lab-0.5.1.apk; do
+            "$bt/apksigner" verify --print-certs "$f" | grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162'
+          done
+          for e in 0 1; do gh run download "$RUN" -n "log-device-$e" -D "$RUNNER_TEMP/device-$e"; jq -e 'all(.[]; .result=="pass" or .result=="info")' "$RUNNER_TEMP/device-$e/device-results.json"; done
+          for v in 26 29; do gh run download "$RUN" -n "log-android-$v" -D "$RUNNER_TEMP/old-$v"; jq -e 'all(.[]; .result=="pass" or .result=="info")' "$RUNNER_TEMP/old-$v/device-results.json"; done
+          cp "$RUNNER_TEMP/old-26/device-results.json" device-results-android-8.json
+          cp "$RUNNER_TEMP/old-29/device-results.json" device-results-android-10.json
+          cp "$RUNNER_TEMP/device-0/device-results.json" device-results-standard.json
+          cp "$RUNNER_TEMP/device-1/device-results.json" device-results-lab.json
+          cp "$GITHUB_WORKSPACE/.github/release-notes/RELEASE-051.md" "$GITHUB_WORKSPACE/.github/release-notes/AUDIT-051.md" .
+      - name: Publish
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          for tag in nepal-browser-stable-v0.5.1 nepal-browser-gecko-preview-v0.5.1 nepal-browser-lab-update-v0.5.1; do
+            if gh release view "$tag" >/dev/null 2>&1; then echo "$tag exists; refusing to replace it"; exit 1; fi
+          done
+          gh release create nepal-browser-stable-v0.5.1 ./* --latest=false --target "$SOURCE" --title 'Nepal Browser 0.5.1 (build 68)' --notes-file RELEASE-051.md
+          # The browser's own update check looks for these two names.
+          offer() {
+            mkdir -p "$RUNNER_TEMP/offer-$1" && cp "$2" "$RUNNER_TEMP/offer-$1/$4" && cd "$RUNNER_TEMP/offer-$1"
+            sha256sum "$4" > SHA256.txt
+            gh release create "$3" "$4" SHA256.txt --latest=false --target "$SOURCE" --title "Nepal Browser 0.5.1 $1 update" --notes "The file the browser's own update check offers. Same app and signer as the main 0.5.1 release. Android asks before installing."
+          }
+          offer standard "$RUNNER_TEMP/out/nepal-browser-0.5.1.apk" nepal-browser-gecko-preview-v0.5.1 nepal-browser-geckoview-preview-0.5.1.apk
+          offer Lab "$RUNNER_TEMP/out/nepal-browser-lab-0.5.1.apk" nepal-browser-lab-update-v0.5.1 nepal-browser-lab-0.5.1.apk
+          mkdir "$RUNNER_TEMP/back" && gh release download nepal-browser-stable-v0.5.1 -p '*.apk' -D "$RUNNER_TEMP/back"
+          cmp "$RUNNER_TEMP/out/nepal-browser-0.5.1.apk" "$RUNNER_TEMP/back/nepal-browser-0.5.1.apk"
+          cmp "$RUNNER_TEMP/out/nepal-browser-lab-0.5.1.apk" "$RUNNER_TEMP/back/nepal-browser-lab-0.5.1.apk"
