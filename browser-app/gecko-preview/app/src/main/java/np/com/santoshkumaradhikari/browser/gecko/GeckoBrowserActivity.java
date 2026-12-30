@@ -1625,7 +1625,8 @@ public final class GeckoBrowserActivity extends Activity {
         if (!on("temp_permissions", true) || runtime == null || grantsLookedAt != 0 && up - grantsLookedAt < 1800000L) return;
         grantsLookedAt = up;
         try {
-            runtime.getStorageController().getAllPermissions().accept(all -> {
+            final StorageController store = runtime.getStorageController();
+            store.getAllPermissions().accept(all -> {
                 if (all == null) return;
                 JSONObject before, after = new JSONObject();
                 try { before = new JSONObject(prefs.getString("grant_times", "{}")); } catch (Exception e) { before = new JSONObject(); }
@@ -1635,7 +1636,7 @@ public final class GeckoBrowserActivity extends Activity {
                     String key = c.permission + " " + c.uri;
                     long since = before.optLong(key, now);
                     if (since > now) since = now;                       // the phone's clock was set back
-                    if (now - since >= GRANT_MS) runtime.getStorageController().setPermission(c, GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT);
+                    if (now - since >= GRANT_MS) store.setPermission(c, GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT);
                     else try { after.put(key, since); } catch (Exception ignored) { }
                 }
                 prefs.edit().putString("grant_times", after.toString()).apply();
