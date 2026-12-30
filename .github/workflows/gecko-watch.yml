@@ -1,0 +1,29 @@
+name: Watch for new Gecko engine versions
+# Once a day: compares the engine in the newest published Nepal Browser with Mozilla's newest release of the same
+# channel, and opens one issue when the browser is behind. It builds and publishes nothing.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/nepal-browser-gecko-preview-v" --paginate --jq '.[].ref' | sed 's#refs/tags/##' | sort -V | tail -1)
+          ours=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/browser-app/gecko-preview/app/build.gradle?ref=$tag" | sed -n "s/^def bundledGecko = '\(.*\)'.*/\1/p")
+          theirs=$(curl -sSf --retry 3 https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml | sed -n 's#.*<release>\(.*\)</release>.*#\1#p')
+          [[ "$ours" =~ ^[0-9.]+$ && "$theirs" =~ ^[0-9.]+$ ]]
+          echo "$tag uses $ours; Mozilla's newest is $theirs" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$ours" = "$theirs" ] || [ "$(printf '%s\n%s\n' "$ours" "$theirs" | sort -V | tail -1)" = "$ours" ]; then exit 0; fi
+          title="Nepal Browser: Gecko engine $theirs is available"
+          if [ -n "$(gh issue list --state all --search "in:title \"$theirs\"" --json number --jq '.[].number')" ]; then exit 0; fi
+          gh issue create --title "$title" --body "The newest release ($tag) uses GeckoView $ours. Mozilla has published $theirs. Engine updates carry security fixes: change \`bundledGecko\` in build.gradle, raise the build number, run the release checks and publish."

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nepal Browser security and test results | Santosh Adhikari</title>
+<meta name="description" content="How Nepal Browser is updated, what was tested in version 0.5.1, the measured results, and what has not been verified.">
+<link rel="canonical" href="https://santoshkumaradhikari.com.np/browser/security.html"><link rel="icon" href="/browser/icon-192.png">
+<style>
+:root{--bg:#f4f5f9;--s:#fff;--l:#e3e6ee;--i:#141824;--m:#4f5869;--b:#1d4ed8}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1117;--s:#171b23;--l:#262c38;--i:#f2f4f8;--m:#b0b8c6;--b:#7aa7ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--i);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"Mukta",sans-serif}
+.w{max-width:760px;margin:0 auto;padding:22px 16px 60px}a{color:var(--b)}
+.c{background:var(--s);border:1px solid var(--l);border-radius:18px;padding:18px 20px;margin-top:16px}
+h1{margin:10px 0 4px;font-size:1.7rem}h2{margin:0 0 6px;font-size:1.12rem}.m{color:var(--m)}ul{padding-left:20px;margin:6px 0}li{margin:4px 0}
+</style><link rel="stylesheet" href="/site-navigation.css?v=2"><style>.c dl{margin:8px 0 14px}.c dt{font-weight:700;padding-top:10px;border-top:1px solid rgba(128,128,128,.35)}.c dd{margin:2px 0 10px;overflow-wrap:anywhere}.c dd ul{margin:4px 0;padding-left:20px}</style></head>
+<body>
+<!-- public-site-navigation:start -->
+<nav class="sna sna-bar" id="site-menu" aria-label="Site-wide navigation">
+<div class="sna-bar-inner">
+<a class="sna-overview" href="/"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></svg><span>Santosh Adhikari</span></a>
+<span class="sna-here"><a href="/browser/">Nepal Browser</a></span>
+<div class="sna-quick"><a href="/investors-canon/">Canon</a><a href="/research/">Research</a><a href="/radio/">Radio</a><a href="/patro/">Patro</a><a href="/flights/">Flights</a><a class="is-section" href="/browser/">Browser</a></div>
+<details data-sna-group><summary class="sna-trigger">Menu</summary>
+<div class="sna-panel">
+<p class="sna-find" hidden><input type="search" placeholder="Find a page" aria-label="Find a page in the menu" autocomplete="off"></p>
+<div class="sna-groups">
+<section data-tone="gold"><h2>Investing</h2><ul>
+<li><a class="sna-main" href="/investors-canon/"><i class="sna-i" data-icon="book" aria-hidden="true"></i>The Investor’s Canon</a></li>
+<li><a class="sna-sub" href="/investors-canon/framework.html">Framework</a></li>
+<li><a class="sna-sub" href="/investors-canon/study-guide.html">Study guide</a></li>
+<li><a class="sna-sub" href="/investors-canon/glossary.html">Glossary</a></li>
+<li><a class="sna-sub" href="/investors-canon/explore.html">Explore the Canon</a></li>
+<li><a class="sna-sub" href="/investors-canon/book.html">Whole book, one page</a></li>
+<li><a class="sna-sub" href="/investors-canon/android.html">Canon Android app</a></li>
+<li><a class="sna-main" href="/investors-canon/first-purchase.html"><i class="sna-i" data-icon="flag" aria-hidden="true"></i>First Purchase</a></li>
+<li><a class="sna-sub" href="/investors-canon/first-purchase-checklist.html">Pre-buy checklist</a></li>
+<li><a class="sna-sub" href="/investors-canon/first-purchase-real-example.html">Real example</a></li>
+</ul></section>
+<section data-tone="rose"><h2>Research</h2><ul>
+<li><a class="sna-main" href="/research/"><i class="sna-i" data-icon="chart" aria-hidden="true"></i>Company research</a></li>
+<li><a class="sna-sub" href="/research/nabil-bank/">Nabil Bank</a></li>
+<li><a class="sna-sub" href="/research/chilime-hydropower/">Chilime Hydropower</a></li>
+<li><a class="sna-main" href="/investors-canon/canon-score-engine.html"><i class="sna-i" data-icon="gauge" aria-hidden="true"></i>Canon Score engine</a></li>
+<li><a class="sna-sub" href="/investors-canon/formula-register.html">Formula register</a></li>
+<li><a class="sna-sub" href="/investors-canon/research-lab.html">Research lab</a></li>
+<li><a class="sna-sub" href="/investors-canon/how-the-canon-is-tested.html">How it is tested</a></li>
+<li><a class="sna-sub" href="/investors-canon/what-is-proven.html">What is proven</a></li>
+<li><a class="sna-sub" href="/investors-canon/nepal-fit-check.html">Nepal fit check</a></li>
+<li><a class="sna-sub" href="/investors-canon/canon-and-the-world.html">Canon and the world</a></li>
+</ul></section>
+<section data-tone="sky"><h2>Listen &amp; watch</h2><ul>
+<li><a class="sna-main" href="/radio/"><i class="sna-i" data-icon="radio" aria-hidden="true"></i>Nepal FM Radio</a></li>
+<li><a class="sna-sub" href="/radio/links.html">Station links</a></li>
+<li><a class="sna-sub" href="/radio/studio.html">Radio Studio app</a></li>
+<li><a class="sna-sub" href="/app/versions/">Radio &amp; Patro app</a></li>
+<li><a class="sna-main" href="/stream/"><i class="sna-i" data-icon="tv" aria-hidden="true"></i>Nepal Stream</a></li>
+<li><a class="sna-sub" href="/stream/versions/">Stream versions</a></li>
+<li><a class="sna-main" href="/video-player/"><i class="sna-i" data-icon="play" aria-hidden="true"></i>Nepal Video Player</a></li>
+</ul></section>
+<section data-tone="mint"><h2>Everyday tools</h2><ul>
+<li><a class="sna-main" href="/patro/"><i class="sna-i" data-icon="calendar" aria-hidden="true"></i>Nepali Patro</a></li>
+<li><a class="sna-sub" href="/patro/festivals/">All festivals</a></li>
+<li><a class="sna-sub" href="/patro/culture/">Culture &amp; jatras</a></li>
+<li><a class="sna-sub" href="/patro/news/">Nepali news</a></li>
+<li><a class="sna-main" href="/flights/"><i class="sna-i" data-icon="plane" aria-hidden="true"></i>Nepal Flight Finder</a></li>
+<li><a class="sna-main" href="/ganana/"><i class="sna-i" data-icon="calc" aria-hidden="true"></i>Ganana Calculator</a></li>
+<li><a class="sna-sub" href="/ganana/scientific.html">Scientific calculator</a></li>
+<li><a class="sna-main" href="/ask/"><i class="sna-i" data-icon="chat" aria-hidden="true"></i>Nepal Ask</a></li>
+<li><a class="sna-main" href="/scanner/"><i class="sna-i" data-icon="scan" aria-hidden="true"></i>Nepal Scan</a></li>
+<li><a class="sna-main" href="/print/"><i class="sna-i" data-icon="print" aria-hidden="true"></i>Nepal Print</a></li>
+</ul></section>
+<section data-tone="violet"><h2>Browser &amp; Android</h2><ul>
+<li><a class="sna-main" href="/browser/"><i class="sna-i" data-icon="shield" aria-hidden="true"></i>Nepal Browser</a></li>
+<li><a class="sna-sub" href="/browser/privacy-centre.html">Privacy Centre</a></li>
+<li><a class="sna-sub" href="/browser/privacy.html" aria-current="page">Browser privacy</a></li>
+<li><a class="sna-sub" href="/browser/archive.html">Older versions</a></li>
+<li><a class="sna-main" href="/battery/"><i class="sna-i" data-icon="battery" aria-hidden="true"></i>Battery Monitor</a></li>
+<li><a class="sna-main" href="/budbridge/"><i class="sna-i" data-icon="buds" aria-hidden="true"></i>BudBridge</a></li>
+<li><a class="sna-main" href="/glass-home/"><i class="sna-i" data-icon="grid" aria-hidden="true"></i>Glass Home Launcher</a></li>
+<li><a class="sna-main" href="/ember/"><i class="sna-i" data-icon="flame" aria-hidden="true"></i>Ember Icons</a></li>
+</ul></section>
+<section data-tone="gold"><h2>About</h2><ul>
+<li><a class="sna-main" href="/"><i class="sna-i" data-icon="person" aria-hidden="true"></i>Santosh Adhikari</a></li>
+<li><a class="sna-sub" href="/#strengths">Strengths</a></li>
+<li><a class="sna-sub" href="/#background">Background</a></li>
+<li><a class="sna-sub" href="/#work">Projects &amp; writing</a></li>
+<li><a class="sna-sub" href="https://santoshkumaradhikari.com.np/cv-website/">Full CV</a></li>
+<li><a class="sna-sub" href="https://santoshkumaradhikari.com.np/gosaikunda-website/">Gosaikunda Field Atlas</a></li>
+<li><a class="sna-main" href="/#apps"><i class="sna-i" data-icon="apps" aria-hidden="true"></i>All apps</a></li>
+<li><a class="sna-sub" href="/credits/">Credits &amp; licences</a></li>
+<li><a class="sna-main" href="/#contact"><i class="sna-i" data-icon="mail" aria-hidden="true"></i>Contact</a></li>
+</ul></section>
+</div>
+<p class="sna-none" hidden>No page matches. Try a shorter word.</p>
+</div>
+</details>
+</div>
+</nav>
+<!-- public-site-navigation:end -->
+<div class="w">
+<p><a href="/browser/">← Nepal Browser</a></p>
+<h1>Security and test results</h1>
+<p class="m">Version 0.5.1 · 30 December 2026</p>
+<div class="c"><h2>In short</h2>
+<p>Version 0.5.1 passed its automatic tests on Android 8, 10 and 14 emulators. It has not been checked by an independent security reviewer or on a wide range of real phones. Use another browser for banking for now, and Tor Browser if your safety depends on staying anonymous.</p></div>
+<div class="c"><h2>What was tested</h2>
+<dl><dt>Does the app come back after quickly leaving and reopening it during a video?</dt><dd>Yes: 104 of 104 tries (Lab: 24 of 24).</dd><dt>Does the video look right after the floating window and after turning the phone?</dt><dd>Yes.</dd><dt>Does it survive 24 tabs, low memory and 4,500 random taps?</dt><dd>Yes, without a crash. The last page came back after a restart.</dd><dt>Do private tabs leave traces?</dt><dd>No. A page saved a marker in every way it could. After closing, no app file contained it.</dd><dt>Do Tor private tabs stay inside Tor?</dt><dd>Yes. All connections and site names went through the stand-in proxy, each site on its own route. With the proxy gone, nothing loaded.</dd><dt>Do video calls show the phone’s network address?</dt><dd>No address of the phone was visible to the page.</dd><dt>Do other sites learn the page you came from?</dt><dd>Only the site’s name, not the page.</dd><dt>Are cookie notices answered?</dt><dd>Yes, with Reject, on the test notice. Not at all when the switch is off.</dd><dt>Does the private-tab lock hold?</dt><dd>Yes. Cancelling, or leaving and coming straight back, kept the tabs covered. The PIN opened them.</dd><dt>Do downloads continue?</dt><dd>Yes: after three cut connections, after Android closed the app, and with parallel connections. The files were identical to the originals.</dd><dt>Do pages still work with fingerprint protection?</dt><dd>Canvas, WebGL and web audio worked with the recommended settings.</dd><dt>Does hardware lockdown work?</dt><dd>Yes. Pages had no WebGL and no web audio.</dd><dt>Does it run on older Android versions?</dt><dd>Android 8 and 10: starting, 24 tabs and downloads passed on emulators.</dd><dt>How much memory does it use?</dt><dd>About 1.4 GB with 24 tabs opened, on the emulator.</dd><dt>Which servers does the app contact by itself?</dt><dd>After a first start with no page open: api.github.com, content-signature-2.cdn.mozilla.net, firefox-settings-attachments.cdn.mozilla.net, firefox.settings.services.mozilla.com, safebrowsing.googleapis.com. They serve updates, security lists and Safe Browsing.</dd></dl>
+<p>The Tor test used a stand-in for Orbot that writes down every connection. It shows how the browser behaves; it is not a test of the Tor network.</p></div>
+<div class="c"><h2>Ad and tracker blocking, measured</h2>
+<p>A test page asked for well-known hosts, and a proxy outside the app counted which ones the phone really tried to reach.</p><dl><dt>Shields off</dt><dd><ul><li>Ad and tracker hosts chosen by hand: 0 of 112 stopped</li><li>DuckDuckGo’s public tracker list: 0 of 300 stopped</li><li>Ordinary hosts: 39 of 39 reachable</li></ul></dd><dt>Standard, recommended</dt><dd><ul><li>Ad and tracker hosts chosen by hand: 112 of 112 stopped</li><li>DuckDuckGo’s public tracker list: 244 of 300 stopped</li><li>Ordinary hosts: 39 of 39 reachable</li></ul></dd><dt>Maximum, with downloaded lists</dt><dd><ul><li>Ad and tracker hosts chosen by hand: 112 of 112 stopped</li><li>DuckDuckGo’s public tracker list: 274 of 300 stopped</li><li>Ordinary hosts: 39 of 39 reachable</li></ul></dd></dl><p>The browser does not use DuckDuckGo’s list, so that is the more independent measure. It covers the 300 most common trackers on it. Some of them also serve ordinary content, such as Reddit and Yahoo.</p>
+<p>You can repeat it: the host list and the test are in <a href="https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/blob/nepal-browser-stable-v0.5.1/browser-app/tests/device/run.py">the test script</a>. It says nothing about ads that come from the same servers as the page, such as many video and social media ads.</p></div>
+<div class="c"><h2>Not verified</h2>
+<ul>
+<li>Behaviour on real phones, including the Galaxy S24 Ultra and Pixel 6 Pro, and with a real Chromecast.</li>
+<li>Battery use, and memory use on real phones.</li>
+<li>Removal of ads inside YouTube videos, and of sponsored posts on Facebook and Instagram when you are signed in. These change often and may stop working at any time.</li>
+<li>How your phone compares with others in fingerprint tests. Signals such as your language and page size stay visible.</li>
+<li>An independent security review. Reviewers are welcome; the source code is public.</li>
+</ul></div>
+<div class="c" id="updates"><h2>Updates</h2>
+<ul>
+<li>A daily automatic check compares the browser’s engine with Mozilla’s newest version.</li>
+<li>The aim is a new Nepal Browser within 14 days of an engine update with security fixes, and sooner when a flaw is already being used in attacks. This is an aim, not a guarantee.</li>
+<li>The browser checks once a day for a newer version. Before offering it, it checks the file’s SHA-256, app name, build number and signer. Android always asks you before installing.</li>
+<li>Only the newest version gets fixes. Nepal Browser, Lab and the older WebView Beta 35 are separate apps and update separately.</li>
+</ul></div>
+<div class="c"><h2>Is my download genuine?</h2>
+<p>SHA-256 of the 0.5.1 files:</p>
+<p>Nepal Browser<br><code style="overflow-wrap:anywhere">81d4bf3d7a78b0b6df125678ecf2b84db52168b018d5b7a56dcec0520883c465</code></p><p>Lab<br><code style="overflow-wrap:anywhere">56bd39046d9e228abe2d7776b3c93e3582b69ed3e27c78e76cdd066eef83b4fa</code></p>
+<p>Signing certificate<br><code style="overflow-wrap:anywhere">b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162</code></p></div>
+<div class="c"><h2>Report a problem</h2><p>Found a security problem? Please write privately first, using the contact details on <a href="/#contact">santoshkumaradhikari.com.np</a>, and leave time for a fix before publishing it.</p></div>
+</div></body></html>
