@@ -319,12 +319,13 @@ public final class GeckoBrowserActivity extends Activity {
         safeStart = CrashLog.starting(this);      // the last start did not finish: skip optional start-up work
         prefs = Shields.prefs(this);
         migratePrefs();
+        migrateVideoFit();
         Shields.bootstrap(this);
         if (BuildConfig.LAB && !prefs.getBoolean("lab_init", false))
             prefs.edit().putBoolean("lab_init", true).putInt("level", Shields.MAXIMUM).putBoolean("fp_farble_strict", true).apply();
         level = Shields.level(this);
         NepalSync.pendingApplied = () -> ui(() -> { level = Shields.level(this); applyRuntime(); pushConfig(); notifyPanel(); });
-        videoFit = prefs.getString("video_fit", "fit");
+        videoFit = prefs.getString(VideoFitPrefs.MODE, "fit");
         videoZoom = VideoSize.factor(videoFit);
         statBlocked = prefs.getLong("stat_blocked", 0); statPopups = prefs.getLong("stat_popups", 0);
         statHttps = prefs.getLong("stat_https", 0); statParams = prefs.getLong("stat_params", 0);
@@ -420,6 +421,18 @@ public final class GeckoBrowserActivity extends Activity {
         for (String h : old.getStringSet("shields_off", new java.util.HashSet<>())) Shields.setSite(this, h, false);
     }
 
+    /** Repair the preference collision from earlier releases without clearing any user data. */
+    private void migrateVideoFit() {
+        java.util.Map<String, ?> all = prefs.getAll();
+        boolean repairEnabled = VideoFitPrefs.repairEnabled(all);
+        boolean repairMode = VideoFitPrefs.repairMode(all);
+        if (!repairEnabled && !repairMode) return;
+        SharedPreferences.Editor edit = prefs.edit();
+        if (repairMode) edit.putString(VideoFitPrefs.MODE, VideoFitPrefs.recoverMode(all));
+        if (repairEnabled) edit.remove(VideoFitPrefs.ENABLED);
+        edit.apply();
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (exiting) return;
@@ -492,6 +505,7 @@ public final class GeckoBrowserActivity extends Activity {
         downloadBanner.resume();
         visibleNow = true;
         screenResumed = true;
+        scheduleTabSleep(4000L);
         ui.removeCallbacks(checkStableUpdates);
         ui.postDelayed(checkStableUpdates, 8000);
         ui.postDelayed(this::expireGrants, 5000);
@@ -518,6 +532,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     @Override protected void onPause() {
         ui.removeCallbacks(checkStableUpdates);
+        ui.removeCallbacks(tabSleep);
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         // Background play: a playing tab stays active so Gecko keeps decoding its sound.
         boolean keepPlaying = cur != null && cur == mediaTab && mediaPlaying && (on("bg_play", true) || pipWanted() || refreshingWindow);
@@ -889,8 +904,8 @@ public final class GeckoBrowserActivity extends Activity {
             clearPageFullscreen();
         }
         // Sleeping tabs (release setting): other tabs stop running, except one that is playing.
-        if (cur != null && cur != t && (on("sleep_tabs", true) && !(cur == mediaTab && mediaPlaying))) cur.session.setActive(false);
-        if (cur != null && cur != t) cur.session.setFocused(false);
+        if (cur != null && cur != t && cur.session.isOpen() && (on("sleep_tabs", true) && !(cur == mediaTab && mediaPlaying))) cur.session.setActive(false);
+        if (cur != null && cur != t && cur.session.isOpen()) cur.session.setFocused(false);
         boolean cookieRule = (cur != null && cur.extraCookieBlock) || t.extraCookieBlock;
         cur = t;
         t.studioUsed = android.os.SystemClock.elapsedRealtime();
@@ -920,7 +935,7 @@ public final class GeckoBrowserActivity extends Activity {
         updateDlFab();
         saveSession();
         keepImportant();
-        if (on("sleep_tabs", true)) { ui.removeCallbacks(tabSleep); ui.postDelayed(tabSleep, 4000); }
+        scheduleTabSleep(4000L);
     }
 
     // ---- sleeping tabs ----
@@ -929,7 +944,22 @@ public final class GeckoBrowserActivity extends Activity {
     // scroll place, form text); they load again when you open them. Never: the tab on screen, private tabs (closing
     // them would sign you out there), sound or video, a page that is opening a window, or while a file is being saved.
 
-    private final Runnable tabSleep = () -> sleepTabs(lowMemoryPhone() ? 5 : 15, 60000L);
+    // The old single 4-second callback never returned once tabs became idle (60s).
+    // Restrict inactive ordinary sessions and recheck after they become eligible;
+    // only close one per scheduled pass, avoiding a burst of main-thread teardown.
+    private int awakeTabBudget() { return lowMemoryPhone() ? 5 : 8; }
+    private final Runnable tabSleep = () -> {
+        if (!screenResumed || !on("sleep_tabs", true) || exiting || isFinishing() || isDestroyed()) return;
+        sleepTabs(awakeTabBudget(), 60000L, 1);
+        scheduleTabSleep(10000L);
+    };
+    private void scheduleTabSleep(long delay) {
+        ui.removeCallbacks(tabSleep);
+        if (!screenResumed || !on("sleep_tabs", true) || exiting || isFinishing() || isDestroyed()) return;
+        int awake = 0;
+        for (Tab t : tabs) if (t != cur && t.session.isOpen() && !t.priv && !t.home && !t.playing) awake++;
+        if (awake > awakeTabBudget()) ui.postDelayed(tabSleep, delay);
+    }
 
     private boolean canSleep(Tab t, long idle) {
         return t != cur && t != mediaTab && t != pipTab && t != fullTab && !t.priv && !t.home && !t.playing
@@ -939,7 +969,9 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     /** Leaves at most keep pages awake besides the one on screen. */
-    private void sleepTabs(int keep, long idle) {
+    private void sleepTabs(int keep, long idle) { sleepTabs(keep, idle, Integer.MAX_VALUE); }
+
+    private void sleepTabs(int keep, long idle, int limit) {
         if (exiting || isFinishing() || isDestroyed() || DownloadService.busy() || !pendingWindows.isEmpty()) return;
         try {
             int awake = 0;
@@ -951,9 +983,11 @@ public final class GeckoBrowserActivity extends Activity {
             }
             java.util.Collections.sort(old, (a, b) -> Long.compare(a.lastUse(), b.lastUse()));
             for (Tab t : old) {
-                if (awake <= keep) break;
+                if (awake <= keep || limit <= 0) break;
                 sleep(t);
                 awake--;
+                limit--;
+                android.util.Log.d("NBTabSleep", "Inactive tab released; awake=" + awake);
             }
         } catch (RuntimeException e) { problem("sleeping tabs", e); }
     }
@@ -3285,7 +3319,7 @@ public final class GeckoBrowserActivity extends Activity {
             if (inPip) restoreFullscreenOrientationInPip = true; else restoreVideoOrientation();
             videoCutoutMode(false);
             resetBrightness();
-            if ("custom".equals(videoFit)) { videoFit = prefs.getString("video_fit", "fit"); videoZoom = VideoSize.factor(videoFit); }
+            if ("custom".equals(videoFit)) { videoFit = prefs.getString(VideoFitPrefs.MODE, "fit"); videoZoom = VideoSize.factor(videoFit); }
             if (fullTab != null) resetSize(fullTab);
             fullTab = null;
             siteFullscreen = false;
@@ -4107,7 +4141,10 @@ public final class GeckoBrowserActivity extends Activity {
                     if (v) checkTor(); else toast("Tor mode off · private tabs connect directly again");
                 }
                 if ("bar_bottom".equals(key)) placeBar();
-                if ("sleep_tabs".equals(key) && cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
+                if ("sleep_tabs".equals(key)) {
+                    if (cur != null) for (Tab t : GeckoBrowserActivity.this.tabs) if (t != cur && t.session.isOpen()) t.session.setActive(!v || (t == mediaTab && mediaPlaying));
+                    scheduleTabSleep(4000L);
+                }
                 if ("pip".equals(key) || "private_pip".equals(key)) updatePip();
                 if ("keep_screen".equals(key)) updateScreenOn();
                 if ("dl_button".equals(key) || "cast_button".equals(key) || "cast_controls".equals(key)) {
@@ -5546,7 +5583,7 @@ public final class GeckoBrowserActivity extends Activity {
         for (String f : FIT) if (f.equals(mode)) ok = true;
         videoFit = ok ? mode : "fit";
         videoZoom = VideoSize.factor(videoFit);
-        prefs.edit().putString("video_fit", videoFit).apply();
+        prefs.edit().putString(VideoFitPrefs.MODE, videoFit).apply();
         applyFit(fullTab != null ? fullTab : cur);
         if (fitBtn != null) { fitBtn.setText("⤢ " + fitName()); showFitButton(); }
         updateDlFab();
@@ -5660,6 +5697,7 @@ public final class GeckoBrowserActivity extends Activity {
         gestureTip.setVisibility(View.GONE);
         gestureTip.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         content.addView(gestureTip);
+        android.util.Log.d("NBFullscreen", "Tools ready; size shortcut=" + on("video_fit", true));
         showFitButton();
     }
 

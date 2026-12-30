@@ -657,13 +657,101 @@ def memory():
     once = dict((n, int(v.replace(",", ""))) for v, n in reversed(m))
     info("memory with 24 opened tabs", json.dumps({"MiB in all": round(sum(once.values()) / 1024), "processes": len(once)}))
 
+def stored_prefs():
+    import xml.etree.ElementTree as ET
+    raw = shell("run-as " + PKG + " cat shared_prefs/nb.xml")
+    return {e.attrib["name"]: (e.tag, e.attrib.get("value", e.text or "")) for e in ET.fromstring(raw)}
+
+def fullscreen_upgrade():
+    """Previously broken preferences, unchanged package, real Gecko fullscreen callback and process restart."""
+    old_a, old_b = HOST + "/tab/kept-a", HOST + "/tab/kept-b"
+    for case, legacy, mode, shortcut in (("string", "zoom2", "zoom2", True), ("boolean", False, "fit", False),
+                                         ("malformed", 42, "fit", True), ("absent", None, "fit", True)):
+        settings = dict(auto_rotate=False, site_fullscreen=False, save_history=True, restore_tabs=True,
+                        session=old_a+"\n"+old_b+"\n", session_titles="Keep A\nKeep B\n", session_index=1,
+                        bookmarks='[{"u":"https://example.invalid/","t":"Keep bookmark"}]')
+        if legacy is not None: settings["video_fit"] = legacy
+        old_apk = os.environ.get("NB_OLD_APK")
+        if not old_apk: raise RuntimeError("0.5.1 debug baseline APK required for in-place upgrade")
+        adb("install", "-r", "-d", "-g", old_apk, check=True, timeout=300)
+        configure(**settings)
+        old_version = re.search(r"versionName=0\.5\.1(?:\s|$)", shell("dumpsys", "package", PKG))
+        adb("install", "-r", "-g", APK, check=True, timeout=300)
+        new_version = re.search(r"versionName=0\.5\.2(?:\s|$)", shell("dumpsys", "package", PKG))
+        if not old_version or not new_version: raise RuntimeError("expected 0.5.1 -> 0.5.2 package upgrade")
+        # The original harness draws each frame locally (no third-party content or music).
+        body = PLAYER.replace("KIND", "upgrade"+case).replace("</body>", """
+          <button id="fs" style="position:fixed;left:10%;top:40%;width:80%;height:15%;z-index:9999"
+            onclick="document.querySelector('video').requestFullscreen()">Enter fullscreen</button>
+          <script>
+          document.addEventListener('fullscreenchange',()=>fetch('/size',{method:'POST',
+            body:JSON.stringify({kind:'entered-CASE',full:!!document.fullscreenElement})}).catch(()=>{}));
+          </script></body>""".replace("CASE",case))
+        path = "/upgrade-"+case
+        PAGES[path] = body
+        adb("logcat", "-c")
+        open_(path)
+        playing = settled("upgrade"+case, 75, lambda x:x["playing"])
+        time.sleep(4)   # wait for the extension's media report before the real fullscreen gesture
+        tapped = tap("Enter fullscreen", 15)
+        marker = "Tools ready; size shortcut=" + str(shortcut).lower()
+        entered = until(lambda: latest("entered-"+case,0), 15)
+        tools = until(lambda: marker in adb("logcat", "-d", "-s", "NBFullscreen:D"), 20)
+        fresh = stored_prefs()
+        expected = ("boolean","false") if not shortcut else None
+        prefs_ok = fresh.get("video_fit_mode")==("string",mode) and fresh.get("video_fit")==expected
+        kept = all(url in fresh.get("session",("", ""))[1] for url in (old_a,old_b)) and "Keep bookmark" in fresh.get("bookmarks",("", ""))[1]
+        good = bool(playing and tapped and entered and entered.get("full") and tools and prefs_ok and kept and alive())
+        note("legacy "+case+" prefs -> native fullscreen", "pass" if good else "fail",
+             json.dumps(dict(video=bool(playing),tap=bool(tapped),fullscreen=bool(entered and entered.get("full")),
+                             native_tools=bool(tools),mode=prefs_ok,prior_data=kept,alive=alive())))
+        if not good: why("upgrade-"+case)
+        shell("input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        shell("input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+        shell("am", "force-stop", PKG); time.sleep(2)
+        with lock: seen.clear()
+        front()
+        reopened = bool(until(lambda:path in seen, 50))
+        after = stored_prefs()
+        note("relaunch after "+case+" fullscreen", "pass" if reopened and alive() and after.get("video_fit_mode")==("string",mode)
+             and after.get("video_fit")==expected and "Keep bookmark" in after.get("bookmarks",("", ""))[1] else "fail")
+        del PAGES[path]
+
+def ordinary_tab_stress():
+    """Seventeen ordinary pages, idle without a synthetic memory-pressure signal; confirm real tab sleep."""
+    configure(sleep_tabs=True)
+    adb("logcat","-c")
+    measured=[]
+    for i in range(17):
+        path="/stress17/"+str(i)
+        start=time.monotonic()
+        open_(path)
+        loaded=bool(until(lambda:path in seen,45))
+        measured.append(round(time.monotonic()-start,3) if loaded else None)
+        if not loaded or not alive():
+            note("17 tabs load normally", "fail", json.dumps(measured)); return
+    def awake_readings():
+        return [int(n) for n in re.findall(r"Inactive tab released; awake=(\d+)", adb("logcat","-d","-s","NBTabSleep:D"))]
+    slept=until(lambda: awake_readings() if awake_readings() and min(awake_readings())<=8 else None,190,5)
+    keep=stored_prefs().get("session",("",""))[1]
+    intact=all(HOST+"/stress17/"+str(i)+"\n" in keep for i in range(17))
+    info("17-tab load timing seconds (emulator)", json.dumps(measured))
+    note("17 ordinary tabs release inactive sessions without losing addresses", "pass" if slept and intact and alive() else "fail",
+         json.dumps(dict(released_awake_counts=awake_readings(),kept17=intact)))
+    shell("input","keyevent","KEYCODE_HOME"); time.sleep(3)
+    shell("am","force-stop",PKG); time.sleep(2)
+    with lock: seen.clear()
+    front()
+    last=until(lambda:"/stress17/16" in seen,50)
+    note("17-tab session reopens last page", "pass" if last and alive() else "fail")
+
 def main():
     for port in (PORT, PORT2): threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever, daemon=True).start()
     adb("install", "-r", "-g", APK, check=True, timeout=300)
     adb("logcat", "-G", "16M")        # the whole run stays readable
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, readings, traces, tor, private_lock, downloads, own_connections, blocking)
+    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, fullscreen_upgrade, ordinary_tab_stress, readings, traces, tor, private_lock, downloads, own_connections, blocking)
     only = os.environ.get("NB_STEPS", "").split()           # older Android versions run a part of them
     for step in [s for s in steps if not only or s.__name__ in only]:
         try: step()
