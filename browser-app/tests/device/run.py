@@ -723,13 +723,32 @@ def stored_prefs():
     return {e.attrib["name"]: (e.tag, e.attrib.get("value", e.text or "")) for e in ET.fromstring(raw)}
 
 def strict_onboarding():
+    """Strict stays enabled and a real page accepts input without a blocking modal."""
     configure()
-    front(); time.sleep(8)
-    accepted=tap("Keep strict",20)
-    prefs_now=stored_prefs()
-    note("first-launch strict notice keeps protection enabled","pass" if accepted and prefs_now.get("strict_privacy")==("boolean","true") else "fail",
-        json.dumps(dict(accepted=accepted,strict=prefs_now.get("strict_privacy"))))
-    if not accepted: why("strict-onboarding"); shot("strict-onboarding")
+    path="/strict-start-tap"
+    PAGES[path]="""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+    <title>Strict start test</title><button style="position:fixed;left:5%;top:2vh;width:90%;height:65vh"
+    onclick="fetch('/size',{method:'POST',body:JSON.stringify({kind:'strict-start-tap',trusted:event.isTrusted})})">Continue browsing</button>"""
+    try:
+        open_(path)
+        loaded=bool(until(lambda:path in seen,45))
+        active=bool(until(focused,20))
+        until(lambda:stored_prefs().get("strict_notice_shown")==("boolean","true"),10)
+        prefs_now=stored_prefs()
+        physical=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
+        w,h=map(int,physical[-1])
+        since=time.time()
+        for y in (.28,.38,.48):
+            if latest("strict-start-tap",since): break
+            shell("input","tap",str(w//2),str(round(h*y))); time.sleep(2)
+        trusted=bool(until(lambda:(latest("strict-start-tap",since) or {}).get("trusted"),12))
+        strict=prefs_now.get("strict_privacy")==("boolean","true")
+        notice=prefs_now.get("strict_notice_shown")==("boolean","true")
+        good=loaded and active and trusted and strict and notice and alive()
+        note("first-launch strict notice keeps protection enabled","pass" if good else "fail",
+             json.dumps(dict(loaded=loaded,active=active,trusted=trusted,strict=strict,notice=notice,alive=alive())))
+        if not good: why("strict-onboarding"); shot("strict-onboarding")
+    finally: PAGES.pop(path,None)
 
 def startup_google_dependency():
     """Isolate the observed OS provider-loss process exit on an emulator, not a real phone."""
@@ -823,6 +842,8 @@ def fullscreen_upgrade():
         adb("logcat","-c"); open_(path)
         ready=until(lambda: (lambda z:z if z and z.get("playing") else None)(latest("ready-"+case,0)),90)
         time.sleep(5)
+        if not until(focused, 15): front()
+        until(focused, 20)
         # The fixture uses a giant top-area button. On secure Lab, accessibility
         # may not expose web content. A physical touch at the button's centre
         # is still a real input event; require the page's own trusted proof.
@@ -831,13 +852,16 @@ def fullscreen_upgrade():
         physical=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",shell("wm","size"))
         assert physical,"emulator display size unavailable"
         w,h=map(int,physical[-1])
-        for attempt in range(3):
+        for attempt in range(5):
             began=time.time()
             if attempt==0:
                 tapped=tap("Enter fullscreen",7)
                 if not tapped: shell("input","tap",str(w//2),str(round(h*.28)))
             else:
-                shell("input","tap",str(w//2),str(round(h*.28)))
+                if not focused():
+                    front(); until(focused,15)
+                y=(.28,.22,.32,.38,.26)[attempt]
+                shell("input","tap",str(w//2),str(round(h*y)))
             gesture=until(lambda:latest("gesture-"+case,began),10)
             if not gesture: continue
             request=until(lambda:latest("request-"+case,began),10)

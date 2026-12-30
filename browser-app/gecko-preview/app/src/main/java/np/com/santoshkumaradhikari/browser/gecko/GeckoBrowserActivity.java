@@ -320,6 +320,8 @@ public final class GeckoBrowserActivity extends Activity {
         prefs = Shields.prefs(this);
         migratePrefs();
         migrateVideoFit();
+        // Persist the existing Strict default without blocking input.
+        if (!prefs.contains("strict_privacy")) prefs.edit().putBoolean("strict_privacy", true).apply();
         Shields.bootstrap(this);
         if (BuildConfig.LAB && !prefs.getBoolean("lab_init", false))
             prefs.edit().putBoolean("lab_init", true).putInt("level", Shields.MAXIMUM).putBoolean("fp_farble_strict", true).apply();
@@ -1713,13 +1715,18 @@ public final class GeckoBrowserActivity extends Activity {
     private static final long LOCK_GRACE_MS = 5000, IDLE_MS = 30 * 60000L;
     private View lockCover;
     private boolean unlocking;
+    private boolean lockPromptPending;
     private long leftAt;
+    private final Runnable autoUnlockPrivate = () -> {
+        if (lockPromptPending && this.visibleNow && this.screenResumed && lockCover != null && !unlocking) unlockPrivate();
+    };
 
     private boolean hasPrivateTabs() { for (Tab t : tabs) if (t.priv) return true; return false; }
     private android.app.KeyguardManager keyguard() { return (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE); }
 
     /** The app goes out of sight: cover it at once, so that nothing private is there when it comes back. */
     private void leaving() {
+        ui.removeCallbacks(autoUnlockPrivate);
         // The few seconds of grace count from an open app. Leaving while it is still locked must not start them again.
         if (lockCover == null) leftAt = android.os.SystemClock.elapsedRealtime();
         if (!inPip) prefs.edit().putLong("away_at", System.currentTimeMillis()).apply();
@@ -1727,9 +1734,12 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void returning() {
-        if (lockCover != null && !unlocking) {
+        if (lockCover != null && !unlocking && lockPromptPending) {
             if (android.os.SystemClock.elapsedRealtime() - leftAt < LOCK_GRACE_MS) uncover();
-            else ui.postDelayed(this::unlockPrivate, 300);
+            else {
+                ui.removeCallbacks(autoUnlockPrivate);
+                ui.postDelayed(autoUnlockPrivate, 300);
+            }
         }
         clearAfterIdle();
     }
@@ -1751,7 +1761,9 @@ public final class GeckoBrowserActivity extends Activity {
         close.setText("Close private tabs"); close.setOnClickListener(v -> { closePrivateTabs(); uncover(); });
         box.addView(words); box.addView(open); box.addView(close);
         lockCover = box;
+        lockPromptPending = true;
         main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        main.setVisibility(View.INVISIBLE);
         addContentView(box, new FrameLayout.LayoutParams(-1, -1));
         hideKeyboard();
         box.requestFocus();
@@ -1761,13 +1773,20 @@ public final class GeckoBrowserActivity extends Activity {
         if (lockCover == null) return;
         if (lockCover.getParent() instanceof ViewGroup) ((ViewGroup) lockCover.getParent()).removeView(lockCover);
         lockCover = null;
+        lockPromptPending = false;
+        ui.removeCallbacks(autoUnlockPrivate);
+        main.setVisibility(View.VISIBLE);
         main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        updatePip();
     }
 
     /** Android's own question: fingerprint, face or the phone's PIN. The app never sees any of them. */
     @SuppressWarnings("deprecation")
     private void unlockPrivate() {
-        if (lockCover == null || unlocking || isFinishing() || isDestroyed()) return;
+        if (lockCover == null || unlocking || !screenResumed || isFinishing() || isDestroyed()) return;
+        // Cancellation cannot cause an automatic re-prompt or a grace-period unlock.
+        lockPromptPending = false;
+        ui.removeCallbacks(autoUnlockPrivate);
         android.app.KeyguardManager km = keyguard();
         Intent ask = km == null || !km.isDeviceSecure() ? null : km.createConfirmDeviceCredentialIntent("Private tabs", "Confirm it is you to see your private tabs");
         if (ask == null) { toast("Your phone has no screen lock any more. Private tabs were closed"); closePrivateTabs(); uncover(); return; }
@@ -2137,7 +2156,12 @@ public final class GeckoBrowserActivity extends Activity {
             return;
         }
         super.onActivityResult(req, res, data);
-        if (req == REQ_UNLOCK) { unlocking = false; if (res == RESULT_OK) uncover(); return; }
+        if (req == REQ_UNLOCK) {
+            unlocking = false;
+            lockPromptPending = false;
+            if (res == RESULT_OK) uncover();
+            return;
+        }
         if (req == REQ_PLAYER) { nativeOpen = false; returnYoutube(data); updatePip(); return; }
         if (req == GeckoUpdate.SAVE) { updates.save(this, res == RESULT_OK && data != null ? data.getData() : null); return; }
         if (req == StyleExtensions.PICK) { if (res == RESULT_OK && data != null) extensions.load(data.getData()); return; }
@@ -3018,6 +3042,7 @@ public final class GeckoBrowserActivity extends Activity {
 
     private boolean pickingBookmarks;
     private boolean pipAllowed() {
+        if (lockCover != null) return false;
         return MediaPolicy.pipAllowed(on("pip", true), cur != null && cur.priv, on("private_pip", false),
                 refreshingWindow || nativeOpen || openingCast || pickingBookmarks || exiting || isFinishing() || isDestroyed() || fileResult != null);
     }
@@ -5005,46 +5030,11 @@ public final class GeckoBrowserActivity extends Activity {
         } catch (Throwable e) { return false; }
     }
 
-    /** Explain the default to upgraded users who have not made an explicit privacy choice. */
+    /** Non-modal onboarding; the privacy choice is always available in Settings. */
     private void offerStrictNotice() {
-        if (prefs.contains("strict_privacy") || prefs.getBoolean("strict_notice_shown", false)) return;
-        try {
-            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-            if (pi.firstInstallTime == pi.lastUpdateTime) {
-                prefs.edit().putBoolean("strict_notice_shown", true).apply();
-                return;
-            }
-            ui.removeCallbacks(strictNotice);
-            ui.postDelayed(strictNotice, 1500);
-        } catch (Exception e) { problem("privacy notice", e); }
-    }
-
-    private final Runnable strictNotice = () -> {
-        if (isFinishing() || isDestroyed() || !hasWindowFocus() || inPip
-                || prefs.contains("strict_privacy") || prefs.getBoolean("strict_notice_shown", false)) return;
-        try {
-            new AlertDialog.Builder(this)
-                    .setTitle("Strict privacy is on")
-                    .setMessage("Strict privacy asks the engine to restrict cross-site cookies and storage and reduce fingerprinting. "
-                            + "Some embedded sign-in buttons, payments, comments or videos may not work. Protection depends on the engine and site.\n\n"
-                            + "Keep Strict, or choose Compatibility. Other Shields settings remain unchanged. "
-                            + "You can change this later in Settings → Privacy & local data → Strict privacy profile.\n\n"
-                            + "नयाँ अपडेटमा कडा गोपनीयता सुरु छ। केही साइटको साइन-इन वा भुक्तानी नचल्न सक्छ।")
-                    .setPositiveButton("Keep strict", (d, w) -> chooseStrictProfile(true))
-                    .setNegativeButton("Compatibility", (d, w) -> chooseStrictProfile(false))
-                    .setCancelable(false)
-                    .show();
-        } catch (Throwable e) { problem("privacy notice", e); }
-    };
-
-    private void chooseStrictProfile(boolean strict) {
-        prefs.edit().putBoolean("strict_privacy", strict).putBoolean("strict_notice_shown", true).apply();
-        try {
-            applyRuntime();
-            for (Tab t : tabs) syncTracking(t, t.host);
-            notifyPanel();
-            toast("Privacy profile changed · reload open pages");
-        } catch (Throwable e) { problem("privacy profile", e); }
+        if (prefs.getBoolean("strict_notice_shown", false) || lockCover != null || !hasWindowFocus()) return;
+        prefs.edit().putBoolean("strict_notice_shown", true).apply();
+        if (on("strict_privacy", true)) toast("Strict privacy is on · change in Settings → Privacy & local data");
     }
 
     private void offerBattery() {
