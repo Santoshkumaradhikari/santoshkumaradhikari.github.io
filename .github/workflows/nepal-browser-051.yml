@@ -144,8 +144,48 @@ jobs:
           name: log-device-${{ matrix.lab }}
           path: device-out/*
 
+  older:
+    # The oldest supported Android and one between: starting, tabs and downloads, where Android itself differs most.
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 29]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked
+          path: pass
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an older Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: NB_LAB=0 NB_STEPS="clean_starts many_tabs downloads" python3 browser-app/tests/device/run.py pass/emulator-0.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-android-${{ matrix.api }}
+          path: device-out/*
+
   sign:
-    needs: [checks, device]
+    needs: [checks, device, older]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -207,6 +247,10 @@ jobs:
             grep -F "package: name='$2' versionCode='68' versionName='0.5.1'" "badging-$1.txt"
             grep -F "application-label:'$3'" "badging-$1.txt"
             if grep -q application-debuggable "badging-$1.txt"; then exit 1; fi
+            "$bt/aapt2" dump xmltree --file AndroidManifest.xml "$1" > manifest.txt
+            grep -F 'androidx.startup.InitializationProvider' manifest.txt
+            if grep -q 'EmojiCompatInitializer' manifest.txt; then exit 1; fi
+            rm manifest.txt
             unzip -l "$1" > files.txt
             grep -F 'lib/arm64-v8a/libnepal_adblock.so' files.txt
             grep -F 'assets/nbext/consent.js' files.txt
@@ -235,7 +279,7 @@ jobs:
 
   report:
     # Test results as files on a side branch, so that anyone can read them without an account.
-    needs: [checks, device, sign]
+    needs: [checks, device, older, sign]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -253,7 +297,7 @@ jobs:
           cd logs
           find . -name logcat.txt -exec sh -c 'tail -c 700000 "$1" > "$1.tail" && rm "$1"' _ {} ';'
           find . -name 'monkey-*-input.txt' -delete
-          echo "run ${{ github.run_id }} commit ${{ github.sha }} checks=${{ needs.checks.result }} device=${{ needs.device.result }} sign=${{ needs.sign.result }}" > run.txt
+          echo "run ${{ github.run_id }} commit ${{ github.sha }} checks=${{ needs.checks.result }} device=${{ needs.device.result }} older=${{ needs.older.result }} sign=${{ needs.sign.result }}" > run.txt
           git init -q -b results
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

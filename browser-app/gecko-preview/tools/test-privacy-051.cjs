@@ -102,11 +102,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // ---- source contracts ----
   const app = read(J + "GeckoBrowserActivity.java"), manifest = read("AndroidManifest.xml"), guard = read(J + "EngineGuard.java");
   ok(manifest.includes('android:usesCleartextTraffic="false"') && !manifest.includes('usesCleartextTraffic="true"'), "the app's own connections are encrypted");
+  ok(/EmojiCompatInitializer" tools:node="remove"/.test(manifest), "no emoji font from Google Play services at start");
   ok(manifest.includes('android:allowBackup="false"'), "no backup of private data");
   ok(!/PREF_BRANCH_USER/.test(guard), "guards never write lasting engine preferences");
   ok(/if \(!knownSwitch\(key\)\)/.test(app) && /if \(trusted\(\)\) r\.run\(\)/.test(app), "the settings bridge takes known switches from its own page");
   ok(/private void leaving\(\)[\s\S]{0,640}coverPrivate\(\)/.test(app) && /onStop\(\) \{\s*leaving\(\);/.test(app), "private tabs are covered when the app leaves the screen");
   ok(/if \(lockCover == null\) leftAt = /.test(app), "leaving a locked app does not start the seconds of grace again");
+  ok(/level >= Shields\.EXTREME \? categories : categories & ~ContentBlocking\.AntiTracking\.CONTENT/.test(app), "script libraries, fonts and players that sites need are left alone below Extreme");
   ok(/torWaiting = u;/.test(app) && /if \(torConfirmed && !was\)/.test(app), "a Tor page that came too early opens when the protection is ready");
   ok(!/\.apply\((this|copy|ctx), arguments\)/.test(read("assets/nbext/farble.js")), "page functions never get this script's own argument list");
   ok(/closePrivateTabs\(\);\s*identity\+\+;\s*pushConfig\(\);/.test(app), "a new identity ends the old one first");

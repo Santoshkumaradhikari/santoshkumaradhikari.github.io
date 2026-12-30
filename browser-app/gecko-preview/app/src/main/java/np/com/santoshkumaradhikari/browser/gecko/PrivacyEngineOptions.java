@@ -12,14 +12,16 @@ final class PrivacyEngineOptions {
     private String strictStatus = "Compatibility profile; native defaults";
     static final String[] STRICT_TARGETS = {"NavigatorUserAgent","HttpUserAgent","NavigatorAppVersion",
             "NavigatorPlatform","NavigatorOscpu","DeviceSensors","AudioContext","AudioSampleRate",
-            "CanvasExtractionFromThirdPartiesIsBlocked","CanvasExtractionBeforeUserInputIsBlocked",
+            "CanvasExtractionFromThirdPartiesIsBlocked",
             // Retain Gecko's generic renderer and capability limits. Do not also enable the
             // alternative vendor modes: WebGLRenderInfo takes precedence.
             "WebGLRenderInfo","WebGLRenderCapability","WebGLRandomization",
             "EfficientCanvasRandomization","NavigatorHWConcurrency"};
     // Native target names from the pinned Gecko 162 release, not JavaScript shims.
     // Leave locale, time zone, layout, reduced motion and theme preferences alone.
-    static final String[] EXTREME_EXTRA = {"PointerEvents","KeyboardEvents",
+    // Refusing every drawing read that does not come straight from a tap gives pages noise instead of their picture:
+    // photo uploads that shrink the picture first are then spoiled. So only Extreme asks for it.
+    static final String[] EXTREME_EXTRA = {"CanvasExtractionBeforeUserInputIsBlocked","PointerEvents","KeyboardEvents",
             "MaxTouchPoints","Gamepad","WindowScreenXY","WindowInnerScreenXY",
             "ScreenPixelDepth","NavigatorBuildID","ReduceTimerPrecision","NetworkConnection"};
     /** Optional targets with their own switches. They need the Strict profile, which turns the engine's protection on. */

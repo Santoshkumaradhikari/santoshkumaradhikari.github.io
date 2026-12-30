@@ -9,7 +9,7 @@ The pages come from this script and report their own sizes, so nothing has to be
 6. Privacy (0.5.1): what a page can read, Tor routing through a recording proxy, what private tabs leave on the phone,
    the private-tab lock, downloads over broken connections, and a small ad-blocking measurement.
 """
-import hashlib, http.server, json, os, pathlib, random, re, shlex, socket, subprocess, sys, threading, time
+import hashlib, http.server, json, os, pathlib, random, re, shlex, socket, subprocess, sys, threading, time, urllib.request
 from xml.sax.saxutils import escape
 
 APK, OUT = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -107,7 +107,18 @@ def shot(name):
 def alive(): return bool(shell("pidof", PKG).strip())
 def crashes():
     t = adb("logcat", "-b", "crash", "-d")
-    return [x for x in re.findall(r"Process: (\S+?),? ", t) if x == PKG], t
+    return [x for x in re.findall(r"Process: (\S+?),? ", t) + re.findall(r">>> (\S+) <<<", t) if x.split(":")[0] == PKG], t
+EXITS = {}
+def exits():
+    """Android's own record of why each process of the app ended. Read before the app's data is cleared, because that clears the record."""
+    if int(shell("getprop", "ro.build.version.sdk").strip() or 0) < 30: return []
+    new = []
+    for part in re.split(r"ApplicationExitInfo #\d+:", shell("dumpsys", "activity", "exit-info", PKG))[1:]:
+        f = {k: (m.group(1).strip() if (m := re.search(r, part)) else "") for k, r in {"at": r"timestamp=(\S+ \S+)", "pid": r"pid=(\d+)", "process": r" process=(\S+)",
+             "reason": r" reason=(\d+ \([^)]*\))", "sub": r"subreason=(\d+ \([^)]*\))", "why": r"description=(.*?)(?: state=|\n)", "status": r"status=(\d+)"}.items()}
+        if (key := f["at"] + f["pid"]) not in EXITS: EXITS[key] = f; new.append(f)
+    return new
+def died(): return [f for f in EXITS.values() if f["process"].split(":")[0] == PKG and re.match(r"(4|5|6|7) ", f["reason"])]
 def note(name, state, more=""):
     results.append({"check": name, "result": state, "detail": more}); print(state.upper(), name, more, flush=True)
 def open_(path): shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", HOST + path, "-n", ACT)
@@ -161,7 +172,7 @@ def clean_starts():
     good = []
     for n in range(8):
         if n:
-            shell("pm", "clear", PKG); time.sleep(3); adb("logcat", "-c")
+            exits(); shell("pm", "clear", PKG); time.sleep(3); adb("logcat", "-c")
         # Clearing the app also takes this permission away. Without it Android's own question covers the first video,
         # and a covered app does not go to the floating window.
         shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
@@ -175,7 +186,7 @@ def clean_starts():
         whole = ok and bool(until(lambda: all(p in seen for p in parts), 30))
         if ok and not whole: print("missing parts:", [p for p in parts if p not in seen], flush=True)
         ok = whole
-        good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), flush=True)
+        good.append(ok); print("clean start", n, ok, "%.0f s" % (time.time() - began), exits(), flush=True)
         if not ok: why("start-%d" % n)
         time.sleep(6); shot("first-start-%d" % n)
     note("a new installation opens a link", "pass" if all(good) else "unclear" if all(good[1:]) else "fail", str(good))
@@ -373,8 +384,8 @@ class Proxy:
 
 def configure(**settings):
     """A new installation with these settings already chosen."""
-    shell("pm", "clear", PKG); time.sleep(2)
-    for p in ("POST_NOTIFICATIONS", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"): shell("pm", "grant", PKG, "android.permission." + p)
+    exits(); shell("pm", "clear", PKG); time.sleep(2)
+    for p in ("POST_NOTIFICATIONS", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"): shell("pm", "grant", PKG, "android.permission." + p)
     base = {"https_only": False, "https_first": False, "gecko_migrated": True, "daily_update": False, "level": 1}
     if LAB: base.update(lab_init=True, level=3)
     base.update(settings)
@@ -596,7 +607,12 @@ class Watch:
 def blocking():
     """Known advertising and tracking hosts, chosen by hand and not from the app's lists, asked for by a page.
     Counted is which of them the phone really tries to reach, seen from outside the app."""
-    PAGES["/bench"] = PAGES["/bench"].replace("LIST", json.dumps(ADS + GOOD))
+    # A second measure from outside: the 300 most common trackers that DuckDuckGo's own list blocks. The app does not use that list.
+    try:
+        with urllib.request.urlopen("https://raw.githubusercontent.com/duckduckgo/tracker-blocklists/main/web/v5/android-tds.json", timeout=60) as r: known = json.load(r)["trackers"]
+        outside = sorted((h for h, v in known.items() if v.get("default") == "block" and not re.search(r"\.example$|ad-company|third-party|not-tracker", h)), key=lambda h: (-known[h].get("prevalence", 0), h))[:300]
+    except Exception as e: outside = []; print("no outside list", repr(e), flush=True)
+    PAGES["/bench"] = PAGES["/bench"].replace("LIST", json.dumps(ADS + GOOD + [h for h in outside if h not in ADS]))
     ads, good = sorted(set(ADS)), sorted(set(GOOD))
     for name, level, engine in (("off", 0, False), ("standard", 1, True), ("maximum", 3, True)):
         configure(level=level, strict_privacy=engine); front(); time.sleep(12); lists = 0
@@ -609,7 +625,8 @@ def blocking():
         finally: w.close()
         if not got: note("ad and tracker hosts, Shields " + name, "fail", "no answer"); continue
         met = set(w.hosts); through = [h for h in ads if h in met]; missing = [h for h in good if h not in met]
-        info("ad and tracker hosts, Shields " + name, json.dumps({"stopped": len(ads) - len(through), "of": len(ads), "let through": through, "ordinary hosts stopped": missing, "ordinary": len(good), "lists": lists}))
+        info("ad and tracker hosts, Shields " + name, json.dumps({"stopped": len(ads) - len(through), "of": len(ads), "let through": through, "ordinary hosts stopped": missing, "ordinary": len(good), "lists": lists,
+                                                                        "outside list": len(outside), "outside stopped": sum(h not in met for h in outside), "outside let through": [h for h in outside if h in met]}))
         if not level: note("the measurement sees every host without Shields", "pass" if len(through) >= len(ads) * .97 and not missing else "fail", str([len(through), missing]))
         else: note("ordinary hosts still load, Shields " + name, "pass" if len(missing) <= 1 else "fail", str(missing))
 
@@ -623,7 +640,10 @@ def own_connections():
         front(); time.sleep(100); mine = sorted(set(w.hosts) - others)
     finally: w.close()
     info("hosts the app contacts by itself after a first start", json.dumps({"app": mine, "phone without it": sorted(others)}))
-    strange = [h for h in mine if not re.search(r"(^|\.)(github\.com|githubusercontent\.com|github\.io|jsdelivr\.net|santoshkumaradhikari\.com\.np|mozilla\.(com|net|org)|firefox\.com|easylist\.to|easylist-downloads\.adblockplus\.org|adguard(team)?\.(com|github\.io)|filters\.adtidy\.org|gitlab\.com|googleapis\.com|gstatic\.com|google\.com|android\.com)$", h)]
+    # The hosts of the app's own filter sources, read from its source code, and Mozilla's, GitHub's and Google's services.
+    code = pathlib.Path(__file__).parents[2] / "gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+    lists = {h for f in ("Shields.java", "LabFilterCatalogue.java") for h in re.findall(r"https://([\w.-]+)/", (code / f).read_text(encoding="utf8"))}
+    strange = [h for h in mine if h not in lists and not re.search(r"(^|\.)(github\.com|githubusercontent\.com|github\.io|jsdelivr\.net|santoshkumaradhikari\.com\.np|mozilla\.(com|net|org)|firefox\.com|easylist\.to|easylist-downloads\.adblockplus\.org|adguard(team)?\.(com|github\.io)|filters\.adtidy\.org|gitlab\.com|googleapis\.com|gstatic\.com|google\.com|android\.com)$", h)]
     note("no unknown hosts after a start", "pass" if not strange else "fail", str(strange))
 
 def memory():
@@ -637,12 +657,15 @@ def main():
     adb("logcat", "-G", "16M")        # the whole run stays readable
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); adb("logcat", "-b", "events", "-c")
     network()
-    for step in (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, readings, traces, tor, private_lock, downloads, own_connections, blocking):
+    steps = (clean_starts, floating, rotate, quick_return, many_tabs, memory, random_taps, readings, traces, tor, private_lock, downloads, own_connections, blocking)
+    only = os.environ.get("NB_STEPS", "").split()           # older Android versions run a part of them
+    for step in [s for s in steps if not only or s.__name__ in only]:
         try: step()
         except Exception as e: note(step.__name__, "fail", "test error: " + repr(e))
-    found, text = crashes()
+    found, text = crashes(); exits()
+    (OUT / "exits.json").write_text(json.dumps(list(EXITS.values()), indent=1))
     (OUT / "crash-log.txt").write_text(text); (OUT / "logcat.txt").write_text(adb("logcat", "-d")[-3_000_000:])
-    note("no crash of the app in the whole run", "fail" if found else "pass", text[-3000:] if found else "")
+    note("no crash of the app in the whole run", "fail" if found or died() else "pass", json.dumps(died()) + text[-3000:] if found or died() else "")
     (OUT / "device-results.json").write_text(json.dumps(results, indent=1))
     lines = ["| Check | Result |", "|---|---|"] + ["| %s | %s |" % (r["check"], r["result"]) for r in results]
     (OUT / "device-results.md").write_text("\n".join(lines) + "\n")

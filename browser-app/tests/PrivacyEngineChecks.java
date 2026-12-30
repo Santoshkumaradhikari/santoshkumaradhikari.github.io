@@ -60,6 +60,7 @@ public final class PrivacyEngineChecks {
         ok(strict.overrides.contains("+HttpUserAgent"));ok(strict.overrides.contains("+DeviceSensors"));
         ok(strict.overrides.contains("+AudioContext"));ok(strict.overrides.contains("+WebGLRenderInfo"));
         ok(strict.overrides.contains("+CanvasExtractionFromThirdPartiesIsBlocked"));
+        ok(!strict.overrides.contains("+CanvasExtractionBeforeUserInputIsBlocked"));ok(strict.overrides.contains("+EfficientCanvasRandomization"));
         java.util.List<String> strictRules=java.util.Arrays.asList(strict.overrides.split(","));
         for(String addition:new String[]{"WebGLRandomization","EfficientCanvasRandomization","NavigatorHWConcurrency"}) {
             ok(java.util.Collections.frequency(strictRules,"+"+addition)==1);

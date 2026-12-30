@@ -1810,10 +1810,11 @@ public final class GeckoBrowserActivity extends Activity {
         if (stage == null) return;
         int side = 0, below = 0;
         if (on("letterbox", false) && !fullscreen && !inPip && immersivePage == null && stage.getWidth() > 0 && stage.getHeight() > 0) {
-            float d = getResources().getDisplayMetrics().density;
+            // Gecko counts 60 units to a page pixel and whole units to a screen pixel, so its scale is not quite Android's.
+            float d = 60f / Math.max(1, Math.round(60 / getResources().getDisplayMetrics().density));
             int w = (int) (stage.getWidth() / d), h = (int) (stage.getHeight() / d);
-            if (w >= 200) side = Math.max(0, stage.getWidth() - Math.round(w / 50 * 50 * d));
-            if (h >= 300) below = Math.max(0, stage.getHeight() - Math.round(h / 100 * 100 * d));
+            if (w >= 200) side = Math.max(0, stage.getWidth() - (int) Math.ceil(w / 50 * 50 * d));
+            if (h >= 300) below = Math.max(0, stage.getHeight() - (int) Math.ceil(h / 100 * 100 * d));
         }
         if (stage.getPaddingLeft() != side / 2 || stage.getPaddingRight() != side - side / 2 || stage.getPaddingBottom() != below)
             stage.setPadding(side / 2, 0, side - side / 2, below);
@@ -2254,7 +2255,10 @@ public final class GeckoBrowserActivity extends Activity {
             cb.setStrictSocialTrackingProtection(false);
         } else {
             cb.setEnhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT);
-            cb.setAntiTracking(ContentBlocking.AntiTracking.STRICT | ContentBlocking.AntiTracking.STP);
+            // The engine's "content" list also holds hosts that ordinary sites need: Google Fonts, jQuery and other script
+            // libraries, maps, YouTube and Vimeo players, Google sign-in. Firefox's Strict mode leaves it out. Extreme uses it.
+            int categories = ContentBlocking.AntiTracking.STRICT | ContentBlocking.AntiTracking.STP;
+            cb.setAntiTracking(level >= Shields.EXTREME ? categories : categories & ~ContentBlocking.AntiTracking.CONTENT);
             cb.setStrictSocialTrackingProtection(true);
         }
         boolean tabBlock = cur != null && cur.extraCookieBlock;
