@@ -145,7 +145,7 @@
     var parts=new Set();
     fields.forEach(function(el){
       var container=el.closest('[data-part]');
-      if (!container || el.closest('[hidden]')) return;
+      if (!container || el.closest('[hidden]') || el.getAttribute('data-k')==='system_verified') return; // verification is not an actual numeric input, including legacy auto-checked records
       var entered = el.type==='checkbox' ? el.checked && !el.defaultChecked :
           el.tagName==='SELECT' ? el.value!=='' && el.value!==el.options[0].value :
           String(el.value).trim()!=='';

@@ -31,6 +31,17 @@ const base='http://127.0.0.1:8787/';
   const blankData=JSON.parse(require('node:fs').readFileSync(await blankFile.path(),'utf8'));
   assert.equal(blankData.result,null);
   assert.equal(blankData.academic_evidence_review.state,'review');
+  // Actual legacy saved blank from v2: old HTML auto-checked system_verified.
+  await p.evaluate(()=>localStorage.setItem('canon-engine-v1.6.1-rc1',JSON.stringify({last:'Legacy blank',companies:{'Legacy blank':{sector:'commercial',system_verified:true,status:{}}}})));
+  await p.reload();
+  assert.equal(await p.locator('#ce-company').inputValue(),'Legacy blank');
+  assert.equal(await p.locator('[data-k="system_verified"]').isChecked(),true);
+  assert.match(await p.locator('.ce-summary').innerText(),/No score yet/);
+  assert.match(await p.locator('.ce-size').innerText(),/No actionable ceiling/);
+  const legacyDownload=p.waitForEvent('download');
+  await p.locator('[data-act="export"]').click();
+  const legacyData=JSON.parse(require('node:fs').readFileSync(await (await legacyDownload).path(),'utf8'));
+  assert.equal(legacyData.result,null);
   await p.locator('[data-k="price"]').fill('500');
   assert.match(await p.locator('.ce-summary').innerText(),/No score yet/);
   await p.locator('[data-k="car"]').fill('12');
