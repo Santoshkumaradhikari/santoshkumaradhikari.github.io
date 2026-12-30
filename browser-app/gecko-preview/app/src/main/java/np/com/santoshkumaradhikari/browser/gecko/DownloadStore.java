@@ -61,7 +61,14 @@ final class DownloadStore {
         loaded = true;
         try {
             JSONArray a = new JSONArray(prefs(c).getString("list", "[]"));
-            for (int i = 0; i < a.length(); i++) entries.add(Entry.from(a.getJSONObject(i)));
+            for (int i = 0; i < a.length(); i++) {
+                Entry e = Entry.from(a.getJSONObject(i));
+                if (PrivateDownloadParts.isPrivate(e.part)) {
+                    try { e.done = PrivateDownloadParts.checkedFile(c,e).length(); }
+                    catch (java.io.IOException ignored) { }
+                }
+                entries.add(e);
+            }
         } catch (Exception ignored) { }
     }
 
@@ -71,7 +78,7 @@ final class DownloadStore {
         for (Entry e : entries) {
             Entry x = new Entry();
             x.id = e.id; x.done = e.done; x.total = e.total; x.when = e.when; x.state = e.state;
-            x.title = e.title; x.type = e.type; x.uri = e.uri; x.error = e.error; x.hold = e.hold; x.steady = e.steady; x.canResume = e.part != null;
+            x.title = e.title; x.type = e.type; x.uri = e.uri; x.error = e.error; x.hold = e.hold; x.steady = e.steady; x.canResume = PrivateDownloadParts.canResume(e.part);
             copy.add(x);
         }
         return copy;
@@ -113,25 +120,81 @@ final class DownloadStore {
             e.part = new JSONObject().put("address", from.address).put("referer", from.referer).put("engine", from.byEngine)
                     .put("validator", from.validator).put("total", from.total).put("file", file.toString());
         } catch (Exception x) { e.part = null; }
-        save(c);
+        save(c, true);
+    }
+
+    /** Private file journal must be durable before the first byte is consumed. */
+    static synchronized void keepPrivate(Context c, Entry e, java.io.InputStream body, java.io.File file)
+            throws java.io.IOException {
+        try {
+            JSONObject p = new JSONObject().put("private_part", true).put("ready", false)
+                    .put("file", android.net.Uri.fromFile(file).toString()).put("total", e.total);
+            if (body instanceof SteadyBody && ((SteadyBody) body).address != null) {
+                SteadyBody from = (SteadyBody) body;
+                p.put("resumable", true).put("address", from.address).put("referer", from.referer)
+                        .put("engine", from.byEngine).put("validator", from.validator).put("total", from.total);
+            } else p.put("resumable", false);
+            e.part = p;
+            if (!save(c, true)) { e.part=null; throw new java.io.IOException("Could not keep the private download journal"); }
+        } catch (org.json.JSONException err) { throw new java.io.IOException("Invalid download journal", err); }
+    }
+
+    /** Record complete private bytes before touching MediaStore. */
+    static synchronized void markReady(Context c, Entry e, long length) throws java.io.IOException {
+        if (!PrivateDownloadParts.isPrivate(e.part)) throw new java.io.IOException("Missing private download journal");
+        JSONObject old = e.part;
+        try {
+            e.part = new JSONObject(old.toString()).put("ready", true).put("total", length);
+            e.done = length; e.total = length;
+            if (!save(c, true)) throw new java.io.IOException("Could not keep completed download journal");
+        } catch (org.json.JSONException err) { e.part=old; throw new java.io.IOException("Invalid completed download", err); }
+    }
+
+    static synchronized void journalPublish(Context c, Entry e, android.net.Uri uri) throws java.io.IOException {
+        if (!PrivateDownloadParts.isPrivate(e.part)) throw new java.io.IOException("Missing private download journal");
+        JSONObject old = e.part;
+        try {
+            e.part = new JSONObject(old.toString()).put("publish_uri", uri.toString());
+            if (!save(c, true)) { e.part=old; throw new java.io.IOException("Could not keep pending destination"); }
+        } catch (org.json.JSONException err) { e.part=old; throw new java.io.IOException("Invalid pending destination", err); }
+    }
+
+    /** A committed visible destination is never replaced if journal persistence fails. */
+    static synchronized void finishPublished(Context c, Entry e, android.net.Uri uri, String name, long bytes)
+            throws java.io.IOException {
+        JSONObject old = e.part;
+        String oldTitle=e.title, oldUri=e.uri;
+        int oldState=e.state; long oldWhen=e.when;
+        e.part=null; e.uri=uri.toString(); if(name!=null&&!name.isEmpty())e.title=name;
+        e.done=bytes; e.total=bytes; e.state=DownloadManager.STATUS_SUCCESSFUL; e.error="";
+        e.steady=null; e.hold="";e.when=System.currentTimeMillis();
+        if (!save(c, true)) {
+            e.part=old;e.title=oldTitle;e.uri=oldUri;e.state=oldState;e.when=oldWhen;
+            throw new java.io.IOException("Could not save completed download record; the private copy is kept");
+        }
     }
 
     /** A broken connection keeps the part; a cancelled, changed or refused file does not. */
     static boolean keepsPart(Entry e, Throwable why) {
-        return e.part != null && !e.cancel && e.done > 0 && why instanceof java.io.IOException && !(why instanceof HeldBody.Gone);
+        if (e.part == null || e.cancel || why instanceof HeldBody.Gone) return false;
+        if (PrivateDownloadParts.isPrivate(e.part)) return PrivateDownloadParts.canResume(e.part);
+        return why instanceof java.io.IOException;
     }
 
     private static void dropPart(Context c, Entry e) {
         JSONObject kept = e.part;
         if (kept == null || e.state != DownloadManager.STATUS_FAILED) return;
+        if (PrivateDownloadParts.isPrivate(kept)) PrivateDownloadParts.discard(c,e);
+        else discard(c, android.net.Uri.parse(kept.optString("file")));
         e.part = null;
-        discard(c, android.net.Uri.parse(kept.optString("file")));
     }
 
     /** Deletes an unfinished file: a plain ".part" on Android 8 and 9, an entry of the media store after that. */
     static void discard(Context c, android.net.Uri file) {
-        if ("file".equals(file.getScheme())) { PartFile.drop(file.getPath()); return; }
-        try { c.getContentResolver().delete(file, null, null); } catch (RuntimeException ignored) { }
+        try {
+            if ("file".equals(file.getScheme())) { PartFile.drop(PrivateDownloadParts.verifyLegacyFile(file).getPath()); return; }
+            if (android.os.Build.VERSION.SDK_INT >= 29) c.getContentResolver().delete(PrivateDownloadParts.verifyLegacyMedia(c,file), null, null);
+        } catch (java.io.IOException | RuntimeException ignored) { }
     }
 
     static String detail(Entry e) {
@@ -141,7 +204,7 @@ final class DownloadStore {
     static synchronized void finish(Context c, Entry e) {
         e.steady = null; e.hold = "";
         e.when = System.currentTimeMillis();
-        save(c);
+        save(c, PrivateDownloadParts.isPrivate(e.part));
     }
 
     static synchronized void remove(Context c, long id) {
@@ -157,10 +220,19 @@ final class DownloadStore {
         save(c);
     }
 
-    private static void save(Context c) {
+    private static void save(Context c) { save(c, false); }
+    private static boolean save(Context c, boolean durable) {
         JSONArray a = new JSONArray();
         int start = Math.max(0, entries.size() - 300);
-        try { for (int i = start; i < entries.size(); i++) a.put(entries.get(i).json()); } catch (Exception ignored) { }
-        prefs(c).edit().putString("list", a.toString()).apply();
+        try {
+            for (int i = 0; i < entries.size(); i++) {
+                Entry e=entries.get(i);
+                if (i >= start || e.part != null || e.state == DownloadManager.STATUS_RUNNING || e.state == DownloadManager.STATUS_PAUSED)
+                    a.put(e.json());
+            }
+        } catch (Exception err) { return false; }
+        SharedPreferences.Editor ed=prefs(c).edit().putString("list", a.toString());
+        if(durable)return ed.commit();
+        ed.apply();return true;
     }
 }
