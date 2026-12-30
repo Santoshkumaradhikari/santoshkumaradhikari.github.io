@@ -1,0 +1,242 @@
+name: Nepal Browser 0.5.2 exact APK download-journal and app UID network qualification
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-browser-052-staging2-journal-network.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nepal-browser-052-staging2-journal-network
+  cancel-in-progress: false
+jobs:
+  device:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lab: 0, api: 34, suite: downloads, steps: 'downloads download_restore_prompt download_journal_recovery download_same_name_and_cancel'}
+          - {lab: 1, api: 34, suite: downloads, steps: 'downloads download_restore_prompt download_journal_recovery download_same_name_and_cancel'}
+          - {lab: 0, api: 34, suite: network, steps: 'own_connections'}
+          - {lab: 1, api: 34, suite: network, steps: 'own_connections'}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ARTIFACT_ID: '18237435576'
+      ARTIFACT_DIGEST: '2ec040f0b86d06f97ee5498f9e44ab35bb3d6c052f8a25167ab7bfae299806ce'
+      SOURCE: dc41957f3ec38eb1d50a1f0d00d48ddce77000ba
+      LAB: ${{ matrix.lab }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dc41957f3ec38eb1d50a1f0d00d48ddce77000ba
+          persist-credentials: false
+      - name: Verify original exact checked APK archive and candidate source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          gh api repos/"$GH_REPO"/actions/runs/52739698036/jobs > "$RUNNER_TEMP/original-check-jobs.json"
+          jq -e 'any(.jobs[];.name=="checks" and .status=="completed" and .conclusion=="success")' "$RUNNER_TEMP/original-check-jobs.json"
+          gh api repos/"$GH_REPO"/actions/artifacts/"$ARTIFACT_ID" > "$RUNNER_TEMP/original-artifact.json"
+          jq -e --arg digest "sha256:$ARTIFACT_DIGEST" '.name=="checked" and .expired==false and .workflow_run.id==52739698036 and .workflow_run.head_sha=="b8a5c9701afd8804c15255d93fc84783b9d75aa1" and .digest==$digest' "$RUNNER_TEMP/original-artifact.json"
+          gh api repos/"$GH_REPO"/actions/artifacts/"$ARTIFACT_ID"/zip > "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          mkdir -p pass device-out
+          unzip -p "$RUNNER_TEMP/candidate.zip" candidate-sha256.txt > device-out/candidate-sha256.txt
+          unzip -j "$RUNNER_TEMP/candidate.zip" "emulator-$LAB.apk" "old-emulator-$LAB.apk" -d pass
+          sha256sum pass/*.apk | tee device-out/exact-apk-sha256.txt
+          printf '%s\n' "$SOURCE" > device-out/source-commit.txt
+          cp "$RUNNER_TEMP/original-artifact.json" device-out/original-artifact.json
+      - name: Exercise actual canonical private journal path, held cancels, and app UID network attribution
+        run: |
+          set -euo pipefail
+          test "$(git hash-object browser-app/tests/device/run.py)" = 71483a1e54801b5bf6d480b7259edce2bf5927db
+          base64 -d > "$RUNNER_TEMP/settings-scroll.patch" <<'PATCH'
+          LS0tIGEvYnJvd3Nlci1hcHAvdGVzdHMvZGV2aWNlL3J1bi5weQorKysgYi9icm93c2VyLWFwcC90ZXN0cy9kZXZpY2UvcnVuLnB5
+          CkBAIC0yMSw2ICsyMSw3IEBACiBPVVQubWtkaXIocGFyZW50cz1UcnVlLCBleGlzdF9vaz1UcnVlKQogc2l6ZXMsIHNlZW4sIHJl
+          c3VsdHMsIHJlZmVyZXJzID0gW10sIFtdLCBbXSwgW10KIEZJTEVTLCBQQUdFUyA9IHt9LCB7fQorUFJJVkFURV9TVEFHRV9QQVJF
+          TlQgPSBOb25lCiBsb2NrID0gdGhyZWFkaW5nLkxvY2soKQogCiBQTEFZRVIgPSAiIiI8IWRvY3R5cGUgaHRtbD48aHRtbD48aGVh
+          ZD48bWV0YSBuYW1lPXZpZXdwb3J0IGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEiPjx0aXRsZT5Q
+          bGF5ZXIgS0lORDwvdGl0bGU+PHN0eWxlPgpAQCAtODcsOSArODgsMTIgQEAKICAgICAgICAgZW5kID0gbWluKGIgKyAxLCBhICsg
+          Y3V0KSBpZiBjdXQgZWxzZSBiICsgMQogICAgICAgICB0cnk6CiAgICAgICAgICAgICBmb3IgaSBpbiByYW5nZShhLCBlbmQsIDY1
+          NTM2KToKKyAgICAgICAgICAgICAgICBpZiBwbGFuLmdldCgiaG9sZF9ldmVyeV9yZXF1ZXN0IikgYW5kIGk+PXBsYW5bInN0YWdl
+          ZCJdIGFuZCBub3QgcGxhblsicmVsZWFzZSJdLmlzX3NldCgpOgorICAgICAgICAgICAgICAgICAgICBwbGFuWyJhdF9nYXRlIl0u
+          c2V0KCkKKyAgICAgICAgICAgICAgICAgICAgaWYgbm90IHBsYW5bInJlbGVhc2UiXS53YWl0KDE4MCk6cmV0dXJuCiAgICAgICAg
+          ICAgICAgICAgc2VsZi53ZmlsZS53cml0ZShkYXRhW2k6bWluKGVuZCwgaSArIDY1NTM2KV0pCi0gICAgICAgICAgICAgICAgaWYg
+          InN0YWdlZCIgaW4gcGxhbiBhbmQgbm90IHBhcnQ6Ci0gICAgICAgICAgICAgICAgICAgIHBsYW5bInNlbnQiXT1taW4oZW5kLGkr
+          NjU1MzYpCisgICAgICAgICAgICAgICAgaWYgInN0YWdlZCIgaW4gcGxhbiBhbmQgKG5vdCBwYXJ0IG9yIHBsYW4uZ2V0KCJob2xk
+          X2V2ZXJ5X3JlcXVlc3QiKSk6CisgICAgICAgICAgICAgICAgICAgIHBsYW5bInNlbnQiXT1tYXgocGxhbi5nZXQoInNlbnQiLDAp
+          LG1pbihlbmQsaSs2NTUzNikpCiAgICAgICAgICAgICAgICAgICAgIGlmIHBsYW5bInNlbnQiXT49cGxhblsic3RhZ2VkIl0gYW5k
+          IG5vdCBwbGFuWyJyZWxlYXNlIl0uaXNfc2V0KCk6CiAgICAgICAgICAgICAgICAgICAgICAgICBwbGFuWyJhdF9nYXRlIl0uc2V0
+          KCkKICAgICAgICAgICAgICAgICAgICAgICAgIGlmIG5vdCBwbGFuWyJyZWxlYXNlIl0ud2FpdCgxODApOiByZXR1cm4KQEAgLTY4
+          Myw2ICs2ODcsOCBAQAogICAgICAgICAgICAgcGFyc2VkPXVybHNwbGl0KHUpCiAgICAgICAgICAgICBpZiBwYXJzZWQuc2NoZW1l
+          IT0iZmlsZSI6IHJldHVybiAwCiAgICAgICAgICAgICBwYXRoPXVucXVvdGUocGFyc2VkLnBhdGgpCisgICAgICAgICAgICBnbG9i
+          YWwgUFJJVkFURV9TVEFHRV9QQVJFTlQKKyAgICAgICAgICAgIGlmICIvZmlsZXMvZG93bmxvYWQtcGFydHMvIiBpbiBwYXRoOiBQ
+          UklWQVRFX1NUQUdFX1BBUkVOVD1zdHIocGF0aGxpYi5QYXRoKHBhdGgpLnBhcmVudCkKICAgICAgICAgICAgIGlmIG5vdCAoIi9m
+          aWxlcy9kb3dubG9hZC1wYXJ0cy8iIGluIHBhdGggb3IgcGF0aC5zdGFydHN3aXRoKCIvc3RvcmFnZS9lbXVsYXRlZC8wL0Rvd25s
+          b2FkL05lcGFsIEJyb3dzZXIvIikgb3IgcGF0aC5zdGFydHN3aXRoKCIvc2RjYXJkL0Rvd25sb2FkL05lcGFsIEJyb3dzZXIvIikp
+          OnJldHVybiAwCiAgICAgICAgICAgICB0ZXh0PXNoZWxsKCJydW4tYXMgIitQS0crIiBzdGF0IC1jICVzICIrc2hsZXgucXVvdGUo
+          cGF0aCksdGltZW91dD0xNSkKICAgICAgICAgICAgIHZhbHVlcz1baW50KHYpIGZvciB2IGluIHJlLmZpbmRhbGwociIoP20pXlxz
+          KihcZCspXHMqJCIsdGV4dCldCkBAIC03NzIsMTEgKzc3OCwxMyBAQAogCiBjbGFzcyBXYXRjaDoKICAgICAiIiJBbmRyb2lkJ3Mg
+          cHJveHkgZm9yIGEgd2hpbGU6IHdyaXRlcyBkb3duIHdoaWNoIGhvc3RzIGFyZSByZWFsbHkgYXNrZWQgZm9yLiBTZWN1cmUgb25l
+          cyBhcmUgcmVmdXNlZCBvciwgZm9yIHRoZSBzdGFydCBjaGVjaywgcGFzc2VkIG9uLiIiIgotICAgIGRlZiBfX2luaXRfXyhzZWxm
+          LCBmb3J3YXJkPUZhbHNlKToKKyAgICBkZWYgX19pbml0X18oc2VsZiwgZm9yd2FyZD1GYWxzZSwgaW5zdGFsbF9nbG9iYWxfcHJv
+          eHk9VHJ1ZSk6CiAgICAgICAgIHNlbGYuaG9zdHMsIHNlbGYuZm9yd2FyZCwgc2VsZi5vcGVuID0gW10sIGZvcndhcmQsIFRydWUK
+          KyAgICAgICAgc2VsZi5pbnN0YWxsX2dsb2JhbF9wcm94eT1pbnN0YWxsX2dsb2JhbF9wcm94eQogICAgICAgICBzZWxmLnMgPSBz
+          b2NrZXQuc29ja2V0KCk7IHNlbGYucy5zZXRzb2Nrb3B0KHNvY2tldC5TT0xfU09DS0VULCBzb2NrZXQuU09fUkVVU0VBRERSLCAx
+          KTsgc2VsZi5zLmJpbmQoKCIwLjAuMC4wIiwgMCkpOyBzZWxmLnMubGlzdGVuKDEwMCkKICAgICAgICAgdGhyZWFkaW5nLlRocmVh
+          ZCh0YXJnZXQ9c2VsZi5sb29wLCBkYWVtb249VHJ1ZSkuc3RhcnQoKQotICAgICAgICBzaGVsbCgic2V0dGluZ3MiLCAicHV0Iiwg
+          Imdsb2JhbCIsICJodHRwX3Byb3h5IiwgIjEwLjAuMi4yOiVkIiAlIHNlbGYucy5nZXRzb2NrbmFtZSgpWzFdKTsgdGltZS5zbGVl
+          cCg0KQorICAgICAgICBpZiBpbnN0YWxsX2dsb2JhbF9wcm94eToKKyAgICAgICAgICAgIHNoZWxsKCJzZXR0aW5ncyIsICJwdXQi
+          LCAiZ2xvYmFsIiwgImh0dHBfcHJveHkiLCAiMTAuMC4yLjI6JWQiICUgc2VsZi5zLmdldHNvY2tuYW1lKClbMV0pOyB0aW1lLnNs
+          ZWVwKDQpCiAgICAgZGVmIGxvb3Aoc2VsZik6CiAgICAgICAgIHdoaWxlIHNlbGYub3BlbjoKICAgICAgICAgICAgIHRyeTogYywg
+          XyA9IHNlbGYucy5hY2NlcHQoKQpAQCAtODEzLDcgKzgyMSw5IEBACiAgICAgICAgIGV4Y2VwdCAoT1NFcnJvciwgVmFsdWVFcnJv
+          ciwgQXR0cmlidXRlRXJyb3IpOiBwYXNzCiAgICAgICAgIGZpbmFsbHk6IGMuY2xvc2UoKQogICAgIGRlZiBjbG9zZShzZWxmKToK
+          LSAgICAgICAgc2VsZi5vcGVuID0gRmFsc2U7IHNoZWxsKCJzZXR0aW5ncyIsICJwdXQiLCAiZ2xvYmFsIiwgImh0dHBfcHJveHki
+          LCAiOjAiKTsgc2VsZi5zLmNsb3NlKCk7IHRpbWUuc2xlZXAoMykKKyAgICAgICAgc2VsZi5vcGVuID0gRmFsc2UKKyAgICAgICAg
+          aWYgc2VsZi5pbnN0YWxsX2dsb2JhbF9wcm94eTogc2hlbGwoInNldHRpbmdzIiwgInB1dCIsICJnbG9iYWwiLCAiaHR0cF9wcm94
+          eSIsICI6MCIpCisgICAgICAgIHNlbGYucy5jbG9zZSgpOyB0aW1lLnNsZWVwKDMpCiAKIGRlZiBibG9ja2luZygpOgogICAgICIi
+          Iktub3duIGFkdmVydGlzaW5nIGFuZCB0cmFja2luZyBob3N0cywgY2hvc2VuIGJ5IGhhbmQgYW5kIG5vdCBmcm9tIHRoZSBhcHAn
+          cyBsaXN0cywgYXNrZWQgZm9yIGJ5IGEgcGFnZS4KQEAgLTg0OCwxNCArODU4LDM0IEBACiAKIGRlZiBvd25fY29ubmVjdGlvbnMo
+          KToKICAgICAiIiJXaGljaCBob3N0cyB0aGUgYXBwIHJlYWNoZXMgYnkgaXRzZWxmIGFmdGVyIGEgc3RhcnQsIHdpdGggbm8gcGFn
+          ZSBvcGVuZWQuIFRoZSBzYW1lIHRpbWUgd2l0aG91dCB0aGUgYXBwIGlzIHRoZSBjb21wYXJpc29uLiIiIgotICAgIHNoZWxsKCJh
+          bSIsICJmb3JjZS1zdG9wIiwgUEtHKTsgdyA9IFdhdGNoKGZvcndhcmQ9VHJ1ZSkKKyAgICBzaGVsbCgiYW0iLCJmb3JjZS1zdG9w
+          IixQS0cpOyBzeXN0ZW09V2F0Y2goZm9yd2FyZD1UcnVlKTsgYXBwPVdhdGNoKGZvcndhcmQ9VHJ1ZSxpbnN0YWxsX2dsb2JhbF9w
+          cm94eT1GYWxzZSkKKyAgICB1aWRfdGV4dD1zaGVsbCgicG0iLCJsaXN0IiwicGFja2FnZXMiLCItVSIsUEtHKQorICAgIHVpZF9t
+          YXRjaD1yZS5zZWFyY2gociJwYWNrYWdlOiIrcmUuZXNjYXBlKFBLRykrciJccyt1aWQ6KFxkKykiLHVpZF90ZXh0KQorICAgIGFz
+          c2VydCB1aWRfbWF0Y2gsdWlkX3RleHQKKyAgICB1aWQ9dWlkX21hdGNoLmdyb3VwKDEpCisgICAgc3lzcG9ydD1zeXN0ZW0ucy5n
+          ZXRzb2NrbmFtZSgpWzFdOyBhcHBwb3J0PWFwcC5zLmdldHNvY2tuYW1lKClbMV0KKyAgICBhcmdzPWYiLW0gb3duZXIgLS11aWQt
+          b3duZXIge3VpZH0gLXAgdGNwIC1kIDEwLjAuMi4yIC0tZHBvcnQge3N5c3BvcnR9IC1qIEROQVQgLS10by1kZXN0aW5hdGlvbiAx
+          MC4wLjIuMjp7YXBwcG9ydH0iCisgICAgYmVmb3JlPVtdO21pbmU9W107b3RoZXJzPVtdO29ic2VydmVkPUZhbHNlO2NvdW50cz0i
+          IgogICAgIHRyeToKLSAgICAgICAgdGltZS5zbGVlcCg3NSk7IG90aGVycyA9IHNldCh3Lmhvc3RzKQorICAgICAgICBzaGVsbCgi
+          c3UgMCBpcHRhYmxlcyAtdCBuYXQgLUkgT1VUUFVUIDEgIithcmdzLGNoZWNrPVRydWUpCisgICAgICAgIHRpbWUuc2xlZXAoNzUp
+          OyBiZWZvcmU9c29ydGVkKHNldChzeXN0ZW0uaG9zdHMpKQogICAgICAgICBjb25maWd1cmUoZGFpbHlfdXBkYXRlPVRydWUpCi0g
+          ICAgICAgIHdpdGggbG9jazogdy5ob3N0cy5jbGVhcigpCi0gICAgICAgIGZyb250KCk7IHRpbWUuc2xlZXAoMTAwKTsgbWluZSA9
+          IHNvcnRlZChzZXQody5ob3N0cykgLSBvdGhlcnMpCi0gICAgZmluYWxseTogdy5jbG9zZSgpCi0gICAgaW5mbygiaG9zdHMgdGhl
+          IGFwcCBjb250YWN0cyBieSBpdHNlbGYgYWZ0ZXIgYSBmaXJzdCBzdGFydCIsIGpzb24uZHVtcHMoeyJhcHAiOiBtaW5lLCAicGhv
+          bmUgd2l0aG91dCBpdCI6IHNvcnRlZChvdGhlcnMpfSkpCisgICAgICAgIHdpdGggbG9jazogc3lzdGVtLmhvc3RzLmNsZWFyKCk7
+          YXBwLmhvc3RzLmNsZWFyKCkKKyAgICAgICAgZnJvbnQoKTt0aW1lLnNsZWVwKDEwMCkKKyAgICAgICAgbWluZT1zb3J0ZWQoc2V0
+          KGFwcC5ob3N0cykpO290aGVycz1zb3J0ZWQoc2V0KHN5c3RlbS5ob3N0cykpCisgICAgICAgICMgQSB1bmlxdWUsIGRlbGliZXJh
+          dGVseSBub25leGlzdGVudCBkb21haW4gdGVzdHMgR2Vja28ncyBhY3R1YWwgcm91dGUgdGhyb3VnaCB0aGUgb3duZXItbWF0Y2hl
+          ZCBjb2xsZWN0b3IuCisgICAgICAgIG1hcmtlcj0ibmItYXR0cmlidXRpb24uaW52YWxpZCIKKyAgICAgICAgbGluaygiaHR0cDov
+          LyIrbWFya2VyKyIvdWlkLXRlc3QiKQorICAgICAgICBvYnNlcnZlZD1ib29sKHVudGlsKGxhbWJkYTptYXJrZXIgaW4gYXBwLmhv
+          c3RzLDMwKSBhbmQgbWFya2VyIG5vdCBpbiBzeXN0ZW0uaG9zdHMpCisgICAgICAgIGNvdW50cz1zaGVsbCgic3UgMCBpcHRhYmxl
+          cyAtdCBuYXQgLUwgT1VUUFVUIC1uIC12IC14IikKKyAgICAgICAgKE9VVC8ic3RhcnR1cC1wcm94eS11aWQtY291bnRlcnMudHh0
+          Iikud3JpdGVfdGV4dChjb3VudHMpCisgICAgZmluYWxseToKKyAgICAgICAgc2hlbGwoInN1IDAgaXB0YWJsZXMgLXQgbmF0IC1E
+          IE9VVFBVVCAiK2FyZ3MpCisgICAgICAgIGFwcC5jbG9zZSgpO3N5c3RlbS5jbG9zZSgpCisgICAgaW5mbygiaG9zdHMgdGhlIGFw
+          cCBjb250YWN0cyBieSBpdHNlbGYgYWZ0ZXIgYSBmaXJzdCBzdGFydCIsanNvbi5kdW1wcyhkaWN0KGFwcD1taW5lLHBob25lX3dp
+          dGhvdXQ9YmVmb3JlLG90aGVyX3VpZF9kdXJpbmdfYXBwPW90aGVycyx1aWQ9dWlkLHZlcmlmaWVkX2Jyb3dzZXJfcm91dGU9b2Jz
+          ZXJ2ZWQpKSkKKyAgICAjIFJlcXVpcmUgYWZmaXJtYXRpdmUgaWRlbnRpZmllZCBhcHAgc3RhcnR1cCBjb25uZWN0aW9ucywgbm90
+          IGp1c3QgYW4gZW1wdHkgbW9uaXRvcmVkIGxpc3QuCisgICAgYXNzZXJ0IG9ic2VydmVkIGFuZCAiYXBpLmdpdGh1Yi5jb20iIGlu
+          IG1pbmUgYW5kIGFueShoIGluIG1pbmUgZm9yIGggaW4gWyJlYXN5bGlzdC50byIsImFkYXdheS5vcmciLCJyYXcuZ2l0aHVidXNl
+          cmNvbnRlbnQuY29tIl0pLCAob2JzZXJ2ZWQsbWluZSxvdGhlcnMsY291bnRzKQorICAgIChPVVQvInN0YXJ0dXAtcHJveHktb3du
+          ZXItYXR0cmlidXRpb24uanNvbiIpLndyaXRlX3RleHQoanNvbi5kdW1wcyhkaWN0KGFwcD1taW5lLHBob25lX3dpdGhvdXQ9YmVm
+          b3JlLG90aGVyX3VpZF9kdXJpbmdfYXBwPW90aGVycyx1aWQ9dWlkLHZlcmlmaWVkX2Jyb3dzZXJfcm91dGU9b2JzZXJ2ZWQpLGlu
+          ZGVudD0yKSkKICAgICAjIFRoZSBob3N0cyBvZiB0aGUgYXBwJ3Mgb3duIGZpbHRlciBzb3VyY2VzLCByZWFkIGZyb20gaXRzIHNv
+          dXJjZSBjb2RlLCBhbmQgTW96aWxsYSdzLCBHaXRIdWIncyBhbmQgR29vZ2xlJ3Mgc2VydmljZXMuCiAgICAgY29kZSA9IHBhdGhs
+          aWIuUGF0aChfX2ZpbGVfXykucGFyZW50c1syXSAvICJnZWNrby1wcmV2aWV3L2FwcC9zcmMvbWFpbi9qYXZhL25wL2NvbS9zYW50
+          b3Noa3VtYXJhZGhpa2FyaS9icm93c2VyL2dlY2tvIgogICAgIGxpc3RzID0ge2ggZm9yIGYgaW4gKCJTaGllbGRzLmphdmEiLCAi
+          TGFiRmlsdGVyQ2F0YWxvZ3VlLmphdmEiKSBmb3IgaCBpbiByZS5maW5kYWxsKHIiaHR0cHM6Ly8oW1x3Li1dKykvIiwgKGNvZGUg
+          LyBmKS5yZWFkX3RleHQoZW5jb2Rpbmc9InV0ZjgiKSl9CkBAIC0xNDQ4LDEyICsxNDc4LDE3IEBACiAgICAgZGVmIHN0YWdlKHJv
+          dyxkYXRhLHVyaSk6CiAgICAgICAgIHVpZD1yb3dbImlkIl0KICAgICAgICAgYXBwZGlyPXNoZWxsKCJydW4tYXMgIitQS0crIiBw
+          d2QiKS5zdHJpcCgpCi0gICAgICAgIHBhdGg9YXBwZGlyKyIvZmlsZXMvZG93bmxvYWQtcGFydHMvIitzdHIodWlkKSsiLnBhcnQi
+          CiAgICAgICAgIGFzc2VydCBhcHBkaXIuc3RhcnRzd2l0aCgiL2RhdGEvIikgYW5kIGFwcGRpci5lbmRzd2l0aCgiLyIrUEtHKSxh
+          cHBkaXIKKyAgICAgICAgIyBUaGUgcHJvZHVjdGlvbiBhcHAgd3JpdGVzIGFuIGV4YWN0IGNhbm9uaWNhbCBVUkkgaW4gYSByZWFs
+          IGludGVycnVwdGVkIHJlY29yZC4KKyAgICAgICAgIyBSZXVzZSB0aGF0IG9ic2VydmVkIHBhcmVudCBpbnN0ZWFkIG9mIGd1ZXNz
+          aW5nIHRoZSBydW4tYXMgbG9naWNhbCB3b3JraW5nIGRpcmVjdG9yeS4KKyAgICAgICAgYXNzZXJ0IFBSSVZBVEVfU1RBR0VfUEFS
+          RU5UIGFuZCBQUklWQVRFX1NUQUdFX1BBUkVOVC5lbmRzd2l0aCgiLyIrUEtHKyIvZmlsZXMvZG93bmxvYWQtcGFydHMiKSxQUklW
+          QVRFX1NUQUdFX1BBUkVOVAorICAgICAgICBwYXRoPVBSSVZBVEVfU1RBR0VfUEFSRU5UKyIvIitzdHIodWlkKSsiLnBhcnQiCiAg
+          ICAgICAgIGNtZD0ibWtkaXIgLXAgZmlsZXMvZG93bmxvYWQtcGFydHMgJiYgY2F0ID4gZmlsZXMvZG93bmxvYWQtcGFydHMvIitz
+          dHIodWlkKSsiLnBhcnQiCiAgICAgICAgIHA9c3VicHJvY2Vzcy5ydW4oWyJhZGIiLCJzaGVsbCIsInJ1bi1hcyAiK1BLRysiIHNo
+          IC1jICIrc2hsZXgucXVvdGUoY21kKV0saW5wdXQ9ZGF0YSxjYXB0dXJlX291dHB1dD1UcnVlLHRpbWVvdXQ9MzApCiAgICAgICAg
+          IGFzc2VydCBwLnJldHVybmNvZGU9PTAscC5zdGRlcnIuZGVjb2RlKGVycm9ycz0icmVwbGFjZSIpCiAgICAgICAgIGFzc2VydCBz
+          aGVsbCgicnVuLWFzICIrUEtHKyIgc3RhdCAtYyAlcyAiK3NobGV4LnF1b3RlKHBhdGgpKS5zdHJpcCgpPT1zdHIobGVuKGRhdGEp
+          KQorICAgICAgICBhc3NlcnQgc2hlbGwoInJ1bi1hcyAiK1BLRysiIHNoYTI1NnN1bSAiK3NobGV4LnF1b3RlKHBhdGgpKS5zcGxp
+          dCgpWzBdPT1oYXNobGliLnNoYTI1NihkYXRhKS5oZXhkaWdlc3QoKQorICAgICAgICBpbmZvKCJqb3VybmFsIHNlZWRlZCBhdCBw
+          cm9kdWN0aW9uLW9ic2VydmVkIHByaXZhdGUgcGFyZW50IixwYXRoKQogICAgICAgICBtZXRhPWRpY3QocHJpdmF0ZV9wYXJ0PVRy
+          dWUscmVhZHk9VHJ1ZSxyZXN1bWFibGU9RmFsc2UsZmlsZT0iZmlsZTovLyIrcGF0aCx0b3RhbD1sZW4oZGF0YSkpCiAgICAgICAg
+          IGlmIHVyaTptZXRhWyJwdWJsaXNoX3VyaSJdPXVyaQogICAgICAgICByb3cudXBkYXRlKHN0YXRlPTE2LHVyaT0iIixlcnJvcj0i
+          SW50ZXJydXB0ZWQiLGRvbmU9bGVuKGRhdGEpLHRvdGFsPWxlbihkYXRhKSxwYXJ0PW1ldGEpCkBAIC0xNDY4LDcgKzE1MDMsMTIg
+          QEAKICAgICAgICAgYXNzZXJ0IHJvdyBhbmQgbmFtZSBpbiB1aSBhbmQgdGFwKCJSZXN1bWUiLDE1KSwiZXhwZWN0ZWQgam91cm5h
+          bCByZXN1bWUgcm93IG1pc3NpbmciCiAgICAgICAgIGRlZiBkb25lKCk6CiAgICAgICAgICAgICByZXR1cm4gbmV4dCgoeCBmb3Ig
+          eCBpbiByZWNvcmRzKCkgaWYgeFsidGl0bGUiXT09bmFtZSBhbmQgeFsic3RhdGUiXT09OCksTm9uZSkKLSAgICAgICAgcmV0dXJu
+          IHVudGlsKGRvbmUsNjAsMSkKKyAgICAgICAgZmluYWw9dW50aWwoZG9uZSw2MCwxKQorICAgICAgICAoT1VULygiam91cm5hbC1m
+          aW5hbC0iK25hbWUrIi5qc29uIikpLndyaXRlX3RleHQoanNvbi5kdW1wcyhyZWNvcmRzKCksaW5kZW50PTIpKQorICAgICAgICBp
+          ZiBub3QgZmluYWw6CisgICAgICAgICAgICAoT1VULygiam91cm5hbC1maW5hbC0iK25hbWUrIi54bWwiKSkud3JpdGVfdGV4dChz
+          Y3JlZW4oKSkKKyAgICAgICAgICAgIGluZm8oImpvdXJuYWwgZmluYWwgcmV0YWluZWQgcmVjb3JkICIrbmFtZSxqc29uLmR1bXBz
+          KHJlY29yZHMoKSkpCisgICAgICAgIHJldHVybiBmaW5hbAogICAgIHNoZWxsKCJybSAtcmYgJy9zZGNhcmQvRG93bmxvYWQvTmVw
+          YWwgQnJvd3NlciciKQogICAgIGNvbmZpZ3VyZShyZXN0b3JlX3RhYnM9RmFsc2Usc2F2ZV9oaXN0b3J5PUZhbHNlKQogICAgIGRh
+          dGE9cmFuZG9tLlJhbmRvbSg4MzkpLnJhbmRieXRlcygyKjEwNDg1NzYrMzEpO3dhbnRlZD1oYXNobGliLnNoYTI1NihkYXRhKS5o
+          ZXhkaWdlc3QoKQpAQCAtMTU2Niw3ICsxNjA2LDcgQEAKICAgICBpZiBub3Qgb2s6d2h5KCJzYW1lLW5hbWUiKQogICAgICMgQ2Fu
+          Y2VsIGFuIGFjdHVhbCBoZWxkIHBhcnRpYWwgdmlhIG5hdGl2ZSBEb3dubG9hZExpYnJhcnkgYWN0aW9ucy4KICAgICBuYW1lPSJj
+          YW5jZWwtZml4dHVyZS5iaW4iO2RhdGE9cmFuZG9tLlJhbmRvbSg4ODApLnJhbmRieXRlcygyMCoxMDQ4NTc2KzMxKQotICAgIHBs
+          YW49ZGljdChkYXRhPWRhdGEsY3V0cz1bXSxzbG93PS4wMSxhc2tlZD1bXSxzdGFnZWQ9NCoxMDQ4NTc2LHNlbnQ9MCxhdF9nYXRl
+          PXRocmVhZGluZy5FdmVudCgpLHJlbGVhc2U9dGhyZWFkaW5nLkV2ZW50KCkpCisgICAgcGxhbj1kaWN0KGRhdGE9ZGF0YSxjdXRz
+          PVtdLHNsb3c9LjAxLGFza2VkPVtdLHN0YWdlZD00KjEwNDg1NzYsc2VudD0wLGF0X2dhdGU9dGhyZWFkaW5nLkV2ZW50KCkscmVs
+          ZWFzZT10aHJlYWRpbmcuRXZlbnQoKSxob2xkX2V2ZXJ5X3JlcXVlc3Q9VHJ1ZSkKICAgICBGSUxFU1tuYW1lXT1wbGFuCiAgICAg
+          cGFnZT0iL3RhYi9jYW5jZWwtcmVhZHkiO29wZW5fKHBhZ2UpO2Fzc2VydCB1bnRpbChsYW1iZGE6cGFnZSBpbiBzZWVuIGFuZCBm
+          b2N1c2VkKCksNDApCiAgICAgbGluayhIT1NUKyIvZmlsZS8iK25hbWUpCkBAIC0xNTg2LDEzICsxNjI2LDE4IEBACiAgICAgICAg
+          IHNoZWxsKCJzdSAwIGFtIHN0YXJ0IC1XIC1uICVzLyVzLkRvd25sb2FkTGlicmFyeSIlKFBLRyxCQVNFKSk7dGltZS5zbGVlcCgy
+          KQogICAgICAgICB4bWw9c2NyZWVuKCk7KE9VVC8iY2FuY2VsLWJlZm9yZS54bWwiKS53cml0ZV90ZXh0KHhtbCkKICAgICAgICAg
+          aWYgbmFtZSBub3QgaW4geG1sOnJhaXNlIEFzc2VydGlvbkVycm9yKCJjYW5jZWwgcm93IG1pc3NpbmciKQotICAgICAgICBhc3Nl
+          cnQgdGFwKHJlLmVzY2FwZShuYW1lKSwxNSksImNhbmNlbCByb3cgbm90IHRhcHBlZCIKKyAgICAgICAgYXNzZXJ0IG5vdCBzYXZl
+          ZChuYW1lKSwiY2FuY2VsIGZpeHR1cmUgY29tcGxldGVkIGJlZm9yZSB1c2VyIGNvbmZpcm1hdGlvbiIKKyAgICAgICAgYXNzZXJ0
+          IHRhcCgiT3B0aW9ucyBmb3IgIityZS5lc2NhcGUobmFtZSksMTUpLCJjYW5jZWwgbWVudSBub3QgdGFwcGVkIgorICAgICAgICAo
+          T1VULyJjYW5jZWwtbWVudS54bWwiKS53cml0ZV90ZXh0KHNjcmVlbigpKQogICAgICAgICBjaG9pY2U9Ym9vbCh0YXAoIkNhbmNl
+          bCBkb3dubG9hZCIsMTUpKQorICAgICAgICAoT1VULyJjYW5jZWwtY29uZmlybS54bWwiKS53cml0ZV90ZXh0KHNjcmVlbigpKQog
+          ICAgICAgICBjb25maXJtZWQ9Ym9vbCh1bnRpbChsYW1iZGE6IkNhbmNlbCB0aGlzIHRyYW5zZmVyIiBpbiBzY3JlZW4oKSwxMCkg
+          YW5kIHRhcCgiQ2FuY2VsIGRvd25sb2FkIiwxMCkpIGlmIGNob2ljZSBlbHNlIEZhbHNlCisgICAgICAgICMgVmVyaWZ5IGFjdHVh
+          bCBjYW5jZWxsYXRpb24gaGFzIHJlYWNoZWQgZHVyYWJsZSBzdGF0ZSBiZWZvcmUgdGhlIHN5bnRoZXRpYyBzb3VyY2UgaXMgYWxs
+          b3dlZCB0byBzZW5kIG1vcmUuCisgICAgICAgIGFzc2VydCBjb25maXJtZWQsImV4cGxpY2l0IGNhbmNlbGxhdGlvbiBjb25maXJt
+          YXRpb24gd2FzIG5vdCBhdmFpbGFibGUiCiAgICAgICAgIHBsYW5bInJlbGVhc2UiXS5zZXQoKQogICAgICAgICBmaW5hbD11bnRp
+          bChsYW1iZGE6bmV4dCgociBmb3IgciBpbiByZWNvcmRzKCkgaWYgclsidGl0bGUiXT09bmFtZSBhbmQgclsic3RhdGUiXT09MTYg
+          YW5kIHIuZ2V0KCJlcnJvciIpPT0iQ2FuY2VsbGVkIiksTm9uZSksNTAsMSkKICAgICAgICAgcmVtb3ZlZD1ib29sKGZpbmFsIGFu
+          ZCBub3QgZmluYWwuZ2V0KCJwYXJ0IikgYW5kICJObyBzdWNoIGZpbGUiIGluIHNoZWxsKCJydW4tYXMgIitQS0crIiBzdGF0ICIr
+          c2hsZXgucXVvdGUocGF0aCkpIGFuZCBub3Qgc2F2ZWQobmFtZSkpCi0gICAgICAgIG5vdGUoImNhbmNlbCBkZWxldGVzIG9ubHkg
+          dGhlIGNvbmZpcm1lZCBpbnRlcnJ1cHRlZCBwcml2YXRlIHBhcnQiLCJwYXNzIiBpZiByZW1vdmVkIGFuZCBjb25maXJtZWQgZWxz
+          ZSAiZmFpbCIsanNvbi5kdW1wcyhkaWN0KHBhcnRfYnl0ZXM9c2l6ZSxjb25maXJtZWQ9Y29uZmlybWVkLHJlbW92ZWQ9cmVtb3Zl
+          ZCkpKQorICAgICAgICBub3RlKCJjYW5jZWwgZGVsZXRlcyBvbmx5IHRoZSBjb25maXJtZWQgaW50ZXJydXB0ZWQgcHJpdmF0ZSBw
+          YXJ0IiwicGFzcyIgaWYgcmVtb3ZlZCBhbmQgY29uZmlybWVkIGVsc2UgImZhaWwiLGpzb24uZHVtcHMoZGljdChwYXJ0X2J5dGVz
+          PXNpemUsY29uZmlybWVkPWNvbmZpcm1lZCxyZW1vdmVkPXJlbW92ZWQscmVxdWVzdHM9cGxhblsicmVxdWVzdHMiXSxnYXRlX2hl
+          bGQ9VHJ1ZSkpKQogICAgICAgICBpZiBub3QgcmVtb3ZlZDp3aHkoImNhbmNlbC1wYXJ0IikKICAgICBmaW5hbGx5OnBsYW5bInJl
+          bGVhc2UiXS5zZXQoKQogCg==
+          PATCH
+          printf '%s  %s\n' "d92186d09d8beca0a67f20ec086737419682ec8f9ed010da9f409881692c90ce" "$RUNNER_TEMP/settings-scroll.patch" | sha256sum -c -
+          git apply --check "$RUNNER_TEMP/settings-scroll.patch"
+          git apply "$RUNNER_TEMP/settings-scroll.patch"
+          git diff --check
+          test "$(git diff --name-only)" = "browser-app/tests/device/run.py"
+          python3 -m py_compile browser-app/tests/device/run.py
+          cp "$RUNNER_TEMP/settings-scroll.patch" device-out/settings-scroll.patch
+          if [ "$LAB" = 0 ]; then
+            printf '%s\n' '9c0c93114dc9ff4142bc92d3e0863621f15357d915a3193c8ac684c15886fe31  pass/emulator-0.apk' '5cf9d291c6291080e829b11f86cac54141f40985474fe8e36217378047713407  pass/old-emulator-0.apk' | sha256sum -c -
+          else
+            printf '%s\n' 'b2fbdac95131347576b175daa7af0fc96bbecb94145b81493cc2dd56adb9af2b  pass/emulator-1.apk' 'ae9d93c3babf8631f5363fa57c233572c5ab26942f91045b5dbe9279d2d34cfc  pass/old-emulator-1.apk' | sha256sum -c -
+          fi
+      - name: Let emulator use processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install local visual test fixture encoder
+        run: command -v ffmpeg || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
+      - name: Run dedicated download recovery or attributed startup network check on exact APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: NB_OLD_APK=pass/old-emulator-${{ matrix.lab }}.apk NB_LAB=${{ matrix.lab }} NB_STEPS="${{ matrix.steps }}" python3 browser-app/tests/device/run.py pass/emulator-${{ matrix.lab }}.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-network-${{ matrix.suite }}-${{ matrix.lab }}
+          path: device-out/*

@@ -1,0 +1,137 @@
+name: Nepal Browser 0.5.2 exact APK Android8 focus and launcher-overlay qualification
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nepal-browser-052-staging2-focus-retry2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nepal-browser-052-staging2-focus-retry2
+  cancel-in-progress: false
+jobs:
+  device:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lab: 0, api: 34, suite: settings, steps: lazy_external_panel}
+          - {lab: 1, api: 34, suite: settings, steps: lazy_external_panel}
+          - {lab: 0, api: 26, suite: older, steps: 'clean_starts many_tabs downloads download_journal_recovery'}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ARTIFACT_ID: '18237435576'
+      ARTIFACT_DIGEST: '2ec040f0b86d06f97ee5498f9e44ab35bb3d6c052f8a25167ab7bfae299806ce'
+      SOURCE: dc41957f3ec38eb1d50a1f0d00d48ddce77000ba
+      LAB: ${{ matrix.lab }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dc41957f3ec38eb1d50a1f0d00d48ddce77000ba
+          persist-credentials: false
+      - name: Verify original exact checked APK archive and candidate source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          gh api repos/"$GH_REPO"/actions/runs/52739698036/jobs > "$RUNNER_TEMP/original-check-jobs.json"
+          jq -e 'any(.jobs[];.name=="checks" and .status=="completed" and .conclusion=="success")' "$RUNNER_TEMP/original-check-jobs.json"
+          gh api repos/"$GH_REPO"/actions/artifacts/"$ARTIFACT_ID" > "$RUNNER_TEMP/original-artifact.json"
+          jq -e --arg digest "sha256:$ARTIFACT_DIGEST" '.name=="checked" and .expired==false and .workflow_run.id==52739698036 and .workflow_run.head_sha=="b8a5c9701afd8804c15255d93fc84783b9d75aa1" and .digest==$digest' "$RUNNER_TEMP/original-artifact.json"
+          gh api repos/"$GH_REPO"/actions/artifacts/"$ARTIFACT_ID"/zip > "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          mkdir -p pass device-out
+          unzip -p "$RUNNER_TEMP/candidate.zip" candidate-sha256.txt > device-out/candidate-sha256.txt
+          unzip -j "$RUNNER_TEMP/candidate.zip" "emulator-$LAB.apk" "old-emulator-$LAB.apk" -d pass
+          sha256sum pass/*.apk | tee device-out/exact-apk-sha256.txt
+          printf '%s\n' "$SOURCE" > device-out/source-commit.txt
+          cp "$RUNNER_TEMP/original-artifact.json" device-out/original-artifact.json
+      - name: Repair only demonstrated fixture focus and system launcher overlay
+        run: |
+          set -euo pipefail
+          test "$(git hash-object browser-app/tests/device/run.py)" = 71483a1e54801b5bf6d480b7259edce2bf5927db
+          base64 -d > "$RUNNER_TEMP/settings-scroll.patch" <<'PATCH'
+          LS0tIGEvYnJvd3Nlci1hcHAvdGVzdHMvZGV2aWNlL3J1bi5weQorKysgYi9icm93c2VyLWFwcC90ZXN0cy9kZXZpY2UvcnVuLnB5
+          CkBAIC0yNTMsOCArMjUzLDE4IEBACiAKIGRlZiBmb2N1c2VkKCk6CiAgICAgIiIiVGhlIHdpbmRvdyB0aGF0IEFuZHJvaWQgcmVh
+          bGx5IGdpdmVzIHRhcHMgdG8uIFRoZSB3aW5kb3cgbWFuYWdlcidzIG93biBsaXN0IGNhbiBuYW1lIG9uZSB0aGF0IGlzIG5vdCBv
+          biB0aGUgc2NyZWVuLiIiIgotICAgIG0gPSByZS5zZWFyY2gociJGb2N1c2VkV2luZG93czpccypcbigoPzpccytkaXNwbGF5SWQ9
+          LipcbikrKSIsIHNoZWxsKCJkdW1wc3lzIiwgImlucHV0IikpCi0gICAgcmV0dXJuIGJvb2wobSBhbmQgUEtHICsgIi8iIGluIG0u
+          Z3JvdXAoMSkpCisgICAgZHVtcD1zaGVsbCgiZHVtcHN5cyIsImlucHV0IikKKyAgICBtID0gcmUuc2VhcmNoKHIiRm9jdXNlZFdp
+          bmRvd3M6XHMqXG4oKD86XHMrZGlzcGxheUlkPS4qXG4pKykiLCBkdW1wKQorICAgIGlmIG06IHJldHVybiBib29sKFBLRyArICIv
+          IiBpbiBtLmdyb3VwKDEpKQorICAgICMgQW5kcm9pZCA4LzEwIGRvIG5vdCBleHBvc2UgdGhlIEFuZHJvaWQgMTQgRm9jdXNlZFdp
+          bmRvd3M6IGRpc3BsYXlJZCBzY2hlbWEuCisgICAgIyBSZXF1aXJlIHRoZSBhY3R1YWwgY3VycmVudCBmb2N1c2VkIG5hdGl2ZSB3
+          aW5kb3cgQU5EIGEgdmlzaWJsZSBhcHAgbm9kZSwgbm90IHJlc3VtZWQgYWN0aXZpdHkgb25seS4KKyAgICBpZiBpbnQoc2hlbGwo
+          ImdldHByb3AiLCJyby5idWlsZC52ZXJzaW9uLnNkayIpLnN0cmlwKCkpPD0yOToKKyAgICAgICAgd2luPXNoZWxsKCJkdW1wc3lz
+          Iiwid2luZG93Iiwid2luZG93cyIpCisgICAgICAgIGZvY3VzPXJlLnNlYXJjaChyIig/bSleXHMqbUN1cnJlbnRGb2N1cz0oLisp
+          JCIsd2luKQorICAgICAgICBpZiBub3QgZm9jdXMgb3IgUEtHKyIvIiBub3QgaW4gZm9jdXMuZ3JvdXAoMSk6cmV0dXJuIEZhbHNl
+          CisgICAgICAgIHhtbD1zY3JlZW4oKQorICAgICAgICByZXR1cm4gKCdwYWNrYWdlPSInK1BLRysnIicpIGluIHhtbCBhbmQgIjxo
+          aWVyYXJjaHkiIGluIHhtbAorICAgIHJldHVybiBGYWxzZQogZGVmIGlzX3NtYWxsKCk6IHJldHVybiAibW9kZT1waW5uZWQiIGlu
+          IHNoZWxsKCJkdW1wc3lzIiwgImFjdGl2aXR5IiwgImFjdGl2aXRpZXMiKQogZGVmIHN5c3RlbV9sb2coKToKICAgICAiIiJXaGF0
+          IEFuZHJvaWQncyBvd24gd2luZG93IGNvZGUgc2FpZCwgZm9yIHRoZSBqb2IncyBsb2cuIiIiCkBAIC02NTgsNyArNjY4LDkgQEAK
+          ICAgICAgICAgcmV0dXJuIGJvb2wodW50aWwoc2hvd24sMzApIGFuZCB0YXAoIkRvd25sb2FkIiwxMCkpCiAgICAgY29uZmlndXJl
+          KHJlc3RvcmVfdGFicz1GYWxzZSxzYXZlX2hpc3Rvcnk9RmFsc2Usc3RyaWN0X25vdGljZV9zaG93bj1UcnVlKQogICAgIG9wZW5f
+          KCIvdGFiL2N1dC1yZWFkeSIpCi0gICAgYXNzZXJ0IHVudGlsKGxhbWJkYToiL3RhYi9jdXQtcmVhZHkiIGluIHNlZW4gYW5kIGZv
+          Y3VzZWQoKSw1MCkKKyAgICBjdXRfcmVhZHk9Ym9vbCh1bnRpbChsYW1iZGE6Ii90YWIvY3V0LXJlYWR5IiBpbiBzZWVuIGFuZCBm
+          b2N1c2VkKCksNjApKQorICAgIHNob3QoImN1dC1yZWFkeS1mb2N1cyIpOyhPVVQvImN1dC1yZWFkeS13aW5kb3cudHh0Iikud3Jp
+          dGVfdGV4dChzaGVsbCgiZHVtcHN5cyIsIndpbmRvdyIsIndpbmRvd3MiKSkKKyAgICBhc3NlcnQgY3V0X3JlYWR5LCJjdXQgZml4
+          dHVyZSBkaWQgbm90IHJlYWNoIHJlYWwgYXBwIGZvcmVncm91bmQiCiAgICAgd2FudCA9IG1ha2UoImN1dC5iaW4iLCAxMiwgKDMw
+          MDAwMDAsIDIwMDAwMDAsIDQwMDAwMDApKQogICAgIGxpbmsoSE9TVCArICIvZmlsZS9jdXQuYmluIik7IG9rID0gYWNjZXB0X2V4
+          YWN0KCJjdXQuYmluIikKICAgICBnb29kID0gdW50aWwobGFtYmRhOiBzYXZlZCgiY3V0LmJpbiIpID09IHdhbnQsIDkwLCAyKQpA
+          QCAtOTcxLDcgKzk4MywxNCBAQAogICAgIHBhdGg9Ii90YWIvbGF6eS1kaXJlY3QtbGluayIKICAgICBiZWdhbj10aW1lLm1vbm90
+          b25pYygpO29wZW5fKHBhdGgpCiAgICAgcGFydHM9W3BhdGgsIi9zdHlsZS5jc3M/IitwYXRoWzU6XSwiL3Bob3RvLnBuZz8iK3Bh
+          dGhbNTpdXQotICAgIGxvYWRlZD1ib29sKHVudGlsKGxhbWJkYTphbGwoeCBpbiBzZWVuIGZvciB4IGluIHBhcnRzKSBhbmQgYWxp
+          dmUoKSBhbmQgZm9jdXNlZCgpLDQ1KSkKKyAgICBkZWYgcmVhbF9wYWdlX2ZvY3VzZWQoKToKKyAgICAgICAgaWYgbm90IGFsbCh4
+          IGluIHNlZW4gZm9yIHggaW4gcGFydHMpIG9yIG5vdCBhbGl2ZSgpOnJldHVybiBGYWxzZQorICAgICAgICBpZiBmb2N1c2VkKCk6
+          cmV0dXJuIFRydWUKKyAgICAgICAgIyBPbmx5IGNsZWFyIHRoZSBkZW1vbnN0cmFibHkgdW5yZWxhdGVkIE9TIFBpeGVsIExhdW5j
+          aGVyIEFOUjsgbmV2ZXIgZGlzbWlzcyBhcHAgZGlhbG9ncy4KKyAgICAgICAgIyBUaGUgYWN0dWFsIHJlc291cmNlIGxvYWRzLCBi
+          cm93c2VyIGZvY3VzIGFuZCBzdWJzZXF1ZW50IHRydXN0ZWQgVUkgdGFwcyBhcmUgc3RpbGwgcmVxdWlyZWQuCisgICAgICAgIGNs
+          ZWFyX2xhdW5jaGVyX2RpYWxvZygpCisgICAgICAgIHJldHVybiBmb2N1c2VkKCkKKyAgICBsb2FkZWQ9Ym9vbCh1bnRpbChyZWFs
+          X3BhZ2VfZm9jdXNlZCw2NSkpCiAgICAgZWxhcHNlZD1yb3VuZCh0aW1lLm1vbm90b25pYygpLWJlZ2FuLDMpCiAgICAgYmVmb3Jl
+          PWZvbnRfcHJvdmlkZXJfcmVjb3JkKCkKICAgICBjcmVhdGVkX2JlZm9yZT0iTG9jYWwgcGFuZWwgaW5pdGlhbGl6ZWQiIGluIGFk
+          YigibG9nY2F0IiwiLWQiLCItcyIsIk5CUGFuZWw6RCIpCkBAIC05ODAsNyArOTk5LDcgQEAKICAgICBhZGIoImxvZ2NhdCIsIi1j
+          IikKICAgICB3aXRoIGxvY2s6IHNlZW4uY2xlYXIoKQogICAgIHJlc3RvcmVfYmVnYW49dGltZS5tb25vdG9uaWMoKTtmcm9udCgp
+          Ci0gICAgcmVzdG9yZWQ9Ym9vbCh1bnRpbChsYW1iZGE6YWxsKHggaW4gc2VlbiBmb3IgeCBpbiBwYXJ0cykgYW5kIGFsaXZlKCkg
+          YW5kIGZvY3VzZWQoKSw0NSkpCisgICAgcmVzdG9yZWQ9Ym9vbCh1bnRpbChyZWFsX3BhZ2VfZm9jdXNlZCw2NSkpCiAgICAgcmVz
+          dG9yZV9zZWNvbmRzPXJvdW5kKHRpbWUubW9ub3RvbmljKCktcmVzdG9yZV9iZWdhbiwzKQogICAgIHJlc3RvcmVkX3JlY29yZD1m
+          b250X3Byb3ZpZGVyX3JlY29yZCgpCiAgICAgcmVzdG9yZV9wYW5lbD0iTG9jYWwgcGFuZWwgaW5pdGlhbGl6ZWQiIGluIGFkYigi
+          bG9nY2F0IiwiLWQiLCItcyIsIk5CUGFuZWw6RCIpCg==
+          PATCH
+          printf '%s  %s\n' "96c2c2e3285c82047f20c8089e62418419d68b9d0ee8d6eaff7c49efd1396b7b" "$RUNNER_TEMP/settings-scroll.patch" | sha256sum -c -
+          git apply --check "$RUNNER_TEMP/settings-scroll.patch"
+          git apply "$RUNNER_TEMP/settings-scroll.patch"
+          git diff --check
+          test "$(git diff --name-only)" = "browser-app/tests/device/run.py"
+          python3 -m py_compile browser-app/tests/device/run.py
+          cp "$RUNNER_TEMP/settings-scroll.patch" device-out/settings-scroll.patch
+          if [ "$LAB" = 0 ]; then
+            printf '%s\n' '9c0c93114dc9ff4142bc92d3e0863621f15357d915a3193c8ac684c15886fe31  pass/emulator-0.apk' '5cf9d291c6291080e829b11f86cac54141f40985474fe8e36217378047713407  pass/old-emulator-0.apk' | sha256sum -c -
+          else
+            printf '%s\n' 'b2fbdac95131347576b175daa7af0fc96bbecb94145b81493cc2dd56adb9af2b  pass/emulator-1.apk' 'ae9d93c3babf8631f5363fa57c233572c5ab26942f91045b5dbe9279d2d34cfc  pass/old-emulator-1.apk' | sha256sum -c -
+          fi
+      - name: Let emulator use processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install local visual test fixture encoder
+        run: command -v ffmpeg || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
+      - name: Run actual scrolling and Settings navigation on exact checked APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: NB_OLD_APK=pass/old-emulator-${{ matrix.lab }}.apk NB_LAB=${{ matrix.lab }} NB_STEPS="${{ matrix.steps }}" python3 browser-app/tests/device/run.py pass/emulator-${{ matrix.lab }}.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focus-retry-${{ matrix.api }}-${{ matrix.lab }}
+          path: device-out/*
