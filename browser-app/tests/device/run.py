@@ -53,6 +53,13 @@ class H(http.server.BaseHTTPRequestHandler):
         with lock:
             seen.append(self.path)
             referers.append((self.path, self.headers.get("referer")))
+        if self.path == "/synthetic-fullscreen.webm":
+            data=(OUT/"fullscreen-fixture.webm").read_bytes()
+            self.send_response(200); self.send_header("Content-Type","video/webm")
+            self.send_header("Content-Length",str(len(data))); self.end_headers()
+            try: self.wfile.write(data)
+            except OSError: pass
+            return
         if self.path.startswith("/file/"): return self.file()
         if self.path in PAGES or self.path.split("?")[0] in PAGES: return self.send(PAGES[self.path.split("?")[0]].replace("TAG", re.sub(r"\W", "", self.path.split("?")[-1])))
         if self.path.startswith("/player/"): self.send(PLAYER.replace("KIND", re.sub(r"\W", "", self.path[8:])))
@@ -411,6 +418,15 @@ def tap(words, seconds=15):
     at = until(there, seconds, 1)
     if at: shell("input", "tap", *map(str, at)); time.sleep(1)
     return bool(at)
+def clear_launcher_dialog():
+    # System Pixel Launcher ANRs demonstrably overlaid our healthy app in
+    # CI. Never dismiss a browser crash dialog or a credential prompt.
+    xml=screen()
+    if "Pixel Launcher isn" in xml and "responding" in xml:
+        shot("system-launcher-anr-"+str(int(time.time())))
+        if tap("Close app",8): front(); time.sleep(3)
+        return True
+    return False
 def info(name, value): results.append({"check": name, "result": "info", "detail": value}); print("INFO", name, value, flush=True)
 def probe(tag):
     link(HOST + "/probe?" + tag); return until(lambda: latest("probe:" + tag, 0), 45)
@@ -523,7 +539,7 @@ def private_lock():
         configure(private_lock=True,private_default=True,pip=False,strict_privacy=True,strict_notice_shown=True)
         private_page="""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><title>Private fixture marker</title>
         <style>body{margin:0}button{position:fixed;top:4vh;left:4%;width:92%;height:42vh;font-size:24px}</style></head>
-        <body><button onclick="fetch('/size',{method:'POST',body:JSON.stringify({kind:'private-tap',trusted:event.isTrusted})})">Private fixture marker</button></body></html>"""
+        <body><button onclick="fetch('/size',{method:'POST',body:JSON.stringify({kind:'private-tap',trusted:event.isTrusted})})">Private fixture marker</button><script>document.addEventListener('keydown',e=>fetch('/size',{method:'POST',body:JSON.stringify({kind:'private-key',trusted:e.isTrusted})}));</script></body></html>"""
         PAGES["/tab/locked"]=private_page
         PAGES["/tab/after-authenticated"]=private_page
         front(); time.sleep(8)
@@ -538,7 +554,8 @@ def private_lock():
         w,h=map(int,display[-1])
         blocked_since=time.time()
         shell("input","tap",str(w//2),str(round(h*.28))); time.sleep(3)
-        blocked=covered and not latest("private-tap",blocked_since) and cover()
+        shell("input","keyevent","KEYCODE_A"); time.sleep(1)
+        blocked=covered and not latest("private-tap",blocked_since) and not latest("private-key",blocked_since) and cover()
         shell("input","keyevent","KEYCODE_HOME"); time.sleep(1); front(); time.sleep(2)
         again=cancel_and_cover()
         # An externally delivered deep link must not reveal its page while locked.
@@ -546,7 +563,12 @@ def private_lock():
         deep_link_covered=cancel_and_cover()
         deep_since=time.time()
         shell("input","tap",str(w//2),str(round(h*.28))); time.sleep(3)
-        deep_link_blocked=deep_link_covered and not latest("private-tap",deep_since) and cover()
+        deep_link_blocked=deep_link_covered and not latest("private-tap",deep_since) and cover() and "/tab/after-authenticated" not in seen
+        shell("am","start","-W","-a","android.intent.action.SEND","-t","text/plain","--es","android.intent.extra.TEXT","https://example.invalid/locked-share","-n",ACT)
+        time.sleep(2)
+        shared_xml=screen()
+        share_blocked=cover() and "Open shared link?" not in shared_xml and "Search shared text?" not in shared_xml
+        deep_link_blocked=deep_link_blocked and share_blocked
         # The cover must exist before we initiate authentication; a blocked or
         # hidden web view is not evidence of successful lock cancellation.
         opened=bool(tap("Unlock",15)) if again and deep_link_blocked else False
@@ -559,7 +581,8 @@ def private_lock():
             until(app_top,20)
             if credential(top()): tap("OK|Confirm|Done|Next",5)
         after_xml=screen() if until(app_top,20) else ""
-        after=bool("<hierarchy" in after_xml and "Private tabs are locked" not in after_xml and app_top())
+        after=bool("<hierarchy" in after_xml and "Private tabs are locked" not in after_xml and
+                   "Private fixture marker" in after_xml and app_top())
         if after:
             open_("/tab/after-authenticated")
             after=bool(until(lambda:"/tab/after-authenticated" in seen,30) and app_top())
@@ -732,6 +755,7 @@ def strict_onboarding():
     try:
         open_(path)
         loaded=bool(until(lambda:path in seen,45))
+        clear_launcher_dialog()
         active=bool(until(focused,20))
         until(lambda:stored_prefs().get("strict_notice_shown")==("boolean","true"),10)
         prefs_now=stored_prefs()
@@ -750,9 +774,71 @@ def strict_onboarding():
         if not good: why("strict-onboarding"); shot("strict-onboarding")
     finally: PAGES.pop(path,None)
 
+def platform_webview_probe():
+    """A standalone platform-only Activity, without browser or AndroidX code."""
+    import tempfile, zipfile
+    probe="np.test.webviewfontprobe"
+    activity=probe+"/.Probe"
+    android=pathlib.Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+    sdk=sorted(android.glob("platforms/android-*/android.jar"),key=lambda p:tuple(int(x) for x in p.parent.name.split("-")[-1].split(".") if x.isdigit()))[-1]
+    build=sorted((p for p in android.glob("build-tools/*") if (p/"d8").exists()),key=lambda p:tuple(int(x) for x in p.name.split(".") if x.isdigit()))[-1]
+    def command(*a): subprocess.run([str(x) for x in a],check=True,timeout=90,capture_output=True)
+    def provider_record():
+        raw=shell("dumpsys","activity","providers",timeout=60)
+        m=re.search(r"(?m)^  \* ContentProviderRecord\{[^\n]*FontsProvider\}[^\n]*\n(.*?)(?=^  \* ContentProviderRecord|\Z)",raw,re.S|re.M)
+        return m.group(0) if m else ""
+    with tempfile.TemporaryDirectory() as temporary:
+        d=pathlib.Path(temporary)
+        (d/"AndroidManifest.xml").write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="'+probe+'"><application android:label="Platform WebView probe"><activity android:name=".Probe" android:exported="true"/></application></manifest>')
+        (d/"Probe.java").write_text('''package np.test.webviewfontprobe;
+import android.app.Activity; import android.os.Bundle;
+import android.widget.TextView; import android.webkit.WebView;
+public class Probe extends Activity {
+ public void onCreate(Bundle b) { super.onCreate(b);
+  if (getIntent().getBooleanExtra("web",false)) {
+   WebView w=new WebView(this); w.getSettings().setBlockNetworkLoads(true);
+   w.loadDataWithBaseURL(null,"<html><style>body{font-family:Roboto,'Noto Sans Devanagari',sans-serif}</style><body>Platform web view नेपाली fonts</body></html>","text/html","UTF-8",null);
+   setContentView(w);
+  } else { TextView t=new TextView(this); t.setText("Platform native view नेपाली fonts"); setContentView(t); }
+ }
+}''')
+        command("javac","-source","8","-target","8","-classpath",sdk,"-d",d,d/"Probe.java")
+        command(build/"d8","--min-api","26","--output",d,d/"np/test/webviewfontprobe/Probe.class")
+        command(build/"aapt2","link","--manifest",d/"AndroidManifest.xml","-I",sdk,"--min-sdk-version","26","--target-sdk-version","34","-o",d/"unsigned.apk")
+        with zipfile.ZipFile(d/"unsigned.apk","a",compression=zipfile.ZIP_DEFLATED) as archive: archive.write(d/"classes.dex","classes.dex")
+        command(build/"zipalign","-f","4",d/"unsigned.apk",d/"aligned.apk")
+        command("keytool","-genkeypair","-alias","fixture","-keyalg","RSA","-keysize","2048","-validity","2","-dname","CN=Emulator fixture","-keystore",d/"fixture.jks","-storepass","fixture123","-keypass","fixture123")
+        command(build/"apksigner","sign","--ks",d/"fixture.jks","--ks-key-alias","fixture","--ks-pass","pass:fixture123","--key-pass","pass:fixture123","--out",d/"probe.apk",d/"aligned.apk")
+        adb("install","-r",str(d/"probe.apk"),check=True,timeout=90)
+    shell("am","force-stop",PKG)
+    shell("am","start","-W","-n",activity,"--ez","web","false"); time.sleep(8)
+    native=provider_record()
+    native_alive=bool(shell("pidof",probe).strip())
+    shell("am","force-stop",probe)
+    shell("am","start","-W","-n",activity,"--ez","web","true")
+    web=until(lambda:(lambda t:t if probe in t else None)(provider_record()),22,1) or provider_record()
+    web_alive=bool(shell("pidof",probe).strip())
+    native_connected=probe in native
+    web_connected=probe in web
+    before=shell("pidof","com.google.android.gms.persistent").strip()
+    shell("am","force-stop","com.google.android.gms"); time.sleep(7)
+    after=shell("pidof","com.google.android.gms.persistent").strip()
+    web_killed=web_alive and not shell("pidof",probe).strip()
+    exit_text=shell("dumpsys","activity","exit-info",probe)
+    (OUT/"platform-webview-provider.txt").write_text(native+"\n\nWEBVIEW:\n"+web+"\n\nEXITS:\n"+exit_text)
+    result=dict(native_alive=native_alive,native_connected=native_connected,web_alive=web_alive,web_connected=web_connected,
+                provider_restarted=bool(before and before!=after),web_killed=web_killed,dependency_died="DEPENDENCY_DIED" in exit_text)
+    info("platform-only WebView FontsProvider control",json.dumps(result))
+    shell("pm","uninstall",probe)
+    return all([native_alive,not native_connected,web_alive,web_connected,result["provider_restarted"],web_killed,result["dependency_died"]])
+
 def startup_google_dependency():
     """Isolate the observed OS provider-loss process exit on an emulator, not a real phone."""
     configure(strict_privacy=True,strict_notice_shown=True,restore_tabs=True,save_history=True)
+    try: platform_cause=platform_webview_probe()
+    except Exception as e:
+        info("platform-only control could not run",repr(e))
+        platform_cause=False
     path="/font-provider-recovery"
     open_(path); loaded=bool(until(lambda:path in seen,50))
     time.sleep(5)
@@ -779,9 +865,12 @@ def startup_google_dependency():
     recovered=bool(until(lambda:(path+"-after" if survived else path) in seen,50) and alive())
     after=stored_prefs()
     retained=path in before.get("session",("",""))[1] and path in after.get("session",("",""))[1]
-    note("Google Play services provider restart leaves browser alive and usable","pass" if loaded and actual_restart and survived and recovered and retained else "fail",
+    dependency_proven=platform_cause and any(PKG in line and "->" in line for line in context) and any(
+        r["pid"]==before_pid and "DEPENDENCY_DIED" in r["reason"] for r in reasons)
+    note("Google Play services provider restart: survival or independently attributed platform loss with recovery",
+         "pass" if loaded and actual_restart and (survived or dependency_proven) and recovered and retained else "fail",
          json.dumps(dict(loaded=loaded,actual_restart=actual_restart,provider_before=provider_pid,provider_after=provider_after,survived=survived,recovered=recovered,retained=retained,
-                         provider_context=context[:45],exits=reasons))[:10000])
+                         platform_only_cause=platform_cause,dependency_proven=dependency_proven,provider_context=context[:45],exits=reasons))[:10000])
     if not (survived and recovered): why("google-dependency")
 
 def fullscreen_upgrade():
@@ -816,7 +905,7 @@ def fullscreen_upgrade():
         video{width:100%;height:100%;object-fit:contain}
         #player:fullscreen{top:0;width:100vw;height:100vh}
         </style></head><body><button id="enter">Enter fullscreen</button>
-        <div id="player"><video id="v" autoplay muted loop playsinline src="data:video/webm;base64,VIDEO"></video></div>
+        <div id="player"><video id="v" autoplay muted loop playsinline src="/synthetic-fullscreen.webm"></video></div>
         <script>
         const c="CASE",button=document.getElementById("enter"),v=document.getElementById("v"),player=document.getElementById("player");
         const post=(type,detail)=>fetch("/size",{method:"POST",body:JSON.stringify({kind:type+"-"+c,...detail})}).catch(()=>{});
@@ -842,8 +931,6 @@ def fullscreen_upgrade():
         adb("logcat","-c"); open_(path)
         ready=until(lambda: (lambda z:z if z and z.get("playing") else None)(latest("ready-"+case,0)),90)
         time.sleep(5)
-        if not until(focused, 15): front()
-        until(focused, 20)
         # The fixture uses a giant top-area button. On secure Lab, accessibility
         # may not expose web content. A physical touch at the button's centre
         # is still a real input event; require the page's own trusted proof.
@@ -853,22 +940,23 @@ def fullscreen_upgrade():
         assert physical,"emulator display size unavailable"
         w,h=map(int,physical[-1])
         for attempt in range(5):
+            clear_launcher_dialog()
+            # Native media reports can follow the DOM event. Retry a genuine
+            # fullscreen gesture if tools did not appear; don't waive the gate.
             began=time.time()
             if attempt==0:
                 tapped=tap("Enter fullscreen",7)
                 if not tapped: shell("input","tap",str(w//2),str(round(h*.28)))
             else:
-                if not focused():
-                    front(); until(focused,15)
-                y=(.28,.22,.32,.38,.26)[attempt]
-                shell("input","tap",str(w//2),str(round(h*y)))
+                shell("input","tap",str(w//2),str(round(h*.28)))
             gesture=until(lambda:latest("gesture-"+case,began),10)
             if not gesture: continue
             request=until(lambda:latest("request-"+case,began),10)
             entered=until(lambda:(lambda z:z if z and z.get("full") else None)(latest("entered-"+case,began)),12)
             if entered:
-                tools=bool(until(lambda:marker in adb("logcat","-d","-s","NBFullscreen:D"),20))
-                break
+                tools=bool(until(lambda:marker in adb("logcat","-d","-s","NBFullscreen:D"),30))
+                if tools: break
+                shell("input","keyevent","KEYCODE_BACK"); time.sleep(3)
         fresh=stored_prefs()
         expected=("boolean","false") if not shortcut else None
         prefs_ok=fresh.get("video_fit_mode")==("string",mode) and fresh.get("video_fit")==expected

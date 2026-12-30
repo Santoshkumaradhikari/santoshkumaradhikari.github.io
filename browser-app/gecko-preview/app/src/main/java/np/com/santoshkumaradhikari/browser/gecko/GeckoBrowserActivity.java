@@ -438,6 +438,8 @@ public final class GeckoBrowserActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (exiting) return;
+        // Another app's link or share is not authentication.
+        if (lockCover != null) { toast("Unlock private tabs before opening another link"); return; }
         if (Intent.ACTION_SEND.equals(intent == null ? null : intent.getAction())) {
             confirmSharedText(intent);
             return;
@@ -847,7 +849,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
 
     private void secureWindow() {
-        boolean secure = on("secure_regular", false) || cur != null && cur.priv;
+        boolean secure = lockCover != null || on("secure_regular", false) || cur != null && cur.priv;
         if ("tabs".equals(panelMode)) {
             // Do not expose opt-in regular previews in Android's task snapshot.
             secure |= studioPreviewsEnabled();
@@ -1716,6 +1718,7 @@ public final class GeckoBrowserActivity extends Activity {
     private View lockCover;
     private boolean unlocking;
     private boolean lockPromptPending;
+    private int preLockAccessibility, preLockFocusability;
     private long leftAt;
     private final Runnable autoUnlockPrivate = () -> {
         if (lockPromptPending && this.visibleNow && this.screenResumed && lockCover != null && !unlocking) unlockPrivate();
@@ -1762,8 +1765,17 @@ public final class GeckoBrowserActivity extends Activity {
         box.addView(words); box.addView(open); box.addView(close);
         lockCover = box;
         lockPromptPending = true;
+        dismissSharedText();
+        hideKeyboard();
+        preLockAccessibility = main.getImportantForAccessibility();
+        preLockFocusability = main.getDescendantFocusability();
+        main.clearFocus();
+        main.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        // Gecko's virtual accessibility nodes are exposed with the importance
+        // flag alone. Hide the rendering ancestor and block focus until auth.
         main.setVisibility(View.INVISIBLE);
+        secureWindow();
         addContentView(box, new FrameLayout.LayoutParams(-1, -1));
         hideKeyboard();
         box.requestFocus();
@@ -1775,9 +1787,12 @@ public final class GeckoBrowserActivity extends Activity {
         lockCover = null;
         lockPromptPending = false;
         ui.removeCallbacks(autoUnlockPrivate);
+        main.setImportantForAccessibility(preLockAccessibility);
+        main.setDescendantFocusability(preLockFocusability);
         main.setVisibility(View.VISIBLE);
-        main.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        secureWindow();
         updatePip();
+        offerStrictNotice();
     }
 
     /** Android's own question: fingerprint, face or the phone's PIN. The app never sees any of them. */
@@ -3961,7 +3976,7 @@ public final class GeckoBrowserActivity extends Activity {
         /** Only the app's own page may use these functions. Nothing else can load there; this is a second lock. */
         private boolean trusted() {
             String u = panel == null ? null : panel.getUrl();
-            return u == null || u.equals(PANEL) || u.startsWith(PANEL + "#");
+            return lockCover == null && (u == null || u.equals(PANEL) || u.startsWith(PANEL + "#"));
         }
 
         @JavascriptInterface public boolean batteryFree() {
