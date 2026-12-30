@@ -34,4 +34,17 @@ assert.equal(G.sizing({...form,cash_after_costs:2000},score,g).max,2000);
 assert.equal(G.sizing({...form,exposure_review:''},score,g).max,null);
 assert.equal(G.sizing(form,score,{state:'review'}).max,null);
 assert.equal(G.sizing({...form,holding:32000,sector_now:60000},score,g).max,0);
-console.log('Academic evidence gate: 29 synthetic checks passed; original engine not modified');
+for (const total of [undefined,NaN,101,Infinity,55.5,'80',null]) {
+  const malformed = {...score,total};
+  assert.notEqual(G.evidence(form,malformed,today).state,'screen-only');
+  assert.equal(G.sizing(form,malformed,g).max,null);
+}
+assert.notEqual(G.evidence(form,{...score,capReasons:undefined},today).state,'screen-only');
+assert.notEqual(G.evidence(form,{...score,cls:undefined},today).state,'screen-only');
+assert.notEqual(G.evidence(form,score,'bad-date').state,'screen-only');
+assert.equal(G.sizing(form,{...score,complete:false},g).max,null);
+assert.equal(G.sizing(form,{...score,capReasons:['synthetic cap']},g).max,null);
+assert.equal(G.sizing(form,{...score,flaggedPts:10},g).max,null);
+assert.equal(G.sizing(form,score,null).max,null);
+assert.equal(G.sizing(form,{...score,cls:undefined},g).max,null);
+console.log('Academic evidence gate: malformed-score and stale-screen checks passed; original engine not modified');

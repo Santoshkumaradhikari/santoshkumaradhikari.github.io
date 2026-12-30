@@ -7,7 +7,18 @@
   const validDate = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
     !Number.isNaN(Date.parse(v+"T00:00:00Z")) && new Date(v+"T00:00:00Z").toISOString().slice(0,10) === v;
 
+  // A defensive presentation check only. The frozen engine still computes the rubric.
+  const validTotal = score => score && typeof score.total === "number" &&
+    Number.isInteger(score.total) && score.total >= 0 && score.total <= 100;
+  const eligibleScore = score => validTotal(score) && score.total >= 55 &&
+    score.complete === true && score.provisional === false &&
+    score.cls && typeof score.cls === "object" && !Array.isArray(score.cls) &&
+    score.excluded !== true && score.capped !== true &&
+    Array.isArray(score.capReasons) && score.capReasons.length === 0 &&
+    num(score.flaggedPts) === 0;
   function evidence(input, score, today) {
+    input = input || {}; score = score || {};
+
     const issues = [], alerts = [];
     const st = input.status || {};
     const cls = score.cls || {};
@@ -20,7 +31,7 @@
       issue("Review every hard-limit flag, including negative answers, against dated regulator and issuer records.");
     if (!input.source_note || !String(input.source_note).trim())
       issue("Enter the evidence register or source references and keep them with the saved calculation.");
-    if (!validDate(input.cutoff_date) || !validDate(input.price_date) ||
+    if (!validDate(today) || !validDate(input.cutoff_date) || !validDate(input.price_date) ||
         input.cutoff_date > today || input.price_date > input.cutoff_date)
       issue("Enter valid price and data cut-off dates; price must be available by the cut-off and cut-off must not be future-dated.");
     if (yes(input.repeated_selling))
@@ -68,20 +79,26 @@
       issue("Evidence coverage is outside the 0–100 point range.");
     else if (flagged > 0)
       issue("Candidate includes non-verified material points. This conservative decision overlay does not approve purchases from such a score; the registered score and bands are unchanged.");
-    if (score.excluded || score.capReasons && score.capReasons.length || score.total < 55)
+    if (!validTotal(score) || !Array.isArray(score.capReasons) ||
+        !score.cls || typeof score.cls !== "object" ||
+        typeof score.complete !== "boolean" || typeof score.provisional !== "boolean")
+      issue("Candidate score is malformed or missing. No purchase sizing is permitted.");
+    if (score.excluded || score.capped || score.capReasons && score.capReasons.length || score.total < 55)
       alert("The unchanged candidate score reports an exclusion, hard cap or score below 55. No new order.");
     if (!score.complete || score.provisional)
       issue("The candidate score remains incomplete or provisional.");
     return {state:alerts.length ? "blocked" : issues.length ? "review" : "screen-only",
-            alerts, issues, version:"academic-evidence-gate-v1"};
+            alerts, issues, version:"academic-evidence-gate-v1.1"};
   }
 
   function sizing(input, score, gate) {
+    input = input || {}; score = score || {}; gate = gate || {};
     const fields = ["money","invested_equity","active","adv20","sector_now","sector_pct","holding",
       "cash_after_costs","free_float_room","value_estimate"];
     const v = Object.fromEntries(fields.map(k=>[k,num(input[k])]));
     const issues = [];
     if (gate.state !== "screen-only") issues.push("Evidence screen has unresolved checks.");
+    if (!eligibleScore(score)) issues.push("Candidate total or eligibility is invalid or no longer cleared; rerun the evidence screen.");
     if (input.exposure_review !== "documented") issues.push("Verify the entire portfolio ledger, fees, both denominators and look-through fund exposures.");
     if (fields.some(k=>v[k] === null)) issues.push("Enter every sizing input; missing values are not zero.");
     if (issues.length) return {max:null,issues};
