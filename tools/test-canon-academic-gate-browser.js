@@ -18,6 +18,9 @@ const base='http://127.0.0.1:8787/';
   await context.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
   const p=await context.newPage();let errors=[];p.on('pageerror',e=>errors.push(String(e)));
   await p.goto(base+'investors-canon/canon-score-engine.html');
+  const evidenceSelects=p.locator('[data-status]');
+  assert.equal(await evidenceSelects.count(),16);
+  assert.ok((await evidenceSelects.evaluateAll(es=>es.map(e=>e.value))).every(v=>v==='unverified'));
   await p.locator('[data-act="example"]').click();
   const answer=()=>p.locator('.ce-answer').innerText();
   assert.match(await answer(),/unresolved evidence|Blocked for new money/);
@@ -40,6 +43,36 @@ const base='http://127.0.0.1:8787/';
   assert.match(await p.locator('.ce-result').innerText(),/negative payout percentage/);
   assert.match(await p.locator('.ce-size').innerText(),/No actionable ceiling/);
   await fill('car','999');assert.match(await p.locator('.ce-size').innerText(),/invalid input|No actionable ceiling/);
+  // Malformed import must not convert a string "false" to checked, replace the current record, or show stale capacity.
+  const upload=async(inputs,company='Imported')=>{
+    const rubric=await p.evaluate(()=>window.CanonEngine.VERSION);
+    await p.locator('.ce-bar input[type="file"]').setInputFiles({name:'evidence.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({rubric,company,inputs}))});
+  };
+  await p.locator('[data-act="example"]').click();
+  const before=await p.locator('[data-k="car"]').inputValue();
+  await upload({car:13.4,repeated_selling:"false"});
+  await p.waitForFunction(()=>document.querySelector('.ce-answer').innerText.includes('Expected true or false'));
+  assert.equal(await p.locator('[data-k="car"]').inputValue(),before);
+  assert.equal(await p.locator('[data-k="repeated_selling"]').isChecked(),false);
+  assert.match(await p.locator('.ce-size').innerText(),/No actionable ceiling/);
+  await upload(null);
+  await p.waitForFunction(()=>document.querySelector('.ce-answer').innerText.includes('not a Canon Score Engine file'));
+  assert.equal(await p.locator('[data-k="car"]').inputValue(),before);
+  await upload({sector:'commercial',car:12,repeated_selling:false,status:{}},'__proto__');
+  await p.waitForFunction(()=>document.querySelector('#ce-company').value==='__proto__');
+  assert.equal(await p.locator('[data-k="car"]').inputValue(),'12');
+  assert.ok((await evidenceSelects.evaluateAll(es=>es.map(e=>e.value))).every(v=>v==='unverified'));
+  assert.equal(await p.locator('[data-k="repeated_selling"]').isChecked(),false);
+  assert.match(await p.locator('.ce-size').innerText(),/No actionable ceiling/);
+  await p.reload();
+  assert.equal(await p.locator('#ce-company').inputValue(),'__proto__');
+  assert.equal(await p.locator('[data-k="car"]').inputValue(),'12');
+  for(const example of ['real-ebl','real-chcl']){
+    await p.goto(base+'investors-canon/canon-score-engine.html#load='+example);
+    await p.waitForFunction(name=>document.querySelector('#ce-company').value.startsWith('Historical inputs, candidate re-score: ') && document.querySelector('#ce-company').value.includes(name),example==='real-ebl'?'Everest Bank':'Chilime Hydropower');
+    assert.ok((await evidenceSelects.evaluateAll(es=>es.map(e=>e.value))).includes('unverified'));
+    assert.match(await p.locator('.ce-size').innerText(),/No actionable ceiling/);
+  }
   assert.equal(errors.length,0,errors.join('\n'));
   console.log('Headless UI smoke passed: example, evidence review, capped room, hard flag, invalid payout, invalid score, no stale ceiling, no JS errors.');
  }finally{if(b)await b.close();server.kill();}

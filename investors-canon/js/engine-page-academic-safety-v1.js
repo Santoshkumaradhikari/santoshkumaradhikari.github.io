@@ -27,8 +27,13 @@
   function rs(v) { return 'Rs ' + Math.floor(v).toLocaleString('en-IN'); }
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   function store() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* private mode */ } }
-  var db = load(); db.companies = db.companies || {};
-  var current = db.last || '';
+  var rawDb = load();
+  var db = {companies:Object.create(null),last:''};
+  if (rawDb && rawDb.companies && typeof rawDb.companies === 'object' && !Array.isArray(rawDb.companies)) {
+    Object.keys(rawDb.companies).forEach(function(k){db.companies[k]=rawDb.companies[k];});
+    db.last = typeof rawDb.last === 'string' ? rawDb.last : '';
+  }
+  var current = db.last;
 
   /* ---------- read and write the form ---------- */
   function readForm() {
@@ -41,19 +46,55 @@
     statuses.forEach(function (s) { o.status[s.getAttribute('data-status')] = s.value; });
     return o;
   }
+  function isRecord(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+  function own(o,k) { return Object.prototype.hasOwnProperty.call(o,k); }
+  function formValue(o,el) {
+    var k=el.getAttribute('data-k'), i=el.getAttribute('data-i');
+    if (!own(o,k) || o[k] === null) return undefined;
+    if (i !== null) {
+      if (!Array.isArray(o[k])) throw new Error('Invalid series: '+k);
+      return own(o[k],+i) ? o[k][+i] : undefined;
+    }
+    return o[k];
+  }
+  function checkedInputs(o) {
+    if (!isRecord(o)) throw new Error('Inputs must be a record, not null or an array.');
+    fields.forEach(function(el){
+      var k=el.getAttribute('data-k'), v=formValue(o,el);
+      if (v===undefined || v===null) return;
+      if (el.type==='checkbox') {
+        if (typeof v!=='boolean') throw new Error('Expected true or false for '+k+'; no field was changed.');
+      } else if (el.tagName==='SELECT') {
+        if (v!=='' && ((typeof v!=='string' && typeof v!=='number') || !Array.from(el.options).some(function(opt){return opt.value===String(v); })))
+          throw new Error('Invalid option for '+k+'; no field was changed.');
+      } else if (el.type==='number') {
+        if (v!=='' && !((typeof v==='number' || typeof v==='string' && v.trim()!=='') && Number.isFinite(Number(v))))
+          throw new Error('Invalid number for '+k+'; no field was changed.');
+      } else if (typeof v!=='string' && typeof v!=='number') {
+        throw new Error('Invalid value for '+k+'; no field was changed.');
+      }
+    });
+    if (own(o,'status') && o.status!==null && !isRecord(o.status)) throw new Error('Invalid evidence labels.');
+    statuses.forEach(function(el){
+      var k=el.getAttribute('data-status'), v=o.status && own(o.status,k) ? o.status[k] : undefined;
+      if (v!==undefined && v!==null && !Array.from(el.options).some(function(opt){return opt.value===v;}))
+        throw new Error('Invalid evidence label for '+k+'; no field was changed.');
+    });
+    return o;
+  }
   function writeForm(o) {
-    o = o || {};
+    checkedInputs(o);
     fields.forEach(function (el) {
       var k = el.getAttribute('data-k'), i = el.getAttribute('data-i');
-      var v = i !== null ? (o[k] || [])[+i] : o[k];
+      var v = formValue(o,el);
       // A legacy shared count does not establish separate P/E and P/B universes.
       if (el.type === 'checkbox') {
-        el.checked = v === undefined ? el.defaultChecked : !!v;
+        el.checked = v === undefined || v === null ? el.defaultChecked : v === true;
       } else if (el.tagName === 'SELECT') {
-        el.value = v === undefined || v === null ? el.options[0].value : v;
+        el.value = v === undefined || v === null || v === '' && !Array.from(el.options).some(function(opt){return opt.value==='';}) ? el.options[0].value : v;
       } else { el.value = v === undefined || v === null ? '' : v; }
     });
-    statuses.forEach(function (s) { s.value = (o.status && o.status[s.getAttribute('data-status')]) || 'verified'; });
+    statuses.forEach(function (s) { var k=s.getAttribute('data-status'); s.value = o.status && own(o.status,k) && o.status[k] || 'unverified'; });
   }
 
   /* ---------- show only the questions that apply to this type of company ---------- */
@@ -192,8 +233,14 @@
     Object.keys(db.companies).filter(function (k) { return k !== '(unnamed)'; }).sort().forEach(function (k) { var o = document.createElement('option'); o.value = k; saved.appendChild(o); });
   }
   function open(name) {
-    current = name; nameInput.value = name;
-    writeForm(db.companies[name || '(unnamed)']); run();
+    var next = own(db.companies,name || '(unnamed)') ? db.companies[name || '(unnamed)'] : {};
+    try { writeForm(next); } catch (err) {
+      nameInput.value=current;
+      answerBox.className='ce-answer a-reject';answerBox.textContent='Saved record could not be opened: '+err.message;
+      sizeBox.textContent='No actionable ceiling for the unreadable record.';
+      return;
+    }
+    current=name;nameInput.value=name;run();
   }
 
   var EXAMPLE = { sector: 'commercial', price: 570, roes: [12, 13, 14], car: 13.4, tier1: 11.2, cet1: 10.5, profits: [50, 55, 60, 58, 66, 72], writeback_max: 10,
@@ -201,7 +248,7 @@
     turnover_avg: 30000000, turnover_median: 26000000, days_traded: 100, free_float: 49, eps_ttm: 30, bvps: 237.5, median_pe: 16, median_pb: 1.6, peers_pe: 20, peers_pb: 20,
     roe_ge_median: 'yes', npl_ok: 'yes', moat: '8', concentration: 25, loan_cagr: 9, system_cagr: 8, deposit_cagr: 9, system_verified: true,
     gross_npl: 3.1, class_npl: 5.71, adj_npl: 3.2, adj_npl_prev: 3.3, restructured: 1, eps_series: [20, 22, 21, 24, 23, 25],
-    div_cash: [true, true, true, true, true], div_payout: [45, 45, 45, 45, 45], div_source: 'genuine', money: 200000, active: 100000, adv20: 30000000, sector_now: 40000, holding: 0, status: {} };
+    div_cash: [true, true, true, true, true], div_payout: [45, 45, 45, 45, 45], div_source: 'genuine', money: 200000, active: 100000, adv20: 30000000, sector_now: 40000, holding: 0, status: Object.fromEntries(statuses.map(function(el){return [el.getAttribute('data-status'),'verified'];})) };
 
   fields.forEach(function (el) { el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', run); });
   statuses.forEach(function (s) { s.addEventListener('change', run); });
@@ -231,11 +278,12 @@
     reader.onload = function () {
       try {
         var data = JSON.parse(reader.result);
-        if (data.rubric !== E.VERSION) { throw new Error('Different score version: preserve the original result; manually re-enter dated inputs for a new candidate score.'); }
-        if (!data || typeof data.inputs !== 'object') { throw new Error('not a Canon Score Engine file'); }
-        current = String(data.company || file.name.replace(/\.json$/, '')).slice(0, 80); nameInput.value = current;
-        writeForm(data.inputs); run();
-      } catch (err) { answerBox.className = 'ce-answer a-reject'; answerBox.textContent = 'That file could not be opened: ' + err.message; }
+        if (!isRecord(data) || data.rubric !== E.VERSION) { throw new Error('Different score version: preserve the original result; manually re-enter dated inputs for a new candidate score.'); }
+        if (!isRecord(data) || !isRecord(data.inputs)) { throw new Error('not a Canon Score Engine file'); }
+        checkedInputs(data.inputs);
+        writeForm(data.inputs);
+        current = String(data.company || file.name.replace(/\.json$/, '')).slice(0, 80); nameInput.value = current; run();
+      } catch (err) { answerBox.className = 'ce-answer a-reject'; answerBox.textContent = 'That file could not be opened: ' + err.message; sizeBox.textContent='No actionable ceiling from the rejected import.'; }
       fileInput.value = '';
     };
     reader.readAsText(file);
@@ -251,9 +299,10 @@
     if (!m || !REAL[m[1]] || !window.fetch) { return; }
     fetch(REAL[m[1]]).then(function (res) { if (!res.ok) { throw new Error('HTTP ' + res.status); } return res.json(); })
       .then(function (data) {
-        if (!data || typeof data.inputs !== 'object') { throw new Error('not a Canon Score Engine file'); }
-        current = ('Historical inputs, candidate re-score: ' + String(data.company || m[1])).slice(0, 80); nameInput.value = current;
-        writeForm(data.inputs); run();
+        if (!isRecord(data) || !isRecord(data.inputs)) { throw new Error('not a Canon Score Engine file'); }
+        checkedInputs(data.inputs);
+        writeForm(data.inputs);
+        current = ('Historical inputs, candidate re-score: ' + String(data.company || m[1])).slice(0, 80); nameInput.value = current; run();
       })
       .catch(function (err) { answerBox.className = 'ce-answer a-reject'; answerBox.textContent = 'The example could not be loaded: ' + err.message; });
   }
