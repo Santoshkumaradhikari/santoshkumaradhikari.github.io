@@ -1,5 +1,5 @@
 diff --git a/ganana-app/app/build.gradle b/ganana-app/app/build.gradle
-index 7da01eb..70f170e 100644
+index 4b0e548..70f170e 100644
 --- a/ganana-app/app/build.gradle
 +++ b/ganana-app/app/build.gradle
 @@ -1,5 +1,6 @@
@@ -13,8 +13,8 @@ index 7da01eb..70f170e 100644
          applicationId 'np.com.santoshkumaradhikari.ganana'
          minSdk 26
          targetSdk 35
--        versionCode 6
--        versionName '0.4.0'
+-        versionCode 8
+-        versionName '0.4.4'
 -        manifestPlaceholders = [gananaDisplayLabel: standalonePreview ? 'Ganana Preview' : '@string/app_name']
 -        if (standalonePreview) {
 +        versionCode 9
@@ -45,6 +45,19 @@ index b2853d0..d97977b 100644
  facts	Basic facts about Nepal: area, population, provinces, national symbols, the highest peaks and the World Heritage Sites.	The figures come from the Constitution of Nepal, the National Statistics Office's 2021 census, the Survey Department and UNESCO; nothing is calculated.	Figures such as population change between censuses and peak heights can be re-measured; check the official source when you need a figure for a document.
  ukhan	Ukhan are Nepali proverbs: short sayings that carry a lesson. The word list gives one Nepali word a day with its romanised form and meaning.	Each day Ganana picks one proverb and one word in turn from the bundled lists, so everyone sees the same one on the same day. Search looks in the Nepali text and the English meaning.	The English lines give the sense of each proverb rather than a word-for-word translation. Spellings follow common modern usage.
 +scientific	A scientific calculator evaluates expressions with functions as well as ordinary arithmetic.	Parentheses group terms; powers are evaluated before multiplication and addition. The angle setting controls trigonometric input and inverse-trig output. Percent divides the preceding value by 100.	In DEG mode, sin(30) + sqrt(81) = 9.5. Open How to use it for worked examples and precision limits.
+diff --git a/ganana-app/app/src/main/assets/ganana_guides_finance.tsv b/ganana-app/app/src/main/assets/ganana_guides_finance.tsv
+index 3817b60..93170fe 100644
+--- a/ganana-app/app/src/main/assets/ganana_guides_finance.tsv
++++ b/ganana-app/app/src/main/assets/ganana_guides_finance.tsv
+@@ -4,7 +4,7 @@ payoff	An early-payoff model compares your remaining loan with the same loan aft
+ afford	This estimates a purchase price within a monthly housing budget. It is not a loan offer or eligibility decision.	Housing budget = smaller of gross monthly income × housing limit and gross monthly income × all-debt limit − other monthly debt. Solve for house price whose payment, tax and insurance fit that budget.	With Rs 100,000 monthly income, Rs 15,000 other debt and 28%/36% limits, the housing budget is Rs 21,000. These percentages are editable planning assumptions, not lender rules. Deposit limits, local rules and other living costs matter.
+ rent	A rent budget is a rough spending limit. Gross income is pay before taxes or deductions.	Rent estimate = maximum of zero and the smaller of income × chosen rent share and 36% of income − monthly debts.	With Rs 100,000 income, Rs 10,000 monthly debt and a 30% rent rule, the model returns Rs 26,000. Compare with take-home pay and real utilities and other expenses; the percentages are rules of thumb.
+ dti	Debt-to-income ratio (DTI) shows how much gross income goes to recurring housing and debt payments.	Front-end DTI = housing cost ÷ gross income × 100. Back-end DTI = (housing cost + other debt payments) ÷ gross income × 100. Use matching monthly units.	Rs 40,000 housing and Rs 15,000 other debt on Rs 150,000 a month means 26.67% front-end and 36.67% back-end. Lenders and local rules may define income, debts and eligibility differently.
+-realestate	Equity is the value left for the owner after paying the loan. A sale releases only the equity that remains after sale costs.	Grow the purchase price at the assumed annual rate. Deduct sale costs and remaining loan. The app's annualized comparison spreads the ratio of proceeds to cash paid over the holding years.	A cash purchase at Rs 10 lakh sold at Rs 11 lakh with 3% selling costs yields Rs 10.67 lakh before other costs. Annualized cash comparison is not IRR, since payments occur at different times; rent and other costs are not all included.
++realestate	Equity is the value left for the owner after paying the loan. A sale releases only the equity that remains after sale costs.	Grow the purchase price at the assumed annual rate. Deduct sale costs and remaining loan. The model uses month-zero initial purchase costs, month-end loan payments, and terminal net sale proceeds to estimate effective annual IRR where a unique root exists.	A cash purchase at Rs 10 lakh sold at Rs 11 lakh with 3% selling costs yields Rs 10.67 lakh before other costs. Cash return is not an annualised yield; the separate IRR accounts for timing. Rent, maintenance, tax and other costs are not all included.
+ refinance	Refinancing replaces your old loan with a new one. A smaller payment can still cost more if you extend the term.	Monthly saving = old instalment − new instalment. Simple break-even = switching costs ÷ monthly saving, rounded up. Lifetime saving compares all scheduled payments and deducts costs.	Rs 60,000 switching fees and Rs 5,000 monthly savings imply 12 months by the simple method. It does not compare outstanding balances at a future sale, compound the savings or account for changing rates.
+ rental	Net operating income (NOI) is rental income after vacancy and operating costs, before financing. A cap rate uses property price; cash-on-cash uses actual cash invested.	NOI = 12 × [rent × (1 − vacancy rate) − running costs]. Cap rate = NOI ÷ price. Cash-on-cash = (NOI − annual loan payments) ÷ (down payment + closing costs).	If annual NOI is Rs 500,000 on a Rs 10 million property, cap rate is 5%. Debt, tax and capital repairs can reduce money actually kept; the 1% rent screen is only a heuristic.
+ apr	This model's annual percentage rate includes the upfront fees you enter. It is different from the quoted loan rate and may differ from a regulated APR disclosure.	First solve the loan payment on the full principal. Then find the monthly rate r at which net proceeds (loan less fees) = payment × [1 − (1+r)^−n] ÷ r. Annual nominal rate = 12r; the entered fees must be below the loan.	A Rs 100,000 zero-interest loan repaid in 12 payments still has a positive fee-inclusive rate if you receive only Rs 95,000. Fees paid later or local definitions can change the lender's APR.
 diff --git a/ganana-app/app/src/main/assets/ganana_guides_health.tsv b/ganana-app/app/src/main/assets/ganana_guides_health.tsv
 index 1ab71c7..3673129 100644
 --- a/ganana-app/app/src/main/assets/ganana_guides_health.tsv
@@ -80,10 +93,10 @@ index a336068..db9fbb2 100644
  rounding	Decimal places count positions after the decimal point; significant figures count from the first nonzero digit.	Keep the requested positions and inspect the next digit. This calculator uses half-up rounding, so an exact tie goes away from zero.	3.14159 becomes 3.14 to two decimal places; 0.004567 becomes 0.00457 to three significant figures.
 diff --git a/ganana-app/app/src/main/assets/scientific.html b/ganana-app/app/src/main/assets/scientific.html
 new file mode 100644
-index 0000000..e6958a2
+index 0000000..d2edb0e
 --- /dev/null
 +++ b/ganana-app/app/src/main/assets/scientific.html
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,512 @@
 +<!doctype html>
 +<html lang="en">
 +<head>
@@ -169,12 +182,161 @@ index 0000000..e6958a2
 +<p><strong>nCr / nPr:</strong> Choose or arrange r items from n distinct items without replacement. nPr = n! ÷ (n−r)!; nCr = nPr ÷ r!. For example, nCr(10,3) = 120 and nPr(10,3) = 720. Inputs must be whole numbers with 0 ≤ r ≤ n ≤ 170.</p>
 +<p><strong>Remainder:</strong> rem(17,5) = 2. The result follows the sign of the first number; rem(−17,5) = −2. The divisor cannot be zero.</p>
 +<p><strong>Percent:</strong> 12% means 0.12. For a 12% increase enter 250 × (1 + 12%), not 250 + 12%. EXP enters a power of ten: 1.2 EXP 6 means 1.2 × 10⁶.</p>
-+<p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. The copy button copies the displayed result. Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
-+<p><strong>Limits:</strong> This is a real-number floating-point calculator, not a symbolic solver. Displayed answers are approximate, with up to 15 significant digits. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
++<p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. Copy returns the stored exact decimal or fraction, or the approximate number. Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
++<p><strong>Limits:</strong> Integer, finite decimal and rational arithmetic, percentages, whole-number powers, and combinations are exact within 1,024-digit numerator/denominator bounds. DEC shows exact terminating decimals or fractions; SCI/ENG rounds display to 15 significant digits and marks rounding with ≈. Transcendental functions and non-integer powers generally use approximate floating-point arithmetic; their results carry ≈. Nonzero underflow, overflow and out-of-domain inputs are rejected. Large angles in approximate range reduction are rejected. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
 +</dialog></main>
 +<script>
 +'use strict';
-+function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
++const MAX_INTEGER_DIGITS=1024, MAX_POWER=4096n;
++const whole=v=>typeof v==='bigint';
++const digits=n=>(n<0n?-n:n).toString().length;
++const absBig=n=>n<0n?-n:n;
++const gcd=(a,b)=>{a=absBig(a);b=absBig(b);while(b){const r=a%b;a=b;b=r;}return a;};
++class Fraction { constructor(n,d){this.n=n;this.d=d;Object.freeze(this);} }
++const fraction=v=>v instanceof Fraction;
++const exact=v=>whole(v)||fraction(v);
++const validValue=v=>whole(v)?digits(v)<=MAX_INTEGER_DIGITS:fraction(v)?v.d>1n&&digits(v.n)<=MAX_INTEGER_DIGITS&&digits(v.d)<=MAX_INTEGER_DIGITS:typeof v==='number'&&Number.isFinite(v);
++function cap(v){
++  if(exact(v)){if(!validValue(v))throw Error('Exact numerator or denominator exceeds 1,024 digits.');return v;}
++  if(typeof v!=='number'||Number.isNaN(v))throw Error('No real-number result for these inputs.');
++  if(!Number.isFinite(v))throw Error('Number is outside the supported range.');
++  return Object.is(v,-0)?0:v;
++}
++function frac(n,d=1n){
++  if(d===0n)throw Error('Cannot divide by zero.');
++  if(n===0n)return 0n;
++  if(d<0n){n=-n;d=-d;}
++  const g=gcd(n,d);n/=g;d/=g;
++  return cap(d===1n?n:new Fraction(n,d));
++}
++const parts=v=>whole(v)?[v,1n]:[v.n,v.d];
++const integer=v=>whole(v)?v:null;
++const zero=v=>whole(v)?v===0n:fraction(v)?v.n===0n:v===0;
++const neg=v=>whole(v)?-v:fraction(v)?frac(-v.n,v.d):cap(-v);
++const normalize=cap;
++function decimalLiteral(a) {
++  const [mant,ex='0']=a.split('e'),[l,r='']=mant.split('.');
++  const n=BigInt((l||'0')+r);
++  if(!n)return 0n;
++  const e=BigInt(ex)-BigInt(r.length);
++  if(e>1024n||e< -1264n)throw Error('Decimal exponent exceeds the exact numeric range.');
++  return e>=0n?frac(n*10n**e):frac(n,10n**(-e));
++}
++function real(v){
++  if(!exact(v))return cap(v);
++  const [n,d]=parts(v);
++  if(!n)return 0;
++  const a=absBig(n).toString(),b=d.toString();
++  let x=Number(n)/Number(d);
++  if(!Number.isFinite(x)||x===0){
++    const leading=s=>Number(s.slice(0,17))/10**(Math.min(17,s.length)-1);
++    const coeff=leading(a)/leading(b);
++    x=Number((n<0n?'-':'')+coeff+'e'+(a.length-b.length));
++  }
++  if(!Number.isFinite(x))throw Error('Exact value exceeds the floating-point function range.');
++  if(x===0)throw Error('Nonzero exact value underflows the floating-point function range.');
++  return x;
++}
++function exactPow(a,e){
++  const [n,d]=parts(a);
++  if(!n&&e<=0n)throw Error('Zero to a zero or negative power is undefined here.');
++  if(e===0n)return 1n;
++  if(n===d)return 1n;if(n===-d)return e%2n===0n?1n:-1n;
++  if(!n)return 0n;
++  const k=absBig(e);
++  if(k>MAX_POWER||BigInt(Math.max(digits(n),digits(d)))*k>BigInt(MAX_INTEGER_DIGITS*2))throw Error('Exact power is too large.');
++  return e>0n?frac(n**k,d**k):frac(d**k,n**k);
++}
++function op(a,b,k){
++  if(exact(a)&&exact(b)){
++    const [x,p]=parts(a),[y,q]=parts(b);
++    if(k==='+')return frac(x*q+y*p,p*q);
++    if(k==='-')return frac(x*q-y*p,p*q);
++    if(k==='*')return frac(x*y,p*q);
++    if(k==='/')return frac(x*q,p*y);
++    if(k==='rem'){if(!y)throw Error('Remainder needs a nonzero divisor.');const t=(x*q)/(p*y);return frac(x*q-t*y*p,p*q);}
++    if(k==='^'&&whole(b))return exactPow(a,b);
++  }
++  const u=real(a),v=real(b);
++  if((k==='/'||k==='rem')&&v===0)throw Error('Cannot divide by zero.');
++  if(k==='^'&&u===0&&v<=0)throw Error('Zero to a zero or negative power is undefined here.');
++  const result=k==='+'?u+v:k==='-'?u-v:k==='*'?u*v:k==='/'?u/v:k==='rem'?u%v:u**v;
++  if((k==='*'||k==='/'||k==='^')&&u!==0&&v!==0&&result===0)throw Error('Nonzero result underflows the floating-point range.');
++  return cap(result);
++}
++function rootBig(n,k){
++  if(n<2n)return n;
++  let lo=0n,hi=1n<<BigInt(Math.ceil(n.toString(2).length/Number(k))+1);
++  while(hi-lo>1n){const m=(lo+hi)/2n;if(m**k<=n)lo=m;else hi=m;}
++  return lo;
++}
++function rootFn(v,k){
++  if(exact(v)){
++    const[n,d]=parts(v);
++    if(n<0n&&k===2n)throw Error('Square root requires a nonnegative number.');
++    const a=rootBig(absBig(n),k),b=rootBig(d,k);
++    if(a**k===absBig(n)&&b**k===d)return frac(n<0n?-a:a,b);
++  }
++  return cap(k===2n?Math.sqrt(real(v)):Math.cbrt(real(v)));
++}
++function decimalText(v){
++  if(whole(v))return String(v);
++  const {n,d}=v;let z=d,k2=0,k5=0;
++  while(z%2n===0n){z/=2n;k2++;}while(z%5n===0n){z/=5n;k5++;}
++  if(z!==1n)return null;
++  const scale=Math.max(k2,k5);
++  // A denominator of 1,024 digits can have >3,000 binary factors;
++  // keep text output bounded and retain the exact fractional form.
++  if(scale>1024)return null;
++  const raw=(absBig(n)*2n**BigInt(scale-k2)*5n**BigInt(scale-k5)).toString().padStart(scale+1,'0');
++  return (n<0n?'-':'')+(scale?raw.slice(0,-scale)+'.'+raw.slice(-scale):raw);
++}
++function scientificDecimal(s,notation){
++  let sign='';if(s.startsWith('-')){sign='-';s=s.slice(1);}
++  const [a,b='']=s.split('.'),all=a+b,first=all.search(/[1-9]/);
++  if(first===-1)return '0e+0';
++  let power=a.length-first-1,d=all.slice(first).replace(/0+$/,'');
++  const approximate=d.length>15;
++  if(approximate){
++    let rounded=BigInt(d.slice(0,15))+(d[15]>='5'?1n:0n);
++    if(rounded.toString().length>15){power++;d='1';}
++    else d=rounded.toString().replace(/0+$/,'');
++  }
++  const exp=notation==='ENG'?Math.floor(power/3)*3:power,k=power-exp+1;
++  d=d.padEnd(k,'0');const tail=d.slice(k);
++  return (approximate?'≈ ':'')+sign+d.slice(0,k)+(tail?'.'+tail:'')+'e'+(exp>=0?'+':'')+exp;
++}
++function approxText(x,notation='DEC'){
++  if(notation==='DEC')return String(Number(x.toPrecision(15)));
++  if(x===0)return '0e+0';
++  const p=x.toExponential(14).split('e'),power=Number(p[1]),e=notation==='ENG'?Math.floor(power/3)*3:power;
++  // Work from the normalized coefficient to avoid subnormal scaling overflow.
++  const c=Number((Number(p[0])*10**(power-e)).toPrecision(15));
++  return c+'e'+(e>=0?'+':'')+e;
++}
++function format(v,notation='DEC'){
++  if(exact(v)){
++    const s=decimalText(v);
++    if(s!==null)return notation==='DEC'?s:scientificDecimal(s,notation);
++    const plain=v.n+'/'+v.d;
++    try{return notation==='DEC'?plain+' (≈ '+approxText(real(v))+')':'≈ '+approxText(real(v),notation);}catch(e){return plain;}
++  }
++  return '≈ '+approxText(cap(v),notation);
++}
++function expressionFor(v){
++  if(exact(v))return decimalText(v)??(v.n+'/'+v.d);
++  return String(cap(v));
++}
++function encodeValue(k,v){return whole(v)?{exactInteger:v.toString()}:fraction(v)?{exactFraction:[v.n.toString(),v.d.toString()]}:v;}
++function decodeValue(k,v){
++  const pattern=/^-?\d{1,1024}$/;
++  if(v&&typeof v==='object'){
++    if(typeof v.exactInteger==='string'&&pattern.test(v.exactInteger))return cap(BigInt(v.exactInteger));
++    if(Array.isArray(v.exactFraction)&&v.exactFraction.length===2&&v.exactFraction.every(s=>typeof s==='string'&&pattern.test(s)))return frac(BigInt(v.exactFraction[0]),BigInt(v.exactFraction[1]));
++  }return v;
++}
++function calculate(source, {mode='DEG', ans=0n, mem=0n}={}) {
++  if(typeof source!=='string'||!validValue(ans)||!validValue(mem)||!['DEG','RAD'].includes(mode))throw Error('Invalid expression or stored state.');
 +  if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
 +  const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
 +  const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%(),\-]/gy;
@@ -194,102 +356,104 @@ index 0000000..e6958a2
 +  };
 +  const fromRad=v=>mode==='DEG'?v*(180/Math.PI):v;
 +  function trig(n,x){
-+    const a=mode==='DEG'?x%360:x%(2*Math.PI);
++    const v=mode==='DEG'&&exact(x)?op(x,360n,'rem'):x;
++    const input=real(v);
++    if(Math.abs(input)>1e12)throw Error('Angle is too large for reliable floating-point range reduction.');
++    const a=mode==='DEG'?input%360:input%(2*Math.PI);
 +    const q=mode==='DEG'?a/90:a/(Math.PI/2);
 +    if(Number.isInteger(q)){
++      if(mode==='DEG'&&exact(v)&&!whole(op(v,90n,'/')))throw Error('Angle is too close to a quadrant to distinguish in floating-point arithmetic.');
 +      const k=((q%4)+4)%4;
-+      if(n==='sin') return [0,1,0,-1][k];
-+      if(n==='cos') return [1,0,-1,0][k];
++      if(n==='sin') return [0n,1n,0n,-1n][k];
++      if(n==='cos') return [1n,0n,-1n,0n][k];
 +      if(k%2) throw Error('Tangent is undefined at this angle.');
-+      return 0;
++      return 0n;
 +    }
 +    return Math[n](mode==='DEG'?a*(Math.PI/180):a);
 +  }
++  const approx=(fn,v)=>cap(fn(real(v)));
 +  const funcs={
 +    sin:x=>trig('sin',x),cos:x=>trig('cos',x),tan:x=>trig('tan',x),
-+    asin:x=>fromRad(Math.asin(x)),acos:x=>fromRad(Math.acos(x)),atan:x=>fromRad(Math.atan(x)),
-+    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,
-+    inv:x=>{if(x===0)throw Error('Cannot divide by zero.');return 1/x;},
-+    ln:x=>{if(x<=0)throw Error('ln requires a number greater than zero.');return Math.log(x);},
-+    log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
++    asin:x=>cap(fromRad(Math.asin(real(x)))),acos:x=>cap(fromRad(Math.acos(real(x)))),atan:x=>cap(fromRad(Math.atan(real(x)))),
++    sqrt:x=>rootFn(x,2n),cbrt:x=>rootFn(x,3n),
++    abs:x=>exact(x)?(parts(x)[0]<0n?neg(x):x):Math.abs(x),
++    exp:x=>{if(zero(x)&&exact(x))return 1n;const r=Math.exp(real(x));if(r===0)throw Error('Nonzero exponential underflows the floating-point range.');return cap(r);},
++    sinh:x=>approx(Math.sinh,x),cosh:x=>approx(Math.cosh,x),tanh:x=>approx(Math.tanh,x),
++    inv:x=>op(1n,x,'/'),
++    ln:x=>{const y=real(x);if(y<=0)throw Error('ln requires a number greater than zero.');if(exact(x)&&y===1&&expressionFor(x)!=='1')throw Error('Input is indistinguishable from 1 at floating-point precision.');return exact(x)&&whole(x)&&x===1n?0n:Math.log(y);},
++    log:x=>{const y=real(x);if(y<=0)throw Error('log requires a number greater than zero.');if(exact(x)&&y===1&&expressionFor(x)!=='1')throw Error('Input is indistinguishable from 1 at floating-point precision.');return exact(x)&&whole(x)&&x===1n?0n:Math.log10(y);},
 +  };
 +  function combos(n,r,ordered){
-+    if(!Number.isInteger(n)||!Number.isInteger(r)||n<0||r<0||r>n||n>170)
++    const a=integer(n),b=integer(r);
++    if(a===null||b===null||a<0n||b<0n||b>a||a>170n)
 +      throw Error('Use whole numbers with 0 ≤ r ≤ n ≤ 170.');
-+    if(!ordered)r=Math.min(r,n-r);
-+    let v=1;
-+    for(let j=1;j<=r;j++)v*=ordered?n-j+1:(n-j+1)/j;
-+    return Math.round(v);
++    let k=b;if(!ordered&&a-b<k)k=a-b;
++    let v=1n;
++    for(let j=1n;j<=k;j++)v=ordered?v*(a-j+1n):v*(a-j+1n)/j;
++    return cap(v);
 +  }
 +  const binary={
 +    ncr:(n,r)=>combos(n,r,false),npr:(n,r)=>combos(n,r,true),
-+    rem:(x,y)=>{if(y===0)throw Error('Remainder needs a nonzero divisor.');return x%y;}
++    rem:(x,y)=>op(x,y,'rem')
 +  };
 +  function primary(){
 +    if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
-+    const a=t[i++]; if(a && num.test(a)) return check(Number(a));
++    const a=t[i++]; if(a && num.test(a))return decimalLiteral(a);
 +    if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
 +    if(a && Object.prototype.hasOwnProperty.call(binary,a)){
 +      if(!take('('))throw Error('Use parentheses after '+a+'.');
 +      const x=sum();if(!take(','))throw Error('Separate the two arguments with a comma.');
 +      const y=sum();if(!take(')'))throw Error('Close the parenthesis.');
-+      return check(binary[a](x,y));
++      return cap(binary[a](x,y));
 +    }
 +    if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
 +      if(!take('(')) throw Error('Use parentheses after '+a+'.');
 +      const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
-+      return check(funcs[a](x));
++      return cap(funcs[a](x));
 +    }
 +    throw Error('Expected a number, function or opening parenthesis.');
 +  }
 +  function postfix(){
 +    let v=primary();
 +    for(;;){
-+      if(take('%'))v/=100;
++      if(take('%'))v=op(v,100n,'/');
 +      else if(take('!')){
-+        if(!Number.isInteger(v)||v<0)throw Error('Factorial requires a nonnegative whole number.');
-+        if(v>170)throw Error('Factorial supports 0 to 170.');
-+        let f=1;for(let j=2;j<=v;j++)f*=j;v=f;
++        const a=integer(v);
++        if(a===null||a<0n)throw Error('Factorial requires a nonnegative whole number.');
++        if(a>170n)throw Error('Factorial supports 0 to 170.');
++        let f=1n;for(let j=2n;j<=a;j++)f*=j;v=cap(f);
 +      } else return v;
 +    }
 +  }
-+  function pow(){const a=postfix();if(!take('^'))return a;const b=unary();if(a===0&&b<=0)throw Error('Zero to a zero or negative power is undefined here.');return check(a**b);}
-+  function unary(){if(take('-'))return -unary();if(take('+'))return unary();return pow();}
++  function pow(){const a=postfix();if(!take('^'))return a;return op(a,unary(),'^');}
++  function unary(){if(take('-'))return neg(unary());if(take('+'))return unary();return pow();}
 +  function product(){
 +    let v=unary();
 +    for(;;){
-+      if(take('*'))v=check(v*unary());
-+      else if(take('/')){const d=unary();if(d===0)throw Error('Cannot divide by zero.');v=check(v/d);}
-+      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=check(v*unary());
++      if(take('*'))v=op(v,unary(),'*');
++      else if(take('/'))v=op(v,unary(),'/');
++      else if(is('(')||/^[a-z]/.test(t[i]||'')||(t[i-1]===')'&&num.test(t[i]||'')))v=op(v,unary(),'*');
 +      else return v;
 +    }
 +  }
-+  function sum(){let v=product();for(;;){if(take('+'))v=check(v+product());else if(take('-'))v=check(v-product());else return v;}}
++  function sum(){let v=product();for(;;){if(take('+'))v=op(v,product(),'+');else if(take('-'))v=op(v,product(),'-');else return v;}}
 +  const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
-+  return v===0?0:v;
++  return normalize(v);
 +}
-+function format(x,notation='DEC'){
-+  if(notation==='DEC')return String(Number(x.toPrecision(15)));
-+  if(x===0)return '0e+0';
-+  const parts=x.toExponential(14).split('e'), power=Number(parts[1]);
-+  const exponent=notation==='ENG'?Math.floor(power/3)*3:power;
-+  const coeff=Number((Number(parts[0])*10**(power-exponent)).toPrecision(15));
-+  return coeff+'e'+(exponent>=0?'+':'')+exponent;
-+}
-+if(typeof module!=='undefined')module.exports={calculate,format};
 +
++if(typeof module!=='undefined')module.exports={calculate,format,expressionFor,op,encodeValue,decodeValue,validValue};
 +</script>
 +<script>
 +'use strict';
 +const $=x=>document.getElementById(x);
 +const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientific.v1';
 +const modes=['DEG','RAD'], notations=['DEC','SCI','ENG'];
-+let state={mode:'DEG',ans:0,mem:0,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
++let state={mode:'DEG',ans:0n,mem:0n,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
 +try {
-+  const s=JSON.parse(localStorage.getItem(key));
-+  if(s && modes.includes(s.mode) && Number.isFinite(s.ans) && Number.isFinite(s.mem) && Array.isArray(s.history)){
++  const s=JSON.parse(localStorage.getItem(key),decodeValue);
++  if(s && modes.includes(s.mode) && validValue(s.ans) && validValue(s.mem) && Array.isArray(s.history)){
 +    state.mode=s.mode; state.ans=s.ans;state.mem=s.mem;
-+    state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&Number.isFinite(h.value)&&modes.includes(h.mode)).slice(0,30);
++    state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&validValue(h.value)&&modes.includes(h.mode)).slice(0,30);
 +    if(typeof s.draft==='string'&&s.draft.length<=240){state.draft=s.draft;state.done=s.done===true&&s.draft.length>0;}
 +    if(s.theme==='light')state.theme='light';
 +    if(notations.includes(s.notation))state.notation=s.notation;
@@ -302,13 +466,13 @@ index 0000000..e6958a2
 +entry.value=state.draft; entry.setSelectionRange(entry.value.length,entry.value.length);
 +function save(){
 +  state.draft=entry.value;state.done=after;
-+  try{localStorage.setItem(key,JSON.stringify(state));}catch(e){}
++  try{localStorage.setItem(key,JSON.stringify(state,encodeValue));}catch(e){}
 +}
 +function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
 +function flags(){
-+  $('indicators').textContent=state.mode+(state.mem!==0?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
++  $('indicators').textContent=state.mode+(!zero(state.mem)?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
 +  $('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');
-+  $('formatLabel').textContent=state.notation+' · REAL';$('formatButton').textContent=state.notation;
++  $('formatLabel').textContent=state.notation+(displayed===null?' · REAL':exact(displayed)?' · EXACT VALUE':' · APPROXIMATE');$('formatButton').textContent=state.notation;
 +  $('formatButton').setAttribute('aria-label','Result notation '+state.notation+'. Change notation');
 +}
 +function write(text,err=false){
@@ -316,8 +480,8 @@ index 0000000..e6958a2
 +  out.classList.toggle('long',!err&&text.length>13);
 +  bad=err;$('copyButton').disabled=err||displayed===null;
 +}
-+function result(v){displayed=v;write(format(v,state.notation));}
-+function clearResult(){displayed=null;write('0');}
++function result(v){displayed=v;write(format(v,state.notation));$('formatLabel').textContent=state.notation+(exact(v)?' · EXACT VALUE':' · APPROXIMATE');}
++function clearResult(){displayed=null;write('0');$('formatLabel').textContent=state.notation+' · REAL';}
 +function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;clearResult();}
 +function hist(){
 +  const list=$('historyList');list.textContent='';$('historyEmpty').hidden=state.history.length>0;$('clearHistory').disabled=state.history.length===0;
@@ -334,12 +498,11 @@ index 0000000..e6958a2
 +  try{
 +    const v=(after || (mem&&!expr))?state.ans:calculate(expr,state);
 +    if(mem){
-+      const updated=state.mem+v;
-+      if(!Number.isFinite(updated))throw Error('Memory total is outside the supported range.');
++      const updated=normalize(op(state.mem,v,'+'));
 +      state.mem=updated;status('Memory: '+format(state.mem,state.notation));
 +    }else{
 +      const previous=state.history[0];
-+      if(!previous||previous.expr!==expr||previous.value!==v||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
++      if(!previous||previous.expr!==expr||expressionFor(previous.value)!==expressionFor(v)||exact(previous.value)!==exact(v)||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
 +      state.history=state.history.slice(0,30);state.ans=v;after=true;status();hist();
 +    }
 +    result(v);flags();save();
@@ -349,13 +512,13 @@ index 0000000..e6958a2
 +  if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;clearResult();flags();status();save();return;}
 +  if(k==='clear'){loadExpr('');status();save();return;}
 +  if(k==='equals'||k==='mplus'){run(k==='mplus');return;}
-+  if(k==='mc'){state.mem=0;flags();save();status('Memory cleared');return;}
++  if(k==='mc'){state.mem=0n;flags();save();status('Memory cleared');return;}
 +  if(k==='shift'){
 +    state.bank=(state.bank+1)%3;renderScience();flags();save();status(['Standard functions','Advanced functions','Combinations and remainders'][state.bank]);return;
 +  }
 +  if(after && k==='E'){
-+    const mantissa=format(state.ans);
-+    if(mantissa.includes('e')){status('Enter a plain mantissa before EXP.');return;}
++    const mantissa=expressionFor(state.ans);
++    if(mantissa.includes('e')||mantissa.includes('/')||mantissa.length>230){status('Enter a plain mantissa before EXP.');return;}
 +    loadExpr(mantissa);
 +  }else if(after && k!=='del')loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');
 +  after=false;
@@ -363,7 +526,7 @@ index 0000000..e6958a2
 +  if(k==='del'){if(start===end)start=Math.max(0,start-1);k='';}
 +  if(entry.value.length-(end-start)+k.length>240){status('Expression is too long.');return;}
 +  entry.setRangeText(k,start,end,'end');
-+  if(bad)clearResult();
++  clearResult();
 +  status();save();
 +}
 +const make=(parent,defs)=>{
@@ -410,13 +573,13 @@ index 0000000..e6958a2
 +function closeSheet(id){const el=$(id);if(typeof el.close==='function')el.close();else el.removeAttribute('open');}
 +async function copy(){
 +  if(bad||displayed===null)return;
-+  const value=out.textContent;
-+  try{if(navigator.clipboard){await navigator.clipboard.writeText(value);status('Result copied');return;}}catch(e){}
++  const value=expressionFor(displayed);
++  try{if(navigator.clipboard){await navigator.clipboard.writeText(value);status('Numeric value copied');return;}}catch(e){}
 +  if(document.execCommand){
 +    const field=document.createElement('textarea');field.value=value;field.setAttribute('readonly','');
 +    field.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.append(field);field.select();
 +    let ok=false;try{ok=document.execCommand('copy');}catch(e){}field.remove();$('copyButton').focus();
-+    if(ok){status('Result copied');return;}
++    if(ok){status('Numeric value copied');return;}
 +  }
 +  status('Select and hold the result to copy.');
 +}
@@ -431,7 +594,7 @@ index 0000000..e6958a2
 +  if(e.key==='Enter'&&(e.target===entry||e.target===document.body)){e.preventDefault();press('equals');}
 +  else if(e.key==='Escape'){e.preventDefault();press('clear');}
 +});
-+entry.addEventListener('input',()=>{after=false;if(bad)clearResult();save();});
++entry.addEventListener('input',()=>{after=false;clearResult();status();save();});
 +document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);closeSheet('help');}));
 +document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeSheet(b.dataset.close)));
 +$('clearHistory').addEventListener('click',()=>{state.history=[];save();hist();status('History cleared');});
@@ -446,6 +609,50 @@ index 0000000..e6958a2
 +if(after)result(state.ans);else clearResult();
 +</script>
 +</body></html>
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/AgeTool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/AgeTool.java
+index c7753ed..a9318a4 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/AgeTool.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/AgeTool.java
+@@ -20,7 +20,7 @@ class AgeTool extends Tool {
+         from = p.toN(2050, 1, 1);
+         LinearLayout c = u.card(root);
+         u.title(c, "Age and days between dates · उमेर");
+-        u.sub(c, "Pick the dates in BS or AD. Age in BS counts whole Nepali months and days, as on Nepali forms.");
++        u.sub(c, "Pick the dates in BS or AD. BS gap uses whole calendar months (clamping to the final day of shorter months), then elapsed days; official form conventions may differ.");
+         fromT = u.heading(c, "");
+         LinearLayout r1 = u.hbox(c);
+         u.chip(r1, "Pick in BS", v -> Pickers.bs(a, p, from, k -> { from = k; calc(); }));
+@@ -35,19 +35,8 @@ class AgeTool extends Tool {
+         calc();
+     }
+ 
+-    /** Years, months, days between two BS dates, borrowing the length of the month before the later date. */
+-    static int[] bsDiff(Patro p, int a, int b) {
+-        int[] x = p.fromN(a), y = p.fromN(b);
+-        int yy = y[0] - x[0], mm = y[1] - x[1], dd = y[2] - x[2];
+-        if (dd < 0) {
+-            int pm = y[1] - 1, py = y[0];
+-            if (pm < 1) { pm = 12; py--; }
+-            dd += p.inRange(py) ? p.monthLength(py, pm) : 30;
+-            mm--;
+-        }
+-        if (mm < 0) { mm += 12; yy--; }
+-        return new int[]{yy, mm, dd};
+-    }
++    /** Whole clamped BS calendar months followed by elapsed days. */
++    static int[] bsDiff(Patro p, int a, int b) { return p.bsDiff(a,b); }
+ 
+     void calc() {
+         Patro p = p();
+@@ -78,7 +67,7 @@ class AgeTool extends Tool {
+             }
+             LocalDate fa = p.ad(from), ta = p.ad(to);
+             LocalDate nb = fa.withYear(ta.getYear());
+-            if (!nb.isAfter(ta)) nb = nb.plusYears(1);
++            if (!nb.isAfter(ta)) nb = fa.withYear(ta.getYear()+1);
+             out.add("Next AD birthday", Patro.adText(nb) + "\nin " + ChronoUnit.DAYS.between(ta, nb) + " days");
+         }
+     }
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java
 index 651bb4b..490eb30 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/BodyTool.java
@@ -459,10 +666,10 @@ index 651bb4b..490eb30 100644
              out.add("Energy at rest (BMR)", Math.round(bmr) + " kcal a day");
              out.add("Energy for your day", Math.round(tdee) + " kcal a day", true);
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java
-index 45d4e59..cd64e48 100644
+index 45d4e59..27a4d22 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java
 +++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Calc.java
-@@ -74,7 +74,7 @@ final class Calc {
+@@ -74,11 +74,15 @@ final class Calc {
          if (Double.isNaN(v)) return "—";
          if (Double.isInfinite(v)) return v > 0 ? "∞" : "−∞";
          if (v != 0 && (Math.abs(v) >= 1e15 || Math.abs(v) < 1e-6)) return String.format(java.util.Locale.US, "%.6e", v);
@@ -471,7 +678,16 @@ index 45d4e59..cd64e48 100644
          return s.equals("-0") ? "0" : s;
      }
      static String pct(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? "—" : String.format(java.util.Locale.US, "%.2f %%", v); }
-@@ -87,7 +87,7 @@ final class Calc {
+-    static String i(double v) { return String.valueOf(Math.round(v)); }
++    static String i(double v) {
++        if (!Double.isFinite(v)) return "—";
++        if (Math.abs(v) >= 1e15) return String.format(java.util.Locale.US, "%.6e (approx.)", v);
++        return String.valueOf(Math.round(v));
++    }
+     static String hm(double minutes) { long m = Math.round(minutes); return (m < 0 ? "−" : "") + Math.abs(m) / 60 + " h " + Math.abs(m) % 60 + " min"; }
+ 
+     /** Numbers from a list like "12, 15 18;20". */
+@@ -87,7 +91,7 @@ final class Calc {
          if (s.length() > 50_000) throw new NumberFormatException("List is too long.");
          for (String t : Nepali.ascii(s).split("[,;\\s]+")) {
              if (t.isEmpty()) continue;
@@ -480,6 +696,191 @@ index 45d4e59..cd64e48 100644
              if (!Double.isFinite(value)) throw new NumberFormatException("List contains a non-finite value.");
              l.add(value);
          }
+@@ -105,7 +109,7 @@ final class Calc {
+         if (pay <= bal * r) return -1;
+         int m = 0;
+         while (bal > 0.005 && m < 12000) { bal = bal * (1 + r) - pay; m++; }
+-        return m;
++        return bal > 0.005 ? -2 : m;
+     }
+ 
+     /** Total interest paying a balance with a fixed monthly payment. */
+@@ -113,7 +117,7 @@ final class Calc {
+         double r = annualPct / 1200, tot = 0;
+         int m = 0;
+         while (bal > 0.005 && m < 12000) { double i = bal * r; tot += i; bal = bal + i - pay; m++; }
+-        return tot;
++        return bal > 0.005 ? Double.NaN : tot;
+     }
+ 
+     /** A day number as "Magh 16, 2083 BS · Friday\n29 Jan 2027". */
+@@ -122,5 +126,5 @@ final class Calc {
+         return p.bsText(n, false) + "\n" + Patro.adText(p.ad(n));
+     }
+ 
+-    static String years(int months) { return months < 0 ? "never (payment too small)" : months / 12 + " y " + months % 12 + " m (" + months + " months)"; }
++    static String years(int months) { return months == -2 ? "Beyond 1,000-year model limit" : months < 0 ? "never (payment too small)" : months / 12 + " y " + months % 12 + " m (" + months + " months)"; }
+ }
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcFinance.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcFinance.java
+index afdfb0e..fd7942e 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcFinance.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcFinance.java
+@@ -17,14 +17,15 @@ final class CalcFinance {
+     static double balance(double p, double annualPct, int n, int k) {
+         double r = annualPct / 1200, e = pmt(p, annualPct, n);
+         if (r == 0) return Math.max(0, p - e * k);
+-        double f = Math.pow(1 + r, k);
+-        return Math.max(0, p * f - e * (f - 1) / r);
++        double log = Math.log1p(r);
++        return Math.max(0, p * Math.exp(k * log) - e * Math.expm1(k * log) / r);
+     }
+ 
+     /** Annual rate (%) at which `months` payments of `pay` repay `loan` (bisection). */
+     static double rateFor(double loan, double pay, int months) {
+         if (!Double.isFinite(loan) || !Double.isFinite(pay) || loan <= 0 || pay <= 0 || months <= 0) return Double.NaN;
+-        if (pay * months <= loan) return 0;
++        if (pay * months < loan) return Double.NaN;
++        if (pay * months == loan) return 0;
+         double lo = 0, hi = 1000;
+         if (pmt(loan, hi, months) < pay) return Double.NaN;
+         for (int i = 0; i < 200; i++) { double mid = (lo + hi) / 2; if (pmt(loan, mid, months) < pay) lo = mid; else hi = mid; }
+@@ -33,8 +34,9 @@ final class CalcFinance {
+ 
+     static double fv(double start, double perPeriod, double ratePerPeriod, double n, boolean begin) {
+         if (ratePerPeriod == 0) return start + perPeriod * n;
+-        double f = Math.pow(1 + ratePerPeriod, n);
+-        return start * f + perPeriod * (f - 1) / ratePerPeriod * (begin ? 1 + ratePerPeriod : 1);
++        if (!(ratePerPeriod > -1) || n < 0 || !Double.isFinite(n)) return Double.NaN;
++        double log = n * Math.log1p(ratePerPeriod), f = Math.exp(log);
++        return start * f + perPeriod * Math.expm1(log) / ratePerPeriod * (begin ? 1 + ratePerPeriod : 1);
+     }
+ 
+     /** Net present value of cash flows at rate (%), the first at time 0. */
+@@ -223,12 +225,19 @@ final class CalcFinance {
+                 .num("hold", "Years you keep it", "10").num("growth", "Price growth % a year", "6").num("buy", "Buying costs %", "4").num("sell", "Selling costs %", "3")
+                 .f((v, o) -> {
+                     double p = v.n0("price"), dpay = p * v.n0("down") / 100, loan = p - dpay; int n = (int) Math.round(v.n0("years") * 12), h = (int) Math.round(v.n0("hold") * 12);
+-                    if (p <= 0 || n <= 0 || h <= 0) { o.err("Enter price and years."); return; }
++                    if (!(p > 0 && n > 0 && n <= 1200 && h > 0 && h <= 1200 && v.n0("down") >= 0 && v.n0("down") <= 100 && v.n0("rate") >= 0 && v.n0("growth") > -100 && v.n0("buy") >= 0 && v.n0("sell") >= 0 && v.n0("sell") <= 100)) { o.err("Enter valid price, down payment, costs, growth and terms up to 100 years."); return; }
+                     double value = p * Math.pow(1 + v.n0("growth") / 100, h / 12.0), bal = balance(loan, v.n0("rate"), n, Math.min(h, n)), e = pmt(loan, v.n0("rate"), n);
+-                    double net = value * (1 - v.n0("sell") / 100) - bal, cash = dpay + p * v.n0("buy") / 100 + e * Math.min(h, n);
+-                    double ann = (Math.pow(net / cash, 1 / (h / 12.0)) - 1) * 100;
++                    double net = value * (1 - v.n0("sell") / 100) - bal, initial = dpay + p * v.n0("buy") / 100, cash = initial + e * Math.min(h, n);
++                    if (!Double.isFinite(value) || !Double.isFinite(net) || !Double.isFinite(cash)) { o.err("This scenario exceeds numeric range."); return; }
++                    double[] cf = new double[h+1]; cf[0]=-initial;
++                    for (int k=1;k<=Math.min(h,n);k++) cf[k]=-e;
++                    cf[h]+=net;
++                    double monthly = irr(cf), annual = Double.isFinite(monthly) ? Math.expm1(12*Math.log1p(monthly/100))*100 : Double.NaN;
+                     o.hero("Net equity when you sell", rs(net), "Value " + rs(value));
+-                    o.row("Loan left", rs(bal)).row("Cash you put in (incl. payments)", rs(cash)).strong("Annual return on cash", pct(ann)).note("Rent saved or earned is not counted.");
++                    o.row("Loan left", rs(bal)).row("Cash you put in (incl. payments)", rs(cash))
++                     .strong("Total cash return (not annualised)", cash>0 ? pct((net-cash)/cash*100) : "Not defined")
++                     .row("Annual effective IRR (monthly cash flows)", Double.isFinite(annual) ? pct(annual) : "No unique result in model range")
++                     .note("Excludes rent, maintenance and other taxes/costs. Assumes month-end loan payments, sale at month-end and constant appreciation; model estimate only.");
+                 });
+         c(l, g, "refinance", "Refinance calculator", "Break-even and interest savings")
+                 .num("bal", "Current balance", "5000000").num("rate", "Current rate %", "12").num("left", "Years left", "15").num("nrate", "New rate %", "9.5").num("nyears", "New term years", "15").num("cost", "Switching costs", "60000")
+@@ -308,6 +317,7 @@ final class CalcFinance {
+                 .choice("mode", "", 0, "Cash for a price", "Price from my cash").num("price", "Home price", "15000000").num("cash", "Cash on hand", "4000000").num("down", "Down payment %", "20").num("close", "Closing / buying costs %", "3")
+                 .f((v, o) -> {
+                     double d = v.n0("down") / 100, cl = v.n0("close") / 100;
++                    if (!(d>=0&&d<=1&&cl>=0&&v.n0("price")>0&&v.n0("cash")>=0) || (v.c("mode")==1&&d+cl==0)) {o.err("Enter valid cash, price, down payment and closing costs; a price-from-cash estimate needs nonzero combined costs.");return;}
+                     if (v.c("mode") == 0) { double p = v.n0("price"); o.hero("Cash needed", rs(p * (d + cl)), "Down " + rs(p * d) + " + costs " + rs(p * cl)).row("Loan", rs(p * (1 - d))); }
+                     else { double p = (d + cl) > 0 ? v.n0("cash") / (d + cl) : Double.NaN; o.hero("Highest price", rs(p), "with " + pct(d * 100) + " down").row("Loan", rs(p * (1 - d))); }
+                 });
+@@ -317,12 +327,12 @@ final class CalcFinance {
+                 .note("Buying: down payment, payments and upkeep, minus what you keep on selling (price less 3 % selling costs, less loan left). Renting: rent paid, minus what the down payment would have earned invested.")
+                 .f((v, o) -> {
+                     double p = v.n0("price"), dp = p * v.n0("down") / 100, loan = p - dp; int n = (int) Math.round(v.n0("years") * 12), s = (int) Math.round(v.n0("stay") * 12);
+-                    if (!(v.n0("years") > 0 && v.n0("years") <= 100 && v.n0("stay") > 0 && v.n0("stay") <= 100) || n <= 0 || s <= 0) { o.err("Enter a loan term and stay of 1 month to 100 years."); return; }
++                    if (!(v.n0("years") > 0 && v.n0("years") <= 100 && v.n0("stay") > 0 && v.n0("stay") <= 100 && p>0 && dp>=0 && dp<=p && v.n0("rate")>=0 && v.n0("rent")>=0 && v.n0("rentup")>-100 && v.n0("grow")>-100 && v.n0("inv")>-100 && v.n0("own")>=0) || n <= 0 || s <= 0) { o.err("Enter a loan term and stay of 1 month to 100 years."); return; }
+                     double e = pmt(loan, v.n0("rate"), n), paid = e * Math.min(s, n), sale = p * Math.pow(1 + v.n0("grow") / 100, s / 12.0) * 0.97 - balance(loan, v.n0("rate"), n, Math.min(s, n));
+                     double buy = dp + paid + p * v.n0("own") / 100 * s / 12.0 - sale;
+                     double rent = 0, r = v.n0("rent"); for (int m = 0; m < s; m++) { rent += r; if (m % 12 == 11) r *= 1 + v.n0("rentup") / 100; }
+                     double lost = dp * (Math.pow(1 + v.n0("inv") / 100, s / 12.0) - 1), rentCost = rent - lost;
+-                    o.hero(buy < rentCost ? "Buying costs less" : "Renting costs less", rs(Math.abs(rentCost - buy)), "over " + n2(s / 12.0) + " years");
++                    o.hero(buy < rentCost ? "Buying lower in this scenario" : "Renting lower in this scenario", rs(Math.abs(rentCost - buy)), "over " + n2(s / 12.0) + " years (simplified undiscounted comparison)");
+                     o.row("Net cost of buying", rs(buy)).row("Net cost of renting", rs(rentCost)).row("Home value then (after selling costs)", rs(sale + balance(loan, v.n0("rate"), n, Math.min(s, n))));
+                 });
+ 
+@@ -422,7 +432,8 @@ final class CalcFinance {
+                     double c = v.n0("cost"); if (c <= 0) { o.err("Enter the amount invested."); return; }
+                     double roi = (v.n0("back") - c) / c * 100;
+                     o.hero("ROI", pct(roi), "Gain " + rs(v.n0("back") - c));
+-                    if (v.n0("years") > 0) o.row("Per year (annualised)", pct((Math.pow(v.n0("back") / c, 1 / v.n0("years")) - 1) * 100));
++                    if (v.n0("years") > 0 && v.n0("back") >= 0) o.row("Annualised (single initial outlay and terminal receipt)", pct((Math.pow(v.n0("back") / c, 1 / v.n0("years")) - 1) * 100));
++                    else if(v.n0("years")>0) o.note("Negative terminal receipts have no ordinary CAGR; use dated cash-flow IRR when appropriate.");
+                 });
+         c(l, g, "savingsacct", "Savings calculator", "Recurring savings growth").link("savings");
+         c(l, g, "cd", "CD / fixed deposit calculator", "Maturity value and APY")
+@@ -439,11 +450,12 @@ final class CalcFinance {
+                 .num("face", "Face value", "1000").num("coupon", "Coupon % a year", "8").num("ytm", "Yield to maturity %", "9").num("years", "Years to maturity", "5").choice("freq", "Coupons a year", 1, "1", "2", "4", "12")
+                 .f((v, o) -> {
+                     int[] fq = {1, 2, 4, 12}; int f = fq[v.c("freq")]; int n = (int) Math.round(v.n0("years") * f); double c = v.n0("face") * v.n0("coupon") / 100 / f, y = v.n0("ytm") / 100 / f;
+-                    if (!(v.n0("years") > 0 && v.n0("years") <= 100 && v.n0("face") > 0 && v.n0("coupon") >= 0 && y > -1) || n <= 0) { o.err("Enter a maturity up to 100 years, a positive face value, a non-negative coupon and a discount factor above zero."); return; }
++                    if (!(v.n0("years") > 0 && v.n0("years") <= 100 && v.n0("face") > 0 && v.n0("coupon") >= 0 && y > -1) || n <= 0 || Math.abs(v.n0("years")*f-n)>1e-8) { o.err("Enter a maturity up to 100 years with a whole number of coupon periods, a positive face value, a non-negative coupon and a discount factor above zero."); return; }
+                     double price = 0, dur = 0;
+                     for (int t = 1; t <= n; t++) { double cf = c + (t == n ? v.n0("face") : 0), pv = cf / Math.pow(1 + y, t); price += pv; dur += t * pv; }
+-                    double mac = dur / price / f;
+-                    o.hero("Price", n2(price), price > v.n0("face") ? "at a premium" : price < v.n0("face") ? "at a discount" : "at par");
++                    if (!Double.isFinite(price) || price<=0 || !Double.isFinite(dur)) {o.err("Bond price is outside numeric range.");return;}
++                    double mac = dur / price / f, tolerance=Math.max(1e-8,v.n0("face")*1e-9);
++                    o.hero("Price", n2(price), Math.abs(price-v.n0("face"))<=tolerance?"at par":price>v.n0("face")?"at a premium":"at a discount");
+                     o.row("Macaulay duration", g(mac) + " years").row("Modified duration", g(mac / (1 + y))).row("Current yield", pct(c * f / price * 100));
+                 });
+         c(l, g, "mutualfund", "Mutual fund calculator", "Effect of the expense ratio and entry load")
+@@ -458,9 +470,12 @@ final class CalcFinance {
+                 .list("r", "Yearly returns %, separated by commas", "12, -8, 20, 5, 15")
+                 .f((v, o) -> {
+                     double[] r = nums(v.s("r")); if (r.length == 0) { o.err("Enter the yearly returns."); return; }
+-                    double s = 0, gr = 1; for (double x : r) { s += x; gr *= 1 + x / 100; }
+-                    o.hero("Compound annual growth (CAGR)", pct((Math.pow(gr, 1.0 / r.length) - 1) * 100), "over " + r.length + " years");
+-                    o.row("Arithmetic average", pct(s / r.length)).row("Total growth", pct((gr - 1) * 100));
++                    double s = 0, log=0; boolean wiped=false;
++                    for (double x : r) { if (x < -100) {o.err("An ordinary unlevered return cannot be below −100%.");return;} s+=x; if(x==-100) wiped=true; else log+=Math.log1p(x/100); }
++                    double cg=wiped?-100:Math.expm1(log/r.length)*100, growth=wiped?-100:Math.expm1(log)*100;
++                    if(!Double.isFinite(cg)||!Double.isFinite(growth)||!Double.isFinite(s)){o.err("Return exceeds numeric range.");return;}
++                    o.hero("Compound annual growth (CAGR)", pct(cg), "over " + r.length + " years");
++                    o.row("Arithmetic average", pct(s / r.length)).row("Total growth", pct(growth));
+                 });
+         c(l, g, "irr", "IRR calculator", "Internal rate of return and NPV")
+                 .list("cf", "Cash flows by year, starting now (outflows negative)", "-1000000, 200000, 300000, 400000, 400000").num("rate", "Discount rate for NPV %", "10")
+@@ -482,6 +497,8 @@ final class CalcFinance {
+                 .num("cost", "Initial investment", "1000000").list("cf", "Cash inflows by year", "250000, 300000, 350000, 400000").num("rate", "Discount rate %", "10")
+                 .f((v, o) -> {
+                     double[] cf = nums(v.s("cf")); double left = v.n0("cost"), dl = left; double sp = -1, dpb = -1;
++                    if (!(left > 0 && v.n0("rate") > -100) || cf.length==0) {o.err("Enter a positive cost, cash inflows and discount rate above −100%.");return;}
++                    for(double cash:cf) if(cash<0){o.err("This simple payback tool assumes nonnegative future cash inflows.");return;}
+                     for (int t = 0; t < cf.length; t++) {
+                         if (sp < 0) { if (cf[t] >= left) sp = t + left / cf[t]; else left -= cf[t]; }
+                         double d = cf[t] / Math.pow(1 + v.n0("rate") / 100, t + 1);
+@@ -563,7 +580,7 @@ final class CalcFinance {
+                 .choice("mode", "", 0, "Payment for a term", "How long it lasts").num("bal", "Balance", "5000000").num("rate", "Return %", "7").num("years", "Years", "20").num("pay", "Payment a month", "40000")
+                 .f((v, o) -> {
+                     if (v.c("mode") == 0) { int n = (int) Math.round(v.n0("years") * 12); if (n <= 0) { o.err("Enter years."); return; } o.hero("Monthly payout", rs(pmt(v.n0("bal"), v.n0("rate"), n)), "for " + years(n)); }
+-                    else { int m = monthsToPay(v.n0("bal"), v.n0("rate"), v.n0("pay")); o.hero("The money lasts", m < 0 ? "for ever (the return covers it)" : years(m), ""); }
++                    else { int m = monthsToPay(v.n0("bal"), v.n0("rate"), v.n0("pay")); o.hero("The money lasts", m == -1 ? "For ever in this model (return covers withdrawals)" : years(m), ""); }
+                 });
+         c(l, g, "roth", "Roth IRA calculator (USA)", "Tax-free growth vs a taxable account")
+                 .num("yearly", "Contribution a year ($, 2026 limit 7,500)", "7500").num("years", "Years", "30").num("ret", "Return %", "7").num("tax", "Tax rate on a taxable account's gains %", "22")
+@@ -690,7 +707,7 @@ final class CalcFinance {
+                 .choice("mode", "", 0, "Fixed payment", "Pay off by a date").num("bal", "Balance", "200000").num("apr", "Interest % a year", "36").num("pay", "Monthly payment", "10000").num("months", "Months to clear it", "12")
+                 .note("Nepali banks charge card interest monthly on the unpaid balance; NRB caps it (check your card's terms).")
+                 .f((v, o) -> {
+-                    if (v.c("mode") == 0) { int m = monthsToPay(v.n0("bal"), v.n0("apr"), v.n0("pay")); o.hero("Paid off in", years(m), m > 0 ? "Interest " + rs(interestToPay(v.n0("bal"), v.n0("apr"), v.n0("pay"))) : "The payment doesn't cover the interest"); }
++                    if (v.c("mode") == 0) { int m = monthsToPay(v.n0("bal"), v.n0("apr"), v.n0("pay")); o.hero("Paid off in", years(m), m > 0 ? "Interest " + rs(interestToPay(v.n0("bal"), v.n0("apr"), v.n0("pay"))) : (m == -2 ? "Beyond model limit" : "The payment doesn't cover the interest")); }
+                     else { int n = (int) Math.round(v.n0("months")); if (n <= 0) { o.err("Enter months."); return; } double e = pmt(v.n0("bal"), v.n0("apr"), n); o.hero("Pay each month", rs(e), "Interest " + rs(e * n - v.n0("bal"))); }
+                 });
+         String debtHelp = "One debt per line: positive balance, non-negative annual interest %, non-negative minimum payment";
+@@ -772,7 +789,7 @@ final class CalcFinance {
+                 .num("cost", "Cost", "1000000").num("salvage", "Salvage value", "100000").num("life", "Useful life (years)", "5").choice("m", "Method", 0, "Straight line", "Double declining", "Sum of years")
+                 .note("Nepal's Income Tax Act uses the declining-balance method by asset pool (for example 25 % a year for vehicles in pool C); use the rate your accountant gives.")
+                 .f((v, o) -> {
+-                    double c = v.n0("cost"), s = v.n0("salvage"), book = c; int n = (int) Math.round(v.n0("life")); if (n <= 0 || n > 60) { o.err("Enter a life of 1 to 60 years."); return; }
++                    double c = v.n0("cost"), s = v.n0("salvage"), book = c; int n = (int) Math.round(v.n0("life")); if (n <= 0 || n > 60 || n!=v.n0("life") || c<0 || s<0 || s>c) { o.err("Enter 1–60 whole years, nonnegative cost and salvage no greater than cost."); return; }
+                     double syd = n * (n + 1) / 2.0;
+                     for (int y = 1; y <= n; y++) {
+                         double d = v.c("m") == 0 ? (c - s) / n : v.c("m") == 1 ? Math.min(book * 2 / n, Math.max(0, book - s)) : (c - s) * (n - y + 1) / syd;
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java
 index c187781..14254df 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcHealth.java
@@ -534,7 +935,7 @@ index c187781..14254df 100644
                      o.row("40 % (lower-carb)", i(t * 0.40 / 4) + " g").row("55 % (middle)", i(t * 0.55 / 4) + " g").note("A plate of rice (1 cup cooked, ~200 g) has about 55 g of carbohydrate.");
                  });
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
-index 965b68d..fafe0d6 100644
+index 965b68d..ee74c4c 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
 +++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcMath.java
 @@ -20,6 +20,7 @@ final class CalcMath {
@@ -554,7 +955,18 @@ index 965b68d..fafe0d6 100644
          double post() {
              double v = atom();
              while (true) {
-@@ -66,11 +67,8 @@ final class CalcMath {
+@@ -58,7 +59,9 @@ final class CalcMath {
+                     i++; if (s.charAt(i) == '-' || s.charAt(i) == '+') i++;
+                     while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+                 }
+-                return Double.parseDouble(s.substring(st, i));
++                double value = NumericInput.parse(s.substring(st, i));
++                if (!Double.isFinite(value)) throw new IllegalArgumentException("Number cannot be represented safely in the classic calculator. Use the exact keypad.");
++                return value;
+             }
+             while (i < s.length() && Character.isLetter(s.charAt(i))) i++;
+             String f = s.substring(st, i);
+@@ -66,11 +69,8 @@ final class CalcMath {
              if (f.equals("pi")) return Math.PI;
              if (f.equals("e")) return Math.E;
              double x = post();
@@ -567,12 +979,13 @@ index 965b68d..fafe0d6 100644
                  case "asin": return deg ? Math.toDegrees(Math.asin(x)) : Math.asin(x);
                  case "acos": return deg ? Math.toDegrees(Math.acos(x)) : Math.acos(x);
                  case "atan": return deg ? Math.toDegrees(Math.atan(x)) : Math.atan(x);
-@@ -86,7 +84,19 @@ final class CalcMath {
+@@ -86,7 +86,20 @@ final class CalcMath {
                  default: throw new IllegalArgumentException("Unknown function “" + f + "”");
              }
          }
 -        static double clean(double v) { return Math.abs(v) < 1e-12 ? 0 : v; }
 +        static double trig(String fn, double x, boolean deg) {
++            if(Math.abs(x)>1e12)throw new IllegalArgumentException("Angle outside reliable range; use the exact keypad for large degree angles.");
 +            double a = deg ? x % 360 : x % (2 * Math.PI);
 +            double q = deg ? a / 90 : a / (Math.PI / 2);
 +            if (q == Math.rint(q)) {
@@ -588,7 +1001,7 @@ index 965b68d..fafe0d6 100644
          static double fact(double n) {
              if (!Double.isFinite(n) || n < 0 || n != Math.floor(n)) throw new IllegalArgumentException("Factorial needs a non-negative whole number.");
              if (n > 170) return Double.POSITIVE_INFINITY;
-@@ -98,31 +108,43 @@ final class CalcMath {
+@@ -98,31 +111,43 @@ final class CalcMath {
      static long gcd(long a, long b) { a = Math.abs(a); b = Math.abs(b); while (b != 0) { long t = a % b; a = b; b = t; } return a; }
  
      /** "3/4", "1 1/2", "-2", "0.75" → {numerator, denominator}. */
@@ -652,7 +1065,7 @@ index 965b68d..fafe0d6 100644
      static List<Long> primeFactors(long n) {
          List<Long> f = new ArrayList<>();
          for (long p = 2; p * p <= n; p++) while (n % p == 0) { f.add(p); n /= p; }
-@@ -149,6 +171,7 @@ final class CalcMath {
+@@ -149,6 +174,7 @@ final class CalcMath {
          for (String r : s.split("[\n;]")) { double[] n = nums(r); if (n.length > 0) rows.add(n); }
          if (rows.isEmpty()) throw new IllegalArgumentException("Enter a matrix");
          int c = rows.get(0).length;
@@ -660,7 +1073,7 @@ index 965b68d..fafe0d6 100644
          for (double[] r : rows) if (r.length != c) throw new IllegalArgumentException("Every row needs " + c + " numbers");
          return rows.toArray(new double[0][]);
      }
-@@ -158,7 +181,7 @@ final class CalcMath {
+@@ -158,7 +184,7 @@ final class CalcMath {
          double d = 1;
          for (int c = 0; c < n; c++) {
              int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
@@ -669,7 +1082,7 @@ index 965b68d..fafe0d6 100644
              if (p != c) { double[] t = a[p]; a[p] = a[c]; a[c] = t; d = -d; }
              d *= a[c][c];
              for (int r = c + 1; r < n; r++) { double f = a[r][c] / a[c][c]; for (int k = c; k < n; k++) a[r][k] -= f * a[c][k]; }
-@@ -171,7 +194,7 @@ final class CalcMath {
+@@ -171,7 +197,7 @@ final class CalcMath {
          for (int r = 0; r < n; r++) { System.arraycopy(m[r], 0, a[r], 0, n); a[r][n + r] = 1; }
          for (int c = 0; c < n; c++) {
              int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
@@ -678,7 +1091,7 @@ index 965b68d..fafe0d6 100644
              double[] t = a[p]; a[p] = a[c]; a[c] = t;
              double f = a[c][c]; for (int k = 0; k < 2 * n; k++) a[c][k] /= f;
              for (int r = 0; r < n; r++) if (r != c) { double g = a[r][c]; for (int k = 0; k < 2 * n; k++) a[r][k] -= g * a[c][k]; }
-@@ -181,7 +204,7 @@ final class CalcMath {
+@@ -181,7 +207,7 @@ final class CalcMath {
  
      static String mText(double[][] m) {
          StringBuilder b = new StringBuilder();
@@ -687,16 +1100,31 @@ index 965b68d..fafe0d6 100644
          return b.toString();
      }
  
-@@ -264,7 +287,7 @@ final class CalcMath {
+@@ -262,28 +288,37 @@ final class CalcMath {
+         return solutions.toArray(new double[0][]);
+     }
  
++    /** Rejection sampling on a 63-bit uniform value; no double precision or modulo bias. */
++    static long boundedLong(java.security.SecureRandom random,long bound){
++        if(bound<=0)throw new IllegalArgumentException("Invalid range");
++        long bits, val;
++        do {bits=random.nextLong()>>>1;val=bits%bound;} while(bits-val+bound-1<0);
++        return val;
++    }
++
      static void add(List<Calc> l) {
          String g = "Algebra and numbers";
 -        c(l, g, "scientific", "Scientific calculator", "Type an expression: sin, cos, log, √, ^, !")
-+        c(l, g, "scientific", "Scientific calculator (type)", "Type an expression: sin, cos, log, √, ^, !")
++        c(l, g, "scientific", "Scientific calculator (classic)", "Approximate typed expressions; exact arithmetic is available in the keypad")
                  .text("x", "Expression", "2 × (3 + 4)^2 − sqrt(16)").choice("ang", "Angles in", 0, "Degrees", "Radians")
                  .note("Operators + − × ÷ ^ ! %, brackets. Functions: sin cos tan asin acos atan sinh cosh tanh sqrt cbrt ln log exp abs. Constants pi and e. 2pi and 3(4+1) multiply.")
                  .f((v, o) -> {
-@@ -276,14 +299,15 @@ final class CalcMath {
+                     if (v.s("x").trim().isEmpty()) { o.err("Type an expression."); return; }
+-                    try { double r = Expr.eval(v.s("x"), v.c("ang") == 0); o.hero("=", g(r), ""); if (!Double.isNaN(r) && Math.abs(r) < 1e15 && r != Math.rint(r)) o.row("Rounded to 2 places", n2(r)); }
++                    try { double r = Expr.eval(v.s("x"), v.c("ang") == 0); o.hero("≈", g(r), "Floating-point approximation; use the exact keypad for fractional or large-integer arithmetic."); if (!Double.isNaN(r) && Math.abs(r) < 1e15 && r != Math.rint(r)) o.row("Rounded to 2 places", n2(r)); }
+                     catch (IllegalArgumentException e) { o.err(e.getMessage()); }
+                 });
+         c(l, g, "fraction", "Fraction calculator", "Add, subtract, multiply, divide and simplify")
                  .text("a", "First fraction (e.g. 3/4 or 1 1/2)", "1 1/2").choice("op", "", 0, "+", "−", "×", "÷").text("b", "Second fraction", "2/3")
                  .f((v, o) -> {
                      try {
@@ -718,7 +1146,35 @@ index 965b68d..fafe0d6 100644
                      } catch (RuntimeException e) { o.err("Write fractions like 3/4, 1 1/2 or 0.25."); }
                  });
          c(l, g, "percentage", "Percentage calculator", "Percent of, change and difference").link("percent");
-@@ -359,7 +383,7 @@ final class CalcMath {
+@@ -297,11 +332,22 @@ final class CalcMath {
+                         java.util.Collections.shuffle(it, r); if (it.isEmpty()) { o.err("Enter the list."); return; }
+                         o.hero("Picked", it.get(0), ""); for (int k = 0; k < it.size(); k++) o.row(String.valueOf(k + 1), it.get(k)); return;
+                     }
+-                    long lo = Math.round(v.n0("min")), hi = Math.round(v.n0("max")); int n = (int) Math.max(1, Math.min(200, v.n0("n")));
+-                    if (hi < lo) { o.err("“To” must be at least “From”."); return; }
+-                    if (v.c("rep") == 1 && hi - lo + 1 < n) { o.err("Not enough numbers for no repeats."); return; }
+-                    java.util.LinkedHashSet<Long> seen = new java.util.LinkedHashSet<>(); List<Long> out = new ArrayList<>();
+-                    while (out.size() < n) { long x = lo + (long) Math.floor(r.nextDouble() * (hi - lo + 1)); if (v.c("rep") == 0 || seen.add(x)) out.add(x); }
++                    double low=v.n0("min"),high=v.n0("max"),count=v.n0("n");
++                    if (!Double.isFinite(low)||!Double.isFinite(high)||low!=Math.rint(low)||high!=Math.rint(high)||Math.abs(low)>9007199254740991d||Math.abs(high)>9007199254740991d||count!=Math.rint(count)||count<1||count>200) {o.err("Enter whole-number bounds within ±9,007,199,254,740,991 and 1–200 results.");return;}
++                    long lo=(long)low,hi=(long)high;int n=(int)count;
++                    if(hi<lo){o.err("“To” must be at least “From”.");return;}
++                    long width=hi-lo+1;
++                    if(v.c("rep")==1 && width<n){o.err("Not enough numbers for no repeats.");return;}
++                    List<Long> out=new ArrayList<>();
++                    java.util.Map<Long,Long> swaps=new java.util.HashMap<>();
++                    for(long k=0;k<n;k++){
++                        if(v.c("rep")==0)out.add(lo+boundedLong(r,width));
++                        else {
++                            long at=k+boundedLong(r,width-k);
++                            long chosen=swaps.getOrDefault(at,at), displaced=swaps.getOrDefault(k,k);
++                            swaps.put(at,displaced);out.add(lo+chosen);
++                        }
++                    }
+                     StringBuilder b = new StringBuilder(); for (long x : out) b.append(b.length() == 0 ? "" : ", ").append(x);
+                     o.hero(n == 1 ? "Your number" : "Your numbers", b.toString(), "");
+                 });
+@@ -359,7 +405,7 @@ final class CalcMath {
                  .num("a", "A", "3").num("b", "B", "4").num("c", "C", "15").num("d", "D (leave blank to solve)", "")
                  .f((v, o) -> {
                      double a = v.n0("a"), b = v.n0("b"), c = v.n0("c");
@@ -727,7 +1183,7 @@ index 965b68d..fafe0d6 100644
                      else o.hero("Equal ratios?", Math.abs(a * v.n0("d") - b * c) < 1e-9 ? "Yes" : "No", "");
                      if (a == Math.rint(a) && b == Math.rint(b) && b != 0) { long gg = gcd((long) a, (long) b); if (gg > 0) o.row("A : B simplified", (long) a / gg + " : " + (long) b / gg); }
                  });
-@@ -375,24 +399,27 @@ final class CalcMath {
+@@ -375,24 +421,27 @@ final class CalcMath {
          c(l, g, "lcm", "Least common multiple calculator", "LCM with prime factors")
                  .list("x", "Whole numbers", "12, 18, 30")
                  .f((v, o) -> {
@@ -759,7 +1215,7 @@ index 965b68d..fafe0d6 100644
                      List<Long> f = new ArrayList<>(), hi = new ArrayList<>();
                      for (long k = 1; k * k <= n; k++) if (n % k == 0) { f.add(k); if (k != n / k) hi.add(0, n / k); }
                      f.addAll(hi);
-@@ -427,8 +454,8 @@ final class CalcMath {
+@@ -427,8 +476,8 @@ final class CalcMath {
                          switch (v.c("op")) {
                              case 0: { double[][] b = matrix(v.s("b")); if (b.length != r || b[0].length != c) { o.err("A and B must be the same size."); return; } double[][] s = new double[r][c]; for (int x = 0; x < r; x++) for (int y = 0; y < c; y++) s[x][y] = a[x][y] + b[x][y]; o.hero("A + B", mText(s), ""); break; }
                              case 1: { double[][] b = matrix(v.s("b")); if (c != b.length) { o.err("A's columns must equal B's rows."); return; } double[][] p = new double[r][b[0].length]; for (int x = 0; x < r; x++) for (int y = 0; y < b[0].length; y++) for (int k = 0; k < c; k++) p[x][y] += a[x][k] * b[k][y]; o.hero("A × B", mText(p), ""); break; }
@@ -770,7 +1226,7 @@ index 965b68d..fafe0d6 100644
                              default: { double[][] t = new double[c][r]; for (int x = 0; x < r; x++) for (int y = 0; y < c; y++) t[y][x] = a[x][y]; o.hero("Aᵀ", mText(t), ""); }
                          }
                      } catch (IllegalArgumentException e) { o.err(e.getMessage()); }
-@@ -532,7 +559,7 @@ final class CalcMath {
+@@ -532,7 +581,7 @@ final class CalcMath {
          c(l, g, "permcomb", "Permutation and combination calculator", "Exact nPr and nCr")
                  .num("n", "Total items (n)", "10").num("r", "Chosen (r)", "3")
                  .f((v, o) -> {
@@ -779,6 +1235,33 @@ index 965b68d..fafe0d6 100644
                      BigInteger p = fact(n).divide(fact(n - r)), cc = p.divide(fact(r));
                      o.hero("Combinations nCr", big(cc), "order doesn't matter");
                      o.row("Permutations nPr", big(p)).row("With repetition, ordered (nʳ)", big(BigInteger.valueOf(n).pow(r))).row("With repetition, unordered", big(fact(n + r - 1).divide(fact(r).multiply(fact(n - 1 < 0 ? 0 : n - 1)))));
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcOther.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcOther.java
+index 6585396..2ef1413 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcOther.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcOther.java
+@@ -468,7 +468,7 @@ final class CalcOther {
+                         long hosts = pre >= 31 ? (pre == 32 ? 1 : 2) : (1L << (32 - pre)) - 2;
+                         o.hero("Network", v4(net) + "/" + pre, hosts + " usable hosts");
+                         o.row("Subnet mask", v4(mask)).row("Wildcard mask", v4(~mask & 0xFFFFFFFFL)).row("Broadcast", v4(bc)).row("First host", pre >= 31 ? v4(net) : v4(net + 1)).row("Last host", pre >= 31 ? v4(bc) : v4(bc - 1))
+-                                .row("Class / type", (a >>> 24 < 128 ? "A" : a >>> 24 < 192 ? "B" : a >>> 24 < 224 ? "C" : "D/E") + (isPrivate(a) ? " · private" : " · public")).row("Binary mask", Long.toBinaryString(mask | 0x100000000L).substring(1).replaceAll("(.{8})(?!$)", "$1."));
++                                .row("Class / type", (a >>> 24 < 128 ? "A" : a >>> 24 < 192 ? "B" : a >>> 24 < 224 ? "C" : "D/E") + (isPrivate(a) ? " · RFC 1918 private" : " · non-RFC1918 (not necessarily public)")).row("Binary mask", Long.toBinaryString(mask | 0x100000000L).substring(1).replaceAll("(.{8})(?!$)", "$1."));
+                     } catch (Exception e) { o.err("Write an address like 192.168.1.10/24 or 2001:db8::/48."); }
+                 });
+         c(l, g, "password", "Password generator", "Strong random passwords")
+@@ -477,11 +477,11 @@ final class CalcOther {
+                 .f((v, o) -> {
+                     String lo = "abcdefghijklmnopqrstuvwxyz", up = lo.toUpperCase(Locale.ROOT), dg = "0123456789", sy = "!@#$%^&*()-_=+[]{};:,.?/";
+                     String[] sets = {lo + up, lo + up + dg, lo + up + dg + sy, "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&*-_=+?"};
+-                    String cs = sets[v.c("set")]; int len = (int) Math.max(4, Math.min(128, v.n0("len"))), n = (int) Math.max(1, Math.min(20, v.n0("n")));
++                    String cs = sets[v.c("set")]; if (v.n0("len")!=Math.rint(v.n0("len"))||v.n0("len")<4||v.n0("len")>128||v.n0("n")!=Math.rint(v.n0("n"))||v.n0("n")<1||v.n0("n")>20){o.err("Enter whole lengths 4–128 and 1–20 results.");return;} int len=(int)v.n0("len"),n=(int)v.n0("n");
+                     SecureRandom r = new SecureRandom();
+                     for (int k = 0; k < n; k++) { StringBuilder b = new StringBuilder(); for (int j = 0; j < len; j++) b.append(cs.charAt(r.nextInt(cs.length()))); if (k == 0) o.hero("Password", b.toString(), ""); else o.row(String.valueOf(k + 1), b.toString()); }
+                     double bits = len * Math.log(cs.length()) / Math.log(2);
+-                    o.heroSmall = i(bits) + " bits of entropy · " + (bits >= 80 ? "very strong" : bits >= 60 ? "strong" : bits >= 40 ? "fair" : "weak");
++                    o.heroSmall = i(bits) + " estimated bits if independently uniform; use long, unique passwords and a password manager.";
+                 });
+         c(l, g, "base64", "Base64 encode / decode", "Text to Base64 and back")
+                 .choice("m", "", 0, "Encode", "Decode").choice("url", "", 0, "Standard", "URL-safe").list("x", "Text", "नमस्ते Nepal")
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java
 index 1bfbe7f..20f2224 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CalcTool.java
@@ -1049,7 +1532,7 @@ index 990b494..3a41fdf 100644
          q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
          q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java
-index 39019ee..6ca79ca 100644
+index 39019ee..fe3b0a3 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java
 +++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Money.java
 @@ -76,7 +76,13 @@ public final class Money {
@@ -1067,12 +1550,21 @@ index 39019ee..6ca79ca 100644
          for (int i = 0; i < 100; i++) { double mid = (lo + hi) / 2; if (emi(1, mid, months) < target) lo = mid; else hi = mid; }
          return (lo + hi) / 2;
      }
+@@ -85,7 +91,7 @@ public final class Money {
+     public static double simple(double p, double annualPct, double years) { return p * annualPct / 100 * years; }
+     public static double compoundAmount(double p, double annualPct, double years, int perYear) { return p * Math.pow(1 + annualPct / 100 / perYear, perYear * years); }
+     /** Effective annual rate of a nominal rate compounded perYear times. */
+-    public static double effective(double annualPct, int perYear) { return (Math.pow(1 + annualPct / 100 / perYear, perYear) - 1) * 100; }
++    public static double effective(double annualPct, int perYear) { double r=annualPct/100/perYear; return perYear>0 && r> -1 ? Math.expm1(perYear*Math.log1p(r))*100 : Double.NaN; }
+ 
+     // ---------- Fixed deposit ----------
+     public static final class Fd { public double grossInterest, tds, netInterest, maturity, effectiveNet; }
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/NumericInput.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/NumericInput.java
 new file mode 100644
-index 0000000..5b97402
+index 0000000..45a8f05
 --- /dev/null
 +++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/NumericInput.java
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,21 @@
 +package np.com.santoshkumaradhikari.ganana;
 +
 +import java.util.regex.Pattern;
@@ -1085,10 +1577,39 @@ index 0000000..5b97402
 +        if (s.length() > 512 || !DECIMAL.matcher(s).matches()) return Double.NaN;
 +        try {
 +            double x = Double.parseDouble(s.replace(",", ""));
-+            return Double.isFinite(x) ? x : Double.NaN;
++            if (!Double.isFinite(x)) return Double.NaN;
++            java.math.BigDecimal exact = new java.math.BigDecimal(s.replace(",", ""));
++            if (x == 0 && exact.signum() != 0) return Double.NaN;
++            // Catalogue fields use doubles; reject integer values which would be silently rounded.
++            if (exact.stripTrailingZeros().scale() <= 0 && exact.compareTo(new java.math.BigDecimal(x)) != 0) return Double.NaN;
++            return x;
 +        } catch (NumberFormatException e) { return Double.NaN; }
 +    }
 +}
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Patro.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Patro.java
+index 3cd4562..343741d 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Patro.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Patro.java
+@@ -126,6 +126,19 @@ public final class Patro {
+         return n + d - 1;
+     }
+ 
++    /** Whole clamped calendar months followed by elapsed days, anchored to original day. */
++    int[] bsDiff(int a,int b) {
++        if (!hasN(a)||!hasN(b)||a>b) throw new IllegalArgumentException("Invalid date range");
++        int[] x=fromN(a), y=fromN(b);
++        int count=(y[0]-x[0])*12+y[1]-x[1];
++        int y0=x[0]+(x[1]-1+count)/12, m0=(x[1]-1+count)%12+1;
++        int anchor=toN(y0,m0,Math.min(x[2],monthLength(y0,m0)));
++        if(anchor>b) {
++            count--; y0=x[0]+(x[1]-1+count)/12; m0=(x[1]-1+count)%12+1;
++            anchor=toN(y0,m0,Math.min(x[2],monthLength(y0,m0)));
++        }
++        return new int[]{count/12,count%12,b-anchor};
++    }
+     public int[] fromN(int n) {
+         if (n < 0 || n >= total) throw new IllegalArgumentException("Outside BS " + y0 + "-" + y1);
+         int lo = 0, hi = y1 - y0;
 diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
 index 9ecf1f5..5194e43 100644
 --- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Tool.java
@@ -1339,6 +1860,76 @@ index 228c8c6..2eb0391 100644
          tappable(t, surface2, 14, l);
          LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
          if (parent.getChildCount() > 0) p.leftMargin = dp(8);
+diff --git a/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/AcademicAccuracyTest.java b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/AcademicAccuracyTest.java
+new file mode 100644
+index 0000000..f6563ab
+--- /dev/null
++++ b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/AcademicAccuracyTest.java
+@@ -0,0 +1,64 @@
++package np.com.santoshkumaradhikari.ganana;
++import org.junit.Test;
++import org.junit.BeforeClass;
++import static org.junit.Assert.*;
++public class AcademicAccuracyTest {
++ @BeforeClass public static void setup() throws Exception { CatalogTest.load(); }
++ @Test public void exactInputDoesNotSilentlyUnderflowOrRoundIntegers() {
++    assertTrue(Double.isNaN(NumericInput.parse("1e-1000")));
++    assertTrue(Double.isNaN(NumericInput.parse("9007199254740993")));
++    assertEquals(9007199254740992.0, NumericInput.parse("9007199254740992"), 0);
++    assertEquals(0, NumericInput.parse("0e-1000"), 0);
++ }
++ @Test public void realEstateDistinguishesTimingOfPayments() {
++    Calc.Out cash=CatalogTest.run("realestate","price",1000000,"down",100,"rate",0,"years",1,"hold",1,"growth",10,"buy",0,"sell",0);
++    assertNull(cash.error);assertEquals("10.00 %",cash.get("Annual effective IRR (monthly cash flows)"));
++    Calc.Out loan=CatalogTest.run("realestate","price",1000,"down",50,"rate",0,"years",1,"hold",1,"growth",0,"buy",0,"sell",0);
++    assertEquals("0.00 %",loan.get("Annual effective IRR (monthly cash flows)"));
++    assertNotNull(CatalogTest.run("realestate","down",120).error);
++ }
++ @Test public void ratesAndPeriodsRespectDomains() {
++    assertTrue(Double.isNaN(CalcFinance.rateFor(100,8,12)));
++    assertEquals(100+10,CalcFinance.fv(100,1,1e-18,10,false),1e-12);
++    assertEquals("−100.00 %".replace("−","-"),CatalogTest.run("avgreturn","r","10,-100,40").heroBig);
++    assertNotNull(CatalogTest.run("avgreturn","r","-110,20").error);
++    assertNotNull(CatalogTest.run("bond","years",1.2,"freq",1).error);
++    assertNotNull(CatalogTest.run("payback","cost",0).error);
++    assertNotNull(CatalogTest.run("payback","rate",-100).error);
++ }
++ @Test public void bsAgeClampedMonthReconstructsAndNeverNegative() {
++    Patro p=CatalogTest.p;
++    for(int a=0;a<p.total;a+=7){
++      for(int delta:new int[]{0,1,29,30,31,32,59,90,91,365,366,720}){
++        int b=a+delta;if(!p.hasN(b))continue;
++        int[] age=p.bsDiff(a,b),x=p.fromN(a);
++        assertTrue(age[0]>=0&&age[1]>=0&&age[1]<12&&age[2]>=0);
++        int total=x[0]*12+x[1]-1+age[0]*12+age[1],y=total/12,m=total%12+1;
++        int anchor=p.toN(y,m,Math.min(x[2],p.monthLength(y,m)));
++        assertEquals(b,anchor+age[2]);
++      }
++    }
++ }
++ @Test public void allCatalogueChoiceVariantsReturnAResultOrExplicitError() {
++    int evaluated=0, explicit=0;
++    for (Calc c: Catalog.all()) {
++      if(c.link!=null) continue;
++      for(Calc.In in:c.ins) if(in.type==Calc.CHOICE) for(int k=0;k<in.opts.length;k++) {
++        Calc.V v=CatalogTest.defaults(c);v.pick(in.key,k);Calc.Out o=new Calc.Out();
++        c.fn.run(v,o);evaluated++;
++        if(o.error!=null){explicit++;continue;}
++        assertFalse(c.id+": missing answer",o.heroBig==null||o.heroBig.isBlank()||o.heroBig.equals("—")||o.heroBig.contains("NaN")||o.heroBig.contains("Infinity"));
++      }
++    }
++    assertTrue(evaluated>=346 && explicit<evaluated);
++ }
++ @Test public void randomAndDepreciationDomains() {
++    Calc.Out x=CatalogTest.run("random","min",1,"max",200,"n",200,"rep",1);
++    assertNull(x.error);
++    java.util.Set<String> result=new java.util.HashSet<>(java.util.Arrays.asList(x.heroBig.split(", ")));
++    assertEquals(200,result.size());
++    assertNotNull(CatalogTest.run("random","min",1.5).error);
++    assertNotNull(CatalogTest.run("random","n",201).error);
++    assertNotNull(CatalogTest.run("depreciation","salvage",2000000).error);
++ }
++}
 diff --git a/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CalculatorChoiceTest.java
 new file mode 100644
 index 0000000..e8ab1fe

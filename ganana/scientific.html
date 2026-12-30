@@ -163,56 +163,167 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-
 <button type="button" class="try" data-example="250×12%">12% of 250</button>
 <button type="button" class="try" data-example="ncr(10,3)">10 choose 3</button>
 <p><strong>SCI / BASIC:</strong> Show or hide the extra scientific keys. Tap <strong>2nd</strong> to switch among Standard, Advanced and Combinations. Type or paste expressions with English or Nepali digits. On a hardware keyboard, Enter calculates and Escape clears.</p>
-<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) = 0.5; in RAD, sin(π ÷ 6) = 0.5. Inverse trig returns the selected angle unit. Hyperbolic functions do not use angle mode.</p>
+<p><strong>DEG / RAD:</strong> Choose degrees or radians before calculating. In DEG, sin(30) ≈ 0.5; in RAD, sin(π ÷ 6) ≈ 0.5. Inverse trig returns the selected angle unit. Hyperbolic functions do not use angle mode.</p>
 <p><strong>Powers and roots:</strong> xʸ raises to a power. √x is the nonnegative square root and ∛x accepts negative numbers. For the fifth root of 32, use 32^(1÷5). Powers group to the right; −2² means −(2²).</p>
 <p><strong>Logs and factorials:</strong> log is base 10; ln is base e. Both need positive input. x! multiplies whole numbers from 1 through x, with 0! = 1. |x| gives absolute value.</p>
 <p><strong>nCr / nPr:</strong> Choose or arrange r items from n distinct items without replacement. nPr = n! ÷ (n−r)!; nCr = nPr ÷ r!. For example, nCr(10,3) = 120 and nPr(10,3) = 720. Inputs must be whole numbers with 0 ≤ r ≤ n ≤ 170.</p>
 <p><strong>Remainder:</strong> rem(17,5) = 2. The result follows the sign of the first number; rem(−17,5) = −2. The divisor cannot be zero.</p>
 <p><strong>Percent:</strong> 12% means 0.12. For a 12% increase enter 250 × (1 + 12%), not 250 + 12%. EXP enters a power of ten: 1.2 EXP 6 means 1.2 × 10⁶.</p>
-<p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. The copy button copies the displayed result. Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
-<p><strong>Limits:</strong> Whole-number arithmetic and combinations are exact (up to 1,024 digits). Decimal and scientific functions are floating-point approximations, with up to 15 significant digits. Large exact integers are displayed in full in DEC mode; SCI/ENG shorten them. Nonzero values below the numeric range are rejected. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
+<p><strong>Results:</strong> Tap DEC to cycle standard, SCI and engineering display (exponent in multiples of three). This changes presentation only, not the stored number. Copy returns an exact decimal or fraction when available, or the stored approximate number (without presentation symbols). Ans recalls the last answer. M+ adds to memory, MR recalls memory, MC clears it. History and settings stay in this browser or app when storage is available.</p>
+<p><strong>Limits:</strong> Integer, finite decimal and rational arithmetic, percentages, whole-number powers, and combinations are exact within 1,024-digit numerator/denominator bounds. DEC shows exact terminating decimals or fractions; SCI/ENG rounds display to 15 significant digits and marks rounding with ≈. Transcendental functions and non-integer powers generally use approximate floating-point arithmetic; their results carry ≈. Nonzero underflow, overflow and out-of-domain inputs are rejected. Large angles in approximate range reduction are rejected. Implicit multiplication and division use equal precedence; use parentheses to avoid ambiguity.</p>
 </dialog></main>
 <script>
 'use strict';
-const MAX_INTEGER_DIGITS=1024;
+const MAX_INTEGER_DIGITS=1024, MAX_POWER=4096n;
 const whole=v=>typeof v==='bigint';
-const validValue=v=>whole(v)?v.toString().replace('-','').length<=MAX_INTEGER_DIGITS:typeof v==='number'&&Number.isFinite(v);
-const normalize=v=>whole(v)&&v>=BigInt(Number.MIN_SAFE_INTEGER)&&v<=BigInt(Number.MAX_SAFE_INTEGER)?Number(v):v;
-const integer=v=>whole(v)?v:Number.isSafeInteger(v)?BigInt(v):null;
-const real=v=>{
-  if(whole(v)&&integer(Number(v))!==v)throw Error('This large exact integer cannot be converted to a real number without precision loss.');
-  return Number(v);
-};
-const cap=v=>{
-  if(whole(v)){if(!validValue(v))throw Error('Exact integer exceeds 1,024 digits.');return v;}
-  if(Number.isNaN(v))throw Error('No real-number result for these inputs.');
+const digits=n=>(n<0n?-n:n).toString().length;
+const absBig=n=>n<0n?-n:n;
+const gcd=(a,b)=>{a=absBig(a);b=absBig(b);while(b){const r=a%b;a=b;b=r;}return a;};
+class Fraction { constructor(n,d){this.n=n;this.d=d;Object.freeze(this);} }
+const fraction=v=>v instanceof Fraction;
+const exact=v=>whole(v)||fraction(v);
+const validValue=v=>whole(v)?digits(v)<=MAX_INTEGER_DIGITS:fraction(v)?v.d>1n&&digits(v.n)<=MAX_INTEGER_DIGITS&&digits(v.d)<=MAX_INTEGER_DIGITS:typeof v==='number'&&Number.isFinite(v);
+function cap(v){
+  if(exact(v)){if(!validValue(v))throw Error('Exact numerator or denominator exceeds 1,024 digits.');return v;}
+  if(typeof v!=='number'||Number.isNaN(v))throw Error('No real-number result for these inputs.');
   if(!Number.isFinite(v))throw Error('Number is outside the supported range.');
-  return v;
-};
+  return Object.is(v,-0)?0:v;
+}
+function frac(n,d=1n){
+  if(d===0n)throw Error('Cannot divide by zero.');
+  if(n===0n)return 0n;
+  if(d<0n){n=-n;d=-d;}
+  const g=gcd(n,d);n/=g;d/=g;
+  return cap(d===1n?n:new Fraction(n,d));
+}
+const parts=v=>whole(v)?[v,1n]:[v.n,v.d];
+const integer=v=>whole(v)?v:null;
+const zero=v=>whole(v)?v===0n:fraction(v)?v.n===0n:v===0;
+const neg=v=>whole(v)?-v:fraction(v)?frac(-v.n,v.d):cap(-v);
+const normalize=cap;
+function decimalLiteral(a) {
+  const [mant,ex='0']=a.split('e'),[l,r='']=mant.split('.');
+  const n=BigInt((l||'0')+r);
+  if(!n)return 0n;
+  const e=BigInt(ex)-BigInt(r.length);
+  if(e>1024n||e< -1264n)throw Error('Decimal exponent exceeds the exact numeric range.');
+  return e>=0n?frac(n*10n**e):frac(n,10n**(-e));
+}
+function real(v){
+  if(!exact(v))return cap(v);
+  const [n,d]=parts(v);
+  if(!n)return 0;
+  const a=absBig(n).toString(),b=d.toString();
+  let x=Number(n)/Number(d);
+  if(!Number.isFinite(x)||x===0){
+    const leading=s=>Number(s.slice(0,17))/10**(Math.min(17,s.length)-1);
+    const coeff=leading(a)/leading(b);
+    x=Number((n<0n?'-':'')+coeff+'e'+(a.length-b.length));
+  }
+  if(!Number.isFinite(x))throw Error('Exact value exceeds the floating-point function range.');
+  if(x===0)throw Error('Nonzero exact value underflows the floating-point function range.');
+  return x;
+}
+function exactPow(a,e){
+  const [n,d]=parts(a);
+  if(!n&&e<=0n)throw Error('Zero to a zero or negative power is undefined here.');
+  if(e===0n)return 1n;
+  if(n===d)return 1n;if(n===-d)return e%2n===0n?1n:-1n;
+  if(!n)return 0n;
+  const k=absBig(e);
+  if(k>MAX_POWER||BigInt(Math.max(digits(n),digits(d)))*k>BigInt(MAX_INTEGER_DIGITS*2))throw Error('Exact power is too large.');
+  return e>0n?frac(n**k,d**k):frac(d**k,n**k);
+}
 function op(a,b,k){
-  const x=integer(a),y=integer(b);
-  if(x!==null&&y!==null){
-    if(k==='+')return cap(x+y);
-    if(k==='-')return cap(x-y);
-    if(k==='*')return cap(x*y);
-    if(k==='/'){if(y===0n)throw Error('Cannot divide by zero.');if(x%y===0n)return cap(x/y);}
-    if(k==='rem'){if(y===0n)throw Error('Remainder needs a nonzero divisor.');return x%y;}
-    if(k==='^'&&y>=0n){
-      if(x===0n&&y===0n)throw Error('Zero to zero is undefined here.');
-      if(y>4096n&&x!==0n&&x!==1n&&x!==-1n)throw Error('Exact integer power is too large.');
-      if(x===0n)return 0n;if(x===1n)return 1n;if(x===-1n)return y%2n===0n?1n:-1n;
-      if(BigInt(x.toString().replace('-','').length)*y>BigInt(MAX_INTEGER_DIGITS*2))throw Error('Exact integer power is too large.');
-      return cap(x**y);
-    }
+  if(exact(a)&&exact(b)){
+    const [x,p]=parts(a),[y,q]=parts(b);
+    if(k==='+')return frac(x*q+y*p,p*q);
+    if(k==='-')return frac(x*q-y*p,p*q);
+    if(k==='*')return frac(x*y,p*q);
+    if(k==='/')return frac(x*q,p*y);
+    if(k==='rem'){if(!y)throw Error('Remainder needs a nonzero divisor.');const t=(x*q)/(p*y);return frac(x*q-t*y*p,p*q);}
+    if(k==='^'&&whole(b))return exactPow(a,b);
   }
   const u=real(a),v=real(b);
   if((k==='/'||k==='rem')&&v===0)throw Error('Cannot divide by zero.');
   if(k==='^'&&u===0&&v<=0)throw Error('Zero to a zero or negative power is undefined here.');
   const result=k==='+'?u+v:k==='-'?u-v:k==='*'?u*v:k==='/'?u/v:k==='rem'?u%v:u**v;
-  if((k==='*'||k==='/'||k==='^')&&u!==0&&v!==0&&result===0)throw Error('Nonzero result underflows the numeric range.');
+  if((k==='*'||k==='/'||k==='^')&&u!==0&&v!==0&&result===0)throw Error('Nonzero result underflows the floating-point range.');
   return cap(result);
 }
-function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
+function rootBig(n,k){
+  if(n<2n)return n;
+  let lo=0n,hi=1n<<BigInt(Math.ceil(n.toString(2).length/Number(k))+1);
+  while(hi-lo>1n){const m=(lo+hi)/2n;if(m**k<=n)lo=m;else hi=m;}
+  return lo;
+}
+function rootFn(v,k){
+  if(exact(v)){
+    const[n,d]=parts(v);
+    if(n<0n&&k===2n)throw Error('Square root requires a nonnegative number.');
+    const a=rootBig(absBig(n),k),b=rootBig(d,k);
+    if(a**k===absBig(n)&&b**k===d)return frac(n<0n?-a:a,b);
+  }
+  return cap(k===2n?Math.sqrt(real(v)):Math.cbrt(real(v)));
+}
+function decimalText(v){
+  if(whole(v))return String(v);
+  const {n,d}=v;let z=d,k2=0,k5=0;
+  while(z%2n===0n){z/=2n;k2++;}while(z%5n===0n){z/=5n;k5++;}
+  if(z!==1n)return null;
+  const scale=Math.max(k2,k5);
+  // A denominator of 1,024 digits can have >3,000 binary factors;
+  // keep text output bounded and retain the exact fractional form.
+  if(scale>1024)return null;
+  const raw=(absBig(n)*2n**BigInt(scale-k2)*5n**BigInt(scale-k5)).toString().padStart(scale+1,'0');
+  return (n<0n?'-':'')+(scale?raw.slice(0,-scale)+'.'+raw.slice(-scale):raw);
+}
+function scientificDecimal(s,notation){
+  let sign='';if(s.startsWith('-')){sign='-';s=s.slice(1);}
+  const [a,b='']=s.split('.'),all=a+b,first=all.search(/[1-9]/);
+  if(first===-1)return '0e+0';
+  let power=a.length-first-1,d=all.slice(first).replace(/0+$/,'');
+  const approximate=d.length>15;
+  if(approximate){
+    let rounded=BigInt(d.slice(0,15))+(d[15]>='5'?1n:0n);
+    if(rounded.toString().length>15){power++;d='1';}
+    else d=rounded.toString().replace(/0+$/,'');
+  }
+  const exp=notation==='ENG'?Math.floor(power/3)*3:power,k=power-exp+1;
+  d=d.padEnd(k,'0');const tail=d.slice(k);
+  return (approximate?'≈ ':'')+sign+d.slice(0,k)+(tail?'.'+tail:'')+'e'+(exp>=0?'+':'')+exp;
+}
+function approxText(x,notation='DEC'){
+  if(notation==='DEC')return String(Number(x.toPrecision(15)));
+  if(x===0)return '0e+0';
+  const p=x.toExponential(14).split('e'),power=Number(p[1]),e=notation==='ENG'?Math.floor(power/3)*3:power;
+  // Work from the normalized coefficient to avoid subnormal scaling overflow.
+  const c=Number((Number(p[0])*10**(power-e)).toPrecision(15));
+  return c+'e'+(e>=0?'+':'')+e;
+}
+function format(v,notation='DEC'){
+  if(exact(v)){
+    const s=decimalText(v);
+    if(s!==null)return notation==='DEC'?s:scientificDecimal(s,notation);
+    const plain=v.n+'/'+v.d;
+    try{return notation==='DEC'?plain+' (≈ '+approxText(real(v))+')':'≈ '+approxText(real(v),notation);}catch(e){return plain;}
+  }
+  return '≈ '+approxText(cap(v),notation);
+}
+function expressionFor(v){
+  if(exact(v))return decimalText(v)??(v.n+'/'+v.d);
+  return String(cap(v));
+}
+function encodeValue(k,v){return whole(v)?{exactInteger:v.toString()}:fraction(v)?{exactFraction:[v.n.toString(),v.d.toString()]}:v;}
+function decodeValue(k,v){
+  const pattern=/^-?\d{1,1024}$/;
+  if(v&&typeof v==='object'){
+    if(typeof v.exactInteger==='string'&&pattern.test(v.exactInteger))return cap(BigInt(v.exactInteger));
+    if(Array.isArray(v.exactFraction)&&v.exactFraction.length===2&&v.exactFraction.every(s=>typeof s==='string'&&pattern.test(s)))return frac(BigInt(v.exactFraction[0]),BigInt(v.exactFraction[1]));
+  }return v;
+}
+function calculate(source, {mode='DEG', ans=0n, mem=0n}={}) {
+  if(typeof source!=='string'||!validValue(ans)||!validValue(mem)||!['DEG','RAD'].includes(mode))throw Error('Invalid expression or stored state.');
   if (source.length > 240) throw Error('Expression is too long (240 characters maximum).');
   const s=source.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/π/g,' pi ').replace(/ℯ/g,' e ').toLowerCase();
   const lex=/\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z]+|[+*/^!%(),\-]/gy;
@@ -232,24 +343,32 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   };
   const fromRad=v=>mode==='DEG'?v*(180/Math.PI):v;
   function trig(n,x){
-    const a=mode==='DEG'?x%360:x%(2*Math.PI);
+    const v=mode==='DEG'&&exact(x)?op(x,360n,'rem'):x;
+    const input=real(v);
+    if(Math.abs(input)>1e12)throw Error('Angle is too large for reliable floating-point range reduction.');
+    const a=mode==='DEG'?input%360:input%(2*Math.PI);
     const q=mode==='DEG'?a/90:a/(Math.PI/2);
     if(Number.isInteger(q)){
+      if(mode==='DEG'&&exact(v)&&!whole(op(v,90n,'/')))throw Error('Angle is too close to a quadrant to distinguish in floating-point arithmetic.');
       const k=((q%4)+4)%4;
-      if(n==='sin') return [0,1,0,-1][k];
-      if(n==='cos') return [1,0,-1,0][k];
+      if(n==='sin') return [0n,1n,0n,-1n][k];
+      if(n==='cos') return [1n,0n,-1n,0n][k];
       if(k%2) throw Error('Tangent is undefined at this angle.');
-      return 0;
+      return 0n;
     }
     return Math[n](mode==='DEG'?a*(Math.PI/180):a);
   }
+  const approx=(fn,v)=>cap(fn(real(v)));
   const funcs={
     sin:x=>trig('sin',x),cos:x=>trig('cos',x),tan:x=>trig('tan',x),
-    asin:x=>fromRad(Math.asin(x)),acos:x=>fromRad(Math.acos(x)),atan:x=>fromRad(Math.atan(x)),
-    sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,exp:Math.exp,sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,
-    inv:x=>{if(x===0)throw Error('Cannot divide by zero.');return 1/x;},
-    ln:x=>{if(x<=0)throw Error('ln requires a number greater than zero.');return Math.log(x);},
-    log:x=>{if(x<=0)throw Error('log requires a number greater than zero.');return Math.log10(x);},
+    asin:x=>cap(fromRad(Math.asin(real(x)))),acos:x=>cap(fromRad(Math.acos(real(x)))),atan:x=>cap(fromRad(Math.atan(real(x)))),
+    sqrt:x=>rootFn(x,2n),cbrt:x=>rootFn(x,3n),
+    abs:x=>exact(x)?(parts(x)[0]<0n?neg(x):x):Math.abs(x),
+    exp:x=>{if(zero(x)&&exact(x))return 1n;const r=Math.exp(real(x));if(r===0)throw Error('Nonzero exponential underflows the floating-point range.');return cap(r);},
+    sinh:x=>approx(Math.sinh,x),cosh:x=>approx(Math.cosh,x),tanh:x=>approx(Math.tanh,x),
+    inv:x=>op(1n,x,'/'),
+    ln:x=>{const y=real(x);if(y<=0)throw Error('ln requires a number greater than zero.');if(exact(x)&&y===1&&expressionFor(x)!=='1')throw Error('Input is indistinguishable from 1 at floating-point precision.');return exact(x)&&whole(x)&&x===1n?0n:Math.log(y);},
+    log:x=>{const y=real(x);if(y<=0)throw Error('log requires a number greater than zero.');if(exact(x)&&y===1&&expressionFor(x)!=='1')throw Error('Input is indistinguishable from 1 at floating-point precision.');return exact(x)&&whole(x)&&x===1n?0n:Math.log10(y);},
   };
   function combos(n,r,ordered){
     const a=integer(n),b=integer(r);
@@ -266,13 +385,7 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   };
   function primary(){
     if(take('(')){ const v=sum(); if(!take(')')) throw Error('Close the parenthesis.');return v; }
-    const a=t[i++]; if(a && num.test(a)){
-      if(/^\d+$/.test(a))return cap(BigInt(a));
-      if(/^(?:\d+\.0*|\.0+)$/.test(a))return cap(BigInt(a.split('.')[0]||'0'));
-      const v=check(Number(a));
-      if(v===0&&/[1-9]/.test(a.split('e')[0]))throw Error('Nonzero input underflows the numeric range.');
-      return v;
-    }
+    const a=t[i++]; if(a && num.test(a))return decimalLiteral(a);
     if(a==='pi')return Math.PI; if(a==='e')return Math.E;if(a==='ans')return ans;if(a==='mem')return mem;
     if(a && Object.prototype.hasOwnProperty.call(binary,a)){
       if(!take('('))throw Error('Use parentheses after '+a+'.');
@@ -283,7 +396,7 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
     if(a && Object.prototype.hasOwnProperty.call(funcs,a)){
       if(!take('(')) throw Error('Use parentheses after '+a+'.');
       const x=sum(); if(!take(')'))throw Error('Close the parenthesis.');
-      return cap(funcs[a](real(x)));
+      return cap(funcs[a](x));
     }
     throw Error('Expected a number, function or opening parenthesis.');
   }
@@ -300,7 +413,7 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
     }
   }
   function pow(){const a=postfix();if(!take('^'))return a;return op(a,unary(),'^');}
-  function unary(){if(take('-'))return -unary();if(take('+'))return unary();return pow();}
+  function unary(){if(take('-'))return neg(unary());if(take('+'))return unary();return pow();}
   function product(){
     let v=unary();
     for(;;){
@@ -312,33 +425,19 @@ function calculate(source, {mode='DEG', ans=0, mem=0}={}) {
   }
   function sum(){let v=product();for(;;){if(take('+'))v=op(v,product(),'+');else if(take('-'))v=op(v,product(),'-');else return v;}}
   const v=sum(); if(i!==t.length)throw Error('Unexpected input near '+t[i]+'.');
-  return normalize(v===0?0:v);
+  return normalize(v);
 }
-function format(x,notation='DEC'){
-  if(whole(x)){
-    if(notation==='DEC'||x===0n)return String(x);
-    const sign=x<0n?'-':'',d=(x<0n?-x:x).toString(),power=d.length-1,exp=notation==='ENG'?Math.floor(power/3)*3:power;
-    const k=power-exp+1,head=d.slice(0,k),tail=d.slice(k,15).replace(/0+$/,'');
-    return sign+head+(tail?'.'+tail:'')+'e+'+exp+(d.length>15?' (approx.)':'');
-  }
-  if(notation==='DEC')return Number.isSafeInteger(x)?String(x):String(Number(x.toPrecision(15)));
-  if(x===0)return '0e+0';
-  const parts=x.toExponential(14).split('e'), power=Number(parts[1]);
-  const exponent=notation==='ENG'?Math.floor(power/3)*3:power;
-  const coeff=Number((Number(parts[0])*10**(power-exponent)).toPrecision(15));
-  return coeff+'e'+(exponent>=0?'+':'')+exponent;
-}
-if(typeof module!=='undefined')module.exports={calculate,format};
 
+if(typeof module!=='undefined')module.exports={calculate,format,expressionFor,op,encodeValue,decodeValue,validValue};
 </script>
 <script>
 'use strict';
 const $=x=>document.getElementById(x);
 const entry=$('entry'), out=$('result'), note=$('notice'), key='ganana.scientific.v1';
 const modes=['DEG','RAD'], notations=['DEC','SCI','ENG'];
-let state={mode:'DEG',ans:0,mem:0,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
+let state={mode:'DEG',ans:0n,mem:0n,history:[],draft:'',done:false,theme:'dark',notation:'DEC',keyset:null,bank:0};
 try {
-  const s=JSON.parse(localStorage.getItem(key),(k,v)=>v&&typeof v==='object'&&typeof v.exactInteger==='string'&&/^-?\d{1,1024}$/.test(v.exactInteger)?BigInt(v.exactInteger):v);
+  const s=JSON.parse(localStorage.getItem(key),decodeValue);
   if(s && modes.includes(s.mode) && validValue(s.ans) && validValue(s.mem) && Array.isArray(s.history)){
     state.mode=s.mode; state.ans=s.ans;state.mem=s.mem;
     state.history=s.history.filter(h=>h&&typeof h.expr==='string'&&h.expr.length<=240&&validValue(h.value)&&modes.includes(h.mode)).slice(0,30);
@@ -354,13 +453,13 @@ let after=state.done, displayed=state.done?state.ans:null, bad=false;
 entry.value=state.draft; entry.setSelectionRange(entry.value.length,entry.value.length);
 function save(){
   state.draft=entry.value;state.done=after;
-  try{localStorage.setItem(key,JSON.stringify(state,(k,v)=>whole(v)?{exactInteger:v.toString()}:v));}catch(e){}
+  try{localStorage.setItem(key,JSON.stringify(state,encodeValue));}catch(e){}
 }
 function status(msg){note.textContent=msg||('Angles in '+(state.mode==='DEG'?'degrees':'radians'));}
 function flags(){
-  $('indicators').textContent=state.mode+(state.mem!==0&&state.mem!==0n?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
+  $('indicators').textContent=state.mode+(!zero(state.mem)?' · M':'')+(state.bank?' · '+['STD','ADV','COMB'][state.bank]:'');
   $('angle').textContent=state.mode;$('angle').setAttribute('aria-label','Angle mode '+state.mode+'. Toggle degrees or radians');
-  $('formatLabel').textContent=state.notation+' · REAL';$('formatButton').textContent=state.notation;
+  $('formatLabel').textContent=state.notation+(displayed===null?' · REAL':exact(displayed)?' · EXACT VALUE':' · APPROXIMATE');$('formatButton').textContent=state.notation;
   $('formatButton').setAttribute('aria-label','Result notation '+state.notation+'. Change notation');
 }
 function write(text,err=false){
@@ -368,8 +467,8 @@ function write(text,err=false){
   out.classList.toggle('long',!err&&text.length>13);
   bad=err;$('copyButton').disabled=err||displayed===null;
 }
-function result(v){displayed=v;write(format(v,state.notation));}
-function clearResult(){displayed=null;write('0');}
+function result(v){displayed=v;write(format(v,state.notation));$('formatLabel').textContent=state.notation+(exact(v)?' · EXACT VALUE':' · APPROXIMATE');}
+function clearResult(){displayed=null;write('0');$('formatLabel').textContent=state.notation+' · REAL';}
 function loadExpr(v){entry.value=v;entry.setSelectionRange(v.length,v.length);after=false;clearResult();}
 function hist(){
   const list=$('historyList');list.textContent='';$('historyEmpty').hidden=state.history.length>0;$('clearHistory').disabled=state.history.length===0;
@@ -390,7 +489,7 @@ function run(mem){
       state.mem=updated;status('Memory: '+format(state.mem,state.notation));
     }else{
       const previous=state.history[0];
-      if(!previous||previous.expr!==expr||previous.value!==v||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
+      if(!previous||previous.expr!==expr||expressionFor(previous.value)!==expressionFor(v)||exact(previous.value)!==exact(v)||previous.mode!==state.mode)state.history.unshift({expr,value:v,mode:state.mode});
       state.history=state.history.slice(0,30);state.ans=v;after=true;status();hist();
     }
     result(v);flags();save();
@@ -400,13 +499,13 @@ function press(k){
   if(k==='angle'){state.mode=state.mode==='DEG'?'RAD':'DEG';after=false;clearResult();flags();status();save();return;}
   if(k==='clear'){loadExpr('');status();save();return;}
   if(k==='equals'||k==='mplus'){run(k==='mplus');return;}
-  if(k==='mc'){state.mem=0;flags();save();status('Memory cleared');return;}
+  if(k==='mc'){state.mem=0n;flags();save();status('Memory cleared');return;}
   if(k==='shift'){
     state.bank=(state.bank+1)%3;renderScience();flags();save();status(['Standard functions','Advanced functions','Combinations and remainders'][state.bank]);return;
   }
   if(after && k==='E'){
-    const mantissa=format(state.ans);
-    if(mantissa.includes('e')){status('Enter a plain mantissa before EXP.');return;}
+    const mantissa=expressionFor(state.ans);
+    if(mantissa.includes('e')||mantissa.includes('/')||mantissa.length>230){status('Enter a plain mantissa before EXP.');return;}
     loadExpr(mantissa);
   }else if(after && k!=='del')loadExpr(['+','−','×','÷','^','^2','!','%'].includes(k)?'Ans':'');
   after=false;
@@ -414,7 +513,7 @@ function press(k){
   if(k==='del'){if(start===end)start=Math.max(0,start-1);k='';}
   if(entry.value.length-(end-start)+k.length>240){status('Expression is too long.');return;}
   entry.setRangeText(k,start,end,'end');
-  if(bad)clearResult();
+  clearResult();
   status();save();
 }
 const make=(parent,defs)=>{
@@ -461,13 +560,13 @@ function openSheet(id){const el=$(id);if(typeof el.showModal==='function')el.sho
 function closeSheet(id){const el=$(id);if(typeof el.close==='function')el.close();else el.removeAttribute('open');}
 async function copy(){
   if(bad||displayed===null)return;
-  const value=out.textContent;
-  try{if(navigator.clipboard){await navigator.clipboard.writeText(value);status('Result copied');return;}}catch(e){}
+  const value=expressionFor(displayed);
+  try{if(navigator.clipboard){await navigator.clipboard.writeText(value);status('Numeric value copied');return;}}catch(e){}
   if(document.execCommand){
     const field=document.createElement('textarea');field.value=value;field.setAttribute('readonly','');
     field.style.cssText='position:fixed;left:0;top:0;opacity:0';document.body.append(field);field.select();
     let ok=false;try{ok=document.execCommand('copy');}catch(e){}field.remove();$('copyButton').focus();
-    if(ok){status('Result copied');return;}
+    if(ok){status('Numeric value copied');return;}
   }
   status('Select and hold the result to copy.');
 }
@@ -482,7 +581,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&(e.target===entry||e.target===document.body)){e.preventDefault();press('equals');}
   else if(e.key==='Escape'){e.preventDefault();press('clear');}
 });
-entry.addEventListener('input',()=>{after=false;if(bad)clearResult();save();});
+entry.addEventListener('input',()=>{after=false;clearResult();status();save();});
 document.querySelectorAll('[data-example]').forEach(b=>b.addEventListener('click',()=>{state.mode='DEG';loadExpr(b.dataset.example);run(false);closeSheet('help');}));
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeSheet(b.dataset.close)));
 $('clearHistory').addEventListener('click',()=>{state.history=[];save();hist();status('History cleared');});
