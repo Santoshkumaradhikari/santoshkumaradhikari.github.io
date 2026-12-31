@@ -145,6 +145,18 @@ jobs:
             if [ "${{ matrix.test }}" = smooth ]; then python3 battery-app/device-tests/smooth.py emu/old.apk emu/new.apk out emu/edition.apk; else python3 scripts/apps/device.py battery emu/old.apk emu/new.apk out; fi
       - if: always()
         run: cat out/*.md || true
+      - name: Small pictures in the log
+        if: always() && matrix.test == 'smooth'
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path('out').glob('*.png')):
+              i=Image.open(f).convert('RGB'); i=i.resize((360,i.height*360//i.width)); b=io.BytesIO(); i.save(b,'JPEG',quality=72)
+              x=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(x),3000): print('IMG',f.stem,x[k:k+3000])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

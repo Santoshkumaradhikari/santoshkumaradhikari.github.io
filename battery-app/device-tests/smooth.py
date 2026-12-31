@@ -43,12 +43,21 @@ def battery(level, plugged=True, temp=315): sh("dumpsys battery set level %d; du
 def start(pkg=PKG): sh("am start -W -n %s/%s --activity-single-top" % (pkg, CLS)); time.sleep(6)
 def size(): m = re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]; return int(m[0]), int(m[1])
 
+def blocked():
+    """How long the app's own work (not Android's drawing) held up the drawing thread, piece by piece, in milliseconds."""
+    return [int(ms) for ms, what in re.findall(r"Slow dispatch took (\d+)ms main h=\S+ c=(\S+)", adb("logcat", "-d", "-s", "Looper")) if what.startswith(PKG)]
+def watch():
+    """Ask Android to log every piece of work of 4 ms or more on the app's drawing thread. Read when the app starts."""
+    uid = (re.search(r"userId=(\d+)", sh("dumpsys package " + PKG)) or re.search(r"appId=(\d+)", sh("dumpsys package " + PKG)))[1]
+    sh("setprop log.looper.%s.main.slow 4; am force-stop %s" % (uid, PKG)); time.sleep(2); start()
+
 def one(tag, apk, fresh):
     r = {}
     if fresh: sh("pm uninstall " + PKG)
     assert "Success" in adb("install", "-r", "-g", apk, t=300), "install"
     battery(61); start()
-    if fresh: sh("am force-stop " + PKG); time.sleep(2); seed(); start()
+    if fresh: sh("am force-stop " + PKG); time.sleep(2); seed()
+    watch()
     W, H = size(); up = "input swipe %d %d %d %d 110" % (W // 2, int(H * .74), W // 2, int(H * .30)); down = "input swipe %d %d %d %d 110" % (W // 2, int(H * .30), W // 2, int(H * .74))
     png(tag + "-1-open")
     # 1. leave the page alone for 20 seconds: are its views the same ones?
@@ -70,9 +79,13 @@ def one(tag, apk, fresh):
     r["frames"] = int(num(r"Total frames rendered: (\d+)")); r["janky"] = int(num(r"Janky frames: (\d+)")); r["slow_ui"] = int(num(r"Number Slow UI thread: (\d+)")); r["missed"] = int(num(r"Number Missed Vsync: (\d+)"))
     for p in (50, 90, 95, 99): r["p%d" % p] = int(num(r"%dth percentile: (\d+)ms" % p))
     r["skipped"] = sum(int(n) for n in re.findall(r"Choreographer: Skipped (\d+) frames", adb("logcat", "-d", "-s", "Choreographer")))
+    b = blocked(); r["held_up"], r["held_up_total_ms"], r["held_up_worst_ms"] = len(b), sum(b), max(b or [0])
     # 5. unplug while scrolled down: the screen needs other parts, and the place on the page is kept
-    for _ in range(3): sh(down); time.sleep(.5)
-    sh(up); time.sleep(2); battery(60, plugged=False); time.sleep(9); x = texts(); png(tag + "-3-unplugged"); r["unplugged_shown"] = "Discharging" in x or "Battery now" in x or "Estimated time remaining" in x or "Since unplug" in x
+    for _ in range(4): sh(down); time.sleep(.6)
+    time.sleep(3); png(tag + "-3-top"); sh(up); time.sleep(3); png(tag + "-4-down"); sh(up); time.sleep(3); png(tag + "-5-further")
+    battery(60, plugged=False); time.sleep(10); png(tag + "-6-unplugged"); r["place_kept"] = "ON BATTERY" not in texts()   # the ring at the top is still out of sight
+    for _ in range(6): sh(down); time.sleep(.6)
+    time.sleep(4); x = texts(); png(tag + "-7-unplugged-top"); r["unplugged_shown"] = "ON BATTERY" in x and "Discharging" in x
     battery(60, plugged=True); time.sleep(9)
     r["crash"] = PKG in adb("logcat", "-b", "crash", "-d"); r["alive"] = sh("pidof " + PKG).strip().isdigit()
     print(tag.upper(), json.dumps(r), flush=True); return r
@@ -87,8 +100,11 @@ def main():
     note("new: a new reading changes values, not views", new["kept_after_change"] == new["views"], "%d of %d kept" % (new["kept_after_change"], new["views"]))
     note("new: the page stays still under a finger", new["still_under_finger"], "old version: %s" % old["still_under_finger"])
     note("new: it catches up after the finger lifts", new["catches_up_after"])
-    note("new: unplugging shows the other screen", new["unplugged_shown"])
-    note("new: long stalls while flicking are not more than before", new["skipped"] <= old["skipped"] and new["p99"] <= old["p99"] * 1.15 + 2, "skipped %d -> %d, 99th percentile %d -> %d ms, slow UI %d/%d -> %d/%d" % (old["skipped"], new["skipped"], old["p99"], new["p99"], old["slow_ui"], old["frames"], new["slow_ui"], new["frames"]))
+    note("new: unplugging shows the other screen", new["unplugged_shown"], "old version: %s" % old["unplugged_shown"])
+    note("new: unplugging keeps the place on the page", new["place_kept"], "old version: %s" % old["place_kept"])
+    note("new: the app holds up the drawing far less while flicking", old["held_up"] >= 5 and new["held_up_total_ms"] <= old["held_up_total_ms"] * .25 and new["held_up_worst_ms"] <= old["held_up_worst_ms"] * .5,
+         "%d times, %d ms in all, worst %d ms -> %d times, %d ms, worst %d ms" % (old["held_up"], old["held_up_total_ms"], old["held_up_worst_ms"], new["held_up"], new["held_up_total_ms"], new["held_up_worst_ms"]))
+    note("new: frames are no slower (this emulator draws in software, so it cannot show more)", new["skipped"] <= old["skipped"] and new["p99"] <= old["p99"] * 1.15 + 2, "skipped %d -> %d, 99th percentile %d -> %d ms, slow UI %d/%d -> %d/%d" % (old["skipped"], new["skipped"], old["p99"], new["p99"], old["slow_ui"], old["frames"], new["slow_ui"], new["frames"]))
     note("new: no crash", new["alive"] and not new["crash"])
     if EDITION:
         t = PKG + ".smoothtest"; note("test edition installs beside it", "Success" in adb("install", "-g", EDITION, t=300)); start(t); v = views(t); time.sleep(12); w = views(t); png("edition")
