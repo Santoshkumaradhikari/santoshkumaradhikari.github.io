@@ -15,7 +15,7 @@ public final class Db extends SQLiteOpenHelper {
         if (inst == null) inst = new Db(c.getApplicationContext());
         return inst;
     }
-    private Db(Context c) { super(c, "battery.db", null, 2); }
+    private Db(Context c) { super(c, "battery.db", null, 3); }
 
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE samples(ts INTEGER, elapsed INTEGER, uptime INTEGER, level INTEGER, current_ma REAL," +
@@ -25,13 +25,13 @@ public final class Db extends SQLiteOpenHelper {
                 " end_ts INTEGER, start_level INTEGER, end_level INTEGER, plug INTEGER, charger TEXT, mah REAL," +
                 " cap_coulomb REAL, cap_counter REAL, span INTEGER, avg_power_mw REAL, peak_power_mw REAL, peak_temp REAL," +
                 " avg_temp REAL, avg_current REAL, screen_on_ms INTEGER, screen_off_ms INTEGER, deep_sleep_ms INTEGER," +
-                " score INTEGER, wear REAL, coverage REAL)");
+                " score INTEGER, wear REAL, coverage REAL, energy_wh REAL, power_coverage REAL, temp_coverage REAL)");
         d.execSQL("CREATE TABLE screen(ts INTEGER, on_ INTEGER)");
         d.execSQL("CREATE TABLE benchmarks(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, charger TEXT, plug INTEGER," +
                 " level INTEGER, avg_ma REAL, avg_mw REAL, peak_mw REAL, avg_temp REAL, seconds INTEGER)");
         events(d);
     }
-    @Override public void onUpgrade(SQLiteDatabase d, int o, int n) { if (o < 2) events(d); }
+    @Override public void onUpgrade(SQLiteDatabase d, int o, int n) { if (o < 2) events(d); if(o<3){d.execSQL("ALTER TABLE sessions ADD COLUMN energy_wh REAL");d.execSQL("ALTER TABLE sessions ADD COLUMN power_coverage REAL");d.execSQL("ALTER TABLE sessions ADD COLUMN temp_coverage REAL");} }
     @Override public void onOpen(SQLiteDatabase d) { super.onOpen(d); }
     private static void events(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE IF NOT EXISTS events(ts INTEGER, level INTEGER, plugged INTEGER, kind TEXT, detail TEXT)");
@@ -72,10 +72,11 @@ public final class Db extends SQLiteOpenHelper {
         public double ma, mv, temp;
     }
 
-    public void addSample(BatteryReader.Snap s) {
+    public void addSample(BatteryReader.Snap s) { addSample(s,false); }
+    public void addSample(BatteryReader.Snap s,boolean calibrated) {
         ContentValues v = new ContentValues();
         v.put("ts", s.ts); v.put("elapsed", s.elapsed); v.put("uptime", s.uptime); v.put("level", s.level);
-        v.put("current_ma", Double.isNaN(s.currentMa) ? null : s.currentMa);
+        v.put("current_ma", !calibrated || !Double.isFinite(s.currentMa) ? null : s.currentMa);
         v.put("voltage_mv", Double.isNaN(s.voltageMv) ? null : s.voltageMv);
         v.put("temp_c", Double.isNaN(s.tempC) ? null : s.tempC);
         v.put("plugged", s.plugged); v.put("status", s.status); v.put("screen", s.screenOn ? 1 : 0);
@@ -126,6 +127,7 @@ public final class Db extends SQLiteOpenHelper {
         public long id, startTs, endTs, screenOnMs, screenOffMs, deepSleepMs;
         public String device, kind, charger;
         public int startLevel, endLevel, plug, span, score;
+        public double energyWh=Double.NaN,powerCoverage=Double.NaN,tempCoverage=Double.NaN;
         public double mah, capCoulomb, capCounter, avgPowerMw, peakPowerMw, peakTemp, avgTemp, avgCurrent, wear, coverage;
         public boolean charge() { return "charge".equals(kind); }
     }
@@ -134,17 +136,17 @@ public final class Db extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("device", s.device); v.put("kind", s.kind); v.put("start_ts", s.startTs); v.put("end_ts", s.endTs);
         v.put("start_level", s.startLevel); v.put("end_level", s.endLevel); v.put("plug", s.plug); v.put("charger", s.charger);
-        v.put("mah", s.mah); putD(v, "cap_coulomb", s.capCoulomb); putD(v, "cap_counter", s.capCounter); v.put("span", s.span);
-        v.put("avg_power_mw", s.avgPowerMw); v.put("peak_power_mw", s.peakPowerMw); v.put("peak_temp", s.peakTemp);
-        v.put("avg_temp", s.avgTemp); v.put("avg_current", s.avgCurrent); v.put("screen_on_ms", s.screenOnMs);
+        putD(v,"mah",s.mah); putD(v, "cap_coulomb", s.capCoulomb); putD(v, "cap_counter", s.capCounter); v.put("span", s.span);
+        putD(v,"avg_power_mw",s.avgPowerMw); putD(v,"peak_power_mw",s.peakPowerMw); putD(v,"peak_temp",s.peakTemp);
+        putD(v,"avg_temp",s.avgTemp); putD(v,"avg_current",s.avgCurrent); v.put("screen_on_ms", s.screenOnMs);
         v.put("screen_off_ms", s.screenOffMs); v.put("deep_sleep_ms", s.deepSleepMs); v.put("score", s.score);
-        putD(v, "wear", s.wear); v.put("coverage", s.coverage);
+        putD(v, "wear", s.wear); v.put("coverage", s.coverage); putD(v,"energy_wh",s.energyWh);putD(v,"power_coverage",s.powerCoverage);putD(v,"temp_coverage",s.tempCoverage);
         long id = getWritableDatabase().insert("sessions", null, v);
         Stats.sessionsVersion++;
         return id;
     }
 
-    static void putD(ContentValues v, String k, double d) { if (Double.isNaN(d)) v.putNull(k); else v.put(k, d); }
+    static void putD(ContentValues v, String k, double d) { if (!Double.isFinite(d)) v.putNull(k); else v.put(k, d); }
 
     /** Sessions of one device (null = this phone), oldest first. */
     public List<Session> sessions(String device, long since) {
@@ -153,22 +155,23 @@ public final class Db extends SQLiteOpenHelper {
         String[] args = device == null ? new String[]{"" + since} : new String[]{device, "" + since};
         try (Cursor c = getReadableDatabase().rawQuery("SELECT id,device,kind,start_ts,end_ts,start_level,end_level,plug,charger,mah," +
                 "cap_coulomb,cap_counter,span,avg_power_mw,peak_power_mw,peak_temp,avg_temp,avg_current,screen_on_ms,screen_off_ms," +
-                "deep_sleep_ms,score,wear,coverage FROM sessions WHERE " + where + " AND start_ts>=? ORDER BY start_ts", args)) {
+                "deep_sleep_ms,score,wear,coverage,energy_wh,power_coverage,temp_coverage FROM sessions WHERE " + where + " AND start_ts>=? ORDER BY start_ts", args)) {
             while (c.moveToNext()) {
                 Session s = new Session();
                 s.id = c.getLong(0); s.device = c.getString(1); s.kind = c.getString(2); s.startTs = c.getLong(3); s.endTs = c.getLong(4);
                 s.startLevel = c.getInt(5); s.endLevel = c.getInt(6); s.plug = c.getInt(7); s.charger = c.getString(8);
-                s.mah = c.getDouble(9); s.capCoulomb = c.isNull(10) ? Double.NaN : c.getDouble(10);
+                s.mah = c.isNull(9)?Double.NaN:c.getDouble(9); s.capCoulomb = c.isNull(10) ? Double.NaN : c.getDouble(10);
                 s.capCounter = c.isNull(11) ? Double.NaN : c.getDouble(11); s.span = c.getInt(12);
-                s.avgPowerMw = c.getDouble(13); s.peakPowerMw = c.getDouble(14); s.peakTemp = c.getDouble(15); s.avgTemp = c.getDouble(16);
-                s.avgCurrent = c.getDouble(17); s.screenOnMs = c.getLong(18); s.screenOffMs = c.getLong(19); s.deepSleepMs = c.getLong(20);
-                s.score = c.getInt(21); s.wear = c.isNull(22) ? Double.NaN : c.getDouble(22); s.coverage = c.getDouble(23);
+                s.avgPowerMw = cell(c,13); s.peakPowerMw=cell(c,14);s.peakTemp=cell(c,15);s.avgTemp=cell(c,16);
+                s.avgCurrent = cell(c,17); s.screenOnMs = c.getLong(18); s.screenOffMs = c.getLong(19); s.deepSleepMs = c.getLong(20);
+                s.score = c.getInt(21); s.wear = c.isNull(22) ? Double.NaN : c.getDouble(22); s.coverage = c.getDouble(23);s.energyWh=cell(c,24);s.powerCoverage=cell(c,25);s.tempCoverage=cell(c,26);
                 out.add(s);
             }
         }
         return out;
     }
 
+    private static double cell(Cursor c,int i){return c.isNull(i)?Double.NaN:c.getDouble(i);}
     public List<String> otherDevices() {
         List<String> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT DISTINCT device FROM sessions WHERE device IS NOT NULL", null)) {

@@ -42,17 +42,17 @@ public final class Exporter {
             Prefs.ANOMALY, Prefs.OVERNIGHT, Prefs.NIGHT_FROM, Prefs.NIGHT_TO, Prefs.UNPLUG_SUMMARY, Prefs.ICON_MODE));
     static final String[] SESSION_COLS = {"kind", "start_ts", "end_ts", "start_level", "end_level", "plug", "charger", "mah",
             "cap_coulomb", "cap_counter", "span", "avg_power_mw", "peak_power_mw", "peak_temp", "avg_temp", "avg_current",
-            "screen_on_ms", "screen_off_ms", "deep_sleep_ms", "score", "wear", "coverage"};
+            "screen_on_ms", "screen_off_ms", "deep_sleep_ms", "score", "wear", "coverage", "energy_wh", "power_coverage", "temp_coverage"};
 
     // ---------- CSV ----------
     public static void csv(Context c, Uri uri) throws Exception {
         try (OutputStream os = c.getContentResolver().openOutputStream(uri, "wt"); Writer w = new OutputStreamWriter(os, StandardCharsets.UTF_8)) {
-            w.write("# Sessions\nkind,start,end,start_%,end_%,source,charger,mAh,capacity_coulomb_mAh,capacity_counter_mAh,span_%,avg_W,peak_W,peak_C,avg_C,avg_mA,screen_on_min,screen_off_min,deep_sleep_min\n");
+            w.write("# Sessions\nkind,start,end,start_%,end_%,source,charger,mAh,capacity_coulomb_mAh,capacity_counter_mAh,span_%,avg_W,peak_W,peak_C,avg_C,avg_mA,screen_on_min,screen_off_min,deep_sleep_min,observed_net_Wh,power_coverage_fraction,temp_coverage_fraction\n");
             for (Db.Session s : Db.get(c).sessions(null, 0)) {
                 w.write(q(s.kind) + "," + DF.get().format(new Date(s.startTs)) + "," + DF.get().format(new Date(s.endTs)) + "," + s.startLevel + "," + s.endLevel + ","
                         + BatteryReader.plugName(s.plug) + "," + q(s.charger) + "," + Stats.f1(s.mah) + "," + n(s.capCoulomb) + "," + n(s.capCounter) + ","
                         + s.span + "," + Stats.f2(s.avgPowerMw / 1000) + "," + Stats.f2(s.peakPowerMw / 1000) + "," + Stats.f1(s.peakTemp) + "," + Stats.f1(s.avgTemp) + ","
-                        + Stats.f0(s.avgCurrent) + "," + s.screenOnMs / 60000 + "," + s.screenOffMs / 60000 + "," + (s.deepSleepMs < 0 ? "" : s.deepSleepMs / 60000) + "\n");
+                        + Stats.f0(s.avgCurrent) + "," + s.screenOnMs / 60000 + "," + s.screenOffMs / 60000 + "," + (s.deepSleepMs < 0 ? "" : s.deepSleepMs / 60000) + "," + n(s.energyWh) + "," + n(s.powerCoverage) + "," + n(s.tempCoverage) + "\n");
             }
             w.write("\n# Samples (last 35 days)\ntime,level_%,current_mA,voltage_mV,temp_C,plugged,status,screen_on,charge_counter_uAh\n");
             for (Db.Sample s : Db.get(c).samples(0, Long.MAX_VALUE)) {
@@ -179,15 +179,33 @@ public final class Exporter {
         root.put("prefs", pr);
 
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
-        try (GZIPOutputStream gz = new GZIPOutputStream(raw)) { gz.write(root.toString().getBytes(StandardCharsets.UTF_8)); }
+        byte[] json=root.toString().getBytes(StandardCharsets.UTF_8);
+        if(json.length>MAX_JSON_BYTES)throw new java.io.IOException("History exceeds supported restore size");
+        try (GZIPOutputStream gz = new GZIPOutputStream(raw)) { gz.write(json); }
         byte[] salt = new byte[16], iv = new byte[12];
         SecureRandom r = new SecureRandom(); r.nextBytes(salt); r.nextBytes(iv);
         Cipher ci = Cipher.getInstance("AES/GCM/NoPadding");
         ci.init(Cipher.ENCRYPT_MODE, key(password, salt), new GCMParameterSpec(128, iv));
         ci.updateAAD(MAGIC);
         byte[] enc = ci.doFinal(raw.toByteArray());
+        if(enc.length+33>MAX_BACKUP_BYTES)throw new java.io.IOException("Backup exceeds supported restore size");
+        ByteArrayOutputStream payload=new ByteArrayOutputStream();
+        payload.write(MAGIC);payload.write(salt);payload.write(iv);payload.write(enc);
+        byte[] expected=payload.toByteArray();
+        if(peerShare){
+            // SAF providers do not offer a portable atomic replacement API. Preserve a complete encrypted
+            // local staging copy before touching the selected provider, so a retry is always possible.
+            android.util.AtomicFile staged=new android.util.AtomicFile(new java.io.File(c.getFilesDir(),"last-complete-sync.enc"));
+            java.io.FileOutputStream stage=staged.startWrite();
+            try{stage.write(expected);staged.finishWrite(stage);}catch(java.io.IOException|RuntimeException ex){staged.failWrite(stage);throw ex;}
+        }
         try (OutputStream os = c.getContentResolver().openOutputStream(uri, "wt")) {
-            os.write(MAGIC); os.write(salt); os.write(iv); os.write(enc);
+            if(os==null)throw new java.io.IOException("Backup provider unavailable");
+            os.write(expected);
+        }
+        try(InputStream check=c.getContentResolver().openInputStream(uri)) {
+            if(!java.security.MessageDigest.isEqual(expected,readLimited(check,MAX_BACKUP_BYTES)))
+                throw new java.io.IOException("Provider write could not be verified");
         }
     }
 
@@ -197,7 +215,14 @@ public final class Exporter {
         return new SecretKeySpec(k, "AES");
     }
 
-    /** Returns a message for the user. Same phone → restore; another phone → add its history as a separate device. */
+    private static boolean contains(SQLiteDatabase db,String table,String where,String[] args) {
+        try(Cursor c=db.query(table,new String[]{"rowid"},where,args,null,null,null,"1")) {return c.moveToFirst();}
+    }
+    private static void putFinite(ContentValues v,String k,double n) throws java.io.IOException {
+        if(!Double.isFinite(n))throw new java.io.IOException("Invalid sample number"); v.put(k,n);
+    }
+
+    /** Returns a message for the user. History-only merge; never replace current records or preferences. */
     public static String restore(Context c, Uri uri, char[] password) throws Exception { return restore(c, uri, password, false); }
 
     /** peerOnly: used by cloud sync — never restores over this phone, only adds other phones' history. */
@@ -224,55 +249,59 @@ public final class Exporter {
         Prefs p = new Prefs(c);
         boolean same = p.deviceId().equals(root.optString("device_id"));
         if (same && (peerOnly || root.optBoolean("peer_share", false))) return "This is this phone's sync file, not a restore backup.";
-        String tag = same ? null : root.optString("device_name", "Other phone") + " · " + deviceId.substring(0, 8);
+        // History import is deliberately non-destructive. A dated backup must not replace newer local rows,
+        // and importing portable preferences is intentionally disabled (separate store cannot be committed atomically).
+        String proposedTag = same ? null : root.optString("device_name", "Other phone").substring(0, Math.min(120,root.optString("device_name","Other phone").length())) + " · " + deviceId;
         SQLiteDatabase d = Db.get(c).getWritableDatabase();
+        int added = 0, existing = 0, sampled = 0;
         d.beginTransaction();
         try {
-            if (same) d.delete("sessions", "device IS NULL", null); else d.delete("sessions", "device=?", new String[]{tag});
+            String tag = proposedTag;
+            if (!same) {
+                // Match a previously imported full UUID even after a device rename. Exact legacy tags remain
+                // compatible; never guess a different device merely because its short UUID prefix matches.
+                String legacy = root.optString("device_name","Other phone") + " · " + deviceId.substring(0,8);
+                try (Cursor cur=d.rawQuery("SELECT device FROM sessions WHERE device=? OR substr(device,-36)=? LIMIT 1",new String[]{legacy,deviceId})) {
+                    if(cur.moveToFirst())tag=cur.getString(0);
+                }
+            }
             JSONArray ss = root.getJSONArray("sessions");
             for (int i = 0; i < ss.length(); i++) {
                 JSONObject o = ss.getJSONObject(i); ContentValues v = new ContentValues();
-                for (String k : SESSION_COLS) if (o.has(k)) v.put(k, o.getString(k));
+                String kind=o.getString("kind"); long start=o.getLong("start_ts"), end=o.getLong("end_ts");
+                if (!("charge".equals(kind)||"discharge".equals(kind)) || start<0 || end<start) throw new java.io.IOException("Invalid session history");
+                for (String k : SESSION_COLS) if (o.has(k) && !o.isNull(k)) {
+                    String value=o.getString(k);
+                    if(!"kind".equals(k)&&!"charger".equals(k)&&!Double.isFinite(Double.parseDouble(value)))throw new java.io.IOException("Invalid session number");
+                    v.put(k,value);
+                }
+                String where= same ? "device IS NULL" : "device=?";
+                String[] args= same ? new String[]{kind,""+start,""+end} : new String[]{tag,kind,""+start,""+end};
+                if (contains(d,"sessions",where+" AND kind=? AND start_ts=? AND end_ts=?",args)) { existing++; continue; }
                 if (tag != null) v.put("device", tag);
-                d.insertOrThrow("sessions", null, v);
+                d.insertOrThrow("sessions", null, v); added++;
             }
             if (same) {
                 JSONArray sm = root.getJSONArray("samples");
-                long from = sm.length() > 0 ? sm.getJSONArray(0).getLong(0) : 0;
-                if (sm.length() > 0) d.delete("samples", "ts>=?", new String[]{"" + from});
                 for (int i = 0; i < sm.length(); i++) {
                     JSONArray a = sm.getJSONArray(i); ContentValues v = new ContentValues();
-                    v.put("ts", a.getLong(0)); v.put("level", a.getInt(1));
-                    if (!a.isNull(2)) v.put("current_ma", a.getDouble(2)); if (!a.isNull(3)) v.put("voltage_mv", a.getDouble(3));
-                    if (!a.isNull(4)) v.put("temp_c", a.getDouble(4)); v.put("plugged", a.getInt(5)); v.put("status", a.getInt(6));
-                    v.put("screen", a.getInt(7)); if (!a.isNull(8)) v.put("counter_uah", a.getLong(8));
+                    long ts=a.getLong(0); int level=a.getInt(1);
+                    if(ts<0 || level< -1 || level>100 || (a.getInt(7)!=0&&a.getInt(7)!=1))throw new java.io.IOException("Invalid sample");
+                    // Preserve the on-device record if timestamps collide. Historical backups lack persistent sample IDs.
+                    if(contains(d,"samples","ts=?",new String[]{""+ts})) { existing++; continue; }
+                    v.put("ts", ts); v.put("level", level);
+                    if (!a.isNull(2)) putFinite(v,"current_ma",a.getDouble(2));
+                    if (!a.isNull(3)) putFinite(v,"voltage_mv",a.getDouble(3));
+                    if (!a.isNull(4)) putFinite(v,"temp_c",a.getDouble(4));
+                    v.put("plugged", a.getInt(5)); v.put("status", a.getInt(6)); v.put("screen", a.getInt(7));
+                    if (!a.isNull(8)) v.put("counter_uah", a.getLong(8));
                     v.put("elapsed", 0); v.put("uptime", 0);
-                    d.insertOrThrow("samples", null, v);
+                    d.insertOrThrow("samples", null, v); sampled++;
                 }
             }
             d.setTransactionSuccessful();
         } finally { d.endTransaction(); Stats.sessionsVersion++; }
-        if (same) {
-            JSONObject pr = root.getJSONObject("prefs");
-            java.util.Iterator<String> it = pr.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                if (!PORTABLE_PREFS.contains(k)) continue; // no volatile state, device identity or sync secrets
-                JSONArray a = pr.optJSONArray(k); if (a == null || a.length() != 2) continue;
-                String ty = a.getString(0), v = a.getString(1);
-                Object previous = p.p.getAll().get(k);
-                if (previous != null && !ty.equals(previous instanceof Boolean ? "b" : previous instanceof Integer ? "i"
-                        : previous instanceof Long ? "l" : previous instanceof Float ? "f" : "s")) continue;
-                switch (ty) {
-                    case "b": p.put(k, Boolean.parseBoolean(v)); break;
-                    case "i": p.put(k, Integer.parseInt(v)); break;
-                    case "l": p.put(k, Long.parseLong(v)); break;
-                    case "f": p.put(k, Float.parseFloat(v)); break;
-                    default: p.put(k, v);
-                }
-            }
-            return "Restored " + root.getJSONArray("sessions").length() + " sessions and settings.";
-        }
-        return "Added " + root.getJSONArray("sessions").length() + " sessions from \"" + tag + "\". See History → Other phones.";
+        return "Added " + added + " sessions and " + sampled + " samples; kept " + existing + " existing matches. Current settings and newer data preserved." + (same ? "" : " See History → Other phones.");
+
     }
 }

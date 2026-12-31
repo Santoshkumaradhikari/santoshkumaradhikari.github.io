@@ -1,0 +1,11 @@
+# Battery Monitor 0.2.8 Charging Display Test
+
+This test uses Android's system screensaver, not a background activity launch or a full-screen alarm. In Battery Monitor, open Charging screen → Set up automatic display in Android. Select Battery Monitor charging display and choose While charging (wording varies). Plug in and allow the normal idle timeout. The operating system decides when the display starts, and some OEMs/manual power-button locks may stop or never start the screensaver. No root, accessibility service, overlay permission or full-screen intent is needed for this feature. The ordinary foreground monitoring notification and battery alarms remain available.
+
+Read-only dim OLED dashboard with portrait/landscape layout, pixel shift, device-reported status, battery-side signed power, instantaneous and separately reported average current, temperature, voltage and OS charge-time estimate. Missing values are not replaced with zero. Zero reported by the gauge is marked explicitly, an average disagreement is shown, and small nonzero powers use mW. The latest poll timestamp is not a hardware sensor timestamp. The estimated charger input remains separate in the scientific settings; AC denotes reported power source, not adapter wattage. No independent accuracy claim.
+
+## Physical-device acceptance
+- S24 Ultra and Pixel 6 Pro: select screensaver, choose charging, connect with idle timeout, repeat with lock button. Record exactly when it starts and whether the system lock remains protected. Tapping and unplugging must stop the dream. Preview works without locking; ongoing monitoring and alarms must remain functional.
+- Compare readings during normal charging, pauses, full and unplugged. Record instant/average current and voltage; do not substitute average for instantaneous integration. Export three ordinary charge sessions on each device. A USB meter measures input power, not cell-side net power; never use it as direct cell-power ground truth.
+- OLED shifting and dimming reduce but do not eliminate display energy use or burn-in. Manual previews are user initiated; system screensaver start is based on system policy.
+- Test app has a distinct package identity; regular 0.2.6 and Scientific Test 0.2.7 remain installed and unchanged. Original signing key required for future regular upgrade.

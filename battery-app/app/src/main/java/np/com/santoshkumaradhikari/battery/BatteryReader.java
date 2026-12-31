@@ -28,7 +28,7 @@ public final class BatteryReader {
         public boolean isPlugged() { return plugged != 0; }
         public boolean isCharging() { return status == BatteryManager.BATTERY_STATUS_CHARGING; }
         public boolean isFull() { return status == BatteryManager.BATTERY_STATUS_FULL; }
-        public double powerW() { return Double.isNaN(currentMa) || Double.isNaN(voltageMv) ? Double.NaN : currentMa * voltageMv / 1e6; }
+        public double powerW() { return ScientificMetrics.watts(currentMa,voltageMv); }
         public String plugLabel() { return plugName(plugged); }
     }
 
@@ -61,7 +61,9 @@ public final class BatteryReader {
                 || h == BatteryManager.BATTERY_HEALTH_COLD;
     }
 
-    public static Snap read(Context c, Calibrator cal) {
+    public static Snap read(Context c, Calibrator cal) { return read(c,cal,true); }
+    static Snap readView(Context c, Calibrator cal) { return read(c,cal,false); }
+    private static Snap read(Context c, Calibrator cal, boolean learn) {
         Snap s = new Snap();
         s.ts = System.currentTimeMillis();
         s.elapsed = SystemClock.elapsedRealtime();
@@ -79,7 +81,7 @@ public final class BatteryReader {
             String tech = i.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY);
             s.technology = tech == null ? "" : tech;
             int t = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
-            if (t != Integer.MIN_VALUE) s.tempC = t / 10.0;
+            if (t >= -400 && t <= 1000) s.tempC = t / 10.0; // range gate, not a safety threshold
             int v = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
             if (v >= 1_000 && v <= 20_000) s.voltageMv = v; // documented millivolts; omit implausible values
             if (Build.VERSION.SDK_INT >= 28) s.batteryLow = i.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false);
@@ -98,8 +100,8 @@ public final class BatteryReader {
             long cc = prop(bm, BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
             if (cc >= 0 && cc <= 30_000_000L) s.counterUah = cc; // documented µAh; never rescale using charge %
             long en = prop(bm, BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER);
-            if (en != NONE && en > 0) s.energyNwh = en;
-            if (Build.VERSION.SDK_INT >= 28) s.chargeTimeRemainingMs = bm.computeChargeTimeRemaining();
+            if (en != NONE && en >= 0 && en <= 500_000_000_000L) s.energyNwh = en;
+            if (Build.VERSION.SDK_INT >= 28) { try { s.chargeTimeRemainingMs = bm.computeChargeTimeRemaining(); } catch (RuntimeException ignored) { s.chargeTimeRemainingMs = -1; } }
             if (Build.VERSION.SDK_INT >= 34) {
                 try {
                     int soh = bm.getIntProperty(PROP_STATE_OF_HEALTH);
@@ -111,11 +113,12 @@ public final class BatteryReader {
         s.screenOn = pm != null && pm.isInteractive();
         if (cal != null && s.rawCurrent != NONE && s.rawCurrent != 0) {
             boolean charging = s.isPlugged() && s.isCharging();
-            cal.observe(s.rawCurrent, charging, !s.isPlugged());
+            if (learn) cal.observe(s.rawCurrent, charging, !s.isPlugged());
             s.currentMa = cal.toMilliAmps(s.rawCurrent, s.isPlugged(), charging);
-        } else if (s.rawCurrent == 0 && s.isFull()) {
+        } else if (s.rawCurrent == 0 && s.present) {
             s.currentMa = 0;
         }
+        if (!s.present) { s.currentMa = Double.NaN; s.counterUah = NONE; s.energyNwh = NONE; s.voltageMv = Double.NaN; s.tempC = Double.NaN; s.level = -1; }
         return s;
     }
 
