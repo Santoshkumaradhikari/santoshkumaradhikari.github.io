@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT))
 from build import parse_chapters_yaml, strip_generated  # noqa: E402
 CH = ROOT / "investors-canon" / "chapters"
 LIMIT = 5   # also connected
-SHOWN = 6   # read first, used later in: the rest go under "more"
 PANEL = re.compile(r"<!-- chapter-links:start -->.*?<!-- chapter-links:end -->\n?", re.S)
 OLD = re.compile(r"\s*<!-- reading-connections:start -->.*?<!-- reading-connections:end -->", re.S)
 
@@ -85,9 +84,12 @@ def items(slugs, why=False):
                    + (f"<small>{html.escape(gives[t][:1].upper() + gives[t][1:], quote=False)}.</small>" if why else "") + "</li>" for t in sorted(slugs, key=order.get))
 
 
-def folded(slugs, why=False):
-    rest = slugs[SHOWN:]
-    return f"<details><summary>{len(rest)} more</summary><ul>{items(rest, why)}</ul></details>" if rest else ""
+def group(name, slugs, why, none):
+    """One folded row: its name says how many chapters are inside, so the chapter itself starts sooner."""
+    if not slugs:
+        return f'<p class="chapter-links-t">{none}</p>\n' if none else ""
+    n = f"{len(slugs)} chapter{'s' if len(slugs) > 1 else ''}"
+    return f'<details><summary>{name} <span>{n}</span></summary><ul>{items(slugs, why)}</ul></details>\n'
 
 
 for c in chapters:
@@ -98,12 +100,10 @@ for c in chapters:
             linked[t] += rr[s]
     also = [t for t in sorted(linked, key=lambda t: (-linked[t], order[t])) if t not in first[s] and t not in later[s]][:LIMIT]
     need = sorted(first[s], key=order.get)
-    left = items(need[:SHOWN], True) or "<li>Start here. No earlier chapter is needed.</li>"
-    right = items(later[s][:SHOWN]) or "<li>No later chapter needs this one first.</li>"
-    extra = f'<div class="chapter-links-also"><p class="chapter-links-t">Also connected</p><ul>{items(also)}</ul></div>\n' if also else ""
     panel = ('<!-- chapter-links:start -->\n<nav class="chapter-links" aria-label="Connected chapters">\n'
-             f'<div><p class="chapter-links-t">Read first</p><ul>{left}</ul>{folded(need, True)}</div>\n'
-             f'<div><p class="chapter-links-t">Used later in</p><ul>{right}</ul>{folded(later[s])}</div>\n{extra}</nav>\n<!-- chapter-links:end -->\n')
+             + group("Read first", need, True, "Start here. No earlier chapter is needed.")
+             + group("Used later in", later[s], False, "") + group("Also connected", also, False, "")
+             + '</nav>\n<!-- chapter-links:end -->\n')
     p = CH / s
     old = p.read_text(encoding="utf-8")
     x = PANEL.sub("", OLD.sub("", old))

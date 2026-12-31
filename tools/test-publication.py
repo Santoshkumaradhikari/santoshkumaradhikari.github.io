@@ -195,12 +195,12 @@ def main():
         for target, text in links:
             if unescape(text) != unescape(titles.get(target, "")):
                 errors.append(f"panel title out of date: {name} -> {target}")
-        read_first = re.findall(r'<a href="([^"]+)"', panels[0].split("Used later in")[0])
+        read_first = re.findall(r'<a href="([^"]+)"', re.split("Used later in|Also connected", panels[0])[0])
         if set(read_first) != set(first.get(name, [])):
             errors.append(f"read-first list out of date: {name}")
     # Validate reciprocal prerequisites and preserve every panel and deep-link
     # occurrence in its actual source chapter, not merely somewhere in book.html.
-    merged = dict(re.findall(r'<article class="chapter bk-chapter" id="([^"]+)">(.*?)</article>', book, re.S))
+    merged = dict(re.findall(r'<article class="chapter bk-chapter" id="([^"]+)"[^>]*>(.*?)</article>', book, re.S))
     slug_to_id = {}
     for v in parse_chapters_yaml((ROOT / "chapters.yml").read_text(encoding="utf-8"))["volumes"]:
         for part in v["parts"]:

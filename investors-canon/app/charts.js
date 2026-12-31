@@ -206,8 +206,23 @@
     box.insertBefore(svg, box.firstChild);
     box.classList.add("cv-ready");
   }
-  function all() { document.querySelectorAll(".cv-figure").forEach(render); }
-  var t;
-  window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(all, 150); });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", all); else all();
+  var figs = [], width = 0, t, near = null;
+  function all() { width = document.documentElement.clientWidth; figs.forEach(function (f) { if (!near || f.cvDrawn) render(f); }); }
+  function start() {
+    figs = Array.prototype.slice.call(document.querySelectorAll(".cv-figure"));
+    // The whole book has more than 200 charts: draw each one a little before it comes into view.
+    if (figs.length > 12 && "IntersectionObserver" in window) {
+      near = new IntersectionObserver(function (seen) {
+        seen.forEach(function (x) { if (x.isIntersecting) { near.unobserve(x.target); x.target.cvDrawn = true; render(x.target); } });
+      }, { rootMargin: "1800px 0px" });
+      figs.forEach(function (f) { near.observe(f); });
+      window.addEventListener("beforeprint", function () { figs.forEach(function (f) { if (!f.cvDrawn) { f.cvDrawn = true; render(f); } }); });
+    }
+    all();
+  }
+  // Phones report a "resize" whenever the address bar slides away; only a new width needs new drawings.
+  window.addEventListener("resize", function () {
+    clearTimeout(t); t = setTimeout(function () { if (document.documentElement.clientWidth !== width) all(); }, 150);
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

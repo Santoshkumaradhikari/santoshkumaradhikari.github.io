@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from build import parse_chapters_yaml, strip_generated  # noqa: E402
+from label_tables import label  # noqa: E402  (column names for phones; removed by strip_generated)
 CH = ROOT / "investors-canon" / "chapters"
 N = r"(?:0\.[123]|64[AB]|1[01]\d|[1-9]\d?)"
 SEP = r"(?:, and |, | and | to | through | or |–|-)"
@@ -126,6 +127,7 @@ for s in slugs:
         art = art.replace(f'<h2 id="{new}"', f'<span class="old-anchor" id="{old}"></span><h2 id="{new}"', 1)
     out = page[:m.start(2)] + art + page[m.end(2):]
     total = [a + b for a, b in zip(total, count)]
+    out = label(out)
     if out != (CH / s).read_text(encoding="utf-8"):
         stale.append(s)
         if "--check" not in sys.argv:

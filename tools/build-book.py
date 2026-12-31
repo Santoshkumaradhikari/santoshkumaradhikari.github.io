@@ -151,7 +151,8 @@ def main():
             n_ch += 1
             anchor = anchors[fname]
             pieces.append(
-                f'<article class="chapter bk-chapter" id="{anchor}">\n{body}\n</article>'
+                f'<article class="chapter bk-chapter" id="{anchor}" data-contents="{html.escape(html.unescape(f"{num}. {title}"))}" '
+                f'style="--n:{len(re.sub(r"<[^>]+>", "", body))}">\n{body}\n</article>'
             )
             toc.append(
                 f'<li class="bk-toc-ch"><a href="#{anchor}">'
@@ -209,7 +210,9 @@ TEMPLATE = """<!DOCTYPE html>
   /* ---- single-document layout, screen ---- */
   .bk-hero {{ max-width: 820px; margin: 0 auto; padding: 64px 24px 32px; text-align: center; }}
   .bk-hero h1 {{ font-family: var(--display); font-size: 46px; line-height: 1.12; margin: 0 0 18px; font-weight: 500; }}
-  .bk-actions {{ margin: 26px 0 8px; }}
+  .bk-actions {{ display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 18px; margin: 26px 0 12px; font-family: var(--sans); }}
+  .bk-actions .btn {{ display: inline-flex; align-items: center; min-height: 48px; font: 600 16px/1.3 var(--sans); }}
+  .bk-actions .btn-primary {{ padding: 0 22px; border: 0; border-radius: 10px; background: var(--navy); color: #fffdf8; cursor: pointer; }}
   .bk-note {{ font-family: var(--sans); font-size: 13.5px; color: var(--ink-soft); max-width: 60ch; margin: 0 auto; }}
 
   .bk-toc {{ max-width: 820px; margin: 0 auto 40px; padding: 0 24px; font-family: var(--sans); }}
@@ -235,6 +238,15 @@ TEMPLATE = """<!DOCTYPE html>
   .bk-part h2 {{ font-family: var(--display); font-size: 25px; font-weight: 500; margin: 0; border: 0; padding: 0; }}
   .bk-chapter {{ border-top: 1px solid var(--rule); }}
 
+  .bk-toc-ch a {{ padding: 7px 0; }}
+
+  /* On screen a chapter is laid out only when it comes near, so this very long page opens and scrolls
+     like a short one. --n is its number of letters, for a good guess at its height before that. */
+  @media screen {{ .bk-chapter {{ content-visibility: auto; contain-intrinsic-height: auto calc(var(--n) * var(--k)); --k: .47px; }} }}
+  @media screen and (max-width: 640px) {{ .bk-chapter {{ --k: .71px; }} }}
+  @media screen and (max-width: 410px) {{ .bk-chapter {{ --k: .77px; }} }}
+  @media screen and (max-width: 370px) {{ .bk-chapter {{ --k: .84px; }} }}
+
   /* ---- print: one continuous PDF ---- */
   @media print {{
     .skip-link, .site-header, .site-footer, .bk-actions, .print-bar,
@@ -258,8 +270,8 @@ TEMPLATE = """<!DOCTYPE html>
   @page {{ margin: 18mm 16mm; }}
   @media (max-width: 640px) {{ #main table.figures td, #main table.figures th {{ overflow-wrap: anywhere; }} }}
 </style>
-<link rel="stylesheet" href="/site-navigation.css?v=3">
-<script src="/site-navigation.js?v=3" defer></script>
+<link rel="stylesheet" href="/site-navigation.css?v=4">
+<script src="/site-navigation.js?v=4" defer></script>
 </head>
 <body>
 

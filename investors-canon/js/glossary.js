@@ -232,23 +232,6 @@
     today.hidden = false;
   }
 
-  /* floating "back to search" button */
-  var topBtn = document.createElement('button');
-  topBtn.type = 'button';
-  topBtn.className = 'gl-top-btn';
-  topBtn.textContent = '↑ Search terms';
-  document.body.appendChild(topBtn);
-  topBtn.addEventListener('click', function () {
-    search.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(function () { input.focus({ preventScroll: true }); }, 350);
-  });
-  var searchTop = 0;
-  function onScroll() {
-    if (!searchTop) { searchTop = search.getBoundingClientRect().top + window.pageYOffset; }
-    topBtn.classList.toggle('is-on', window.pageYOffset > searchTop + 1400);
-  }
-  window.addEventListener('scroll', onScroll, { passive: true });
-
   /* start from the address bar: ?q=…&topic=… or #term */
   try {
     var params = new URL(window.location.href).searchParams;

@@ -63,6 +63,16 @@
   const chapter = location.pathname.match(/^\/investors-canon\/chapters\/ch-([\da-z]+(?:-\d(?=-))?)-[\w-]+\.html$/);
   if (chapter) try { localStorage.setItem("canon-last", JSON.stringify([chapter[1].replace(/^0(?=\d)/, "").replace("-", ".").toUpperCase(), location.pathname])); } catch (e) { /* storage off */ }
 
+  // Long pages get a "Contents" button (site-contents.js). Short pages never fetch it.
+  const long = () => {
+    if (window.SiteContents || document.documentElement.scrollHeight < innerHeight * 7 || document.querySelector("[data-no-contents]")) return;
+    window.SiteContents = {};
+    const s = document.createElement("script");
+    s.src = "/site-contents.js?v=1";
+    document.head.append(s);
+  };
+  if (document.readyState === "complete") setTimeout(long, 300); else addEventListener("load", () => setTimeout(long, 300), { once: true });
+
   const menu = bar.querySelector("details");
   if (!menu) return;
   const button = menu.querySelector("summary");

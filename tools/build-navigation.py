@@ -15,7 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = "https://santoshkumaradhikari.com.np"   # for the parts kept in other repositories
-VERSION = "3"          # raise this when site-navigation.css or .js changes
+VERSION = "4"          # raise this when site-navigation.css or .js changes
 
 # (label, address, icon) is a main link. (label, address) is a smaller link under it.
 MENU = (

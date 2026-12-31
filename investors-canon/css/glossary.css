@@ -87,7 +87,7 @@
 .gl-today-label {
   display: inline-block;
   margin-right: 8px;
-  font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
   color: var(--c, #935400);
 }
 .gl-today a { color: var(--ink); font-weight: 700; text-decoration: none; border-bottom: 2px solid var(--c, #f4a300); }
@@ -95,7 +95,7 @@
 /* ---------- sticky search ---------- */
 .gl-search {
   position: sticky;
-  top: var(--gl-top, 64px);
+  top: calc(var(--gl-top, 64px) - var(--head-hides, 0px));
   z-index: 30;
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   margin: 0 -8px 14px;
@@ -160,7 +160,7 @@
 .gl-chip[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: #fff; }
 .gl-chip-all { --c: var(--ink); }
 .gl-chip-n {
-  font-size: 11.5px; font-weight: 700;
+  font-size: 12px; font-weight: 700;
   padding: 1px 7px; border-radius: 999px;
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
@@ -217,7 +217,7 @@
 .gl-path a:hover, .gl-also a:hover { background: var(--c); color: var(--bg-card); }
 
 /* ---------- letter headings ---------- */
-.gl-section { margin: 0 0 34px; scroll-margin-top: calc(var(--gl-top, 64px) + 84px); }
+.gl-section { margin: 0 0 34px; scroll-margin-top: calc(calc(var(--gl-top, 64px) - var(--head-hides, 0px)) + 84px); }
 .chapter h2.gl-letter {
   display: flex; align-items: center; gap: 16px;
   margin: 0 0 16px; padding: 0; border: 0;
@@ -250,7 +250,7 @@
   border-top: 5px solid var(--c);
   background: linear-gradient(180deg, color-mix(in srgb, var(--c) 9%, var(--bg-card)) 0, var(--bg-card) 90px);
   box-shadow: var(--shadow-sm);
-  scroll-margin-top: calc(var(--gl-top, 64px) + 90px);
+  scroll-margin-top: calc(calc(var(--gl-top, 64px) - var(--head-hides, 0px)) + 90px);
   transition: box-shadow .15s, transform .15s;
 }
 .gl-term:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
@@ -274,7 +274,7 @@
 .gl-cat {
   flex: none;
   margin-top: 3px;
-  font-family: var(--sans); font-size: 10.5px; font-weight: 700;
+  font-family: var(--sans); font-size: 12px; font-weight: 700;
   letter-spacing: .08em; text-transform: uppercase;
   padding: 3px 9px; border-radius: 999px;
   color: var(--c);
@@ -290,7 +290,7 @@
   font-size: 15.5px; color: var(--ink);
 }
 .gl-np-label {
-  font-family: var(--sans); font-size: 11px; font-weight: 700;
+  font-family: var(--sans); font-size: 12px; font-weight: 700;
   padding: 2px 7px; border-radius: 6px; margin-right: 4px;
   color: #fff; background: #c8102e;
   vertical-align: 1px;
@@ -307,7 +307,7 @@
 .gl-eg-label, .gl-links-label, .gl-also-label {
   display: block;
   font-family: var(--sans); font-style: normal;
-  font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  font-size: 12px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
   color: var(--ink-faint);
   margin-bottom: 3px;
 }
@@ -351,19 +351,6 @@
 
 .gl-note { font-size: 14.5px; color: var(--ink-faint); }
 
-/* ---------- back to search ---------- */
-.gl-top-btn {
-  position: fixed; right: 18px; bottom: 86px; z-index: 35;
-  font-family: var(--sans); font-size: 13.5px; font-weight: 700;
-  padding: 10px 14px; border-radius: 999px;
-  border: 0; cursor: pointer;
-  color: #fff; background: linear-gradient(135deg, #c8102e, #1366b0);
-  box-shadow: var(--shadow-lg);
-  opacity: 0; transform: translateY(10px); pointer-events: none;
-  transition: opacity .2s, transform .2s;
-}
-.gl-top-btn.is-on { opacity: 1; transform: none; pointer-events: auto; }
-
 /* ---------- small screens ---------- */
 @media (max-width: 720px) {
   .gl-hero { padding: 22px 18px 18px; border-radius: 16px; }
@@ -381,18 +368,17 @@
   .gl-ch-title { display: none; }
   .chapter h2.gl-letter { font-size: 30px; }
   .gl-letter span { width: 46px; height: 46px; border-radius: 13px; }
-  .gl-top-btn { bottom: 78px; right: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gl-term, .gl-chip, .gl-top-btn { transition: none; }
+  .gl-term, .gl-chip { transition: none; }
   .gl-term:hover, .gl-chip:hover { transform: none; }
   .gl-term:target, .gl-term.is-flash { animation: none; }
 }
 
 /* ---------- print: every term, no tools ---------- */
 @media print {
-  .gl-search, .gl-filters, .gl-today, .gl-start, .gl-top-btn, .gl-empty, .gl-results:empty { display: none !important; }
+  .gl-search, .gl-filters, .gl-today, .gl-start, .gl-empty, .gl-results:empty { display: none !important; }
   .gl-section, .gl-term { display: block !important; }
   .gl-grid { display: block; }
   .gl-term { break-inside: avoid; margin: 0 0 10px; box-shadow: none; background: none; border-top-width: 3px; }
@@ -410,3 +396,12 @@
 
 /* chapter links are easy to miss with a finger: give each a full-size tap area */
 a:has(> .gl-ch-title) { display: inline-block; padding: 4px 0; }
+
+/* Room for a fingertip */
+@media (pointer: coarse) {
+  .gl-name { display: inline-block; padding-block: 6px; }
+  .gl-also a { padding: 8px 12px; font-size: 14px; }
+  .gl-links a { padding-block: 8px; margin-bottom: 0; font-size: 15px; }
+  .gl-jump a { min-width: 42px; height: 42px; font-size: 16px; }
+  .gl-chip { min-height: 40px; }
+}
