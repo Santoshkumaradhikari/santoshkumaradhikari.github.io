@@ -1,0 +1,62 @@
+diff --git a/browser-app/tests/device/run.py b/browser-app/tests/device/run.py
+--- a/browser-app/tests/device/run.py
++++ b/browser-app/tests/device/run.py
+@@ -251,10 +251,35 @@
+     time.sleep(3); shot("restarted")
+     note("the last page comes back after a restart", "pass" if back else "fail", ", ".join(seen[:5]))
+ 
++def focus_matches(dump, package):
++    """Match InputDispatcher's actual focused window on old and new Android."""
++    modern = re.search(r"(?m)^ *FocusedWindows:[ \t]*\n((?:[ \t]+displayId=[^\n]*\n?)+)", dump)
++    if modern:
++        return bool(re.search(r"(?<![\w.])" + re.escape(package) + r"/", modern.group(1)))
++    # Android 8 InputDispatcher.cpp dumpDispatchStateLocked prints singular
++    # FocusedWindow: name='...'. Do NOT use FocusedApplication or the list of windows.
++    legacy = re.search(r"(?m)^ *FocusedWindow: name='([^'\n]*)'[ \t]*$", dump)
++    return bool(legacy and re.search(r"(?<![\w.])" + re.escape(package) + r"/", legacy.group(1)))
++
++
+ def focused():
+-    """The window that Android really gives taps to. The window manager's own list can name one that is not on the screen."""
+-    m = re.search(r"FocusedWindows:\s*\n((?:\s+displayId=.*\n)+)", shell("dumpsys", "input"))
+-    return bool(m and PKG + "/" in m.group(1))
++    """The window that Android really gives taps to, not merely a resumed activity."""
++    return focus_matches(shell("dumpsys", "input"), PKG)
++
++
++def test_focus_parser():
++    package = "np.example.browser"
++    name = "Window{123 u0 " + package + "/.Activity}"
++    old = "  FocusedWindow: name='" + name + "'\n"
++    new = "  FocusedWindows:\n    displayId=0, name='" + name + "'\n"
++    assert focus_matches(old, package) and focus_matches(new, package)
++    assert not focus_matches("  FocusedApplication: name='" + name + "'\n", package)
++    assert not focus_matches("  FocusedWindow: name='<null>'\n" + "  Windows:\n    " + name, package)
++    overlay = "  FocusedWindow: name='Window{abc u0 com.android.systemui/.Dialog}'\n"
++    assert not focus_matches(overlay + old.replace("FocusedWindow:", "Windows:"), package)
++    assert not focus_matches(new.replace(package, "other." + package), package)
++    print("PASS actual focused window parser: Android 8 and modern", flush=True)
++
+ def is_small(): return "mode=pinned" in shell("dumpsys", "activity", "activities")
+ def system_log():
+     """What Android's own window code said, for the job's log."""
+@@ -658,7 +683,10 @@
+         return bool(until(shown,30) and tap("Download",10))
+     configure(restore_tabs=False,save_history=False,strict_notice_shown=True)
+     open_("/tab/cut-ready")
+-    assert until(lambda:"/tab/cut-ready" in seen and focused(),50)
++    if not until(lambda:"/tab/cut-ready" in seen and focused(),50):
++        (OUT/"cut-ready-input.txt").write_text(shell("dumpsys", "input"))
++        shot("cut-ready-failure"); why("cut-ready-failure")
++        raise AssertionError("download fixture not loaded or not focused")
+     want = make("cut.bin", 12, (3000000, 2000000, 4000000))
+     link(HOST + "/file/cut.bin"); ok = accept_exact("cut.bin")
+     good = until(lambda: saved("cut.bin") == want, 90, 2)
+@@ -1598,6 +1626,7 @@
+ 
+ 
+ def main():
++    test_focus_parser()
+     for port in (PORT, PORT2): threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever, daemon=True).start()
+     adb("install", "-r", "-g", APK, check=True, timeout=300)
+     adb("logcat", "-G", "16M")        # the whole run stays readable
