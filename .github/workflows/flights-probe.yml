@@ -1,0 +1,50 @@
+name: Flight Finder on other emulators
+on:
+  push:
+    branches: ['claude/smooth-apps2']
+    paths: ['.github/workflows/flights-probe.yml']
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 30, gpu: swiftshader}
+          - {api: 34, gpu: swangle}
+          - {api: 33, gpu: guest}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, sparse-checkout: tools/app-probe}
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            sleep 80
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            bash tools/app-probe/run.sh flights=https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-flight-finder-v0.1.12-live-fare-pilot/nepal-flight-finder-0.1.12-live-fare-pilot.apk
+            adb get-state
+      - if: always()
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path('out').glob('*.png')):
+              try: i=Image.open(f).convert('RGB').resize((300,650))
+              except Exception: continue
+              b=io.BytesIO(); i.save(b,'JPEG',quality=62); x=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(x),3000): print('IMG','api${{ matrix.api }}-'+f.stem,x[k:k+3000])
+          PY

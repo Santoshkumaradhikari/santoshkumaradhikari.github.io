@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Finishes the app updates on your Mac, in one step:
+#
+#   cd ~/santoshkumaradhikari.github.io && git pull && bash tools/sign-apps-on-mac.sh
+#   bash tools/sign-apps-on-mac.sh ganana battery        # only some of them
+#
+# For each app it downloads the tested file without a signature, checks it, signs it with the key the published app
+# already has and puts it on its download page. It asks once before anything goes live. Phones then update the app they
+# have and keep its data. Keys and passwords stay on this Mac: they are looked for in ~/nepal-browser-keys and
+# ~/nepal-app-keys. A password file next to the key (for example ganana-password.txt) is used; otherwise you are asked.
+# An app whose key is not found, or is not the right one, is left out and the others go on.
+set -euo pipefail
+
+BASE="${BASE:-https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/apps-easier-20261231}"
+# app | version | file | SHA-256 of the tested file | key name | alias | certificate of the app people already have
+APPS="ganana|0.4.6|Ganana-0.4.6-unsigned.apk|@ganana@|ganana|ganana|cdae406958f6e6d8e1458184360d0270c22f9bdaffa72885196c72224fe8731d
+battery|0.2.11|Battery-Monitor-0.2.11-unsigned.apk|@battery@|battery-monitor|battery-monitor|5c6d45b77efeaf8bb7d6556114d13dd8bea36ccc7e7d01a3dbd1b6ba9d2b7213
+ask|0.3.2|Nepal-Ask-0.3.2-unsigned.apk|@ask@|nepal-ask|nepal-ask|b2e4ab4bbde95c65c70489644d3f2a32bb13e98a49cbbe10027561b1a4c898bc
+budbridge|0.2.8|BudBridge-0.2.8-unsigned.apk|@budbridge@|budbridge|budbridge|8aef10a464f0e03335f2f7645ca6897f18b5a7834a6ef1ac306056322a3aebf0
+ember|0.2.3|Ember-Icons-0.2.3-unsigned.apk|@ember@|ember-icons|ember-icons|8be93dd02fb85668dd7cf108a6096f2e4b814ef8941f0e35792dece5b29b18fb
+radio|1.6.2|Nepal-Radio-Patro-1.6.2-unsigned.apk|@radio@|nepalfm|nepalfm|1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5"
+cd "$(dirname "$0")/.."; ROOT="$PWD"
+PAGES="index.html app/index.html app/nepal-radio-patro.apk app/versions ganana battery ask budbridge ember"
+
+fail() { printf '\nStopped: %s\nNothing was published.\n' "$*" >&2; exit 1; }
+sum()  { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }
+WANT=" ${*:-ganana battery ask budbridge ember radio} "
+for w in $WANT; do printf '%s\n' "$APPS" | grep -q "^$w|" || fail "there is no app called '$w'. Use: ganana battery ask budbridge ember radio"; done
+
+[ -z "$(git status --porcelain -- $PAGES)" ] || fail "some download pages have changes that are not committed (see: git status)."
+SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+SIGNER="${APKSIGNER:-$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)}"
+[ -x "$SIGNER" ] || fail "apksigner was not found. Open Android Studio, Settings, Android SDK, SDK Tools, and install Android SDK Build-Tools."
+if ! java -version >/dev/null 2>&1; then
+  J="/Applications/Android Studio.app/Contents/jbr/Contents/Home"; [ -x "$J/bin/java" ] || fail "Java was not found. Install Android Studio."
+  export JAVA_HOME="$J" PATH="$J/bin:$PATH"
+fi
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+KEYDIRS="${KEYS:-$HOME/nepal-browser-keys} $HOME/nepal-app-keys"
+READY=""; LEFT=""
+skip() { echo "   left out: $1"; LEFT="$LEFT $app"; }
+
+while IFS='|' read -r app ver file want name alias cert <&3; do
+  case "$WANT" in *" $app "*) ;; *) continue;; esac
+  printf '\n%s %s\n' "$app" "$ver"
+  KEY=""; for d in $KEYDIRS; do for e in jks keystore p12; do [ -z "$KEY" ] && [ -f "$d/$name.$e" ] && KEY="$d/$name.$e"; done; done
+  [ -n "$KEY" ] || { skip "its key ($name.jks or $name.keystore) is not in ~/nepal-browser-keys or ~/nepal-app-keys. Do not make a new one."; continue; }
+  if [ -n "${LOCAL:-}" ]; then cp "$LOCAL/$file" "$T/u.apk"; else curl -fsSL -o "$T/u.apk" "$BASE/$file" || { skip "the download did not work."; continue; }; fi
+  [ "$(sum "$T/u.apk")" = "$want" ] || { skip "the file is not the one that was tested."; continue; }
+  PASS="${KEY%.*}-password.txt"; rm -f "$T/$app.apk"
+  if [ -f "$PASS" ]; then "$SIGNER" sign --ks "$KEY" --ks-key-alias "$alias" --ks-pass "file:$PASS" --v4-signing-enabled false --out "$T/$app.apk" "$T/u.apk"
+  else "$SIGNER" sign --ks "$KEY" --ks-key-alias "$alias" --v4-signing-enabled false --out "$T/$app.apk" "$T/u.apk"; fi || { skip "signing did not work. Check the password."; continue; }
+  GOT="$("$SIGNER" verify --print-certs "$T/$app.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+  [ "$GOT" = "$cert" ] || { skip "this is not the key of the published app."; continue; }
+  echo "   signed with the right key"; READY="$READY $app"
+done 3<<EOF
+$APPS
+EOF
+
+[ -n "$READY" ] || fail "no app could be signed."
+undo() {   # puts the pages back; removes only the files this script itself has just added
+  git diff --cached --name-only --diff-filter=A -- $PAGES > "$T/added"; git reset -q -- $PAGES; git checkout -q -- $PAGES
+  while IFS= read -r f; do [ -n "$f" ] && rm -f -- "$f"; done < "$T/added"
+}
+printf '\nDownload pages\n'
+git pull -q --rebase origin main || fail "git pull did not work."
+while IFS='|' read -r app ver file want name alias cert <&3; do
+  case " $READY " in *" $app "*) python3 tools/app_page.py "$app" "$ver" "$T/$app.apk" || { git add -- $PAGES; undo; fail "the page of $app could not be changed."; };; esac
+done 3<<EOF
+$APPS
+EOF
+git add -- $PAGES
+[ -z "$LEFT" ] || printf '\nLeft out:%s (the reasons are above)\n' "$LEFT"
+printf '\nPublish now:%s? [Y/n] ' "$READY"; read -r ok || ok=n
+case "$ok" in n|N|no|No) undo; echo "Not published. Nothing was changed."; exit 0;; esac
+git commit -q -m "Signed app updates:$READY"
+git push -q origin HEAD:main || { git pull -q --rebase origin main && git push -q origin HEAD:main; } || fail "the push did not work. Run: git push origin HEAD:main"
+printf '\nDone. In about two minutes the new versions are on their pages. On the phone, download and open each one: it updates the app you have.\n'
