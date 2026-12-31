@@ -1,0 +1,205 @@
+name: Nepal Browser 0.5.3 candidate checks
+# Candidate only: apply reviewed patch, test, never sign or publish.
+on:
+  push:
+    branches: [codex/nepal-browser-053-pip-welcome]
+    paths: ['.github/workflows/nepal-browser-053-candidate.yml', '.github/workflows/nepal-browser-053.patch']
+permissions:
+  contents: read
+concurrency:
+  group: nepal-browser-053-candidate
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NEPAL_ACCOUNT_PILOT: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply candidate to pinned stable source
+        run: |
+          git merge-base --is-ancestor dc41957f3ec38eb1d50a1f0d00d48ddce77000ba HEAD
+          git apply --check .github/workflows/nepal-browser-053.patch
+          git apply .github/workflows/nepal-browser-053.patch
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! "$sdk" "platforms;android-37.0" "build-tools;37.0.0"; then
+            "$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0"
+          fi
+      - name: Test the browser
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/log" "$RUNNER_TEMP/tests"
+          exec > >(tee "$RUNNER_TEMP/log/tests.txt") 2>&1
+          git diff --check HEAD~1 || true
+          p=browser-app/gecko-preview
+          j="$p/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko"
+          k=np.com.santoshkumaradhikari.browser.gecko
+          bad=""
+          which ffmpeg || { sudo apt-get update -q; sudo apt-get install -y -q ffmpeg; }
+          run() { javac -nowarn -cp "$(ls -d $ANDROID_HOME/platforms/android-37*/android.jar | head -1)" -d "$RUNNER_TEMP/tests" "${@:2}" && java -cp "$RUNNER_TEMP/tests" "$k.$1" || bad="$bad $1"; }
+          run LabPrivacyChecks "$j/LabPrivacy.java" "$p/tools/LabPrivacyChecks.java"
+          run LabFilterCatalogueChecks "$j/LabFilterCatalogue.java" "$p/tools/LabFilterCatalogueChecks.java"
+          run FirefoxCatalogueChecks "$j/FirefoxCatalogue.java" "$p/tools/FirefoxCatalogueChecks.java"
+          run UpdateTagsChecks "$j/UpdateTags.java" browser-app/tests/UpdateTagsChecks.java
+          run Security041Checks "$j/UpdateTags.java" "$j/UpdateDigest.java" "$p/tools/Security041Checks.java"
+          run PrivacyEngineChecks "$j/PrivacyEngineOptions.java" browser-app/tests/PrivacyEngineChecks.java
+          echo "package $k; final class GeckoBrowserActivity { static final String VERSION = \"test\"; }" > "$RUNNER_TEMP/GeckoBrowserActivity.java"
+          run SteadyBodyChecks "$RUNNER_TEMP/GeckoBrowserActivity.java" "$j/SteadyBody.java" "$j/FastBody.java" "$j/HeldBody.java" "$j/PartFile.java" "$j/HlsStream.java" "$j/MediaPolicy.java" "$j/SiteDomains.java" "$j/SponsorSegments.java" "$j/NavigationPolicy.java" "$j/AccountRoute.java" "$p/tools/SteadyBodyChecks.java"
+          for t in "$p/tools/test-security-041.cjs" browser-app/tests/test-privacy-centre.cjs "$p/tools/test-lab-privacy.cjs" browser-app/tests/test-gecko-stability.cjs browser-app/tests/test-ad-controls.cjs browser-app/tests/test-ytclean.cjs "$p/tools/media-settings-test.cjs"; do node "$t" || bad="$bad $t"; done
+          npm i --no-save --no-package-lock playwright-core@1 jsdom@26 >/dev/null
+          node "$p/tools/test-welcome.cjs" || bad="$bad welcome"
+          run CookiePolicyChecks "$j/CookiePolicy.java" "$p/tools/CookiePolicyChecks.java"
+          node browser-app/tests/pip-shorts-regression.cjs || bad="$bad PiP-regressions"
+          CHROMIUM="$(which google-chrome || which chromium)" node browser-app/tests/pip-css-browser.cjs || bad="$bad PiP-CSS"
+          export CHROMIUM_PATH=$(which google-chrome || which chromium)
+          timeout -k 10 300 node "$p/tools/test-privacy-051.cjs" || bad="$bad test-privacy-051"
+          for t in test-nepal-shield test-audit42 test-brave-settings test-ranked-settings test-scriptlets test-social-feeds test-shorts-pip test-deamp test-bookmark-panel test-cast-hub test-tab-studio test-media test-shields test-cast43 test-window-handoff test-youtube-fullscreen; do timeout -k 10 300 node browser-app/tests/$t.cjs || bad="$bad $t"; done
+          npx playwright-core install --with-deps firefox >/dev/null
+          for t in test-scriptlets test-social-feeds test-shorts-pip; do GECKO=1 timeout -k 10 300 node browser-app/tests/$t.cjs || bad="$bad Firefox:$t"; done
+          if [ -n "$bad" ]; then echo "FAILED:$bad"; exit 1; fi
+          echo "ALL TESTS PASSED"
+      - name: Test and compile the Rust ad-blocking engine
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          exec > >(tee "$RUNNER_TEMP/log/rust.txt") 2>&1
+          cd browser-app/gecko-preview/native-adblock
+          cargo test --release --locked
+          cargo build --release --locked
+          mkdir -p "$RUNNER_TEMP/lists" "$RUNNER_TEMP/jh"
+          for u in filters/filters.txt thirdparties/easylist/easylist.txt thirdparties/easylist/easyprivacy.txt filters/privacy.txt; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/lists/uBlockOrigin_uAssets_master_$(echo "$u" | tr / _)" "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/$u"
+          done
+          javac -d "$RUNNER_TEMP/jh" ../../tests/native/np/com/santoshkumaradhikari/browser/gecko/NepalShield.java
+          java -cp "$RUNNER_TEMP/jh" np.com.santoshkumaradhikari.browser.gecko.NepalShield "$PWD/target/release/libnepal_adblock.so" "$RUNNER_TEMP/lists" | tee "$RUNNER_TEMP/harness.txt"
+          grep -q 'ALL OK' "$RUNNER_TEMP/harness.txt"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked --version "^3"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o ../app/src/main/jniLibs build --release --locked
+      - name: Build the test apps for the Android emulator
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          exec > >(tee "$RUNNER_TEMP/log/build.txt") 2>&1
+          mkdir -p "$RUNNER_TEMP/pass/jniLibs/arm64-v8a"
+          for lab in 0 1; do
+            NEPAL_LAB=$lab NEPAL_ABI=x86_64 gradle -p browser-app/gecko-preview --no-daemon --console=plain clean lintRelease assembleDebug || { find browser-app/gecko-preview/app/build -name 'lint-results-release.txt' -exec cat {} + | head -150; exit 1; }
+            cp browser-app/gecko-preview/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/pass/emulator-$lab.apk"
+          done
+          NEPAL_LAB=0 gradle -p browser-app/gecko-preview --no-daemon --console=plain :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/pass/android-dependencies.txt"
+          cp browser-app/gecko-preview/native-adblock/Cargo.lock "$RUNNER_TEMP/pass/Cargo.lock"
+          python3 browser-app/gecko-preview/tools/advisory-041.py "$RUNNER_TEMP/pass"
+          cp browser-app/gecko-preview/app/src/main/jniLibs/arm64-v8a/libnepal_adblock.so "$RUNNER_TEMP/pass/jniLibs/arm64-v8a/"
+          cp "$RUNNER_TEMP/harness.txt" "$RUNNER_TEMP/pass/native-harness.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-checks
+          path: ${{ runner.temp }}/log/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked
+          path: ${{ runner.temp }}/pass/*
+
+  device:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        lab: [0, 1]
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply candidate to pinned stable source
+        run: |
+          git merge-base --is-ancestor dc41957f3ec38eb1d50a1f0d00d48ddce77000ba HEAD
+          git apply --check .github/workflows/nepal-browser-053.patch
+          git apply .github/workflows/nepal-browser-053.patch
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked
+          path: pass
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: NB_LAB=${{ matrix.lab }} NB_RETURNS=${{ matrix.lab == 0 && '13' || '3' }} python3 browser-app/tests/device/run.py pass/emulator-${{ matrix.lab }}.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-device-${{ matrix.lab }}
+          path: device-out/*
+
+  older:
+    # The oldest supported Android and one between: starting, tabs and downloads, where Android itself differs most.
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 29]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply candidate to pinned stable source
+        run: |
+          git merge-base --is-ancestor dc41957f3ec38eb1d50a1f0d00d48ddce77000ba HEAD
+          git apply --check .github/workflows/nepal-browser-053.patch
+          git apply .github/workflows/nepal-browser-053.patch
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked
+          path: pass
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an older Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: NB_LAB=0 NB_STEPS="clean_starts many_tabs downloads" python3 browser-app/tests/device/run.py pass/emulator-0.apk device-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-android-${{ matrix.api }}
+          path: device-out/*
+

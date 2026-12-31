@@ -1,0 +1,609 @@
+diff --git a/browser-app/gecko-preview/ACCOUNT-PILOT.md b/browser-app/gecko-preview/ACCOUNT-PILOT.md
+--- a/browser-app/gecko-preview/ACCOUNT-PILOT.md
++++ b/browser-app/gecko-preview/ACCOUNT-PILOT.md
+@@ -1,15 +1,17 @@
+ # Nepal Browser Google account pilot
+ 
+-This is a source-only pilot, not an enabled feature in the public APK. The opt-in path is Settings → Nepal Browser account → Account test. It uses Android Credential Manager for Google consent and the test project's Supabase Auth to validate an ID token and a fresh nonce. The account activity is not exported and is unavailable from private tabs. The verified access token is held in memory for at most one hour, no refresh token or personal email is stored by the app, and there is no synchronisation or browser data upload. Sign out clears the active session from the device and requests session revocation.
++This is a source-only pilot, not an enabled feature in the public APK. The opt-in path is Settings → Nepal Browser account → Account test. It uses Android Credential Manager for Google consent and the test project's Supabase Auth to validate an ID token and a fresh nonce. The account activity is not exported and is unavailable from private tabs. The verified access token is held in memory for at most one hour, no refresh token or personal email is stored by the app, and The current pilot also has separately opt-in encrypted sync code; it is not enabled or validated publicly. Without explicit sync opt-in no browsing data is uploaded. Sign out clears the active session from the device and requests session revocation.
+ 
+ ## Project prerequisites
+ 
+ - Supabase test project: `https://atdgbsffredjogxcexqy.supabase.co`. Keep the Data API off and do not alter the older Supabase project.
+ - In Google Auth Platform, create Android and Web OAuth clients for the same testing app. Android package: `np.com.santoshkumaradhikari.browser.gecko`; existing preview signer SHA‑1: `C7:58:91:61:CC:4D:94:A6:28:13:B7:59:A4:BB:E2:95:89:A4:6D:62`. For a differently signed local APK register its actual signing SHA‑1 instead. Restrict access to approved test users.
+ - Configure the Google provider in the test project. Use the Web client ID first and the Android client ID as applicable. Keep nonce checking on. For OAuth configure `https://atdgbsffredjogxcexqy.supabase.co/auth/v1/callback` and keep the Web client secret in the provider dashboard. Never put the Web client secret or service-role key in Android.
+-- A controlled test build requires `NEPAL_ACCOUNT_PILOT=1`, `NEPAL_GOOGLE_WEB_CLIENT_ID`, and `NEPAL_SUPABASE_PUBLISHABLE_KEY`. Only the non-secret public identifiers are embedded by that chosen build. Default builds don't show the entry and don't call this project.
++- A controlled test build requires `NEPAL_ACCOUNT_PILOT=1`, `NEPAL_GOOGLE_WEB_CLIENT_ID`, and `NEPAL_SUPABASE_PUBLISHABLE_KEY`. Only the non-secret public identifiers are embedded by that chosen build. Default builds show a guest-first account-status explanation, never expose account sign-in or sync controls and do not call this project.
+ - Use the [Supabase Android Google guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google?platform=android&queryGroups=platform) and [Google's Credential Manager codelab](https://codelabs.developers.google.com/sign-in-with-google-android). Verify the released button and consent branding before public distribution.
+ 
+ ## Validation before any account-enabled APK
+ 
+ Use a separate, consenting test account. Test picker cancellation, offline / denied provider errors, successful sign-in, closing and reopening Settings, sign-out, expiration, restart to guest, and private-tab exclusion. Confirm the expected client audience and a checked nonce on real-device sign-in; verify that no bookmarks or page data go to the backend. This draft does not enable email codes; Supabase currently requires custom SMTP for modifying email templates in this dashboard. Do not use a fake sign-in result or advertise this as live.
++
++0.5.3 candidate: the welcome card is optional, can be dismissed and restored, is excluded from private tabs, and does not change any privacy choice. The pilot account screen retains provider consent, optional first-time account creation only if permitted by the configured service, and the ability to continue browsing without an account. No account service is enabled by this candidate.
+diff --git a/browser-app/gecko-preview/app/build.gradle b/browser-app/gecko-preview/app/build.gradle
+--- a/browser-app/gecko-preview/app/build.gradle
++++ b/browser-app/gecko-preview/app/build.gradle
+@@ -25,8 +25,8 @@
+             // Phones: arm64 only. CI also builds x86_64 for the Android emulator that tests the app before a release.
+             abiFilters System.getenv('NEPAL_ABI') == 'x86_64' ? 'x86_64' : 'arm64-v8a'
+         }
+-        versionCode 69
+-        versionName '0.5.2'
++        versionCode 70
++        versionName '0.5.3'
+         buildConfigField 'String', 'GECKO_VERSION', '"' + bundledGecko + '"'
+         buildConfigField 'boolean', 'ACCOUNT_PILOT', accountPilot.toString()
+         buildConfigField 'boolean', 'LAB', lab.toString()
+diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/browser-app/gecko-preview/app/src/main/assets/nbext/media.js
+--- a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js
++++ b/browser-app/gecko-preview/app/src/main/assets/nbext/media.js
+@@ -594,14 +594,14 @@
+   document.addEventListener('webkitfullscreenchange',refreshSize,true);
+   // Android can move or resize PiP while the page retains its desktop layout viewport.
+   // Keep the original media element attached, and size it to the visible rectangle.
+-  var parents = [], watching = false;
++  var parents = [], watching = false, pipTransition = false, pipPrepareTimer = 0;
+   function layout() {
+     if (!pinned) return;
+     var viewport = window.visualViewport;
+-    var width = viewport && viewport.width || window.innerWidth;
+-    var height = viewport && viewport.height || window.innerHeight;
+-    var x = viewport && viewport.offsetLeft || 0;
+-    var y = viewport && viewport.offsetTop || 0;
++    var width = viewport && isFinite(viewport.width) && viewport.width > 0 ? viewport.width : window.innerWidth;
++    var height = viewport && isFinite(viewport.height) && viewport.height > 0 ? viewport.height : window.innerHeight;
++    var x = viewport && isFinite(viewport.offsetLeft) ? viewport.offsetLeft : 0;
++    var y = viewport && isFinite(viewport.offsetTop) ? viewport.offsetTop : 0;
+     var box = width > 0 && height > 0 ?
+       'left:'+x+'px!important;top:'+y+'px!important;width:'+width+'px!important;height:'+height+'px!important;' :
+       'left:0!important;top:0!important;width:100vw!important;height:100vh!important;';
+@@ -612,6 +612,8 @@
+       'html.__nbpip body *:not(.__nbparent):not(.__nbpipv){visibility:hidden!important}'+
+       'html.__nbpip .__nbparent{visibility:visible!important;transform:none!important;filter:none!important;contain:none!important;'+
+       'will-change:auto!important;perspective:none!important;overflow:visible!important;clip-path:none!important;'+
++       'scale:none!important;translate:none!important;rotate:none!important;zoom:1!important;container-type:normal!important;'+
++       'backdrop-filter:none!important;animation:none!important;'+
+       'clip:auto!important;opacity:1!important;content-visibility:visible!important;transition:none!important}'+
+       'html.__nbpip body video.__nbpipv.__nbpipv{visibility:visible!important;display:block!important;'+
+       'position:fixed!important;right:auto!important;bottom:auto!important;'+box+
+@@ -619,7 +621,8 @@
+       'margin:0!important;padding:0!important;border:0!important;opacity:1!important;z-index:2147483647!important;'+
+       'object-fit:'+type+'!important;object-position:center!important;background:black!important;'+
+       'transform:scale('+scale+')!important;transform-origin:center!important;transition:none!important;'+
+-      'clip:auto!important;clip-path:none!important;translate:none!important;rotate:none!important}');
++       'clip:auto!important;clip-path:none!important;translate:none!important;rotate:none!important;scale:none!important;'+
++       'zoom:1!important;animation:none!important;aspect-ratio:auto!important;box-sizing:border-box!important}');
+   }
+   // ---- the page's own player size, kept safe while the video floats ----
+   // Players such as YouTube Shorts work out their size from script. While the video is pinned to the small window (or
+@@ -628,6 +631,10 @@
+   // if it still ends up with another size than it had in the same window before, that size is put back.
+   var sizes = [], settleRun = 0, keepTimer = 0;
+   var sizeProps = ['width','height','min-height','max-height'], placeProps = ['left','top'];
++  var shortsGeometry = ['max-width','min-width','aspect-ratio','transform','scale','rotate','translate',
++    'transform-origin','clip','clip-path','zoom','object-fit','object-position','inset','right','bottom'];
++  function shortsPage() { return youtube() && /^\/shorts\//.test(window.location.pathname); }
++  function mediaIdentity(m) { return (window.location && window.location.pathname || '')+'\n'+(m.currentSrc || m.src || ''); }
+   function windowKey() { return window.innerWidth+'x'+window.innerHeight; }
+   function chain(m) {
+     var list = [m];
+@@ -635,16 +642,20 @@
+     return list;
+   }
+   function keepSize() {
+-    if (pinned || pipRequested || document.fullscreenElement || !document.body) return;
++    if (pinned || pipRequested || pipTransition || settleRun || document.fullscreenElement || !document.body) return;
+     var m = best();
+     if (!video(m) || !m.isConnected || !m.style || !m.getBoundingClientRect) return;
+     var box = m.getBoundingClientRect();
+     if (box.width < 40 || box.height < 40) return;
+     var key = windowKey();
+     sizes = sizes.filter(function (s) { return s.key !== key && s.m.isConnected; });
+-    sizes.push({key:key,m:m,w:m.videoWidth,h:m.videoHeight,parts:chain(m).map(function (e) {
++    sizes.push({key:key,m:m,w:m.videoWidth,h:m.videoHeight,identity:mediaIdentity(m),shorts:shortsPage(),parts:chain(m).map(function (e) {
+       var r = e.getBoundingClientRect(), css = {};
+-      (e===m ? sizeProps.concat(placeProps) : sizeProps).forEach(function (k) {
++      var props = e===m ? sizeProps.concat(placeProps) : sizeProps;
++      // A portrait site's independent transforms and object-fit can crop the returned
++      // player without changing its outer width or height. Keep only same-player styles.
++      if (shortsPage()) props = props.concat(shortsGeometry);
++      props.forEach(function (k) {
+         css[k] = [e.style.getPropertyValue(k),e.style.getPropertyPriority(k)];
+       });
+       return {e:e,w:r.width,h:r.height,css:css};
+@@ -652,19 +663,22 @@
+     if (sizes.length > 4) sizes.shift();
+   }
+   function keepSoon() {
+-    if (!window.setTimeout || pinned || pipRequested) return;
++    if (!window.setTimeout || pinned || pipRequested || pipTransition || settleRun) return;
+     window.clearTimeout(keepTimer);
+     keepTimer = window.setTimeout(function () { if (!settleRun) { try { keepSize(); } catch (ignored) {} } },350);
+   }
+   function putSizeBack() {
+     var key = windowKey(), old = sizes.filter(function (s) { return s.key === key; })[0];
+     if (!old || document.fullscreenElement || !old.m.isConnected || best() !== old.m ||
+-        old.m.videoWidth !== old.w || old.m.videoHeight !== old.h) return;
++        old.m.videoWidth !== old.w || old.m.videoHeight !== old.h || mediaIdentity(old.m) !== old.identity) return;
+     var now = chain(old.m);
+     if (now.length !== old.parts.length || !old.parts.every(function (p,i) { return p.e === now[i]; })) return;
+     var same = old.parts.every(function (p) {
+       var r = p.e.getBoundingClientRect();
+-      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2;
++      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2 &&
++        (!old.shorts || shortsGeometry.every(function (k) {
++          return !p.css[k] || (p.e.style.getPropertyValue(k) === p.css[k][0] && p.e.style.getPropertyPriority(k) === p.css[k][1]);
++        }));
+     });
+     if (same) return;
+     old.parts.forEach(function (p) {
+@@ -696,7 +710,7 @@
+   }
+   var settleSeq = 0;
+   if (window.addEventListener) window.addEventListener('resize',function (event) {
+-    if (pinned) { event.stopImmediatePropagation(); layout(); }
++    if (pinned || pipTransition) { event.stopImmediatePropagation(); if (pinned) layout(); }
+     else if (!settleRun) keepSoon();
+   },true);
+   function watch(enable) {
+@@ -717,6 +731,8 @@
+   }
+   function pip(on) {
+     if (on && !pipRequested) lastInput = 0;
++    var transitioning = pipTransition;
++    endPreparation();
+     preparing = false;
+     if (!on) triedPlayer = null;
+     pipRequested = on;
+@@ -742,20 +758,35 @@
+     }
+     watch(!!pinned);
+     if (!on) background(enabledByUser);
+-    if (!on && wasPinned) settle();
++    if (!on && (wasPinned || transitioning)) { style('__nbpipcss',''); settle(); }
+     setFit(fit,zoom);
+     return !on || !!pinned;
+   }
+   function preparePip() {
+     // A touch on the page before switching windows is not a PiP pause command.
+     lastInput = 0;
+-    try { if (!settleRun) keepSize(); } catch (ignored) { /* sizes are only a safety net */ }
++    try { if (!settleRun && !pipTransition) keepSize(); } catch (ignored) { /* sizes are only a safety net */ }
++    pipTransition = true;
++    // If Android rejects an entry or the bridge loses its cancellation, normal page
++    // resize events must resume. The native transition normally settles within 3.1 s.
++    if (window.setTimeout && window.clearTimeout) {
++      window.clearTimeout(pipPrepareTimer);
++      pipPrepareTimer = window.setTimeout(cancelPrepare, 4500);
++    }
+     preparing = !deliberate;
+     background(enabledByUser);
+   }
++  function endPreparation() {
++    pipTransition = false;
++    if (window.clearTimeout) window.clearTimeout(pipPrepareTimer);
++    pipPrepareTimer = 0;
++  }
+   function cancelPrepare() {
++    var transitioning = pipTransition;
++    endPreparation();
+     preparing = false;
+     background(enabledByUser);
++    if (transitioning && !pipRequested) settle();
+   }
+   function enterPip() {
+     pip(true);
+diff --git a/browser-app/gecko-preview/app/src/main/assets/ui/panel.html b/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+--- a/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
++++ b/browser-app/gecko-preview/app/src/main/assets/ui/panel.html
+@@ -445,6 +445,27 @@
+ #settings .dd-go{padding:12px 24px;border:0;border-radius:999px;background:var(--red);color:#fff;font:inherit;font-weight:750;cursor:pointer}
+ @media(max-width:340px){#settings .sp-ico{width:34px;height:34px}#settings .dd-range{flex-wrap:wrap}#settings .dd-range select{max-width:none;width:100%}}
+ </style>
++<style id="guest-welcome-css">
++.nb-welcome{position:relative;margin:14px 0 16px;border:1px solid var(--line);border-radius:22px;padding:17px;background:linear-gradient(140deg,#dce9ff,#fff0f3 85%);color:#15213b;box-shadow:0 5px 16px rgba(18,31,61,.09)}
++@media(prefers-color-scheme:dark){.nb-welcome{background:linear-gradient(140deg,#18294d,#35202f);color:#f4f6ff}}
++.nb-welcome[hidden],.nb-account-status[hidden]{display:none!important}
++.nb-welcome-kicker{display:flex;align-items:center;gap:8px;text-transform:uppercase;font-size:.68rem;font-weight:800;letter-spacing:.13em;color:#294672}
++@media(prefers-color-scheme:dark){.nb-welcome-kicker{color:#b9d2ff}}
++.nb-welcome-kicker .welcome-icon{width:30px;height:30px;background:#1d4ed8;border-radius:10px;color:#fff;display:grid;place-items:center;font-size:1.07rem}
++.nb-welcome h2{font-size:1.24rem;line-height:1.25;margin:10px 0 7px;color:inherit;text-transform:none;letter-spacing:0}
++.nb-welcome p{margin:0;font-size:.88rem;line-height:1.5}
++.nb-welcome-status{display:inline-flex;align-items:center;min-height:28px;margin-top:10px;padding:4px 9px;border-radius:99px;background:rgba(29,78,216,.12);color:inherit;font-size:.75rem;font-weight:700}
++.nb-welcome-actions{display:grid;gap:8px;margin-top:13px;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
++.nb-welcome-actions button,.nb-account-status button{padding:10px 12px;min-height:44px;border-radius:13px;font:inherit;font-size:.83rem;font-weight:700;line-height:1.3;border:1px solid #274575;cursor:pointer}
++.nb-welcome-actions .primary{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
++.nb-welcome-actions .secondary{background:transparent;color:inherit;border-color:currentColor}
++.nb-account-status{border:1px solid var(--line);background:var(--card);border-radius:16px;margin:0 0 14px;padding:13px}
++.nb-account-status b,.nb-account-status small{display:block}
++.nb-account-status small{margin-top:3px;color:var(--muted);line-height:1.45}
++.nb-account-status button{margin-top:10px;background:transparent;color:var(--ink);border-color:var(--line)}
++.nb-welcome button:focus-visible,.nb-account-status button:focus-visible{outline:3px solid #7aa7ff;outline-offset:3px}
++body.priv .nb-welcome{display:none}
++</style>
+ </head>
+ <body>
+ 
+@@ -452,12 +473,22 @@
+ <section class="view solid" id="home"><div class="wrap">
+   <div class="norm-home">
+     <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m7.5 15 3-4.5 2 2.5 1.5-2 2.5 4"/></svg></div>
+-      <div><h1>Nepal Browser</h1><p>Private, fast, no ads · निजी र छिटो</p></div></div>
++      <div><h1>Nepal Browser</h1><p>Privacy controls · निजी र छिटो</p></div></div>
+     <div class="today" id="today" hidden></div>
+     <form class="sb" id="sbForm"><input id="sbIn" type="search" placeholder="Search or type an address" autocomplete="off" enterkeyhint="go"><button type="button" data-act="voice" aria-label="Voice search" style="background:transparent;color:var(--ink)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
++    <section class="nb-welcome" id="homeWelcome" aria-labelledby="welcomeTitle" hidden>
++      <div class="nb-welcome-kicker"><span class="welcome-icon" aria-hidden="true">✦</span> YOUR BROWSER, YOUR CHOICE</div>
++      <h2 id="welcomeTitle">Welcome to Nepal Browser</h2>
++      <p id="welcomeCopy">Browse without signing in. Account registration and sync are not enabled in this build.</p>
++      <span id="welcomeState" class="nb-welcome-status" aria-live="polite">Guest · no account required</span>
++      <div class="nb-welcome-actions">
++        <button type="button" class="primary" id="welcomeAccount" data-go="settings">Account &amp; privacy</button>
++        <button type="button" class="secondary" data-act="welcome_dismiss" id="welcomeContinue">Continue as guest</button>
++      </div>
++    </section>
+     <div class="stats">
+       <div class="stat main"><b id="sBlocked">0</b><span>Ads and trackers blocked · रोकिएका विज्ञापन र ट्र्याकर</span></div>
+-      <div class="stat"><b id="sTime">0 s</b><span>Time saved</span></div>
++      <div class="stat"><b id="sTime">0 s</b><span title="Illustrative estimate, 0.05 seconds per blocked request; not measured">Estimated time saved</span></div>
+       <div class="stat"><b id="sPop">0</b><span>Pop-ups blocked</span></div>
+       <div class="stat"><b id="sHttps">0</b><span>Upgraded to HTTPS</span></div>
+       <div class="stat"><b id="sParams">0</b><span>Links cleaned of tracking tags</span></div>
+@@ -732,6 +763,10 @@
+   <div class="wrap">
+ <div id="spHome">
+ <p class="lab-note" id="labNote" hidden><b>Nepal Browser Lab</b> · experimental build. It installs beside the regular preview, uses Maximum Shields, strict fingerprint randomisation, HTTPS-only, blocked location/camera/mic and third-party social embeds by default. Tor private tabs refuse web navigation until protection is ready. Turn individual settings off only when needed. Existing preferences are preserved; expect some sites to break.</p>
++<section class="nb-account-status" id="publicAccountStatus" aria-label="Browser account status" hidden>
++<b>Browser account · guest mode</b><small>Account sign-in, new account registration and cross-device sync are not enabled in this release. Website sign-ins are separate. You never need a Nepal Browser account to browse.</small>
++</section>
++<div class="nb-account-status" id="welcomeRestore" hidden><b>Welcome card</b><small>Optional shortcut to account settings on regular new tabs.</small><button type="button" id="welcomeAgain" data-act="welcome_show">Show welcome card on new tabs</button></div>
+ <div id="accountPilotEntry" class="set-account" hidden>
+ <button type="button" data-act="accountpilot" aria-label="Nepal Browser account: sign in with Google">
+ <span class="set-avatar" id="acctAvatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
+@@ -1146,7 +1181,25 @@
+   else if (m === "settings") paintSettings();
+ }
+ 
++function paintWelcome(){
++  const banner = $("homeWelcome");
++  if (!banner) return;
++  const regular = S.priv === false, pilot = regular && S.accountPilot === true;
++  const signed = pilot && S.account && typeof S.account === "object";
++  banner.hidden = !regular || S.welcomeHidden === true;
++  $("welcomeTitle").textContent = signed ? "Welcome back to Nepal Browser" : "Welcome to Nepal Browser";
++  $("welcomeCopy").textContent = signed ? "Manage your optional account in Settings. Browsing still works without an account."
++    : pilot ? "Optional Google sign-in is available in this test build. New account creation depends on the configured provider. You can always continue without an account."
++    : "Explore privately without an account. Nepal Browser account sign-in, registration and sync are not yet enabled in this release.";
++  $("welcomeState").textContent = signed ? "Account connected · manage in Settings" : "Guest · no account required";
++  $("welcomeAccount").textContent = signed ? "Manage account" : pilot ? "Sign in / join in Settings" : "Account & privacy";
++  $("welcomeContinue").textContent = signed ? "Continue browsing" : "Continue as guest";
++  if ($("publicAccountStatus")) $("publicAccountStatus").hidden = !regular || pilot;
++  if ($("welcomeRestore")) $("welcomeRestore").hidden = !regular || S.welcomeHidden !== true;
++}
++
+ function paintHome(){
++  paintWelcome();
+   const st = S.stats || {blocked:0,popups:0,https:0};
+   $("sBlocked").textContent = fmt(st.blocked); $("sTime").textContent = timeSaved(st.blocked); $("sPop").textContent = fmt(st.popups);
+   $("sHttps").textContent = fmt(st.https || 0); $("sParams").textContent = fmt(st.params || 0);
+@@ -1546,6 +1599,7 @@
+   }
+ }
+ function paintSettings(){
++  paintWelcome();
+   $("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;
+   paintAccount();
+   if (window.spAccount) spAccount();
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotActivity.java
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/AccountPilotActivity.java
+@@ -43,7 +43,7 @@
+     private final Handler main = new Handler(Looper.getMainLooper());
+     private static volatile Session active;
+     private final CancellationSignal signal = new CancellationSignal();
+-    private Button google, logout;
++    private Button google, logout, back;
+     private TextView status, who;
+     private boolean busy;
+     private final Runnable redrawExpiry = () -> paint(null);
+@@ -128,10 +128,16 @@
+         setContentView(scroll);
+         TextView title = new TextView(this);
+         title.setTextSize(25);
+-        title.setText("Nepal Browser account");
++        title.setText("Welcome to Nepal Browser");
++        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
++        TextView badge = new TextView(this);
++        badge.setText("OPTIONAL ACCOUNT · TEST BUILD");
++        badge.setTextSize(12);
++        badge.setPadding(0, 0, 0, pad / 2);
++        layout.addView(badge);
+         layout.addView(title);
+         TextView explanation = new TextView(this);
+-        explanation.setText("Optional sign-in. Google verifies your account and Supabase signs you in. Nothing from your browsing is sent unless you turn on encrypted sync in Settings › Account; then bookmarks, settings and (if you choose) history are sealed on this phone before they are uploaded. Without sync the session stays in memory only.");
++        explanation.setText("Optional sign-in. Google verifies your account and Supabase signs you in. If account creation is permitted by the configured provider, the first sign-in creates your account. No browser password is requested. Nothing from your browsing is sent unless you turn on encrypted sync in Settings › Account; then bookmarks, settings and (if you choose) history are sealed on this phone before they are uploaded. Without sync the session stays in memory only.");
+         explanation.setPadding(0, pad / 2, 0, pad);
+         layout.addView(explanation);
+         who = new TextView(this);
+@@ -139,7 +145,8 @@
+         who.setPadding(0, 0, 0, pad / 2);
+         layout.addView(who);
+         google = new Button(this);
+-        google.setText("Sign in with Google");
++        google.setText("Continue with Google");
++        google.setMinHeight((int)(48 * getResources().getDisplayMetrics().density));
+         google.setOnClickListener(v -> begin());
+         layout.addView(google);
+         logout = new Button(this);
+@@ -149,8 +156,8 @@
+         status = new TextView(this);
+         status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
+         layout.addView(status);
+-        Button back = new Button(this);
+-        back.setText("Back to browsing");
++        back = new Button(this);
++        back.setText("Continue browsing without an account");
+         back.setOnClickListener(v -> finish());
+         layout.addView(back);
+     }
+@@ -177,6 +184,7 @@
+         google.setEnabled(!busy && !signed);
+         logout.setEnabled(!busy && signed);
+         who.setVisibility(signed ? TextView.VISIBLE : TextView.GONE);
++        back.setText(signed ? "Back to browsing" : "Continue browsing without an account");
+         if (signed) who.setText(current.email.isEmpty() ? current.name : current.name + "\n" + current.email);
+         status.setText(message != null ? message : signed
+                 ? "Signed in for this app session. Sync is off." : "Browsing does not require an account.");
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/CookiePolicy.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/CookiePolicy.java
+new file mode 100644
+--- /dev/null
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/CookiePolicy.java
+@@ -0,0 +1,24 @@
++package np.com.santoshkumaradhikari.browser.gecko;
++
++/** Single configured cookie-policy decision used by Gecko runtime and privacy report. */
++final class CookiePolicy {
++    enum Mode {
++        ALL("All cookies allowed by the browser cookie policy."),
++        FIRST_PARTY("First-party cookies only; third-party cookie storage is blocked."),
++        PARTITIONED("First-party cookies allowed; other cookie storage isolated per site."),
++        NON_TRACKERS("Non-tracker cookies allowed; identified tracker cookies blocked.");
++        final String description;
++        Mode(String description) { this.description = description; }
++    }
++    private CookiePolicy() {}
++    static Mode choose(boolean privateMode, boolean adblockOnly, boolean strict, boolean block3p, boolean tabBlock, int level) {
++        if (privateMode) {
++            if (strict) return Mode.FIRST_PARTY;
++            return block3p || level > 0 ? Mode.PARTITIONED : Mode.ALL;
++        }
++        if (adblockOnly) return Mode.ALL;
++        if (strict) return Mode.FIRST_PARTY;
++        if (block3p || tabBlock) return Mode.PARTITIONED;
++        return level > 0 ? Mode.NON_TRACKERS : Mode.ALL;
++    }
++}
+diff --git a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+--- a/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
++++ b/browser-app/gecko-preview/app/src/main/java/np/com/santoshkumaradhikari/browser/gecko/GeckoBrowserActivity.java
+@@ -522,7 +522,7 @@
+         watchLostWindow();
+         if (cur != null) cur.session.setActive(true);
+         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
+-        if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();
++        if (BuildConfig.ACCOUNT_PILOT && ("settings".equals(panelMode) || "home".equals(panelMode))) notifyPanel();
+         if (BuildConfig.ACCOUNT_PILOT && NepalSync.on(this) && System.currentTimeMillis() - prefs.getLong("sync_last", 0) > 10 * 60000L)
+             NepalSync.syncNow(this, NepalSync.pendingApplied, (msg, ok) -> ui(this::notifyPanel));
+     }
+@@ -2015,9 +2015,9 @@
+         }
+         b.append("\n\nTRACKERS AND ADS\n").append(!protectedPage(t) ? "Shields are off or paused here." : t.blocked.get() + " requests blocked on this page.");
+         if (!t.priv && t.trackerHits.get() > 0) b.append(' ').append(t.trackerHits.get()).append(" were known trackers.");
+-        b.append("\n\nCOOKIES\n").append(adblockOnly() ? "All allowed (Adblock-only mode)." : strictOn() ? "Only this site's own; other sites inside it cannot store any." : "Kept apart per site.");
++        b.append("\n\nCOOKIES\n").append(cookieMode(t.priv).description).append(" This is the configured engine mode, not an independent tracking test.");
+         if (!t.priv) b.append(forgetSite(t.host) ? " Deleted when you close the site." : " Kept until you clear them.");
+-        else b.append(" Private tab: gone when private tabs close.");
++        else b.append(" Private tabs share temporary private storage; close every private tab to end the session. Cleanup can be delayed.");
+         b.append("\n\nFINGERPRINTING\n").append(strictOn() ? on("extreme_fingerprint", false) ? "Strict and Extreme masks requested." : "Strict masks requested." : farbleOn() ? "Readings differ per site." : "No masks.");
+         b.append("\n\nPERMISSIONS\n");
+         final String head = b.toString();
+@@ -2412,6 +2412,20 @@
+         String p = prefs.getString("webrtc_policy", BuildConfig.LAB ? "disable_non_proxied_udp" : "default");
+         for (String w : WEBRTC_POLICIES) if (w.equals(p)) return p;
+         return "default";
++    }
++
++    private CookiePolicy.Mode cookieMode(boolean privateMode) {
++        return CookiePolicy.choose(privateMode, adblockOnly(), strictOn(), on("block_3p", true),
++                cur != null && cur.extraCookieBlock, level);
++    }
++
++    private static int cookieEngineValue(CookiePolicy.Mode mode) {
++        switch (mode) {
++            case FIRST_PARTY: return ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY;
++            case PARTITIONED: return ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS;
++            case NON_TRACKERS: return ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS;
++            default: return ContentBlocking.CookieBehavior.ACCEPT_ALL;
++        }
+     }
+ 
+     private void applyRuntime() {
+@@ -2442,12 +2456,8 @@
+             cb.setAntiTracking(level >= Shields.EXTREME ? categories : categories & ~ContentBlocking.AntiTracking.CONTENT);
+             cb.setStrictSocialTrackingProtection(true);
+         }
+-        boolean tabBlock = cur != null && cur.extraCookieBlock;
+-        int cookies = adblockOnly() ? ContentBlocking.CookieBehavior.ACCEPT_ALL
+-                : strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
+-                : level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS : ContentBlocking.CookieBehavior.ACCEPT_ALL;
+-        cb.setCookieBehavior(cookies);
+-        cb.setCookieBehaviorPrivateMode(strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
++        cb.setCookieBehavior(cookieEngineValue(cookieMode(false)));
++        cb.setCookieBehaviorPrivateMode(cookieEngineValue(cookieMode(true)));
+         cb.setSafeBrowsing(on("safe_browsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE);
+         LabPrivacy.engineTracking(cb, strict || level > 0 && !adblockOnly());
+         cb.setQueryParameterStrippingEnabled(on("strip_tracking", true));
+@@ -3640,6 +3650,12 @@
+             case "otherbrowser": playbackOptions(false, null); break;
+             case "ytplayer": playbackOptions(true, null); break;
+             case "pastewatch": pasteWatch(); break;
++            case "welcome_dismiss": case "welcome_show":
++                if (t == null || t.priv || inPip || !("home".equals(panelMode) || "settings".equals(panelMode))) return;
++                prefs.edit().putBoolean("guest_welcome_hidden", "welcome_dismiss".equals(a)).apply();
++                notifyPanel();
++                if ("welcome_show".equals(a)) toast("Welcome card will appear on your next regular new tab");
++                break;
+             case "accountsignout":
+                 if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); NepalSync.off(this); toast("Signed out · sync is off on this phone"); notifyPanel(); }
+                 break;
+@@ -3884,6 +3900,7 @@
+         b.append("\"version\":").append(q(VERSION)).append(",\"gecko\":true");
+         b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
+         b.append(",\"accountPilot\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);
++        b.append(",\"welcomeHidden\":").append(t == null || t.priv || on("guest_welcome_hidden", false));
+         b.append(",\"sync\":").append(BuildConfig.ACCOUNT_PILOT ? NepalSync.statusJson(this) : "{}");
+         b.append(",\"filterDegraded\":").append(filterDegraded).append(",\"torReady\":").append(torConfirmed);
+         b.append(",\"lab\":").append(BuildConfig.LAB).append(",\"cname\":").append(CnameUncloak.statusJson());
+diff --git a/browser-app/gecko-preview/tools/CookiePolicyChecks.java b/browser-app/gecko-preview/tools/CookiePolicyChecks.java
+new file mode 100644
+--- /dev/null
++++ b/browser-app/gecko-preview/tools/CookiePolicyChecks.java
+@@ -0,0 +1,25 @@
++package np.com.santoshkumaradhikari.browser.gecko;
++final class CookiePolicyChecks {
++    public static void main(String[] args) {
++        int n = 0;
++        for (boolean priv : new boolean[]{false,true})
++            for (boolean adOnly : new boolean[]{false,true})
++                for (boolean strict : new boolean[]{false,true})
++                    for (boolean block : new boolean[]{false,true})
++                        for (boolean tab : new boolean[]{false,true})
++                            for (int level : new int[]{0,1,3,6}) {
++                                CookiePolicy.Mode expected;
++                                if (priv) expected = strict ? CookiePolicy.Mode.FIRST_PARTY
++                                    : block || level > 0 ? CookiePolicy.Mode.PARTITIONED : CookiePolicy.Mode.ALL;
++                                else if (adOnly) expected = CookiePolicy.Mode.ALL;
++                                else if (strict) expected = CookiePolicy.Mode.FIRST_PARTY;
++                                else if (block || tab) expected = CookiePolicy.Mode.PARTITIONED;
++                                else expected = level > 0 ? CookiePolicy.Mode.NON_TRACKERS : CookiePolicy.Mode.ALL;
++                                CookiePolicy.Mode actual = CookiePolicy.choose(priv,adOnly,strict,block,tab,level);
++                                if (actual != expected || actual.description.isEmpty()) throw new AssertionError(actual+" expected "+expected);
++                                n++;
++                            }
++        if (CookiePolicy.Mode.ALL.description.contains("isolated")) throw new AssertionError("all cookies mislabeled");
++        System.out.println(n+" cookie policy cases passed");
++    }
++}
+diff --git a/browser-app/gecko-preview/tools/test-welcome.cjs b/browser-app/gecko-preview/tools/test-welcome.cjs
+new file mode 100644
+--- /dev/null
++++ b/browser-app/gecko-preview/tools/test-welcome.cjs
+@@ -0,0 +1,19 @@
++const fs=require('fs'),path=require('path'),assert=require('assert/strict'),{JSDOM,VirtualConsole}=require('jsdom');
++const p=path.join(__dirname,'../app/src/main/assets/ui/panel.html'),html=fs.readFileSync(p,'utf8');
++let errors=[],calls=[],state={priv:false,home:true,level:1,accountPilot:false,welcomeHidden:false,version:"0.5.3",set:{block_popups:true},lists:{items:[]},stats:{}};
++let v=new VirtualConsole();v.on('jsdomError',e=>errors.push(e.message));let d=new JSDOM(html,{url:'https://panel.test/',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:v}),w=d.window,$=id=>w.document.getElementById(id);
++w.HTMLElement.prototype.scrollIntoView=function(){};
++w.NB=new Proxy({state:()=>JSON.stringify(state),action:(a)=>{calls.push(a);if(a==='welcome_dismiss')state.welcomeHidden=true;if(a==='welcome_show')state.welcomeHidden=false}}, {get:(o,k)=> k in o?o[k]:(...args)=>'[]'});
++w.eval([...w.document.querySelectorAll('script')].map(s=>s.textContent).join('\n;\n'));
++let n=0;function eq(a,b){assert.equal(a,b);n++}
++w.UI.show('home');eq($('homeWelcome').hidden,false);eq($('welcomeAccount').textContent,'Account & privacy');eq($('welcomeCopy').textContent.includes('not yet enabled'),true);
++$('welcomeAccount').click();eq(calls.includes('panel:settings'),true);eq($('publicAccountStatus').hidden,false);eq($('accountPilotEntry').hidden,true);eq(calls.includes('accountpilot'),false);
++w.UI.show('home');$('welcomeContinue').click();w.UI.refresh();eq($('homeWelcome').hidden,true);
++w.UI.show('settings');eq($('welcomeRestore').hidden,false);$('welcomeAgain').click();w.UI.refresh();eq($('welcomeRestore').hidden,true);
++w.UI.show('home');eq($('homeWelcome').hidden,false);state.priv=true;w.UI.show('home');eq($('homeWelcome').hidden,true);eq(w.document.body.classList.contains('priv'),true);
++w.UI.show('settings');eq($('publicAccountStatus').hidden,true);eq($('accountPilotEntry').hidden,true);eq($('welcomeRestore').hidden,true);
++state.priv=false;state.accountPilot=true;w.UI.show('home');eq($('welcomeAccount').textContent,'Sign in / join in Settings');$('welcomeAccount').click();eq($('accountPilotEntry').hidden,false);eq($('publicAccountStatus').hidden,true);w.document.querySelector('#accountPilotEntry button').click();eq(calls.includes('accountpilot'),true);
++state.account={name:'Synthetic person',email:'private@example.test',minutes:4};w.UI.show('home');eq($('welcomeAccount').textContent,'Manage account');eq($('homeWelcome').textContent.includes('private@example.test'),false);eq($('welcomeContinue').textContent,'Continue browsing');
++state.priv=true;w.UI.show('home');eq($('homeWelcome').hidden,true);
++eq(w.document.querySelectorAll('#homeWelcome').length,1);eq(errors.length,0);
++console.log(n+' welcome/account panel assertions passed');d.window.close();
+diff --git a/browser-app/tests/pip-shorts-regression.cjs b/browser-app/tests/pip-shorts-regression.cjs
+new file mode 100644
+--- /dev/null
++++ b/browser-app/tests/pip-shorts-regression.cjs
+@@ -0,0 +1,65 @@
++// Regression tests for the packaged Gecko extension. No network or real YouTube media is used.
++const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
++const source = fs.readFileSync(process.argv[2] || 'browser-app/gecko-preview/app/src/main/assets/nbext/media.js', 'utf8');
++let clock = 0, id = 0, queue = [], events = {}, viewportEvents = {}, styles = {}, checks = 0;
++function check(condition, title) { assert.ok(condition,title); checks++; }
++function style() {
++  const map = new Map();
++  return {getPropertyValue:k=>map.get(k)?.[0] || '',getPropertyPriority:k=>map.get(k)?.[1] || '',
++    setProperty:(k,v,p='')=>map.set(k,[v,p]),removeProperty:k=>map.delete(k)};
++}
++function node(tagName,parentElement) {
++  return {tagName,parentElement,isConnected:true,nodeType:1,style:style(),classList:Object.assign(new Set(),{remove:Set.prototype.delete,contains:Set.prototype.has}),
++    querySelector:()=>null,getBoundingClientRect:()=>({left:0,top:0,width:360,height:640})};
++}
++const root=node('HTML'),body=node('BODY',root),parent=node('DIV',body);
++const video=Object.assign(node('VIDEO',parent),{videoWidth:1080,videoHeight:1920,paused:false,ended:false,currentTime:4,duration:60,
++  currentSrc:'https://example.test/clip.mp4',playbackRate:1,muted:false,closest:()=>parent,play(){this.paused=false},pause(){this.paused=true}});
++video.style.setProperty('object-fit','contain');
++video.style.setProperty('scale','none','important');
++parent.style.setProperty('height','640px');
++const doc={body,documentElement:root,head:{appendChild:e=>styles[e.id]=e},getElementById:id=>styles[id],
++  querySelector:()=>null,querySelectorAll:s=>s==='video,audio'?[video]:[],createElement:node,
++  addEventListener:(k,f)=>events[k]=f,removeEventListener:k=>delete events[k],contains:m=>m===video};
++function later(fn,ms=0){queue.push({fn,time:clock+ms,id:++id});return id;}
++function tick(ms) {
++  const end=clock+ms; let next;
++  while((next=queue.sort((a,b)=>a.time-b.time).find(t=>t.time<=end))) {
++    queue=queue.filter(t=>t!==next);clock=next.time;next.fn();
++  } clock=end;
++}
++const winEvents={}, win={NBMedia:{state(){}},location:{hostname:'m.youtube.com',pathname:'/shorts/example'},innerWidth:360,innerHeight:640,
++  addEventListener:(k,f)=>winEvents[k]=f,removeEventListener:k=>delete winEvents[k],
++  setTimeout:later,clearTimeout:i=>queue=queue.filter(t=>t.id!==i),
++  dispatchEvent:e=>{if(winEvents[e.type])winEvents[e.type](e)},
++  visualViewport:{width:360,height:640,offsetLeft:0,offsetTop:0,
++    addEventListener:(k,f)=>viewportEvents[k]=f,removeEventListener:k=>delete viewportEvents[k]}};
++class Event {constructor(type){this.type=type;this.stopped=false}stopImmediatePropagation(){this.stopped=true}}
++vm.runInNewContext(source,{window:win,document:doc,MutationObserver:class{observe(){}},setTimeout:later,clearTimeout:win.clearTimeout,Event});
++const media=win.__nbMedia;
++const resize=()=>{let e=new Event('resize');win.dispatchEvent(e);return e};
++const css=()=>styles.__nbpipcss.textContent;
++const change=(w,h)=>{win.innerWidth=win.visualViewport.width=w;win.innerHeight=win.visualViewport.height=h;};
++function enter(){media.preparePip();change(180,320);const blocked=resize();media.enterPip();return blocked;}
++function exit(){change(360,640);media.pip(false);tick(1600)}
++check(enter().stopped,'pre-PiP resize must not reach page sizing handler');
++check(css().includes('scale:none!important')&&css().includes('object-fit:contain!important'),'portrait video must contain and reset independent scale');
++check(css().includes('translate:none!important;rotate:none!important;zoom:1!important'),'clipping ancestor transforms must be reset');
++check(css().includes('width:180px!important;height:320px!important'),'portrait viewport dimensions');
++change(240,400);viewportEvents.resize();check(css().includes('width:240px!important;height:400px!important'),'resize updates viewport');
++win.visualViewport.width=NaN;viewportEvents.resize();check(css().includes('width:240px!important'),'invalid viewport falls back to layout viewport');
++video.style.setProperty('object-fit','cover');video.style.setProperty('scale','2');parent.style.setProperty('height','320px');
++exit();check(video.style.getPropertyValue('object-fit')==='contain','same Shorts item restores object-fit even if outer rect unchanged');
++check(video.style.getPropertyValue('scale')==='none'&&video.style.getPropertyPriority('scale')==='important','restore original independent scale and priority');
++check(parent.style.getPropertyValue('height')==='640px','restore parent size');
++check(!root.classList.has('__nbpip')&&!video.classList.has('__nbpipv')&&Object.keys(viewportEvents).length===0&&css()==='','exit clears classes, styles and viewport listeners');
++enter();video.currentSrc='https://example.test/new.mp4';video.style.setProperty('scale','1.5');exit();
++check(video.style.getPropertyValue('scale')==='1.5','do not restore stale style when source changes');
++enter();win.location.pathname='/shorts/another';video.style.setProperty('scale','1.2');exit();
++check(video.style.getPropertyValue('scale')==='1.2','same element reused on another Shorts route is not restored');
++media.preparePip();change(180,320);check(resize().stopped,'prevent premature capture on aborted entry');
++change(360,640);media.cancelPrepare();tick(1600);check(!resize().stopped,'cancel restores resize event delivery');
++media.preparePip();tick(4500);check(!resize().stopped,'lost cancellation expires the resize guard');tick(1600);
++media.fit('zoom',1.25);enter();check(css().includes('transform:scale(1.25)'),'explicit selected zoom remains supported');exit();
++check(!root.classList.has('__nbpip'),'repeat exit leaves normal browser UI');
++console.log('PIP_SHORTS_REGRESSION_PASS '+checks);
+diff --git a/browser-app/tests/pip-css-browser.cjs b/browser-app/tests/pip-css-browser.cjs
+new file mode 100644
+--- /dev/null
++++ b/browser-app/tests/pip-css-browser.cjs
+@@ -0,0 +1,13 @@
++// Real browser CSS/layout smoke with a synthetic 1080×1920 portrait video element.
++// Pass an absolute/relative path to the packaged media.js; no external page or stream is contacted.
++const fs=require('fs'),os=require('os'),path=require('path'),cp=require('child_process'),assert=require('assert/strict');
++const source=fs.readFileSync(process.argv[2]||'browser-app/gecko-preview/app/src/main/assets/nbext/media.js','utf8');
++const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pip-layout-'));
++const page=path.join(dir,'fixture.html');
++const fixture='<!doctype html><meta name=viewport content="width=device-width, initial-scale=1"><style>html,body{margin:0} #wrapper{scale:.5;translate:30px 0;overflow:hidden;contain:paint;filter:blur(1px);width:300px;height:400px} video{width:300px;height:400px;scale:.5;object-fit:cover}</style><div id=wrapper><video id=video></video></div><output id=result>not run</output><script>window.NBMedia={state(){}};Object.defineProperties(video,{videoWidth:{value:1080},videoHeight:{value:1920},paused:{value:false}});</script><script>'+source.replace(/<\/script/gi,'<\\/script')+'</script><script>try{let checks=[];const ok=(k,v)=>{if(!v)throw Error(k);checks.push(k)};window.__nbMedia.pip(true);let b=video.getBoundingClientRect(),s=getComputedStyle(video),p=getComputedStyle(wrapper);ok("contain",s.objectFit==="contain");ok("video scale reset",s.scale==="none");ok("parent scale reset",p.scale==="none");ok("parent translation reset",p.translate==="none");ok("complete viewport",Math.abs(b.width-visualViewport.width)<2 && Math.abs(b.height-visualViewport.height)<2);window.__nbMedia.pip(false);ok("restored",getComputedStyle(video).scale==="0.5" && getComputedStyle(wrapper).scale==="0.5");result.textContent="PIP_CSS_BROWSER_PASS "+checks.length}catch(e){result.textContent="PIP_CSS_BROWSER_FAIL "+e.message}</script>';
++fs.writeFileSync(page,fixture);
++try{
++ const r=cp.spawnSync(process.env.CHROMIUM||'chromium',['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--window-size=400,700','--dump-dom','file://'+page],{encoding:'utf8',timeout:30000});
++ const message=r.stdout.match(/<output id="result">([^<]+)<\/output>/)?.[1]||r.stderr.slice(-500);
++ assert.match(message,/^PIP_CSS_BROWSER_PASS /);console.log(message);
++}finally{fs.rmSync(dir,{recursive:true,force:true})}
