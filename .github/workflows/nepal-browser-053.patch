@@ -5,7 +5,7 @@ diff --git a/browser-app/gecko-preview/ACCOUNT-PILOT.md b/browser-app/gecko-prev
  # Nepal Browser Google account pilot
  
 -This is a source-only pilot, not an enabled feature in the public APK. The opt-in path is Settings → Nepal Browser account → Account test. It uses Android Credential Manager for Google consent and the test project's Supabase Auth to validate an ID token and a fresh nonce. The account activity is not exported and is unavailable from private tabs. The verified access token is held in memory for at most one hour, no refresh token or personal email is stored by the app, and there is no synchronisation or browser data upload. Sign out clears the active session from the device and requests session revocation.
-+This is a source-only pilot, not an enabled feature in the public APK. The opt-in path is Settings → Nepal Browser account → Account test. It uses Android Credential Manager for Google consent and the test project's Supabase Auth to validate an ID token and a fresh nonce. The account activity is not exported and is unavailable from private tabs. The verified access token is held in memory for at most one hour, no refresh token or personal email is stored by the app, and The current pilot also has separately opt-in encrypted sync code; it is not enabled or validated publicly. Without explicit sync opt-in no browsing data is uploaded. Sign out clears the active session from the device and requests session revocation.
++This is a source-only pilot, not an enabled feature in the public APK. The opt-in path is Settings → Nepal Browser account → Account test. It uses Android Credential Manager for Google consent and the test project's Supabase Auth to validate an ID token and a fresh nonce. The account activity is not exported and is unavailable from private tabs. The verified access token is held in memory for at most one hour, no refresh token or personal email is stored by the app. The current pilot also has separately opt-in encrypted sync code; it is not enabled or validated publicly. Without explicit sync opt-in no browsing data is uploaded. Sign out clears the active session from the device and requests session revocation.
  
  ## Project prerequisites
  
@@ -132,8 +132,8 @@ diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/brow
        var r = p.e.getBoundingClientRect();
 -      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2;
 +      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2 &&
-+        (!old.shorts || shortsGeometry.every(function (k) {
-+          return !p.css[k] || (p.e.style.getPropertyValue(k) === p.css[k][0] && p.e.style.getPropertyPriority(k) === p.css[k][1]);
++        (!old.shorts || Object.keys(p.css).every(function (k) {
++          return p.e.style.getPropertyValue(k) === p.css[k][0] && p.e.style.getPropertyPriority(k) === p.css[k][1];
 +        }));
      });
      if (same) return;
@@ -523,7 +523,7 @@ diff --git a/browser-app/tests/pip-shorts-regression.cjs b/browser-app/tests/pip
 new file mode 100644
 --- /dev/null
 +++ b/browser-app/tests/pip-shorts-regression.cjs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,68 @@
 +// Regression tests for the packaged Gecko extension. No network or real YouTube media is used.
 +const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 +const source = fs.readFileSync(process.argv[2] || 'browser-app/gecko-preview/app/src/main/assets/nbext/media.js', 'utf8');
@@ -579,6 +579,9 @@ new file mode 100644
 +check(video.style.getPropertyValue('scale')==='none'&&video.style.getPropertyPriority('scale')==='important','restore original independent scale and priority');
 +check(parent.style.getPropertyValue('height')==='640px','restore parent size');
 +check(!root.classList.has('__nbpip')&&!video.classList.has('__nbpipv')&&Object.keys(viewportEvents).length===0&&css()==='','exit clears classes, styles and viewport listeners');
++video.style.setProperty('left','-11px'); enter();
++video.style.setProperty('left','0px'); exit();
++check(video.style.getPropertyValue('left')==='-11px','restore horizontal position when only offset changed');
 +enter();video.currentSrc='https://example.test/new.mp4';video.style.setProperty('scale','1.5');exit();
 +check(video.style.getPropertyValue('scale')==='1.5','do not restore stale style when source changes');
 +enter();win.location.pathname='/shorts/another';video.style.setProperty('scale','1.2');exit();
@@ -607,3 +610,19 @@ new file mode 100644
 + const message=r.stdout.match(/<output id="result">([^<]+)<\/output>/)?.[1]||r.stderr.slice(-500);
 + assert.match(message,/^PIP_CSS_BROWSER_PASS /);console.log(message);
 +}finally{fs.rmSync(dir,{recursive:true,force:true})}
+diff --git a/browser-app/tests/test-privacy-centre.cjs b/browser-app/tests/test-privacy-centre.cjs
+--- a/browser-app/tests/test-privacy-centre.cjs
++++ b/browser-app/tests/test-privacy-centre.cjs
+@@ -28,7 +28,11 @@
+ status.set.adblock_only=true;window.UI.refresh();eq(el('privacyCookieStatus').textContent,'Adblock-only overrides regular cookie policy');eq(extreme.disabled,true);status.set.adblock_only=false;window.UI.refresh();
+ status.strictStatus='Native target readback matches'; status.hardwareStatus='Hardware API disable readback 3/3';
+ window.UI.refresh(); eq(el('strictReadback').textContent,status.strictStatus); eq(el('hardwareReadback').textContent,status.hardwareStatus);
+-ok(java.includes('strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY'));
++// The extracted policy is verified for all combinations in CookiePolicyChecks.
++ok(java.includes('return CookiePolicy.choose(privateMode, adblockOnly(), strictOn(), on("block_3p", true),'));
++ok(java.includes('case FIRST_PARTY: return ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY;'));
++ok(java.includes('cb.setCookieBehavior(cookieEngineValue(cookieMode(false)));'));
++ok(java.includes('cb.setCookieBehaviorPrivateMode(cookieEngineValue(cookieMode(true)));'));
+ ok(java.includes('PERMISSION_STORAGE_ACCESS && strictOn()'));
+ ok(java.includes('setUseTrackingProtection(strictOn() ||'));
+ ok(java.includes('boolean strictOn() { return on("strict_privacy", true) && !adblockOnly(); }'));
