@@ -1,0 +1,17 @@
+name: Signing script check
+# Rehearses tools/sign-apps-on-mac.sh on a real Mac with throw-away keys and a stand-in for the live site.
+# It never sees the real keys and never publishes anything.
+on:
+  workflow_dispatch:
+  push:
+    paths: [tools/sign-apps-on-mac.sh, tools/app_page.py, tools/test-sign-apps.sh, .github/workflows/sign-script-check.yml]
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1, persist-credentials: false }
+      - run: /bin/bash --version | head -1; git --version; /bin/bash tools/test-sign-apps.sh
