@@ -56,3 +56,6 @@
 - Regression: 3,954 established core tests, 229 independent file/developer checks, 38 simulated catalogue/digital DOM checks, 14 file-studio DOM checks, and independent Pillow decoding of actual BMP and PNG-backed ICO outputs from synthetic pixels. XML tree UI tested in jsdom; no claim of browser-independent codec availability or comprehensive EXIF support.
 - References: W3C Web Crypto https://www.w3.org/TR/webcrypto-1/ ; W3C PNG https://www.w3.org/TR/png/ ; Microsoft BMP storage https://learn.microsoft.com/en-us/windows/win32/gdi/bitmap-storage ; RFC 7519 JWT https://www.rfc-editor.org/info/rfc7519/ (decode only).
 - Source inventory 1,356 listings: 214 working, 502 related basic, 90 working/basic, 23 companion, 66 reference, 4 excluded, 457 pending. These are overlapping source entries, not feature counts. This batch reduced pending by 33.
+
+### Live compatibility correction
+Actual browser integration revealed that deployed PDF.js 6.5.438 exposes destruction on PDFDocumentLoadingTask rather than PDFDocumentProxy. Updated File Lab text comparison, document studio PDF rendering/extraction cleanup and land PDF tracing to destroy the loading task; cleanup errors no longer strand the document action button. Versioned each affected entry and script. No claim of actual complete PDF functionality before live fixture recheck.
