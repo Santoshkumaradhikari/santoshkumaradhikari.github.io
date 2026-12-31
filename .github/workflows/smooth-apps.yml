@@ -1,11 +1,11 @@
 name: Easier apps - build, compare with the published version, unsigned files
-# Builds Ganana, Battery Monitor, Ask, BudBridge and Ember from this branch, compares each with the published version on
+# Builds Ganana, Battery Monitor, Ask, BudBridge, Ember and Radio & Patro from this branch, compares each with the published version on
 # emulators and tests the update. No release key is used. With "publish" in the commit message the tested unsigned files
 # go to a pre-release, to be signed on the owner's Mac.
 on:
   push:
     branches: ['claude/smooth-apps2']
-    paths: ['.github/workflows/smooth-apps.yml', 'ganana-app/**', 'battery-app/**', 'ask-app/**', 'airpods-app/**', 'theme-app/**', 'scripts/apps/**', 'tools/app-probe/**']
+    paths: ['.github/workflows/smooth-apps.yml', 'ganana-app/**', 'battery-app/**', 'ask-app/**', 'airpods-app/**', 'theme-app/**', 'scripts/apps/**', 'tools/app-probe/**', 'radio-patro-app/**']
 permissions:
   contents: write
 jobs:
@@ -100,9 +100,177 @@ jobs:
               x=base64.b64encode(b.getvalue()).decode()
               for k in range(0,len(x),3000): print('IMG','${{ matrix.what }}-'+f.stem,x[k:k+3000])
           PY
+  radio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the unsigned app
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0" >/dev/null
+          BT="$ANDROID_HOME/build-tools/36.0.0"; A="$ANDROID_HOME/platforms/android-35/android.jar"
+          OLD=app/versions/nepal-radio-patro-1.6.0.apk
+          P=np/com/santoshkumaradhikari/radio; W="$RUNNER_TEMP/w"; mkdir -p "$W"/{test,split,stubs/$P,stubc,classes,dex,kit}
+          # Rules, tested against every station in the published directory
+          python3 - "$W/stations.txt" <<'PY'
+          import json,re,sys
+          st=json.loads(re.search(r'^const ST = (.*?);$',open('radio/index.html',encoding='utf-8').read(),re.M).group(1))
+          assert len(st)>200
+          open(sys.argv[1],'w',encoding='utf-8',newline='').write('\n'.join('\t'.join([v['id'],v['n'],v.get('p',''),'12','72','AA','\x1f'.join(v['s'])]) for v in st))
+          PY
+          javac -d "$W/test" radio-patro-app/src/$P/SitePolicy.java radio-patro-app/tests/SitePolicyTest.java
+          java -cp "$W/test" np.com.santoshkumaradhikari.radio.SitePolicyTest "$W/stations.txt"
+          # Classes whose source is not in the repository are taken from 1.6.0
+          unzip -q -o "$OLD" classes.dex classes2.dex -d "$W"
+          "$BT/d8" --release --min-api 21 --lib "$A" --file-per-class --output "$W/split" "$W/classes.dex"
+          python3 - "$W" <<'PY'
+          import pathlib,sys,re
+          w=pathlib.Path(sys.argv[1]); src={p.stem for p in pathlib.Path('radio-patro-app/src').rglob('*.java')}
+          gone=[];kept=[]
+          for d in sorted((w/'split').rglob('*.dex')):
+              name=d.stem.split('$')[0]
+              if name in src: d.unlink(); gone.append(d.stem)
+              else: kept.append(d.stem)
+          print('replaced',len(gone),'kept',kept)
+          assert {'Station','Widgets','Res','WToday','WRadio'} <= {k.split('$')[0] for k in kept}
+          PY
+          cat > "$W/stubs/$P/Station.java" <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          final class Station { String id,name,sub; String[] links;
+            static Station parse(String l){return null;} static java.util.List<Station> loadList(android.content.Context c){return null;}
+            static void saveList(android.content.Context c,String t){} String line(){return null;} android.graphics.Bitmap art(int s){return null;} }
+          JAVA
+          cat > "$W/stubs/$P/Widgets.java" <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          final class Widgets { static void updateAll(android.content.Context c){} static void updateRadio(android.content.Context c){} static Class<?> provider(String k){return null;} }
+          JAVA
+          cat > "$W/stubs/$P/Res.java" <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          final class Res { static int id(android.content.Context c,String t,String n){return 0;} }
+          JAVA
+          mkdir -p "$W/panel"; unzip -q -o signing-kits/Nepal-Radio-Patro-1.5.5-r4-Mac-Signing.zip 'src/*' -d "$W/panel"
+          javac --release 8 -nowarn -cp "$A" -sourcepath "$W/panel/src" -d "$W/stubc" $(find "$W/stubs" -name '*.java') $(find "$W/panel/src" -name '*.java')
+          javac --release 8 -Xlint:all,-deprecation,-options -cp "$A:$W/stubc" -d "$W/classes" $(find radio-patro-app/src -name '*.java')
+          jar cf "$W/stubs.jar" -C "$W/stubc" .; jar cf "$W/new.jar" -C "$W/classes" .
+          "$BT/d8" --release --min-api 21 --lib "$A" --classpath "$W/stubs.jar" --output "$W/dex" "$W/new.jar" $(find "$W/split" -name '*.dex')
+          test "$(ls "$W/dex")" = classes.dex
+          python3 radio-patro-app/build162.py "$OLD" "$W/dex/classes.dex" "$W/raw.apk"
+          U="$W/kit/Nepal-Radio-Patro-1.6.2-unsigned.apk"
+          "$BT/zipalign" -p -f 4 "$W/raw.apk" "$U"; "$BT/zipalign" -c -p 4 "$U"
+          "$BT/aapt" dump badging "$U" | grep -F "package: name='np.com.santoshkumaradhikari.radio' versionCode='19' versionName='1.6.2'"
+          # The same permissions, screens and services as 1.6.0
+          diff <("$BT/aapt" dump xmltree "$OLD" AndroidManifest.xml | grep -v version) <("$BT/aapt" dump xmltree "$U" AndroidManifest.xml | grep -v version)
+          # Every class of 1.6.0 is still there
+          "$BT/dexdump" "$W/classes.dex" | grep 'Class descriptor' | grep -vE '\$[0-9]+|-\$\$|\$\$' | grep -oE "'L.*'" | sort > "$W/a.txt"
+          "$BT/dexdump" "$W/dex/classes.dex" | grep 'Class descriptor' | grep -oE "'L.*'" | sort > "$W/b.txt"
+          test -z "$(comm -23 "$W/a.txt" "$W/b.txt" | tee /dev/stderr)"
+          cp signing-kits/radio-162/sign-on-mac.sh "$W/kit/"
+          (cd "$W/kit" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+          mkdir -p "$W/emu"; keytool -genkeypair -keystore "$W/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          for x in "old:$OLD" "new:$U"; do "$BT/apksigner" sign --ks "$W/t.jks" --ks-pass pass:throwaway --out "$W/emu/${x%%:*}.apk" "${x#*:}"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only
+          path: ${{ runner.temp }}/w/emu/*.apk
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio-kit
+          path: ${{ runner.temp }}/w/kit/*
+          retention-days: 3
+  radio-update:
+    needs: radio
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: radio-patro-app/tests
+      - uses: actions/download-artifact@v4
+        with: {name: emulator-only, path: emu}
+      - uses: actions/download-artifact@v4
+        with: {name: radio-kit, path: kit}
+      - run: |
+          pip install -q websocket-client
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Update the real 1.6.0 on an Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            # Allow Play services to finish first-boot provider updates.
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            python3 radio-patro-app/tests/upgrade.py emu/old.apk emu/new.apk out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radio-162-test-results
+          path: out/*
+      - run: cp out/results.md kit/TEST-RESULTS.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-radio
+          path: kit/*.apk
+  others:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: flights, apps: "flights=https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-flight-finder-v0.1.12-live-fare-pilot/nepal-flight-finder-0.1.12-live-fare-pilot.apk"}
+          - {id: canon, apps: "canon=app/investors-canon.apk"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, sparse-checkout: "tools/app-probe\napp"}
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sed -i 's/timeout 900/timeout 2400/' tools/app-probe/run.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            sleep 80
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            bash tools/app-probe/run.sh ${{ matrix.apps }}
+      - if: always()
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path('out').glob('*.png')):
+              i=Image.open(f).convert('RGB').resize((300,650)); b=io.BytesIO(); i.save(b,'JPEG',quality=62); x=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(x),3000): print('IMG',f.stem,x[k:k+3000])
+          PY
   publish:
-    needs: device
-    if: ${{ !cancelled() && contains(github.event.head_commit.message, 'publish') }}
+    needs: [device, radio-update]
+    if: contains(github.event.head_commit.message, 'publish')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -110,4 +278,4 @@ jobs:
       - env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           cd files; ls -la; sha256sum *.apk | tee SHA256.txt
-          gh release create apps-easier-20261231 -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Unsigned app updates, 31 December 2026" --notes "Ganana, Battery Monitor, Nepal Ask, BudBridge and Ember Icons: tested files without a signature. Phones cannot install these. They are signed on the owner's Mac with tools/sign-apps-on-mac.sh and then appear on the normal download pages." *.apk SHA256.txt
+          gh release create apps-easier-20261231 -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Unsigned app updates, 31 December 2026" --notes "Ganana, Battery Monitor, Nepal Ask, BudBridge, Ember Icons and Radio & Patro: tested files without a signature. Phones cannot install these. They are signed on the owner's Mac with tools/sign-apps-on-mac.sh and then appear on the normal download pages." *.apk SHA256.txt
