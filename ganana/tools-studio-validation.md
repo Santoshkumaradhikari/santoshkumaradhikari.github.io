@@ -146,3 +146,10 @@ Live Chrome verified four actual downloads from a generated test-pattern clip: V
 - Source links accompany answer explanations. The numerical template answers were independently recomputed in Python for 1,800 variants. 10,205 generation, uniqueness, repeatability, and scoring checks plus 12 DOM assertions passed.
 - Added a small floating-point numerical tolerance at TIFF raster integer boundaries to avoid an extra pixel caused only by binary rounding. The declared rounding-up rule otherwise remains unchanged.
 - Five pending reference entries now map to related basic tools (engineering MCQs, Nepal GK and Nepali typing practice, not an official syllabus or proprietary typing game). 313 pending of 1,356 listings.
+
+## 31 December 2026 — Local Office text and print lab (phase 19)
+
+- Common transitional OOXML DOCX/XLSX/PPTX: local Word body text/tables, workbook-ordered cells (shared/inline strings, cached values and formula text), presentation-ordered slide text. Word layout and revisions, spreadsheet styles/formula recalculation, slide graphics and complete content fidelity are not supported. Hidden data may appear; review before sharing. Print / Save as PDF uses the browser dialog rather than faithful native Office conversion.
+- Bounded ZIP directory/local-header consistency, entry and XML size caps, streaming raw deflate, CRC-32, path, overlap, DTD and macro/active-content rejection; no external part requests or script execution. Printable HTML uses escaped text, an explicit local-only CSP, and no file-supplied styles, scripts or links.
+- 28 fixture/integrity/security assertions passed against independently created python-docx, openpyxl, XlsxWriter and python-pptx packages, including shared string/cached formula, slide reorder, stored/deflate/data descriptors, malicious names, DTD, CRC, duplicate, missing/invalid and oversized parts. Reference: Microsoft Office Open XML documentation and PKWARE ZIP APPNOTE.
+- Seven pending Word/Excel/PowerPoint-to-PDF entries now map to related basic printable-text tools; this is not faithful conversion. Pending coverage is 306 of 1,356 reference listings.
