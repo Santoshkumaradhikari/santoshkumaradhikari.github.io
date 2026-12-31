@@ -1,0 +1,64 @@
+name: App smoothness and ease-of-use probe
+on:
+  push:
+    branches: ['claude/smooth-apps']
+    paths: ['tools/app-probe/**', '.github/workflows/app-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: a, apps: "ganana=ganana/ganana.apk ask=ask/nepal-ask.apk budbridge=budbridge/budbridge.apk"}
+          - {id: b, apps: "battery=battery/battery-monitor.apk radio=app/nepal-radio-patro.apk canon=app/investors-canon.apk ember=ember/ember-icons.apk"}
+          - {id: c, apps: "scan=REL/nepal-scan-v0.13.0-edition-test/Nepal-Scan-0.13.0-Edition-Test.apk print=REL/nepal-print-v0.9.0-mobile-repair-preview/Nepal-Print-0.9.0-Mobile-Repair-Preview.apk flights=REL/nepal-flight-finder-v0.1.12-live-fare-pilot/nepal-flight-finder-0.1.12-live-fare-pilot.apk"}
+          - {id: d, apps: "browser=REL/nepal-browser-stable-v0.5.2/nepal-browser-0.5.2.apk patro=REL/nepali-patro-studio-v0.2.0-news-test/Nepali-Patro-Studio-0.2.0-News-Test.apk glass=glass-home/Glass-Home-0.9.2-test.apk"}
+          - {id: e, apps: "stream=app/nepal-stream.apk video=VIDEO"}
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/app-probe
+            ganana
+            ask
+            budbridge
+            battery
+            app
+            ember
+            glass-home
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          a='${{ matrix.apps }}'; a=${a//REL\//https://github.com/$GITHUB_REPOSITORY/releases/download/}; a=${a//VIDEO/https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/nepal-video-player-v0.8.1-glass-preview/nepal-video-player-0.8.1-glass-armeabi-v7a.apk}; echo "APPS=$a" >> "$GITHUB_ENV"
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            sleep 75
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            bash tools/app-probe/run.sh $APPS
+      - if: always()
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path('out').glob('*.png')):
+              try: i=Image.open(f).convert('RGB')
+              except Exception: continue
+              i=i.resize((300,i.height*300//i.width)); b=io.BytesIO(); i.save(b,'JPEG',quality=62)
+              x=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(x),3000): print('IMG',f.stem,x[k:k+3000])
+          PY
