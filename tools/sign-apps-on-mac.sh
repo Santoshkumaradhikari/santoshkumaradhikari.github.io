@@ -13,12 +13,12 @@ set -euo pipefail
 
 BASE="${BASE:-https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/releases/download/apps-easier-20261231}"
 # app | version | file | SHA-256 of the tested file | key name | alias | certificate of the app people already have
-APPS="ganana|0.4.6|Ganana-0.4.6-unsigned.apk|@ganana@|ganana|ganana|cdae406958f6e6d8e1458184360d0270c22f9bdaffa72885196c72224fe8731d
-battery|0.2.11|Battery-Monitor-0.2.11-unsigned.apk|@battery@|battery-monitor|battery-monitor|5c6d45b77efeaf8bb7d6556114d13dd8bea36ccc7e7d01a3dbd1b6ba9d2b7213
-ask|0.3.2|Nepal-Ask-0.3.2-unsigned.apk|@ask@|nepal-ask|nepal-ask|b2e4ab4bbde95c65c70489644d3f2a32bb13e98a49cbbe10027561b1a4c898bc
-budbridge|0.2.8|BudBridge-0.2.8-unsigned.apk|@budbridge@|budbridge|budbridge|8aef10a464f0e03335f2f7645ca6897f18b5a7834a6ef1ac306056322a3aebf0
-ember|0.2.3|Ember-Icons-0.2.3-unsigned.apk|@ember@|ember-icons|ember-icons|8be93dd02fb85668dd7cf108a6096f2e4b814ef8941f0e35792dece5b29b18fb
-radio|1.6.2|Nepal-Radio-Patro-1.6.2-unsigned.apk|@radio@|nepalfm|nepalfm|1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5"
+APPS="ganana|0.4.6|Ganana-0.4.6-unsigned.apk|38ebf936090dfc926427856d265f263e3d2be10f405ad6a4d352d36c3f9ba2cd|ganana|ganana|cdae406958f6e6d8e1458184360d0270c22f9bdaffa72885196c72224fe8731d
+battery|0.2.11|Battery-Monitor-0.2.11-unsigned.apk|4865f409b330313f5b51565f8e40625c131d8fde177a3a71a3bda36f39912126|battery-monitor|battery-monitor|5c6d45b77efeaf8bb7d6556114d13dd8bea36ccc7e7d01a3dbd1b6ba9d2b7213
+ask|0.3.2|Nepal-Ask-0.3.2-unsigned.apk|cdf682dd2cb736bdd717d4a4124c5977d6b008a3fa477dd49253d1201420ec46|nepal-ask|nepal-ask|b2e4ab4bbde95c65c70489644d3f2a32bb13e98a49cbbe10027561b1a4c898bc
+budbridge|0.2.8|BudBridge-0.2.8-unsigned.apk|3413845265d46411932f89912994faf64a137bd9885ff29c64dccc268015bf2f|budbridge|budbridge|8aef10a464f0e03335f2f7645ca6897f18b5a7834a6ef1ac306056322a3aebf0
+ember|0.2.3|Ember-Icons-0.2.3-unsigned.apk|b1bb46c3a39e1bfce72bd399625b811658645f88cf4c3108339cf71d2a1c58ff|ember-icons|ember-icons|8be93dd02fb85668dd7cf108a6096f2e4b814ef8941f0e35792dece5b29b18fb
+radio|1.6.2|Nepal-Radio-Patro-1.6.2-unsigned.apk|9abbec48e25c2ba08a30de78fb22a0a4fe63205c2d8daf171d82e111b0e4fabf|nepalfm|nepalfm|1d0655e2b2e940ce23a5794670561392816230f751d561907a5b6bcfa9be43e5"
 cd "$(dirname "$0")/.."; ROOT="$PWD"
 PAGES="index.html app/index.html app/nepal-radio-patro.apk app/versions ganana battery ask budbridge ember"
 
