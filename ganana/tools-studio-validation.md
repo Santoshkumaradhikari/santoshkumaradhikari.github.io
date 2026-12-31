@@ -139,3 +139,10 @@ Live Chrome verified four actual downloads from a generated test-pattern clip: V
 - Source: ITU-hosted TIFF 6.0 specification (1992), sections 2, 4–6 and 8. PDF rasterization uses existing PDF.js; decoded pixels are embedded in PDF with PNG. Output is not searchable or structurally equivalent; colour profiles and metadata are not retained and protected PDFs are rejected.
 - 24 codec assertions, including independent Pillow-created multipage RGB and single-page grayscale, independently constructed big-endian file, LZW rejection, invalid offsets and directories. Pillow independently decoded all three generated TIFF pages and matched dimensions, sample bytes and DPI.
 - Reference coverage: two pending listings now have related basic implementations; 318 pending of 1,356 listings. Complete external-tool parity is not claimed.
+
+## 31 December 2026 — Academic practice lab (phase 18)
+
+- Original seeded quizzes: 18 numerical templates in mathematics, descriptive statistics, expected value, physics and engineering fundamentals; 10 dated Nepal knowledge questions linked to official census, UNESCO, UN and Nepal Ministry of Foreign Affairs records. Worked answers, exact option scoring, skip and review, local JSON export; no official examination or academic accreditation implied.
+- Source links accompany answer explanations. The numerical template answers were independently recomputed in Python for 1,800 variants. 10,205 generation, uniqueness, repeatability, and scoring checks plus 12 DOM assertions passed.
+- Added a small floating-point numerical tolerance at TIFF raster integer boundaries to avoid an extra pixel caused only by binary rounding. The declared rounding-up rule otherwise remains unchanged.
+- Five pending reference entries now map to related basic tools (engineering MCQs, Nepal GK and Nepali typing practice, not an official syllabus or proprietary typing game). 313 pending of 1,356 listings.

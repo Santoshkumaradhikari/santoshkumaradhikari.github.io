@@ -6,6 +6,7 @@ function dpi(){const n=Number($('tiff-dpi').value);if(!Number.isSafeInteger(n)||
 function indices(text,count){if(!text.trim()){if(count>LIMITS.pages)throw Error('Select at most 12 pages.');return Array.from({length:count},(_,i)=>i+1)}const out=new Set();for(const s of text.trim().split(',')){const m=/^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/.exec(s);if(!m)throw Error('Use page numbers like 1,3-5.');let a=Number(m[1]),b=Number(m[2]||m[1]);if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||a>b||b>count||b-a>=LIMITS.pages)throw Error('Invalid page range.');for(let p=a;p<=b;p++){out.add(p);if(out.size>LIMITS.pages)throw Error('Select at most 12 pages.')}}return [...out].sort((a,b)=>a-b)}
 function offer(data,name,mime,details){const blob=new Blob([data],{type:mime});oldURL=URL.createObjectURL(blob);const a=document.createElement('a');a.href=oldURL;a.download=name;a.className='button primary';a.textContent='Download '+name+' ('+blob.size.toLocaleString()+' bytes)';$('tiff-output').append(a);$('tiff-status').textContent=details}
 function table(rows){const table=document.createElement('table'),head=table.createTHead().insertRow();for(const t of ['Page','Pixels','Resolution used (PPI)','PDF size (mm)']){const th=document.createElement('th');th.scope='col';th.textContent=t;head.append(th)}const body=table.createTBody();for(const r of rows){let tr=body.insertRow();for(const x of r){tr.insertCell().textContent=x}}$('tiff-table').append(table)}
+function pixelCeil(v){const r=Math.round(v);return Math.abs(v-r)<=Number.EPSILON*Math.max(1,Math.abs(v))*8?r:Math.ceil(v)}
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx)throw Error('Canvas is unavailable.');return [c,ctx]}
 async function png(c){return new Uint8Array(await (await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('PNG encoding unavailable.')),'image/png'))).arrayBuffer())}
 async function fromPdf(f,resolution){
@@ -14,7 +15,7 @@ async function fromPdf(f,resolution){
  let task=lib.getDocument({data:input,isEvalSupported:false,enableXfa:false}),doc,pages=[],rows=[],total=0;
  try{doc=await task.promise;if(await doc.getPermissions()!==null)throw Error('Protected or permission-restricted PDFs are not supported.');
   for(const no of indices($('tiff-range').value,doc.numPages)){let p=await doc.getPage(no),c=null;try{
-    const viewport=p.getViewport({scale:resolution/72}),w=Math.ceil(viewport.width),h=Math.ceil(viewport.height);
+    const viewport=p.getViewport({scale:resolution/72}),w=pixelCeil(viewport.width),h=pixelCeil(viewport.height);
     if(w<1||h<1||w>LIMITS.side||h>LIMITS.side||w*h>LIMITS.pagePixels||(total+=w*h)>LIMITS.totalPixels)throw Error('Pixel limit exceeded; select fewer pages or lower DPI.');
     let ctx;[c,ctx]=canvas(w,h);ctx.fillStyle='white';ctx.fillRect(0,0,w,h);
     await p.render({canvasContext:ctx,canvas:c,viewport,background:'rgb(255,255,255)'}).promise;
