@@ -25,6 +25,14 @@ public class MainActivity extends Activity {
     int tab, topInset, bottomInset;
     LocalDate shown;
     String pendingQuery;
+    final Page[] pages = new Page[TABS.length];
+    EditText find;
+
+    /** A tab as it was left: the page itself with its scroll position, and the list its search fills. */
+    static final class Page {
+        final ScrollView view; final LinearLayout tiles; final EditText find;
+        Page(ScrollView view, LinearLayout tiles, EditText find) { this.view = view; this.tiles = tiles; this.find = find; }
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -42,25 +50,27 @@ public class MainActivity extends Activity {
         root.addView(nav, u.matchWrap());
         root.setOnApplyWindowInsetsListener((v, in) -> {
             int[] ins = Ui.insets(in);
-            boolean changed = ins[0] != topInset || ins[1] != bottomInset;
+            boolean changed = ins[0] != topInset;   // the keyboard changes only the bottom: the page, its search text and the focus stay
             topInset = ins[0];
             bottomInset = ins[1];
             nav.setPadding(u.dp(6), u.dp(6), u.dp(6), u.dp(6) + bottomInset);
-            if (changed && frame.getChildCount() > 0) show(tab);
+            if (changed || frame.getChildCount() == 0) { forget(); show(tab); }   // the first page is built here, once, when the space is known
             return in;
         });
         getWindow().setStatusBarColor(0x00000000);
         getWindow().setNavigationBarColor(u.surface);
         setContentView(root);
         if (b != null) tab = b.getInt("tab", 0);
-        show(tab);
+        root.post(() -> { if (frame.getChildCount() == 0) show(tab); });
     }
+
+    void forget() { java.util.Arrays.fill(pages, null); }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
 
     @Override protected void onResume() {
         super.onResume();
-        if (tab == 0 && shown != null && !shown.equals(Tool.todayNepal())) show(0); // new day since last open
+        if (shown != null && !shown.equals(Tool.todayNepal())) { forget(); show(tab); } // new day since last open
     }
 
     @Override @SuppressWarnings("deprecation") public void onBackPressed() {
@@ -78,7 +88,7 @@ public class MainActivity extends Activity {
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setPadding(0, u.dp(4), 0, u.dp(4));
-            u.tappable(item, 0x00000000, 16, v -> show(k));
+            u.tappable(item, 0x00000000, 16, v -> { if (k == tab && pages[k] != null) pages[k].view.smoothScrollTo(0, 0); else show(k); });
             item.setContentDescription(TABS[i][1] + (on ? ", selected" : ""));
             TextView ic = u.text(item, TABS[i][0], 19, u.ink, false);
             ic.setGravity(Gravity.CENTER);
@@ -92,11 +102,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Builds one tab into a fresh scrolling page. */
+    /** Shows one tab. It is built the first time only; after that you come back to where you were. */
     void show(int t) {
         tab = t;
         navBar();
         frame.removeAllViews();
+        if (pages[t] != null) {
+            tiles = pages[t].tiles;
+            find = pages[t].find;
+            frame.addView(pages[t].view);
+            scrim();
+            if (t == 2) startSearch();
+            return;
+        }
+        tiles = null;
+        find = null;
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(u.bg);
         sv.setClipToPadding(false);
@@ -105,9 +125,8 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         sv.addView(content);
         frame.addView(sv);
-        View scrim = new View(this); // keeps the status bar readable when content scrolls under it
-        scrim.setBackgroundColor(Ui.CRIMSON_DEEP);
-        frame.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topInset));
+        scrim();
+        shown = Tool.todayNepal();
         switch (t) {
             case 1: patroTab(); break;
             case 2: toolsTab(); break;
@@ -115,6 +134,24 @@ public class MainActivity extends Activity {
             case 4: moreTab(); break;
             default: homeTab();
         }
+        pages[t] = new Page(sv, tiles, find);
+        if (t == 2) startSearch();
+    }
+
+    void scrim() { // keeps the status bar readable when content scrolls under it
+        View scrim = new View(this);
+        scrim.setBackgroundColor(Ui.CRIMSON_DEEP);
+        frame.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topInset));
+    }
+
+    /** Coming from the search box on Home: the keyboard opens in the Tools search, at the top of the page. */
+    void startSearch() {
+        if (pendingQuery == null || find == null) return;
+        pendingQuery = null;
+        EditText q = find;
+        pages[2].view.scrollTo(0, 0);
+        q.requestFocus();
+        q.postDelayed(() -> ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(q, 0), 150);
     }
 
     /** Crimson title bar with the dhaka band, for the tabs other than Home. */
@@ -161,6 +198,7 @@ public class MainActivity extends Activity {
         TextView all = u.text(content, "All 30 tools and 203 calculators →", 14.5f, u.primary, true);
         all.setGravity(Gravity.CENTER);
         all.setPadding(0, u.dp(14), 0, u.dp(6));
+        all.setMinHeight(u.dp(56));
         all.setOnClickListener(v -> show(2));
     }
 
@@ -198,11 +236,11 @@ public class MainActivity extends Activity {
         TextView t = u.text(hr, "आजको उखान · Proverb of the day", 13, u.primary, true);
         t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView sh = u.text(null, "Share", 13, u.primary, true);
-        sh.setPadding(u.dp(10), u.dp(4), 0, u.dp(4));
+        sh.setPadding(u.dp(14), 0, 0, 0);
+        u.roomy(sh);
         sh.setOnClickListener(v -> CultureTools.share(this, uk[0] + "\n" + uk[1] + "\n— Ganana"));
         hr.addView(sh);
         TextView pv = u.text(c, uk[0], 19, u.ink, true);
-        ((LinearLayout.LayoutParams) pv.getLayoutParams()).topMargin = u.dp(6);
         u.text(c, uk[1], 14, u.muted, false);
         u.divider(c);
         LinearLayout wr = u.hbox(c);
@@ -218,7 +256,8 @@ public class MainActivity extends Activity {
         TextView f = u.text(c, "💡 " + fact, 13.5f, u.muted, false);
         ((LinearLayout.LayoutParams) f.getLayoutParams()).topMargin = u.dp(10);
         TextView more = u.text(c, "More proverbs and words →", 14, u.primary, true);
-        more.setPadding(0, u.dp(10), 0, 0);
+        more.setMinHeight(u.dp(48));
+        more.setGravity(Gravity.CENTER_VERTICAL);
         more.setOnClickListener(v -> open("ukhan"));
     }
 
@@ -258,17 +297,14 @@ public class MainActivity extends Activity {
         ((LinearLayout.LayoutParams) qbox.getLayoutParams()).setMargins(u.dp(14), u.dp(14), u.dp(14), 0);
         ((ViewGroup) qbox).getChildAt(0).setVisibility(View.GONE);
         tiles = u.vbox(content);
+        Ui.Pause pause = new Ui.Pause();
         q.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            public void afterTextChanged(android.text.Editable s) { tiles(s.toString()); }
+            public void afterTextChanged(android.text.Editable s) { pause.run(() -> tiles(s.toString())); }
         });
+        find = q;
         tiles("");
-        if (pendingQuery != null) {
-            pendingQuery = null;
-            q.requestFocus();
-            q.postDelayed(() -> ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(q, 0), 150);
-        }
     }
 
     // ---------- Culture ----------
@@ -283,7 +319,9 @@ public class MainActivity extends Activity {
         java.util.Arrays.sort(order, (x, y) -> Integer.compare(nexts[x] < 0 ? Integer.MAX_VALUE : nexts[x], nexts[y] < 0 ? Integer.MAX_VALUE : nexts[y]));
         for (int k = 0; k < 4; k++) CultureTools.row(this, u, content, Culture.FESTS[order[k]], p, nexts[order[k]], today);
         TextView all = u.text(content, "All " + Culture.FESTS.length + " festivals in the guide →", 14.5f, u.primary, true);
-        all.setPadding(u.dp(22), u.dp(12), u.dp(22), 0);
+        all.setPadding(u.dp(22), 0, u.dp(22), 0);
+        all.setMinHeight(u.dp(52));
+        all.setGravity(Gravity.CENTER_VERTICAL);
         all.setOnClickListener(v -> open("fguide"));
         u.section(content, "Explore · थप");
         String[] ids = {"rashifal", "facts", "ukhan", "festivals", "panchang", "words"};
@@ -379,7 +417,8 @@ public class MainActivity extends Activity {
         TextView t = u.text(hr, "Coming up · आउँदै", 16, u.ink, true);
         t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView all = u.text(null, "All →", 14, u.primary, true);
-        all.setPadding(u.dp(10), u.dp(4), 0, u.dp(4));
+        all.setPadding(u.dp(14), 0, 0, 0);
+        u.roomy(all);
         hr.addView(all);
         all.setOnClickListener(v -> open("fguide"));
         int shown = 0;

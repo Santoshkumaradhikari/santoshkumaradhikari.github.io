@@ -65,12 +65,19 @@ public class OnlineTest {
         Memory m = new Memory(dir);
         m.put("What is the capital of Japan?", "Tokyo is the capital of Japan.", "Wikipedia");
         m.put("how to make momo", "Steps…", "Google Gemini");
-        assertEquals("Tokyo is the capital of Japan.", new Memory(dir).find("what is the capital of japan").text);
-        assertEquals("Tokyo is the capital of Japan.", m.find("capital of Japan?").text);
+        assertEquals("Tokyo is the capital of Japan.", new Memory(dir).find("What is the capital of Japan?").text);
+        assertNull(m.find("capital of Japan?"));
+        assertEquals("Tokyo is the capital of Japan.", m.find("what is the capital of japan").text);
+        m.put("Is 50 mg safe?", "old answer", "Example");
+        assertNull(m.find("Is 500 mg safe?"));
+        assertNull(m.find("Is 50 mg not safe?"));
+        assertEquals("old answer",m.find("Is 50 mg safe?").text);
         assertNull(m.find("capital of Nepal"));
-        assertEquals(2, new Memory(dir).size());
+        assertEquals(3, new Memory(dir).size());
         m.put("how to make momo", "Better steps", "Google Gemini");
-        assertEquals(2, m.size());
+        assertEquals(3, m.size());
+        assertEquals("Better steps", m.find("how to make momo").text);
         assertEquals("Better steps", m.find("How to make momo?").text);
+        m.clear();assertEquals(0,new Memory(dir).size());
     }
 }

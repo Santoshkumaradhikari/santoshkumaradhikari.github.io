@@ -46,26 +46,47 @@ public class PodService extends Service implements Hub.Listener {
     private Hub hub;
     private BluetoothAdapter adapter;
     private BluetoothLeScanner scanner;
-    private boolean scanning; private int scanMode = -1;
+    private volatile boolean scanning; private int scanMode = -1;
     private final java.util.ArrayDeque<Long> scanStarts = new java.util.ArrayDeque<>();
     private final java.util.HashMap<String, Boolean> oursCache = new java.util.HashMap<>();
     private byte[] oursCacheKey;
     private boolean screenOn = true;
-    private final AapLink link = new AapLink();
+    private volatile AapLink link;
+    private Handler connectionWorker;
+    static final long CONTROL_DEADLINE_MS = 18_000;
     private Handler worker;
     private String bestAddr; private int bestRssi = -200; private long bestAt; private boolean bestOurs;
     private PhoneStateListener phoneListener;
     private String lastNotifText;
     private volatile boolean opening;
     private int reconnects;
+    private long lastProfileCheck, retryNotBefore;
+    private int profileEpoch;
+    private long scanParsedAtStart, scanOwnAtStart;
+    private volatile long audioDetectedAt, socketOpenedAt;
+    
+    private static final long PROFILE_CHECK_MS=15_000;
+    static long connectionAgeMs(){PodService s=running;return s==null||s.socketOpenedAt<=0||s.audioDetectedAt<=0?-1:Math.max(0,s.socketOpenedAt-s.audioDetectedAt);}
+
 
     private static volatile PodService running;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private final Runnable freshness = new Runnable() {
         @Override public void run() {
             if (running != PodService.this) return;
-            hub.expireReadings(android.os.SystemClock.elapsedRealtime());
-            main.postDelayed(this, 5_000);
+            long now=android.os.SystemClock.elapsedRealtime();
+            hub.expireReadings(now);
+            hub.automaticRefresh(uiVisible,now);
+            if(worker!=null && !hub.simulated)worker.post(() -> {
+                if(link!=null&&!opening&&hub.silentControl(android.os.SystemClock.elapsedRealtime())){
+                    closeControl();hub.channelFailed("Control reports silent; reconnecting only if audio remains connected.");
+                    retryNotBefore=android.os.SystemClock.elapsedRealtime()+LiveCadence.reconnectDelay(reconnects);
+                    reconnects=Math.min(5,reconnects+1);
+                    lastProfileCheck=0;
+                }
+                checkConnected();
+            });
+            main.postDelayed(this, uiVisible?2_000:5_000);
         }
     };
 
@@ -78,15 +99,16 @@ public class PodService extends Service implements Hub.Listener {
     public static void retry() {
         PodService s = running;
         if (s == null) return;
-        s.reconnects = 0;
         s.worker.post(() -> {
-            s.link.close();
+            s.reconnects = 0; s.retryNotBefore=0; s.lastProfileCheck=0; s.profileEpoch++;
+            s.closeControl();
             if (!s.hub.simulated) s.hub.channelFailed("Trying again…");
             s.checkConnected();
             // The profile check answers within a moment; if it found no earbuds, say so.
             s.worker.postDelayed(() -> {
-                if (!s.hub.simulated && !s.link.isOpen() && !s.opening && s.hub.connectedAddress() == null)
-                    s.hub.channelFailed("No earbuds are connected for audio. Connect them in Bluetooth settings, then try again.");
+                if (!s.hub.simulated && !s.hub.hasChannel() && !s.opening &&
+                        s.hub.channelStatus.startsWith("Trying"))
+                    s.hub.channelFailed("No compatible earbuds responded to the audio profile check. Connect them in Bluetooth settings, then try again.");
             }, 2500);
         });
     }
@@ -121,6 +143,8 @@ public class PodService extends Service implements Hub.Listener {
         channels(this);
         HandlerThread t = new HandlerThread("bud-worker"); t.start();
         worker = new Handler(t.getLooper());
+        HandlerThread ct = new HandlerThread("bud-control-connect"); ct.start();
+        connectionWorker = new Handler(ct.getLooper());
         if (!goForeground(text(hub.snapshot()))) { running = null; stopSelf(); return; }
         BluetoothManager bm = (BluetoothManager) getSystemService(BLUETOOTH_SERVICE);
         adapter = bm != null ? bm.getAdapter() : null;
@@ -132,6 +156,11 @@ public class PodService extends Service implements Hub.Listener {
         f.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
         f.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
+        // Bluetooth is a privileged app, not necessarily the system UID.
+        // Restrict this exported receiver to privileged Bluetooth senders.
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, "android.permission.BLUETOOTH_PRIVILEGED", null, Context.RECEIVER_EXPORTED);
+        else registerReceiver(rx, f, "android.permission.BLUETOOTH_PRIVILEGED", null);
+        f = new IntentFilter();
         f.addAction(LocationManager.PROVIDERS_CHANGED_ACTION);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -156,7 +185,7 @@ public class PodService extends Service implements Hub.Listener {
         listenCalls();
         if (Build.VERSION.SDK_INT < 31) goForeground(text(hub.snapshot()));
         if (hub.simulated) {
-            stopScan(); worker.post(link::close);
+            stopScan(); worker.post(PodService.this::closeControl);
             scanStatus = "Paused (simulator is on)"; hub.notifyListeners(); return;
         }
         startScan();
@@ -191,23 +220,48 @@ public class PodService extends Service implements Hub.Listener {
         try { scanner = adapter.getBluetoothLeScanner(); }
         catch (SecurityException ex) { scanStatus = "Bluetooth scan permission unavailable"; return; }
         if (scanner == null) { scanStatus = "Scanner unavailable"; return; }
-        ScanFilter filter = new ScanFilter.Builder()
-                .setManufacturerData(Proximity.APPLE, new byte[]{Proximity.TYPE_PROXIMITY, Proximity.LEN}, new byte[]{(byte) 0xFF, (byte) 0xFF})
-                .build();
+        // Proximity data can follow another Apple TLV, so the first choice is a company filter,
+        // validated later in Proximity.parse. Some phones deliver nothing for an empty data filter:
+        // then try the exact AirPods prefix, then no filter (which Android only allows with the screen on).
+        int method = scanMethod == 2 && !screenOn ? 1 : scanMethod;
+        ScanFilter.Builder fb = new ScanFilter.Builder();
+        if (method == 0) fb.setManufacturerData(Proximity.APPLE, new byte[0]);
+        else fb.setManufacturerData(Proximity.APPLE, new byte[]{Proximity.TYPE_PROXIMITY, Proximity.LEN}, new byte[]{-1, -1});
+        List<ScanFilter> filters = method == 2 ? null : Collections.singletonList(fb.build());
         ScanSettings settings = new ScanSettings.Builder()
                 .setScanMode(mode)
+                .setReportDelay(0)
                 .build();
         try {
-            scanner.startScan(Collections.singletonList(filter), settings, scanCb);
+            scanStarts.addLast(now); // failed starts also count towards OS throttling
             scanning = true; scanMode = mode;
-            scanStarts.addLast(now);
+            scanner.startScan(filters, settings, scanCb);
+            main.removeCallbacks(scanCheck);
+            scanParsedAtStart=hub.caseAdverts;scanOwnAtStart=hub.ownAdverts;
+            if(screenOn)main.postDelayed(scanCheck,20_000);
             scanStatus = mode == ScanSettings.SCAN_MODE_LOW_LATENCY ? "Scanning (fast)" : mode == ScanSettings.SCAN_MODE_BALANCED ? "Scanning (balanced)" : "Scanning (battery saver)";
         } catch (Exception e) {
-            scanStatus = "Scan failed: " + e.getMessage();
+            scanning = false;
+            scanStatus = "Scan failed: " + e.getClass().getSimpleName();
+            worker.removeCallbacks(restartScan);
+            worker.postDelayed(restartScan, 10_000);
         }
     }
 
-    private final Runnable restartScan = () -> new Handler(android.os.Looper.getMainLooper()).post(this::startScan);
+    private int scanMethod;
+    /** Nothing at all heard for 20 seconds with the screen on: try the next scan method, each once. */
+    private final Runnable scanCheck = () -> {
+        if (running != this || !scanning || hub.simulated || !screenOn || scanMethod >= 2) return;
+        boolean useful=hub.irk()!=null ? hub.ownAdverts>scanOwnAtStart : hub.caseAdverts>scanParsedAtStart;
+        if(useful)return;
+        scanMethod++;
+        hub.reactions().note("No broadcasts heard; trying scan method " + (scanMethod + 1));
+        stopScan();
+        startScan();
+        hub.notifyListeners();
+    };
+
+    private final Runnable restartScan = () -> main.post(() -> { if (running == this && !hub.simulated) startScan(); });
 
     private boolean locationOn() {
         LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -225,19 +279,37 @@ public class PodService extends Service implements Hub.Listener {
     private final ScanCallback scanCb = new ScanCallback() {
         @Override public void onScanResult(int type, ScanResult r) { handle(r); }
         @Override public void onBatchScanResults(List<ScanResult> list) { for (ScanResult r : list) handle(r); }
-        @Override public void onScanFailed(int code) { scanStatus = "Scan failed (code " + code + ")"; scanning = false; hub.notifyListeners(); }
+        @Override public void onScanFailed(int code) {
+            main.post(() -> {
+                if (running != PodService.this || hub.simulated) return;
+                scanStatus = "Scan failed (code " + code + "); retry scheduled";
+                stopScan();
+                worker.removeCallbacks(restartScan);
+                worker.postDelayed(restartScan, 10_000);
+                hub.notifyListeners();
+            });
+        }
     };
 
     private void handle(ScanResult r) {
         if (running != this || !scanning || hub.simulated || r == null || r.getScanRecord() == null || r.getDevice() == null) return;
         byte[] data = r.getScanRecord().getManufacturerSpecificData(Proximity.APPLE);
+        if (data == null) return;
+        hub.adverts++;
         long now = android.os.SystemClock.elapsedRealtime();
+        long received=r.getTimestampNanos()/1_000_000L;
+        if(!ReadingPolicy.fresh(received,now,ReadingPolicy.BLE_TTL_MS))return;
         PodState s = Proximity.parse(data, r.getRssi(), System.currentTimeMillis());
         if (s == null) return;
         String addr = r.getDevice().getAddress();
         s.advertAddress = addr;
+        s.batterySeen=received;
         s.ours = isOurs(addr);
+        hub.caseAdverts++; if (s.ours) hub.ownAdverts++;
         int min = hub.prefs.getInt("min_rssi", -75);
+        // Close events must reach the popup gate even when the signal drops.
+        // The popup has its own proximity and ownership checks.
+        hub.onPopupBle(s);
         if (r.getRssi() < (s.ours ? -95 : min)) return;
         // Several independently owned devices may be nearby. Our own (recognised by their key) always win;
         // otherwise follow the strongest signal, switching only when the current one has gone
@@ -268,20 +340,48 @@ public class PodService extends Service implements Hub.Listener {
 
     @SuppressLint("MissingPermission")
     private void checkConnected() {
-        if (adapter == null || !adapter.isEnabled() || !Perms.canConnect(this) || hub.simulated) return;
-        // Earbuds connect for music (A2DP) and calls (headset); either one is enough.
-        for (int profile : new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET}) {
-            try {
-                adapter.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
-                    @Override public void onServiceConnected(int pr, BluetoothProfile proxy) {
-                        try {
-                            for (BluetoothDevice d : proxy.getConnectedDevices()) if (isApple(d)) { onAppleConnected(d); break; }
-                        } catch (SecurityException ignored) {}
-                        adapter.closeProfileProxy(pr, proxy);
+        if (running!=this || adapter==null || !adapter.isEnabled() || !Perms.canConnect(this) || hub.simulated || opening) return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if((link==null&&now<retryNotBefore)||(lastProfileCheck>0&&now-lastProfileCheck<PROFILE_CHECK_MS))return;
+        lastProfileCheck=now;
+        // Query both audio profiles. A profile disconnect does not always imply ACL disconnect,
+        // and one profile can remain connected while the other disconnects.
+        final int epoch=++profileEpoch;
+        final java.util.Map<String,BluetoothDevice> found=new java.util.LinkedHashMap<>();
+        final int[] complete={0};
+        // A tablet may have no call profile, and one may never answer: after 4 s use what was found, but disconnect nothing.
+        final Runnable partial=() -> {
+            if(epoch!=profileEpoch||running!=PodService.this||complete[0]>=2||link!=null||opening)return;
+            BluetoothDevice device=LiveCadence.choose(found,hub.prefs.getString("selected_bond",null),hub.prefs.getString("aap_addr",null));
+            if(device!=null)onAppleConnected(device);
+        };
+        worker.postDelayed(partial,4_000);
+        for(int profile:new int[]{BluetoothProfile.A2DP,BluetoothProfile.HEADSET}){
+            try{
+                adapter.getProfileProxy(this,new BluetoothProfile.ServiceListener(){
+                    @Override public void onServiceConnected(int pr,BluetoothProfile proxy){
+                        java.util.List<BluetoothDevice> ds=null;
+                        try{ds=new java.util.ArrayList<>(proxy.getConnectedDevices());}catch(RuntimeException ignored){}
+                        finally{adapter.closeProfileProxy(pr,proxy);}
+                        final java.util.List<BluetoothDevice> devices=ds;
+                        worker.post(()->{
+                            if(epoch!=profileEpoch||running!=PodService.this||devices==null)return;
+                            for(BluetoothDevice d:devices)if(isApple(d)&&d.getBondState()==BluetoothDevice.BOND_BONDED)found.put(d.getAddress(),d);
+                            if(++complete[0]!=2)return;
+                            String current=hub.connectedAddress();
+                            String selected=hub.prefs.getString("selected_bond",null);
+                            if(current!=null&&(!found.containsKey(current)||(selected!=null&&!selected.equals(current)))){
+                                closeControl();hub.setConnectedDevice(null,null);hub.channelFailed("Selected earbuds are not connected for audio");
+                            }
+                            if(link!=null)return;
+                            BluetoothDevice device=LiveCadence.choose(found,selected,hub.prefs.getString("aap_addr",null));
+                            if(device!=null)onAppleConnected(device);
+                            else if(found.size()>1&&selected==null)hub.channelFailed("Multiple earbuds connected; choose your earbuds in BudBridge.");
+                        });
                     }
-                    @Override public void onServiceDisconnected(int pr) {}
-                }, profile);
-            } catch (Exception ignored) {}
+                    @Override public void onServiceDisconnected(int pr){}
+                },profile);
+            }catch(RuntimeException ignored){}
         }
     }
 
@@ -289,11 +389,13 @@ public class PodService extends Service implements Hub.Listener {
     boolean isApple(BluetoothDevice d) {
         try {
             // Earbuds we already talked to, even after a rename (their name and UUIDs may not be loaded yet).
+            String selected=hub.prefs.getString("selected_bond",null);
+            if(selected!=null)return selected.equals(d.getAddress());
             if (d.getAddress().equals(hub.prefs.getString("aap_addr", null))) return true;
             ParcelUuid[] u = d.getUuids();
             if (u != null) for (ParcelUuid x : u) if (x.toString().equalsIgnoreCase(Aap.SERVICE_UUID)) return true;
             String n = d.getName();
-            return n != null && (n.contains("AirPods") || n.contains("Beats"));
+            return n != null && (n.toLowerCase(java.util.Locale.ROOT).contains("airpods") || n.toLowerCase(java.util.Locale.ROOT).contains("beats"));
         } catch (SecurityException e) { return false; }
     }
 
@@ -302,44 +404,99 @@ public class PodService extends Service implements Hub.Listener {
         String name = null;
         try { name = d.getName(); } catch (SecurityException ignored) {}
         final String deviceName = name;
-        // Runs on the single worker thread; do not swap the displayed device while another link is open.
         worker.post(() -> {
-            if (running != this || link.isOpen() || opening || hub.simulated || !Perms.canConnect(this)) return;
+            if (running != this || link != null || opening || hub.simulated || !Perms.canConnect(this) || d.getBondState()!=BluetoothDevice.BOND_BONDED || !isApple(d)) return;
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(now<retryNotBefore)return;
+            if(!d.getAddress().equals(hub.connectedAddress())||audioDetectedAt<=0){audioDetectedAt=now;socketOpenedAt=0;reconnects=0;}
             hub.setConnectedDevice(d.getAddress(), deviceName);
-            if (!hub.prefs.getBoolean("try_aap", true)) return;
+            if (!hub.prefs.getBoolean("try_aap", true)) {
+                hub.channelFailed("Control channel disabled in BudBridge.");
+                return;
+            }
+            AapLink attempt = new AapLink();
+            link = attempt;
             opening = true;
-            try {
-                hub.channelStatus = "Trying the control channel…";
-                hub.notifyListeners();
-                AapLink.Result res = link.open(adapter, d, new AapLink.Listener() {
-                    @Override public void onPacket(byte[] p) {
-                        if (running == PodService.this && !hub.simulated
-                                && d.getAddress().equals(hub.connectedAddress())) hub.onAapPacket(p);
-                    }
-                    @Override public void onClosed(String reason) { onChannelClosed(d, reason); }
-                });
-                hub.prefs.edit().putString("last_aap_result", (res.ok ? "OK via " + res.route : res.detail))
-                        .putLong("last_aap_time", System.currentTimeMillis()).apply();
-                if (running != this || hub.simulated || !d.getAddress().equals(hub.connectedAddress())) {
-                    link.close();
-                    return;
+            hub.channelStatus = "Trying the control channel…";
+            hub.notifyListeners();
+            worker.postDelayed(() -> {
+                if (link == attempt && opening) {
+                    closeControl();
+                    recordAttempt("Timed out before opening the control channel.");
+                    onChannelClosed(d, "Timed out. Bluetooth battery scanning can continue.");
                 }
-                if (res.ok) {
-                    reconnects = 0;
-                    hub.prefs.edit().putString("aap_addr", d.getAddress()).apply();
-                    hub.setChannel(link::send, res.route);
-                } else hub.channelFailed("The control channel did not open. " + res.detail);
-            } finally { opening = false; }
+            }, CONTROL_DEADLINE_MS);
+            connectionWorker.post(() -> {
+                AapLink.Result res = attempt.open(adapter, d);
+                if (!worker.post(() -> finishControl(attempt, d, res))) attempt.cancelTransport();
+            });
         });
+    }
+
+    private void closeControl() {
+        AapLink old = link;
+        link = null;
+        opening = false;
+        if (old != null) old.cancelTransport();
+    }
+
+    private void recordAttempt(String what) {
+        hub.prefs.edit().putString("last_aap_result", what)
+                .putLong("last_aap_time", System.currentTimeMillis()).apply();
+    }
+
+    @SuppressLint("MissingPermission")
+    private void finishControl(AapLink attempt, BluetoothDevice d, AapLink.Result res) {
+        if (link != attempt) { attempt.cancelTransport(); return; }
+        if (running != this || hub.simulated || !d.getAddress().equals(hub.connectedAddress())) {
+            closeControl();
+            return;
+        }
+        opening = false;
+        if (!res.ok) {
+            closeControl();
+            recordAttempt(res.detail);
+            onChannelClosed(d, "The control channel did not open.");
+            return;
+        }
+        socketOpenedAt=android.os.SystemClock.elapsedRealtime();
+        recordAttempt("Socket opened via " + res.route + "; waiting for a report.");
+        hub.setChannel(attempt::send, res.route);
+        attempt.startReading(new AapLink.Listener() {
+            @Override public void onPacket(byte[] p) {
+                worker.post(() -> {
+                    if (running == PodService.this && link == attempt && !hub.simulated
+                            && d.getAddress().equals(hub.connectedAddress())) {hub.onAapPacket(p);if(hub.hasReportedControl()){reconnects=0;retryNotBefore=0;}}
+                });
+            }
+            @Override public void onClosed(String reason) {
+                worker.post(() -> { if (link == attempt) { closeControl(); onChannelClosed(d, reason); } });
+            }
+        });
+        worker.postDelayed(() -> {
+            if (link == attempt && !hub.hasReportedControl()) {
+                hub.channelStatus = "Socket open, but no valid AirPods reports received yet.";
+                hub.notifyListeners();
+            }
+        }, 4000);
+        // A transport-only session is not a viable control channel. Retry with the existing bounded policy.
+        worker.postDelayed(() -> {
+            if(link==attempt && !hub.hasReportedControl()){
+                closeControl(); recordAttempt("Socket opened but no verified report arrived.");
+                onChannelClosed(d,"No recognised reports; retrying if audio remains connected");
+            }
+        }, 9000);
     }
 
     /** The channel dropped. If the earbuds are still connected for audio, try again a few times. */
     private void onChannelClosed(BluetoothDevice d, String reason) {
         if (running != this || hub.simulated || !d.getAddress().equals(hub.connectedAddress())) return;
         hub.channelFailed("Closed: " + reason);
-        if (running == this && d.getAddress().equals(hub.connectedAddress()) && reconnects < 3) {
-            reconnects++;
-            worker.postDelayed(() -> { if (d.getAddress().equals(hub.connectedAddress())) onAppleConnected(d); }, 2000L * reconnects);
+        if (running == this && d.getAddress().equals(hub.connectedAddress())) {
+            long delay=LiveCadence.reconnectDelay(reconnects); reconnects=Math.min(5,reconnects+1);
+            // Re-check actual audio connectivity, not an old BluetoothDevice reference.
+            retryNotBefore=android.os.SystemClock.elapsedRealtime()+delay;
+            worker.postDelayed(() -> {if(link==null&&!opening){lastProfileCheck=0;checkConnected();}},delay);
         }
     }
 
@@ -350,35 +507,38 @@ public class PodService extends Service implements Hub.Listener {
             switch (a) {
                 case BluetoothDevice.ACTION_ACL_CONNECTED: {
                     BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                    if (d != null && isApple(d)) worker.postDelayed(() -> onAppleConnected(d), 1500);
+                    if (d != null && isApple(d)) worker.post(() -> {lastProfileCheck=0;checkConnected();});
                     break;
                 }
                 case BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED:
                 case BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED: {
                     // Names and UUIDs are known by now, so this catches earbuds ACL_CONNECTED missed.
-                    if (i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED)
-                        worker.postDelayed(PodService.this::checkConnected, 800);
+                    int profileState=i.getIntExtra(BluetoothProfile.EXTRA_STATE,-1);
+                    if(profileState==BluetoothProfile.STATE_CONNECTED||profileState==BluetoothProfile.STATE_DISCONNECTED){
+                        worker.post(()->{lastProfileCheck=0;if(profileState==BluetoothProfile.STATE_CONNECTED)retryNotBefore=0;checkConnected();});
+                    }
                     break;
                 }
                 case BluetoothDevice.ACTION_ACL_DISCONNECTED: {
                     BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                     if (d != null && d.getAddress().equals(hub.connectedAddress()) && !hub.simulated) {
+                        reconnects = 0; retryNotBefore=0; lastProfileCheck=0; audioDetectedAt=0; socketOpenedAt=0;
                         hub.setConnectedDevice(null, null);
-                        worker.post(link::close);
+                        worker.post(PodService.this::closeControl);
                         hub.channelFailed("Earbuds disconnected");
                     }
                     break;
                 }
                 case BluetoothAdapter.ACTION_STATE_CHANGED:
                     if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_OFF && !hub.simulated) {
-                        worker.post(link::close);
+                        worker.post(PodService.this::closeControl);
                         hub.setConnectedDevice(null, null);
                         hub.channelFailed("Bluetooth is off");
                     }
                     refresh();
                     break;
                 case LocationManager.PROVIDERS_CHANGED_ACTION: refresh(); break;
-                case Intent.ACTION_SCREEN_ON: screenOn = true; startScan(); break;
+                case Intent.ACTION_SCREEN_ON: screenOn = true; startScan(); hub.requestRefresh(); worker.post(() -> {lastProfileCheck=0;checkConnected();}); break;
                 case Intent.ACTION_SCREEN_OFF: screenOn = false; startScan(); break;
             }
         }
@@ -401,12 +561,13 @@ public class PodService extends Service implements Hub.Listener {
 
     // ------------------------------------------------------------------ notification
 
-    @Override public void onChanged(PodState s) {
+    @Override public void onChanged(PodState live) {
+        PodState s = hub.displaySnapshot();
         if (!hub.simulated) LowBattery.check(this, hub.prefs, s);
         PodWidget.update(this, s);
         String t = text(s);
         // Rebuild only when something shown changes (the pictures cost a little to draw).
-        String key = t + "|" + status(s) + "|" + detail(s) + "|" + s.leftInEar + s.rightInEar + s.leftInCase + s.rightInCase + s.lid + s.caseStale;
+        String key = t + "|" + status(s) + "|" + detail(s) + "|" + s.leftInEar + s.rightInEar + s.leftInCase + s.rightInCase + s.lid + s.caseStale + s.leftRecent + s.rightRecent + s.caseRecent + s.leftEstimated + s.rightEstimated + s.caseEstimated;
         if (key.equals(lastNotifText)) return;
         lastNotifText = key;
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -456,11 +617,12 @@ public class PodService extends Service implements Hub.Listener {
     static String text(PodState s) {
         if (s.source == PodState.Source.NONE) return "Looking for your earbuds";
         StringBuilder b = new StringBuilder();
-        b.append("L ").append(pct(s.left, s.leftCharging)).append("  ·  R ").append(pct(s.right, s.rightCharging));
-        if (s.model.has(Models.CASE)) b.append("  ·  Case ").append(pct(s.caseLevel, s.caseCharging));
+        b.append("L ").append(annotatedPct(s.left,s.leftCharging,s.leftEstimated,s.leftRecent)).append("  ·  R ").append(annotatedPct(s.right,s.rightCharging,s.rightEstimated,s.rightRecent));
+        if (s.model.has(Models.CASE)) b.append("  ·  Case ").append(annotatedPct(s.caseLevel,s.caseCharging,s.caseEstimated,s.caseRecent));
         return b.toString();
     }
 
+    static String annotatedPct(int v,boolean ch,boolean estimate,boolean history) {return v<0?"—":(estimate?"≈":"")+v+"%"+(history?" (last)":ch?" ⚡":"");}
     static String pct(int v, boolean ch) { return (v < 0 ? "—" : v + "%") + (ch ? " ⚡" : ""); }
 
     /** The app's icon colour: violet, as in the launcher icon. */
@@ -499,7 +661,10 @@ public class PodService extends Service implements Hub.Listener {
                     big.setViewVisibility(col[i], on ? android.view.View.VISIBLE : android.view.View.GONE);
                     if (!on) continue;
                     NotifArt.Item x = items[i];
-                    String pct = x.level < 0 ? "—" : x.level + "%";
+                    boolean single=x.label.equals("Battery");
+                    boolean estimated=x.label.equals("Case")?s.caseEstimated:x.label.equals("Right")?s.rightEstimated:s.leftEstimated||(single&&s.rightEstimated);
+                    boolean recent=x.label.equals("Case")?s.caseRecent:x.label.equals("Right")?s.rightRecent:s.leftRecent||(single&&s.rightRecent);
+                    String pct = x.level<0?"—":(estimated?"≈":"")+x.level+"%"+(recent?"*":"");
                     String shortLabel = x.label.equals("Left") ? "L" : x.label.equals("Right") ? "R" : x.label;
                     small.setTextViewText(pLabel[i], shortLabel);
                     small.setImageViewBitmap(pBat[i], NotifArt.battery(this, x.level, x.charging));
@@ -511,7 +676,7 @@ public class PodService extends Service implements Hub.Listener {
                     big.setTextViewText(cLabel[i], x.label);
                     big.setTextViewText(cStatus[i], x.status.isEmpty() ? " " : x.status);
                 }
-                big.setTextViewText(R.id.n_detail, detail(s));
+                big.setTextViewText(R.id.n_detail, detail(s)+(s.leftRecent||s.rightRecent||s.caseRecent?" · * Last seen, not current":""));
                 nb.setStyle(new Notification.DecoratedCustomViewStyle())
                         .setCustomContentView(small)
                         .setCustomBigContentView(big);
@@ -519,7 +684,7 @@ public class PodService extends Service implements Hub.Listener {
                 android.util.Log.w("BudBridge", "custom notification failed; using plain text", t);
             }
             // Quick noise control, as in Control Centre, when the earbuds can do it.
-            if (s.aapConnected && s.model.has(Models.ANC)) {
+            if (s.aapConnected && hub.hasReportedControl() && s.model.has(Models.ANC)) {
                 int[] modes = s.model.has(Models.ADAPTIVE)
                         ? new int[]{Aap.MODE_ANC, Aap.MODE_TRANSPARENCY, Aap.MODE_ADAPTIVE}
                         : new int[]{Aap.MODE_ANC, Aap.MODE_TRANSPARENCY, Aap.MODE_OFF};
@@ -564,7 +729,11 @@ public class PodService extends Service implements Hub.Listener {
         main.removeCallbacks(freshness);
         if (worker != null) worker.removeCallbacksAndMessages(null);
         stopScan();
-        link.close();
+        closeControl();
+        if (connectionWorker != null) {
+            connectionWorker.removeCallbacksAndMessages(null);
+            connectionWorker.getLooper().quitSafely();
+        }
         if (hub != null) { hub.removeListener(this); if (!hub.simulated) hub.channelFailed("Stopped"); }
         try { unregisterReceiver(rx); } catch (Exception ignored) {}
         if (phoneListener != null) {

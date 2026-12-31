@@ -40,33 +40,58 @@ final class Popup {
     // What is showing now (main thread only).
     private static View showing;
     private static WindowManager showingWm;
+    private static Activity showingHost;
     private static PodsView showingPods;
     private static TextView showingTitle, showingSub;
     private static Card activity;
     private static Context appCtx;
     private static PodState pending; // for the lock-screen activity, which starts a moment later
 
-    static void show(Context app, PodState s) {
-        if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> show(app, s)); return; }
+    /** Call on the main thread. Returns the actual route requested or the blocker. */
+    static String show(Context app, PodState s) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            h.post(() -> show(app, s));
+            return "case card queued";
+        }
         appCtx = app.getApplicationContext();
-        if (showing != null || activity != null) { update(s); restartTimer(); return; }
+        if (showing != null || activity != null) { update(s); restartTimer(); return "case card updated"; }
         Activity a = MainActivity.resumed;
-        if (a != null) { attach(a, a.getWindowManager(), WindowManager.LayoutParams.TYPE_APPLICATION, s); return; }
-        if (locked(app)) {
-            if (canFullScreen(app)) { fullScreen(app, s); return; }
-            notify(app, s, false);
-            return;
+        if (a != null && !a.isFinishing() && !a.isDestroyed() && attachInApp(a, s)) return "in-app case card";
+        boolean isLocked = locked(app);
+        if (isLocked && canFullScreen(app) && canNotify(app)) {
+            pending = s;
+            if (notify(app, s, true)) {
+                h.removeCallbacksAndMessages(null);
+                h.postDelayed(Popup::dismiss, SHOW_MS + 3000);
+                return "lock-screen alert requested";
+            }
+            pending = null;
         }
-        if (Settings.canDrawOverlays(app)) {
-            attach(app, (WindowManager) app.getSystemService(Context.WINDOW_SERVICE), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, s);
-            return;
-        }
-        notify(app, s, false);
+        if (!isLocked && Settings.canDrawOverlays(app) && attachOverlay(app, s)) return "case overlay";
+        return notify(app, s, false) ? "case notification posted" : "notifications unavailable";
+    }
+
+    static void dismissInApp(Activity a) {
+        if (showingHost == a) dismiss();
+    }
+
+    static boolean canNotify(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null || !nm.areNotificationsEnabled()) return false;
+        android.app.NotificationChannel ch = nm.getNotificationChannel(PodService.CH_POPUP);
+        return ch != null && ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static boolean headsUpEnabled(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        android.app.NotificationChannel ch = nm == null ? null : nm.getNotificationChannel(PodService.CH_POPUP);
+        return canNotify(c) && ch != null && ch.getImportance() >= NotificationManager.IMPORTANCE_HIGH;
     }
 
     /** New battery numbers while the card is up. */
     static void update(PodState s) {
         if (Looper.myLooper() != Looper.getMainLooper()) { h.post(() -> update(s)); return; }
+        if (pending != null) pending = s;
         if (showingPods == null) return;
         showingPods.set(s);
         showingTitle.setText(s.displayName());
@@ -79,8 +104,11 @@ final class Popup {
         pending = null;
         if (showing != null) {
             View v = showing; WindowManager wm = showingWm;
-            showing = null; showingWm = null;
-            try { wm.removeView(v); } catch (Exception ignored) {}
+            showing = null; showingWm = null; showingHost = null;
+            try {
+                if (wm != null) wm.removeView(v);
+                else if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+            } catch (Exception ignored) {}
         }
         if (activity != null) { Card c = activity; activity = null; c.finish(); }
         showingPods = null; showingTitle = null; showingSub = null;
@@ -147,22 +175,39 @@ final class Popup {
         return root;
     }
 
-    private static void attach(Context c, WindowManager wm, int type, PodState s) {
+    private static boolean attachInApp(Activity a, PodState s) {
+        FrameLayout root = build(a, s);
+        try {
+            a.addContentView(root, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } catch (RuntimeException ignored) {
+            showingPods = null; showingTitle = null; showingSub = null;
+            return false;
+        }
+        showing = root;
+        showingHost = a;
+        restartTimer();
+        return true;
+    }
+
+    private static boolean attachOverlay(Context c, PodState s) {
+        WindowManager wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) return false;
         FrameLayout root = build(c, s);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM;
-        try {
-            wm.addView(root, lp);
-        } catch (Exception e) {
+        try { wm.addView(root, lp); }
+        catch (RuntimeException ignored) {
             showingPods = null; showingTitle = null; showingSub = null;
-            notify(c.getApplicationContext(), s, false);
-            return;
+            return false;
         }
         showing = root; showingWm = wm;
         restartTimer();
+        return true;
     }
 
     private static void restartTimer() {
@@ -172,20 +217,14 @@ final class Popup {
 
     // ------------------------------------------------------------------ lock screen
 
-    private static void fullScreen(Context c, PodState s) {
-        pending = s;
-        notify(c, s, true);
-        h.removeCallbacksAndMessages(null);
-        h.postDelayed(Popup::dismiss, SHOW_MS + 3000);
-    }
-
     /** Full-screen card over the lock screen; it also turns the screen on, as on iPhone. */
     public static final class Card extends Activity {
         @Override protected void onCreate(Bundle b) {
             super.onCreate(b);
             if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
             else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
-            PodState s = pending != null ? pending : Hub.get(this).snapshot();
+            PodState s = pending;
+            if (s == null || !locked(this)) { finish(); return; }
             pending = null;
             if (activity != null && activity != this) activity.finish();
             activity = this;
@@ -201,7 +240,8 @@ final class Popup {
 
     // ------------------------------------------------------------------ notification
 
-    private static void notify(Context c, PodState s, boolean fullScreen) {
+    private static boolean notify(Context c, PodState s, boolean fullScreen) {
+        if (!canNotify(c)) return false;
         PendingIntent open = PendingIntent.getActivity(c, 1, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder nb = new Notification.Builder(c, PodService.CH_POPUP)
                 .setSmallIcon(R.drawable.ic_stat)
@@ -217,7 +257,10 @@ final class Popup {
             Intent i = new Intent(c, Card.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
             nb.setFullScreenIntent(PendingIntent.getActivity(c, 3, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), true);
         }
-        try { c.getSystemService(NotificationManager.class).notify(NOTIF_ID, nb.build()); } catch (SecurityException ignored) {}
+        try {
+            c.getSystemService(NotificationManager.class).notify(NOTIF_ID, nb.build());
+            return true;
+        } catch (RuntimeException ignored) { return false; }
     }
 
     private Popup() {}

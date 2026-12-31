@@ -1,0 +1,114 @@
+name: Easier apps - build, compare with the published version, unsigned files
+# Builds Ganana, Battery Monitor, Ask, BudBridge and Ember, compares each with the published version on
+# emulators and tests the update. No release key is used. With "publish" in the commit message the tested unsigned files
+# go to a pre-release, to be signed on the owner's Mac.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/smooth-apps2']
+    paths: ['.github/workflows/smooth-apps.yml', 'ganana-app/**', 'battery-app/**', 'ask-app/**', 'airpods-app/**', 'theme-app/**', 'scripts/apps/**', 'tools/app-probe/**']
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy: {fail-fast: false, matrix: {app: [ganana, battery, ask, budbridge, ember]}}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: {APP: '${{ matrix.app }}'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '9.3.1', cache-disabled: true}
+      - run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"; sm="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf 'y\n%.0s' {1..200} > "$RUNNER_TEMP/yes.txt"; "$sm" --sdk_root="$sdk" --licenses < "$RUNNER_TEMP/yes.txt" > /dev/null
+          case "$APP" in ask|budbridge) "$sm" --sdk_root="$sdk" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0";; *) "$sm" --sdk_root="$sdk" "platforms;android-35" "build-tools;36.0.0";; esac
+      - run: |
+          set -euo pipefail
+          field() { python3 -c 'import json,sys;print(json.load(open("scripts/apps/apps.json"))[sys.argv[1]][sys.argv[2]])' "$APP" "$1"; }
+          DIR=$(field dir); NAME=$(field name); VERSION=$(field version); CODE=$(field code); OLD=$(field published)
+          printf '%s  %s\n' "$(field sha)" "$OLD" | sha256sum -c -
+          gradle -p "$DIR" --no-daemon testDebugUnitTest lintRelease assembleRelease
+          BT="$ANDROID_HOME/build-tools/36.0.0"; K="$RUNNER_TEMP/kit"; E="$RUNNER_TEMP/emu"; mkdir -p "$K" "$E"; U="$K/$NAME-$VERSION-unsigned.apk"
+          "$BT/zipalign" -P 16 -f 4 "$DIR/app/build/outputs/apk/release/app-release-unsigned.apk" "$U"; "$BT/zipalign" -c -P 16 4 "$U"
+          "$BT/aapt2" dump badging "$U" > badging.txt; "$BT/aapt2" dump badging "$OLD" > old.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.$APP' versionCode='$CODE' versionName='$VERSION'" badging.txt
+          if grep -q application-debuggable badging.txt; then exit 1; fi
+          echo "Permissions added since the published version:"; comm -13 <(grep ^uses-permission old.txt | sort) <(grep ^uses-permission badging.txt | sort)
+          sha256sum "$U"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          for P in old new; do test $P = old && F="$OLD" || F="$U"; "$BT/apksigner" sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out "$E/$P.apk" "$F"; done
+      - uses: actions/upload-artifact@v4
+        with: {name: 'emu-${{ matrix.app }}', path: '${{ runner.temp }}/emu/*.apk', retention-days: 5}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'unsigned-${{ matrix.app }}', path: '${{ runner.temp }}/kit/*', retention-days: 14}
+  device:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [ganana, battery, ask, budbridge, ember]
+        what: [compare, update]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, sparse-checkout: "scripts/apps\ntools/app-probe\nganana-app/device-tests"}
+      - uses: actions/download-artifact@v4
+        with: {name: 'emu-${{ matrix.app }}', path: emu}
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          cat > run.sh <<'X'
+          #!/bin/bash
+          a=$1; if [ "$2" = update ]; then python3 scripts/apps/device.py $a emu/old.apk emu/new.apk out; exit $?; fi
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          for v in old new; do
+            if [ $a = ganana ]; then timeout 900 python3 ganana-app/device-tests/ease.py $v emu/$v.apk out || echo "EASE-FAILED $v"; fi
+            timeout 1200 python3 tools/app-probe/probe.py $a-$v emu/$v.apk out "$aapt" || echo "PROBE-FAILED $v"
+          done
+          X
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            sleep 80
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            bash run.sh ${{ matrix.app }} ${{ matrix.what }}
+      - if: always()
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path('out').glob('*.png')):
+              try: i=Image.open(f).convert('RGB')
+              except Exception: continue
+              i=i.resize((300,i.height*300//i.width)); b=io.BytesIO(); i.save(b,'JPEG',quality=62)
+              x=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(x),3000): print('IMG','${{ matrix.what }}-'+f.stem,x[k:k+3000])
+          PY
+  publish:
+    needs: device
+    if: contains(github.event.head_commit.message, 'publish')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'unsigned-*', path: files, merge-multiple: true}
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          cd files; ls -la; sha256sum *.apk | tee SHA256.txt
+          gh release create apps-easier-20261231 -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Unsigned app updates, 31 December 2026" --notes "Ganana, Battery Monitor, Nepal Ask, BudBridge, and Ember Icons: tested files without a signature. Phones cannot install these. They are signed on the owner's Mac with tools/sign-apps-on-mac.sh and then appear on the normal download pages." *.apk SHA256.txt

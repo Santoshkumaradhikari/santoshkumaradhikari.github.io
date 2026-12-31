@@ -18,6 +18,7 @@ public final class PodState implements Cloneable {
     public boolean ours;
     public long lastSeen = 0;
     long caseSeen;
+    long connectionSequence;           // current control session, for queued event isolation
     long batterySeen;                  // monotonic elapsed time; not used as a wall-clock timestamp
     String advertAddress;              // in memory only; never an assertion of ownership
 
@@ -27,6 +28,15 @@ public final class PodState implements Cloneable {
     public boolean exactBattery;          // true if a valid AAP battery report has been received
     public boolean caseStale;             // case level is the last one seen (no bud in the case now)
 
+    boolean leftAway, rightAway;          // the earbuds said this one is not connected
+    int leftDelta=UNKNOWN_DELTA,rightDelta=UNKNOWN_DELTA,caseDelta=UNKNOWN_DELTA;
+    static final int UNKNOWN_DELTA=Integer.MIN_VALUE;
+    long leftSeen, rightSeen;             // monotonic time of the last valid level
+    /** Display copies only: filled from our own earbuds' broadcast, in steps of 10. */
+    boolean leftEstimated, rightEstimated, caseEstimated;
+    boolean leftRecent, rightRecent, caseRecent; // display-only, not current charging evidence
+    boolean primaryKnown;                 // left/right order confirmed by our own earbuds' broadcast
+
     public boolean leftInEar, rightInEar;
     public boolean leftInCase, rightInCase;
     public boolean leftPrimary = true;    // which bud has the microphone
@@ -35,6 +45,7 @@ public final class PodState implements Cloneable {
 
     // Only filled when the AAP channel is open.
     public boolean aapConnected;
+    boolean confirmedEarReport, confirmedHeadReport;
     public int listeningMode = UNKNOWN;   // Aap.MODE_*
     public int caEnabled = UNKNOWN;       // 1 on, 0 off
     public int adaptiveLevel = UNKNOWN;   // 0..100

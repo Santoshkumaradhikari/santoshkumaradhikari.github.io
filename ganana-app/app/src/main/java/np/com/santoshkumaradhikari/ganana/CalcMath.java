@@ -36,13 +36,15 @@ final class CalcMath {
         double prod() {
             double v = unary();
             while (true) {
-                if (eat('*')) v *= unary(); else if (eat('/')) v /= unary();
-                else if (i < s.length() && (s.charAt(i) == '(' || Character.isLetter(s.charAt(i)))) v *= unary(); // 2pi, 3(4+1)
+                if (eat('*')) v = multiply(v, unary());
+                else if (eat('/')) { double d=unary(); if (d==0) throw new IllegalArgumentException("Cannot divide by zero."); double r=v/d; if (r==0&&v!=0) throw new IllegalArgumentException("Nonzero result underflows numeric range."); v=r; }
+                else if (i < s.length() && (s.charAt(i) == '(' || Character.isLetter(s.charAt(i)))) v = multiply(v, unary()); // 2pi, 3(4+1)
                 else return v;
             }
         }
         double unary() { if (eat('-')) return -unary(); if (eat('+')) return unary(); return power(); }
-        double power() { double b = post(); if (eat('^')) return Math.pow(b, unary()); return b; }
+        static double multiply(double a, double b) { double v=a*b; if(v==0&&a!=0&&b!=0) throw new IllegalArgumentException("Nonzero result underflows numeric range."); return v; }
+        double power() { double b = post(); if (eat('^')) { double e=unary(); if(b==0&&e<=0) throw new IllegalArgumentException("Zero to zero or a negative power is undefined."); double v=Math.pow(b,e); if(v==0&&b!=0) throw new IllegalArgumentException("Nonzero result underflows numeric range."); return v; } return b; }
         double post() {
             double v = atom();
             while (true) {
@@ -58,7 +60,14 @@ final class CalcMath {
                     i++; if (s.charAt(i) == '-' || s.charAt(i) == '+') i++;
                     while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
                 }
-                return Double.parseDouble(s.substring(st, i));
+                String token=s.substring(st,i);
+                double v=Double.parseDouble(token);
+                BigDecimal decimal=new BigDecimal(token);
+                if(v==0&&decimal.signum()!=0) throw new IllegalArgumentException("Nonzero input underflows numeric range.");
+                if(!Double.isFinite(v)) throw new IllegalArgumentException("Number outside supported range.");
+                if(token.indexOf('e')<0 && decimal.stripTrailingZeros().scale()<=0 && decimal.abs().compareTo(BigDecimal.valueOf(9007199254740991L))>0)
+                    throw new IllegalArgumentException("Whole number exceeds exact range; use Ganana web calculator for large integers.");
+                return v;
             }
             while (i < s.length() && Character.isLetter(s.charAt(i))) i++;
             String f = s.substring(st, i);
@@ -95,6 +104,7 @@ final class CalcMath {
 
     }
 
+    static boolean wholeIn(double x,double lo,double hi) { return Double.isFinite(x)&&x==Math.rint(x)&&x>=lo&&x<=hi; }
     static long gcd(long a, long b) { a = Math.abs(a); b = Math.abs(b); while (b != 0) { long t = a % b; a = b; b = t; } return a; }
 
     /** "3/4", "1 1/2", "-2", "0.75" → {numerator, denominator}. */
@@ -149,18 +159,30 @@ final class CalcMath {
         for (String r : s.split("[\n;]")) { double[] n = nums(r); if (n.length > 0) rows.add(n); }
         if (rows.isEmpty()) throw new IllegalArgumentException("Enter a matrix");
         int c = rows.get(0).length;
+        if (rows.size()>64 || c>64) throw new IllegalArgumentException("Matrices are limited to 64 rows and columns.");
         for (double[] r : rows) if (r.length != c) throw new IllegalArgumentException("Every row needs " + c + " numbers");
         return rows.toArray(new double[0][]);
     }
 
+    /** Below this a pivot is only rounding noise for its column, so the matrix has no inverse. */
+    static double[] noise(double[][] m) {
+        double[] t = new double[m.length];
+        for (double[] r : m) for (int k = 0; k < t.length; k++) t[k] = Math.max(t[k], Math.abs(r[k]));
+        for (int k = 0; k < t.length; k++) t[k] *= 1e-12;
+        return t;
+    }
+
     static double det(double[][] m) {
         int n = m.length; double[][] a = new double[n][]; for (int k = 0; k < n; k++) a[k] = m[k].clone();
-        double d = 1;
+        double d = 1; double[] tiny = noise(m);
         for (int c = 0; c < n; c++) {
             int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
-            if (Math.abs(a[p][c]) < 1e-12) return 0;
+            if (Math.abs(a[p][c]) <= tiny[c]) return 0;
+            if (!Double.isFinite(a[p][c])) throw new IllegalArgumentException("Matrix calculation exceeds numeric range.");
             if (p != c) { double[] t = a[p]; a[p] = a[c]; a[c] = t; d = -d; }
-            d *= a[c][c];
+            double next=d*a[c][c];
+            if (!Double.isFinite(next) || next==0) throw new IllegalArgumentException("Determinant exceeds numeric range.");
+            d=next;
             for (int r = c + 1; r < n; r++) { double f = a[r][c] / a[c][c]; for (int k = c; k < n; k++) a[r][k] -= f * a[c][k]; }
         }
         return d;
@@ -169,9 +191,11 @@ final class CalcMath {
     static double[][] inverse(double[][] m) {
         int n = m.length; double[][] a = new double[n][2 * n];
         for (int r = 0; r < n; r++) { System.arraycopy(m[r], 0, a[r], 0, n); a[r][n + r] = 1; }
+        double[] tiny = noise(m);
         for (int c = 0; c < n; c++) {
             int p = c; for (int r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
-            if (Math.abs(a[p][c]) < 1e-12) return null;
+            if (Math.abs(a[p][c]) <= tiny[c]) return null;
+            if (!Double.isFinite(a[p][c])) throw new IllegalArgumentException("Matrix calculation exceeds numeric range.");
             double[] t = a[p]; a[p] = a[c]; a[c] = t;
             double f = a[c][c]; for (int k = 0; k < 2 * n; k++) a[c][k] /= f;
             for (int r = 0; r < n; r++) if (r != c) { double g = a[r][c]; for (int k = 0; k < 2 * n; k++) a[r][k] -= g * a[c][k]; }
@@ -181,7 +205,13 @@ final class CalcMath {
 
     static String mText(double[][] m) {
         StringBuilder b = new StringBuilder();
-        for (double[] r : m) { if (b.length() > 0) b.append('\n'); for (int k = 0; k < r.length; k++) b.append(k == 0 ? "" : "   ").append(g(Math.round(r[k] * 1e6) / 1e6)); }
+        for (double[] r : m) {
+            if (b.length() > 0) b.append('\n');
+            for (int k = 0; k < r.length; k++) {
+                if(!Double.isFinite(r[k])) throw new IllegalArgumentException("Matrix result exceeds numeric range.");
+                b.append(k == 0 ? "" : "   ").append(g(r[k]));
+            }
+        }
         return b.toString();
     }
 
@@ -269,7 +299,7 @@ final class CalcMath {
                 .note("Operators + − × ÷ ^ ! %, brackets. Functions: sin cos tan asin acos atan sinh cosh tanh sqrt cbrt ln log exp abs. Constants pi and e. 2pi and 3(4+1) multiply.")
                 .f((v, o) -> {
                     if (v.s("x").trim().isEmpty()) { o.err("Type an expression."); return; }
-                    try { double r = Expr.eval(v.s("x"), v.c("ang") == 0); o.hero("=", g(r), ""); if (!Double.isNaN(r) && Math.abs(r) < 1e15 && r != Math.rint(r)) o.row("Rounded to 2 places", n2(r)); }
+                    try { double r = Expr.eval(v.s("x"), v.c("ang") == 0); o.hero("=", g(r), "Floating-point estimate; exact large integers in Ganana web calculator."); if (!Double.isNaN(r) && Math.abs(r) < 1e15 && r != Math.rint(r)) o.row("Rounded to 2 places", n2(r)); }
                     catch (IllegalArgumentException e) { o.err(e.getMessage()); }
                 });
         c(l, g, "fraction", "Fraction calculator", "Add, subtract, multiply, divide and simplify")
@@ -297,12 +327,21 @@ final class CalcMath {
                         java.util.Collections.shuffle(it, r); if (it.isEmpty()) { o.err("Enter the list."); return; }
                         o.hero("Picked", it.get(0), ""); for (int k = 0; k < it.size(); k++) o.row(String.valueOf(k + 1), it.get(k)); return;
                     }
-                    long lo = Math.round(v.n0("min")), hi = Math.round(v.n0("max")); int n = (int) Math.max(1, Math.min(200, v.n0("n")));
-                    if (hi < lo) { o.err("“To” must be at least “From”."); return; }
-                    if (v.c("rep") == 1 && hi - lo + 1 < n) { o.err("Not enough numbers for no repeats."); return; }
-                    java.util.LinkedHashSet<Long> seen = new java.util.LinkedHashSet<>(); List<Long> out = new ArrayList<>();
-                    while (out.size() < n) { long x = lo + (long) Math.floor(r.nextDouble() * (hi - lo + 1)); if (v.c("rep") == 0 || seen.add(x)) out.add(x); }
-                    StringBuilder b = new StringBuilder(); for (long x : out) b.append(b.length() == 0 ? "" : ", ").append(x);
+                    double from=v.n0("min"),to=v.n0("max"),count=v.n0("n");
+                    if (!wholeIn(from,-1_000_000_000,1_000_000_000)||!wholeIn(to,-1_000_000_000,1_000_000_000)
+                            ||!wholeIn(count,1,200)||to<from) { o.err("Use whole bounds between −1 billion and +1 billion, To ≥ From, and 1–200 numbers."); return; }
+                    int lo=(int)from,hi=(int)to,n=(int)count,span=hi-lo+1;
+                    if(v.c("rep")==1 && span<n){o.err("Not enough numbers for no repeats.");return;}
+                    List<Integer> out=new ArrayList<>();
+                    java.util.HashMap<Integer,Integer> swaps=new java.util.HashMap<>();
+                    for(int k=0;k<n;k++){
+                        if(v.c("rep")==0){out.add(lo+r.nextInt(span));continue;}
+                        int j=k+r.nextInt(span-k);
+                        int chosen=swaps.getOrDefault(j,j),first=swaps.getOrDefault(k,k);
+                        swaps.put(j,first);
+                        out.add(lo+chosen);
+                    }
+                    StringBuilder b = new StringBuilder(); for (int x : out) b.append(b.length() == 0 ? "" : ", ").append(x);
                     o.hero(n == 1 ? "Your number" : "Your numbers", b.toString(), "");
                 });
         c(l, g, "percenterror", "Percent error calculator", "Measured vs true value")
@@ -427,7 +466,7 @@ final class CalcMath {
                         switch (v.c("op")) {
                             case 0: { double[][] b = matrix(v.s("b")); if (b.length != r || b[0].length != c) { o.err("A and B must be the same size."); return; } double[][] s = new double[r][c]; for (int x = 0; x < r; x++) for (int y = 0; y < c; y++) s[x][y] = a[x][y] + b[x][y]; o.hero("A + B", mText(s), ""); break; }
                             case 1: { double[][] b = matrix(v.s("b")); if (c != b.length) { o.err("A's columns must equal B's rows."); return; } double[][] p = new double[r][b[0].length]; for (int x = 0; x < r; x++) for (int y = 0; y < b[0].length; y++) for (int k = 0; k < c; k++) p[x][y] += a[x][k] * b[k][y]; o.hero("A × B", mText(p), ""); break; }
-                            case 2: if (r != c) { o.err("The determinant needs a square matrix."); return; } o.hero("det A", g(Math.round(det(a) * 1e9) / 1e9), ""); break;
+                            case 2: if (r != c) { o.err("The determinant needs a square matrix."); return; } o.hero("det A", g(det(a)), ""); break;
                             case 3: { if (r != c) { o.err("Only square matrices have inverses."); return; } double[][] inv = inverse(a); if (inv == null) { o.err("This matrix has no inverse (det = 0)."); return; } o.hero("A⁻¹", mText(inv), ""); break; }
                             default: { double[][] t = new double[c][r]; for (int x = 0; x < r; x++) for (int y = 0; y < c; y++) t[y][x] = a[x][y]; o.hero("Aᵀ", mText(t), ""); }
                         }
@@ -532,7 +571,7 @@ final class CalcMath {
         c(l, g, "permcomb", "Permutation and combination calculator", "Exact nPr and nCr")
                 .num("n", "Total items (n)", "10").num("r", "Chosen (r)", "3")
                 .f((v, o) -> {
-                    int n = (int) v.n0("n"), r = (int) v.n0("r"); if (n < 0 || r < 0 || r > n || n > 5000) { o.err("Use 0 ≤ r ≤ n ≤ 5000."); return; }
+                    int n = (int) v.n0("n"), r = (int) v.n0("r"); if (!wholeIn(v.n0("n"),0,5000)||!wholeIn(v.n0("r"),0,5000)||r>n) { o.err("Use 0 ≤ r ≤ n ≤ 5000."); return; }
                     BigInteger p = fact(n).divide(fact(n - r)), cc = p.divide(fact(r));
                     o.hero("Combinations nCr", big(cc), "order doesn't matter");
                     o.row("Permutations nPr", big(p)).row("With repetition, ordered (nʳ)", big(BigInteger.valueOf(n).pow(r))).row("With repetition, unordered", big(fact(n + r - 1).divide(fact(r).multiply(fact(n - 1 < 0 ? 0 : n - 1)))));
@@ -644,6 +683,8 @@ final class CalcMath {
         c(l, g, "pythagoras", "Pythagorean theorem calculator", "a² + b² = c²")
                 .num("a", "Leg a (blank to solve)", "3").num("b", "Leg b (blank to solve)", "4").num("c", "Hypotenuse c (blank to solve)", "")
                 .f((v, o) -> {
+                    int known=0;for(String k:new String[]{"a","b","c"}){if(v.has(k)){if(!(v.n(k)>0)){o.err("Enter positive sides.");return;}known++;}}
+                    if(known<2){o.err("Enter at least two sides.");return;}
                     if (!v.has("c")) o.hero("Hypotenuse c", r4(Math.hypot(v.n0("a"), v.n0("b"))), "");
                     else if (!v.has("a")) { if (v.n0("c") <= v.n0("b")) { o.err("c must be the longest side."); return; } o.hero("Leg a", r4(Math.sqrt(v.n0("c") * v.n0("c") - v.n0("b") * v.n0("b"))), ""); }
                     else if (!v.has("b")) { if (v.n0("c") <= v.n0("a")) { o.err("c must be the longest side."); return; } o.hero("Leg b", r4(Math.sqrt(v.n0("c") * v.n0("c") - v.n0("a") * v.n0("a"))), ""); }
@@ -666,7 +707,7 @@ final class CalcMath {
                 });
     }
 
-    static String r4(double d) { return g(Math.round(d * 1e4) / 1e4); }
+    static String r4(double d) { return Double.isFinite(d) ? (Math.abs(d)<1e-4||Math.abs(d)>=1e15 ? g(d) : new BigDecimal(d).setScale(4,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()) : "—"; }
 
     static String outliers(double[] y, double q1, double q3) {
         double lo = q1 - 1.5 * (q3 - q1), hi = q3 + 1.5 * (q3 - q1); StringBuilder b = new StringBuilder();

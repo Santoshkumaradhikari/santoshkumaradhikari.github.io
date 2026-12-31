@@ -165,7 +165,7 @@ public final class Sim implements Hub.Channel {
         push(Aap.packet(Aap.OP_EAR, ls, rs));
     }
 
-    private void push(byte[] p) { if (p != null) h.post(() -> { if (hub.simulated) hub.onAapPacket(p); }); }
+    private void push(byte[] p) { if (p != null) h.post(() -> { if (hub.acceptsSimulator(this)) hub.onAapPacket(p); }); }
 
     /** The "earbuds" answer every setting with the same packet, as the real ones do. */
     @Override public boolean send(byte[] p) {
@@ -183,11 +183,11 @@ public final class Sim implements Hub.Channel {
             if (id == Aap.C_ADAPTIVE_LEVEL) adaptive = p[7] & 0xFF;
             if (id == Aap.C_HOLD_MODE) { holdR = p[7]; holdL = p[8]; }
             if (id == Aap.C_CYCLE) cycle = p[7];
-            h.postDelayed(() -> hub.onAapPacket(p.clone()), 80);
+            h.postDelayed(() -> {if(hub.acceptsSimulator(this)) hub.onAapPacket(p.clone());},80);
         } else if (op == Aap.OP_RENAME) {
             int len = p[7] & 0xFF;
             name = new String(p, 9, len, java.nio.charset.StandardCharsets.UTF_8);
-            h.postDelayed(() -> hub.onAapPacket(info()), 120);
+            h.postDelayed(() -> {if(hub.acceptsSimulator(this)) hub.onAapPacket(info());},120);
         }
         return true;
     }

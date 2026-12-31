@@ -17,31 +17,45 @@ final class Dhaka extends Drawable {
     final float u; final int mode; final float bottomRadius;
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Path path = new Path();
+    private Paint woven;               // one repeat of the pattern as a small picture, laid like tiles
+    private int wovenFor = -1;
 
     Dhaka(float unitPx, int mode, float bottomRadius) { this.u = unitPx; this.mode = mode; this.bottomRadius = bottomRadius; }
 
     static final int[] COLS = {0xFFE8B04A, 0xFFFFFFFF, 0xFF1C3F94, 0xFFFFFFFF, 0xFF2B8A3E, 0xFFFFFFFF};
 
+    /** The pattern is woven once into a small tile; drawing it is then a single fill, also while the page scrolls. */
     @Override public void draw(Canvas c) {
         Rect b = getBounds();
-        if (mode == TEXTURE) {
-            c.save();
-            if (bottomRadius > 0) {
-                Path clip = new Path();
-                clip.addRoundRect(new android.graphics.RectF(b), new float[]{0, 0, 0, 0, bottomRadius, bottomRadius, bottomRadius, bottomRadius}, Path.Direction.CW);
-                c.clipPath(clip);
-            }
-            float s = 22 * u;
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1.2f * u);
-            p.setColor(0x14FFFFFF);
-            int row = 0;
-            for (float y = b.top; y < b.bottom + s; y += s * 0.75f, row++) {
-                for (float x = b.left + (row % 2 == 0 ? 0 : s / 2); x < b.right + s; x += s) diamond(c, x, y, s * 0.36f);
-            }
-            c.restore();
-            return;
+        if (b.isEmpty()) return;
+        int side = mode == TEXTURE ? Math.max(8, Math.round(22 * u)) : b.height();
+        if (woven == null || wovenFor != side) {
+            android.graphics.Bitmap tile = android.graphics.Bitmap.createBitmap(
+                    mode == TEXTURE ? side * 2 : side * COLS.length, mode == TEXTURE ? Math.round(side * 1.5f) : side, android.graphics.Bitmap.Config.ARGB_8888);
+            if (mode == TEXTURE) texture(new Canvas(tile), side); else band(new Canvas(tile), new Rect(0, 0, tile.getWidth(), side));
+            woven = new Paint();
+            woven.setShader(new android.graphics.BitmapShader(tile, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT));
+            wovenFor = side;
         }
+        woven.setAlpha(p.getAlpha());
+        c.save();
+        c.translate(b.left, b.top);
+        if (bottomRadius > 0) c.drawRoundRect(0, -bottomRadius, b.width(), b.height(), bottomRadius, bottomRadius, woven);
+        else c.drawRect(0, 0, b.width(), b.height(), woven);
+        c.restore();
+    }
+
+    /** Faint diamonds in two staggered rows; the third row closes the tile, so repeats join without a seam. */
+    private void texture(Canvas c, float s) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f * u);
+        p.setColor(0x14FFFFFF);
+        for (int row = 0; row < 3; row++)
+            for (float x = row % 2 == 0 ? 0 : s / 2; x <= 2 * s + s / 2; x += s) diamond(c, x, row * s * 0.75f, s * 0.36f);
+        p.setColor(0xFFFFFFFF);
+    }
+
+    private void band(Canvas c, Rect b) {
         float h = b.height(), w = h; // one motif per square
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFF1A1012);
@@ -62,6 +76,9 @@ final class Dhaka extends Drawable {
             p.setColor(COLS[(k + 2) % COLS.length]);
             diamondFill(c, x, b.top + h / 2, h * 0.09f);
         }
+        p.setColor(COLS[(k + 2) % COLS.length]);   // the tick shared with the next repeat
+        diamondFill(c, b.right, b.top + h / 2, h * 0.09f);
+        p.setColor(0xFFFFFFFF);
     }
 
     void diamond(Canvas c, float cx, float cy, float r) {

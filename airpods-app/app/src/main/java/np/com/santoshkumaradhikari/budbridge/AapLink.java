@@ -42,14 +42,56 @@ public final class AapLink {
     private volatile BluetoothSocket socket;
     private volatile OutputStream out;
     private Thread reader;
+    private InputStream pendingReader;
+    private volatile BluetoothSocket connecting;
+    private volatile boolean cancelled;
+    private static final java.util.concurrent.ScheduledExecutorService DEADLINES =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "bud-socket-timeout"); t.setDaemon(true); return t;
+            });
+
+    /** Android documents that closing a BluetoothSocket aborts a blocked connect. */
+    private void connectWithDeadline(BluetoothSocket attempt) throws IOException {
+        connecting = attempt;
+        if (cancelled) { closeQuietly(attempt); throw new IOException("Attempt cancelled"); }
+        java.util.concurrent.atomic.AtomicBoolean expired = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.ScheduledFuture<?> timer = DEADLINES.schedule(() -> {
+            expired.set(true);
+            closeQuietly(attempt);
+        }, 4, java.util.concurrent.TimeUnit.SECONDS);
+        try {
+            attempt.connect();
+            if (expired.get() || cancelled) throw new IOException("Socket timed out or was cancelled");
+        } catch (IOException e) {
+            if (expired.get()) throw new IOException("Socket connect timed out");
+            throw e;
+        } finally {
+            timer.cancel(false);
+        }
+    }
+
+    /** Cancels pending I/O without waiting for the writer monitor. One link per attempt. */
+    void cancelTransport() {
+        cancelled = true;
+        closeQuietly(connecting);
+        closeQuietly(socket);
+    }
+
+    synchronized void startReading(Listener listener) {
+        if (cancelled || reader != null || pendingReader == null) return;
+        InputStream in = pendingReader;
+        pendingReader = null;
+        final int gen = generation;
+        reader = new Thread(() -> readLoop(in, listener, gen), "aap-reader");
+        reader.start();
+    }
     private volatile int generation; // bumps on every open/close, so an old reader never reports on a new socket
 
     public boolean isOpen() { return socket != null && out != null; }
 
     /** Blocking; call from a worker thread. */
     @SuppressLint("MissingPermission")
-    public Result open(BluetoothAdapter adapter, BluetoothDevice device, Listener l) {
-        close();
+    public Result open(BluetoothAdapter adapter, BluetoothDevice device) {
         StringBuilder why = new StringBuilder();
         BluetoothSocket s = null;
         String route = null;
@@ -57,27 +99,27 @@ public final class AapLink {
 
         // 1. BluetoothSocket's own L2CAP constructor (the route LibrePods uses on Android 17).
         //    The earbuds sometimes refuse the first try right after they connect, so try 3 times.
-        for (int attempt = 1; attempt <= 3 && s == null; attempt++) {
+        for (int attempt = 1; attempt <= 3 && s == null && !cancelled; attempt++) {
             try {
                 s = viaReflection(adapter, device);
                 route = "Bluetooth L2CAP socket";
-                s.connect();
+                connectWithDeadline(s);
             } catch (Throwable t) {
                 closeQuietly(s); s = null;
                 if (attempt == 3 || t instanceof NoSuchMethodException) {
                     why.append("L2CAP socket: ").append(shortErr(t)).append(". ");
                     if (t instanceof NoSuchMethodException) { why.append(exempt).append(' ').append(constructorList()).append(". "); break; }
-                } else sleep(1200);
+                } else sleep(350);
             }
         }
 
         // 2. The public BluetoothSocketSettings API (Android 16+). Today it only accepts RFCOMM and
         //    LE sockets, but a future Android may add classic L2CAP, so it costs nothing to try.
-        if (s == null && Build.VERSION.SDK_INT >= 36) {
+        if (s == null && !cancelled && Build.VERSION.SDK_INT >= 36) {
             try {
                 s = viaSocketSettings(device);
                 route = "Android public socket API";
-                s.connect();
+                connectWithDeadline(s);
             } catch (IllegalArgumentException e) {
                 why.append("Public API: no classic L2CAP on this Android yet.");
                 closeQuietly(s); s = null;
@@ -89,21 +131,29 @@ public final class AapLink {
 
         if (s == null) return new Result(false, null, why.toString().trim());
 
+        final BluetoothSocket connected = s;
+        java.util.concurrent.ScheduledFuture<?> hello = DEADLINES.schedule(
+                () -> closeQuietly(connected), 3, java.util.concurrent.TimeUnit.SECONDS);
         try {
-            final int gen;
-            synchronized (this) { socket = s; out = s.getOutputStream(); gen = ++generation; }
-            final InputStream in = s.getInputStream();
-            send(Aap.handshake());
+            synchronized (this) {
+                if (cancelled) throw new IOException("Attempt cancelled");
+                socket = s;
+                out = s.getOutputStream();
+                pendingReader = s.getInputStream();
+                ++generation;
+            }
+            if (!send(Aap.handshake())) throw new IOException("Handshake write failed");
             sleep(150);
-            send(Aap.featureFlags());
+            if (!send(Aap.featureFlags())) throw new IOException("Feature request failed");
             sleep(80);
-            send(Aap.requestNotifications());
-            reader = new Thread(() -> readLoop(in, l, gen), "aap-reader");
-            reader.start();
-            return new Result(true, route, "Connected");
+            if (!send(Aap.requestNotifications())) throw new IOException("Report request failed");
+            return new Result(!cancelled, route, cancelled ? "Attempt cancelled" : "Socket open; waiting for reports");
         } catch (IOException e) {
             close();
             return new Result(false, route, "Opened, then failed: " + shortErr(e));
+        } finally {
+            hello.cancel(false);
+            connecting = null;
         }
     }
 
@@ -133,8 +183,13 @@ public final class AapLink {
     public synchronized boolean send(byte[] p) {
         OutputStream o = out;
         if (o == null) return false;
-        try { o.write(p); o.flush(); return true; }
+        BluetoothSocket current=socket;
+        if(current==null||cancelled)return false;
+        java.util.concurrent.atomic.AtomicBoolean expired=new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.ScheduledFuture<?> deadline=DEADLINES.schedule(() -> {expired.set(true);closeQuietly(current);},3,java.util.concurrent.TimeUnit.SECONDS);
+        try { o.write(p); o.flush(); return !expired.get()&&!cancelled; }
         catch (IOException e) { Log.w(TAG, "write failed", e); return false; }
+        finally {deadline.cancel(false);}
     }
 
     public synchronized void close() {

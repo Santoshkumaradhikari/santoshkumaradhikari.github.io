@@ -184,6 +184,7 @@ final class Ui {
         e.setHintTextColor(muted);
         e.setBackground(round(surface2, dp(12), line, dp(1)));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        e.setMinHeight(dp(50));
         e.setSelectAllOnFocus(true);
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         e.setContentDescription(label);
@@ -196,6 +197,20 @@ final class Ui {
             public void afterTextChanged(Editable s) { onChange.run(); }
         });
         return e;
+    }
+
+    /** Room for a fingertip (48 dp) around a small piece of text; the text itself stays where it was. */
+    TextView roomy(TextView t) {
+        t.setMinHeight(dp(48));
+        t.setMinWidth(dp(48));
+        t.setGravity(Gravity.CENTER_VERTICAL | (t.getGravity() & Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK));
+        return t;
+    }
+
+    /** Runs a search a moment after the last letter, so typing never waits for the list. */
+    static final class Pause {
+        private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        void run(Runnable r) { h.removeCallbacksAndMessages(null); h.postDelayed(r, 140); }
     }
 
     /** Several fields side by side. */
@@ -243,6 +258,7 @@ final class Ui {
                 t.setGravity(Gravity.CENTER);
                 t.setPadding(dp(4), dp(9), dp(4), dp(9));
                 t.setMaxLines(2);
+                t.setMinHeight(dp(46));
                 r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 t.setOnClickListener(v -> set(k, true));
                 items[i] = t;
@@ -318,6 +334,7 @@ final class Ui {
         TextView t = text(null, s, 15, onPrimary, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(16), dp(12), dp(16), dp(12));
+        t.setMinHeight(dp(50));
         tappable(t, primary, 14, l);
         LinearLayout.LayoutParams p = matchWrap();
         p.topMargin = dp(12);
@@ -328,7 +345,8 @@ final class Ui {
     TextView chip(ViewGroup parent, String s, View.OnClickListener l) {
         TextView t = text(null, s, 14, ink, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14), dp(9), dp(14), dp(9));
+        t.setPadding(dp(10), dp(9), dp(10), dp(9));
+        t.setMinHeight(dp(48));
         tappable(t, surface2, 14, l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         if (parent.getChildCount() > 0) p.leftMargin = dp(8);

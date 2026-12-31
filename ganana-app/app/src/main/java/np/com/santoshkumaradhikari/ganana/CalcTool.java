@@ -113,6 +113,9 @@ class CalcTool extends Tool {
             EditText field = fields.get(in.key);
             if (field == null) continue;
             if (field.length() > 50_000) { showError("That input is too long. Enter a shorter value or list."); return; }
+            if (in.type == Calc.NUM && field.getText().toString().trim().isEmpty() && !optionalNumber(in)) {
+                showError("Enter " + in.label + ". Use 0 explicitly when it is zero."); return;
+            }
             if (in.type == Calc.NUM && !field.getText().toString().trim().isEmpty()
                     && !Double.isFinite(Ui.num(field))) { showError("Enter a valid number for " + in.label + "."); return; }
         }
@@ -130,6 +133,16 @@ class CalcTool extends Tool {
             else if (r.length == 2) out.note(r[1]);
             else out.add(r[0], r[1], r[2].equals("1"));
         }
+    }
+    private boolean optionalNumber(Calc.In in) {
+        String label=in.label.toLowerCase(java.util.Locale.ROOT);
+        if(c.id.equals("speed")) return (choices.getOrDefault("solve",0)==0&&in.key.equals("s"))||(choices.getOrDefault("solve",0)==1&&in.key.equals("d"))||(choices.getOrDefault("solve",0)==2&&in.key.equals("t"));
+        if(c.id.equals("pythagoras")||c.id.equals("righttriangle")||c.id.equals("triangle")||c.id.equals("ohm")) return true;
+        if(c.id.equals("tvm")) {
+            String[] target={"fv","pv","pmt","n","iy"};
+            return in.key.equals(target[choices.getOrDefault("solve",0)]);
+        }
+        return in.def.isEmpty()||label.contains("blank")||label.contains("optional")||(c.id.equals("tip")&&in.key.equals("tip"));
     }
     private void showError(String message) {
         hero[0].setText(c.title);

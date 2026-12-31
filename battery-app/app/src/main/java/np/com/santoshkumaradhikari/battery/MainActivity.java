@@ -317,6 +317,18 @@ public final class MainActivity extends Activity {
         return keep("chip", t);
     }
 
+    /** A chip that does something when tapped: room for a fingertip, and its name is spoken as a button. */
+    TextView choice(TextView t, boolean on, View.OnClickListener l) {
+        t.setTextSize(14); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(44)); t.setMinWidth(dp(48)); t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        t.setSelected(on); t.setOnClickListener(l);
+        t.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo i) {
+                super.onInitializeAccessibilityNodeInfo(v, i); i.setClassName("android.widget.Button");
+            }
+        });
+        return t;
+    }
+
     LinearLayout chipRow(LinearLayout parent) {
         LinearLayout was = old("chips");
         if (was != null) return was;
@@ -423,7 +435,7 @@ public final class MainActivity extends Activity {
         Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setOnClickListener(l);
         b.setTextColor(ACCENT[tab]); b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(round(Views.alpha(ACCENT[tab], 0x22), 14));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(46)); lp.topMargin = dp(8);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); b.setMinHeight(dp(48)); b.setMinimumHeight(dp(48)); lp.topMargin = dp(8);
         c.addView(b, lp);
         return keep("button:" + label, b);
     }
@@ -431,13 +443,13 @@ public final class MainActivity extends Activity {
     void toggle(LinearLayout c, String label, String key, boolean def, Runnable after) {
         Switch s = new Switch(this);
         s.setText(label); s.setTextColor(fg); s.setTextSize(14); s.setChecked(prefs.b(key, def));
-        s.setPadding(0, dp(6), 0, dp(6));
+        s.setPadding(0, dp(6), 0, dp(6)); s.setMinHeight(dp(50));
         s.setOnCheckedChangeListener((v, on) -> { prefs.put(key, on); if (after != null) after.run(); });
         c.addView(s);
     }
 
     void number(LinearLayout c, String label, String key, int def, String unit) {
-        LinearLayout r = new LinearLayout(this); r.setPadding(0, dp(8), 0, dp(8)); r.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout r = new LinearLayout(this); r.setPadding(0, dp(8), 0, dp(8)); r.setGravity(Gravity.CENTER_VERTICAL); r.setMinimumHeight(dp(50));
         r.addView(text(label, 14, fg), new LinearLayout.LayoutParams(0, -2, 1));
         TextView v = chip(r, prefs.i(key, def) + (unit.startsWith(":") ? "" : " ") + unit, ACCENT[tab]);
         r.setOnClickListener(x -> ask(label, String.valueOf(prefs.i(key, def)), true, s -> {
@@ -1211,7 +1223,7 @@ public final class MainActivity extends Activity {
         String[][] opts = {{"level", "Battery %"}, {"temp", "Temperature"}, {"plain", "Plain icon"}};
         for (String[] o : opts) {
             TextView ch = chip(r, (o[0].equals(mode) ? "✓ " : "") + o[1], o[0].equals(mode) ? Views.GREEN : sub);
-            ch.setOnClickListener(v -> { prefs.put(Prefs.ICON_MODE, o[0]); open("overlay"); });
+            choice(ch, o[0].equals(mode), v -> { prefs.put(Prefs.ICON_MODE, o[0]); open("overlay"); });
         }
         note(s, "What the small icon in the status bar shows. Changes at the next update (within a minute).");
     }
@@ -1251,7 +1263,7 @@ public final class MainActivity extends Activity {
         String[][] fs = {{"all", "All"}, {"charger", "Charger"}, {"screen", "Screen"}, {"level", "Level"}, {"alarm", "Alarms"}, {"idle", "Doze & saver"}};
         for (String[] f : fs) {
             TextView ch = chip(fr, f[1], f[0].equals(flt) ? Views.PINK : sub);
-            ch.setOnClickListener(v -> { prefs.put("log_filter", f[0]); open("log"); });
+            choice(ch, f[0].equals(flt), v -> { prefs.put("log_filter", f[0]); open("log"); });
         }
         String[] kinds = flt.equals("charger") ? new String[]{Db.E_PLUG, Db.E_UNPLUG, Db.E_FULL} : flt.equals("screen") ? new String[]{Db.E_SCREEN_ON, Db.E_SCREEN_OFF}
                 : flt.equals("level") ? new String[]{Db.E_LEVEL} : flt.equals("alarm") ? new String[]{Db.E_ALARM} : flt.equals("idle") ? new String[]{Db.E_DOZE_ON, Db.E_DOZE_OFF, Db.E_SAVER_ON, Db.E_SAVER_OFF} : null;
@@ -1500,7 +1512,7 @@ public final class MainActivity extends Activity {
         String[][] themes = {{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}, {"amoled", "AMOLED black"}};
         for (String[] t : themes) {
             TextView ch = chip(r, (t[0].equals(th) ? "✓ " : "") + t[1], t[0].equals(th) ? Views.TEAL : sub);
-            ch.setOnClickListener(v -> { prefs.put(Prefs.THEME, t[0]); recreate(); });
+            choice(ch, t[0].equals(th), v -> { prefs.put(Prefs.THEME, t[0]); recreate(); });
         }
         button(d, "Overlay and status-bar icon", v -> { show(4); open("overlay"); });
         button(d, "Charging screen", v -> { show(4); open("aod"); });

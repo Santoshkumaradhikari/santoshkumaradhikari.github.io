@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         ui = new Ui(this);
         prefs = getSharedPreferences("ask", MODE_PRIVATE);
+        Net.configure(this);
         ai = LocalAi.get(this);
         keys = getSharedPreferences("keys", MODE_PRIVATE);
         net = new OnlineAi(keys);
@@ -200,11 +201,11 @@ public class MainActivity extends Activity {
     private void updateStatus() {
         boolean on = online();
         String d = ModelFetcher.describe(this);
-        String m = ai.installed() ? "On-device AI ready" : d != null ? d : "On-device AI not added";
-        status.setText(offlineOnly() ? "⦸ Offline only · nothing leaves this phone · " + m
+        String m = d!=null ? d : ai.installed() ? "On-device model installed" : "On-device AI not added";
+        status.setText(offlineOnly() ? "⦸ Offline only · app network blocked · " + m
                 : (on ? "● Online allowed · " + net.aiName() : "○ No connection") + " · " + m);
         tick.removeCallbacksAndMessages(null);
-        if (!ai.installed() && ModelFetcher.pending(this)) tick.postDelayed(() -> { ModelFetcher.check(this); updateStatus(); }, 3000);
+        if (ModelFetcher.pending(this)) tick.postDelayed(() -> new Thread(()->{ModelFetcher.check(this);runOnUiThread(this::updateStatus);}).start(), 3000);
     }
 
     // ------------------------------------------------------------------ asking
@@ -212,6 +213,7 @@ public class MainActivity extends Activity {
     private void send() {
         String q = input.getText().toString().trim();
         if (q.isEmpty()) return;
+        if(q.length()>16000){Toast.makeText(this,"Question is too long (maximum 16,000 characters).",Toast.LENGTH_LONG).show();return;}
         if (asking || ai.busy()) { Toast.makeText(this, "Wait for the current answer, please.", Toast.LENGTH_SHORT).show(); return; }
         input.setText("");
         addUser(q, true);
@@ -271,18 +273,24 @@ public class MainActivity extends Activity {
     }
 
     private void askOnline(String q) {
+        if(!online()){route(q);return;}
+        final long epoch=prefs.getLong("clearEpoch",0);
         asking = true;
         View wait = thinking(q, needsLive(q) ? "Searching the web…" : "Thinking…");
         net.ask(q, context(true), today(), new OnlineAi.Callback() {
             @Override public void onAnswer(OnlineAi.Answer a) {
                 asking = false;
                 list.removeView(wait);
+                if(epoch!=prefs.getLong("clearEpoch",0))return;
+                if(!online()){route(q);return;}
                 addBot(q, a.text, "Online · " + a.source, a.links, true);
                 memory.put(q, a.text, a.source);
             }
             @Override public void onFail(String why, boolean keyProblem) {
                 asking = false;
                 list.removeView(wait);
+                if(epoch!=prefs.getLong("clearEpoch",0))return;
+                if(!online()){route(q);return;}
                 addBot(q, "⚠ " + why + (keyProblem ? "\n\nOpen Settings ⚙ to check your online AI." : ""), "Nepal Ask", null, true);
                 if (ai.installed()) askLocal(q, false);
                 else askWiki(q);
@@ -291,12 +299,16 @@ public class MainActivity extends Activity {
     }
 
     private void askWiki(String q) {
+        if(!online()){route(q);return;}
+        final long epoch=prefs.getLong("clearEpoch",0);
         asking = true;
         View wait = thinking(q, "Looking it up…");
         net.wiki(q, new OnlineAi.Callback() {
             @Override public void onAnswer(OnlineAi.Answer a) {
                 asking = false;
                 list.removeView(wait);
+                if(epoch!=prefs.getLong("clearEpoch",0))return;
+                if(!online()){route(q);return;}
                 String tip = net.hasAi() ? "" : "\n\nFor a full answer to any question, add your free Google Gemini key in Settings ⚙.";
                 addBot(q, a.text + tip, "Online · " + a.source, a.links, true);
                 memory.put(q, a.text, a.source);
@@ -304,6 +316,8 @@ public class MainActivity extends Activity {
             @Override public void onFail(String why, boolean keyProblem) {
                 asking = false;
                 list.removeView(wait);
+                if(epoch!=prefs.getLong("clearEpoch",0))return;
+                if(!online()){route(q);return;}
                 addPicker(q, net.hasAi() ? "I couldn't get an answer online. You can ask one of these websites:"
                         : "I don't have a good free answer for this. Turn on full AI answers inside the app (free Google key, 1 minute), or ask a website:", true);
             }
@@ -311,12 +325,13 @@ public class MainActivity extends Activity {
     }
 
     private void askLocal(String q, boolean wikiIfUnsure) {
+        final long epoch=prefs.getLong("clearEpoch",0);
         TextView[] holder = new TextView[1];
         View bubble = botBubble(q, "Thinking on your phone…", "On-device AI", false, holder, null);
         boolean[] stopped = {false};
         String[] partial = {""};
         ((LinearLayout) bubble).addView(action("Stop", v -> {
-            if (stopped[0]) return;
+            if (stopped[0]||epoch!=prefs.getLong("clearEpoch",0)) return;
             stopped[0] = true;
             ai.stop();
             list.removeView(bubble);
@@ -326,9 +341,9 @@ public class MainActivity extends Activity {
         scrollDown();
         boolean gpu = prefs.getBoolean("gpu", false);
         ai.ask(q, context(false), today(), gpu, new LocalAi.Listener() {
-            @Override public void onText(String soFar) { if (stopped[0]) return; partial[0] = soFar; holder[0].setText(Md.render(soFar)); scrollDown(); }
+            @Override public void onText(String soFar) { if (stopped[0]||epoch!=prefs.getLong("clearEpoch",0)) return; partial[0] = soFar; holder[0].setText(Md.render(soFar)); scrollDown(); }
             @Override public void onDone(String full, boolean unsure) {
-                if (stopped[0]) return;
+                if (stopped[0]||epoch!=prefs.getLong("clearEpoch",0)) return;
                 list.removeView(bubble);
                 if (!unsure) { addBot(q, full, "On-device AI · on your phone, may make mistakes", null, true); return; }
                 if (wikiIfUnsure && online()) { askWiki(q); return; }
@@ -336,7 +351,7 @@ public class MainActivity extends Activity {
                 else addBot(q, "The on-device AI isn't sure about this" + (offlineOnly() ? ", and Offline only is on, so I didn't go online." : ", and you're offline. Connect to the internet and ask again."), "On-device AI", null, true);
             }
             @Override public void onError(String message) {
-                if (stopped[0]) return;
+                if (stopped[0]||epoch!=prefs.getLong("clearEpoch",0)) return;
                 list.removeView(bubble);
                 if (online()) { if (wikiIfUnsure) askWiki(q); else addPicker(q, "The offline AI couldn't run (" + message + "). Ask a website:", true); }
                 else addBot(q, "The on-device AI couldn't run: " + message + "\nTry turning GPU off in Settings" + (offlineOnly() ? "." : ", or connect to the internet."), "On-device AI", null, true);
@@ -502,6 +517,7 @@ public class MainActivity extends Activity {
 
     private void openUrl(String url, String title) {
         if (blockedOffline()) return;
+        if(!Net.https(url)){Toast.makeText(this,"Only HTTPS links are allowed.",Toast.LENGTH_SHORT).show();return;}
         if (prefs.getBoolean("browser", false)) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); return; }
             catch (ActivityNotFoundException ignored) {}
@@ -512,6 +528,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ voice
 
     private void voice() {
+        if(offlineOnly()){Toast.makeText(this,"System voice recognition may use internet. Turn off Offline only to use it, or type the question.",Toast.LENGTH_LONG).show();return;}
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         String lang = prefs.getString("voiceLang", "");
@@ -525,7 +542,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_VOICE && res == RESULT_OK && data != null) {
             ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (r != null && !r.isEmpty()) { input.setText(r.get(0)); send(); }
+            if (r != null && !r.isEmpty()) { input.setText(r.get(0));input.setSelection(input.length()); }
         }
     }
 
@@ -575,13 +592,14 @@ public class MainActivity extends Activity {
                         + "• **On-device AI:** " + (ai.installed() ? "ready, for many questions without internet." : "optional; add it in Settings ⚙ (0.6–1.6 GB, downloads only when you choose).") + "\n"
                         + "• **Online:** " + (net.hasAi() ? net.aiName() + " answers here, with Google Search for news and prices." : "short answers from Wikipedia. Add a free Google Gemini key in Settings ⚙ for full answers to anything, here in the app.") + "\n"
                         + "• Answers I find online are saved on this phone, so I can repeat them offline.\n"
-                        + "• Each answer is labelled **Built-in**, **On-device AI** or **Online**. Turn on **Offline only** in Settings ⚙ and nothing leaves the phone.\n\n"
+                        + "• Each answer is labelled **Built-in**, **On-device AI** or **Online**. Turn on **Offline only** in Settings ⚙ to block online questions, downloads, and website searches in this app; the phone keyboard and explicit sharing remain outside this setting.\n\n"
                         + "Try: \"today's Nepali date\", \"when is Dashain?\", \"5 ropani in sq ft\", \"what is EPS?\"",
                 "Nepal Ask", false, null, null));
     }
 
     void clearChat() {
-        prefs.edit().remove("chat").apply();
+        prefs.edit().remove("chat").putLong("clearEpoch",prefs.getLong("clearEpoch",0)+1).apply();
+        Net.cancelAll();
         if (prefs.getBoolean("clearMemory", false)) { prefs.edit().remove("clearMemory").apply(); memory.clear(); }
         while (history.length() > 0) history.remove(0);
         list.removeAllViews();

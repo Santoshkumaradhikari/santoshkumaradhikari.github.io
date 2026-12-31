@@ -140,4 +140,8 @@ except Exception as e:
     note("test run", False, repr(e)); shot("error")
     print("\n".join("LOG " + l[:240] for l in adb("logcat", "-d").splitlines() if re.search("AndroidRuntime|chromium|RadioPatro|" + re.escape(PKG), l))[-6000:])
 (OUT / "results.md").write_text("| Check | Result |\n|---|---|\n" + "".join("| %s | %s |\n" % (a, b) for a, b, _ in results))
-sys.exit(any(s != "pass" and not a.startswith("1.6.0 plays") for a, s, _ in results))
+# A small station can be off the air: it counts against the update only if the old version could play it a few minutes earlier.
+was_off = {a.split(" plays ")[1] for a, s, _ in results if a.startswith("1.6.0 plays") and s != "pass"}
+def fine(a, s): return s == "pass" or a.startswith("1.6.0 plays") or (a.startswith("1.6.2 plays") and a.split(" plays ")[1] in was_off)
+some = any(a.startswith("1.6.2 plays") and s == "pass" for a, s, _ in results)
+sys.exit(not some or any(not fine(a, s) for a, s, _ in results))

@@ -11,7 +11,7 @@ public class ModelReceiver extends BroadcastReceiver {
         if (!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(i.getAction())) return;
         long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -2);
         if (id != ModelFetcher.prefs(c).getLong("id", -1)) return;
-        PendingResult pr = goAsync();
-        new Thread(() -> { try { ModelFetcher.check(c.getApplicationContext()); } finally { pr.finish(); } }).start();
+        // Android has completed the transfer but not checked the publisher checksum.
+        // The app's next foreground verification processes the file; avoid hashing gigabytes in a receiver timeout.
     }
 }

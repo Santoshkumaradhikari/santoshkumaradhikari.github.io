@@ -223,12 +223,14 @@ final class CalcFinance {
                 .num("hold", "Years you keep it", "10").num("growth", "Price growth % a year", "6").num("buy", "Buying costs %", "4").num("sell", "Selling costs %", "3")
                 .f((v, o) -> {
                     double p = v.n0("price"), dpay = p * v.n0("down") / 100, loan = p - dpay; int n = (int) Math.round(v.n0("years") * 12), h = (int) Math.round(v.n0("hold") * 12);
-                    if (p <= 0 || n <= 0 || h <= 0) { o.err("Enter price and years."); return; }
+                    if (!(p>0) || !(v.n0("years")>0&&v.n0("years")<=100) || !(v.n0("hold")>0&&v.n0("hold")<=100) || n<=0 || h<=0
+                            || v.n0("down")<0||v.n0("down")>100||v.n0("rate")<0||v.n0("growth")<=-100||v.n0("buy")<0||v.n0("buy")>100||v.n0("sell")<0||v.n0("sell")>100) { o.err("Enter valid price, terms, growth and percentages (down payment and costs 0–100%)."); return; }
                     double value = p * Math.pow(1 + v.n0("growth") / 100, h / 12.0), bal = balance(loan, v.n0("rate"), n, Math.min(h, n)), e = pmt(loan, v.n0("rate"), n);
                     double net = value * (1 - v.n0("sell") / 100) - bal, cash = dpay + p * v.n0("buy") / 100 + e * Math.min(h, n);
-                    double ann = (Math.pow(net / cash, 1 / (h / 12.0)) - 1) * 100;
+                    double ann = cash>0&&net>=0 ? (Math.pow(net / cash, 1 / (h / 12.0)) - 1) * 100 : Double.NaN;
+                    if(!Double.isFinite(net)||!Double.isFinite(cash)){o.err("Values exceed the model's numeric range.");return;}
                     o.hero("Net equity when you sell", rs(net), "Value " + rs(value));
-                    o.row("Loan left", rs(bal)).row("Cash you put in (incl. payments)", rs(cash)).strong("Annual return on cash", pct(ann)).note("Rent saved or earned is not counted.");
+                    o.row("Loan left", rs(bal)).row("Cash you put in (incl. payments)", rs(cash)).strong("Annualised cash multiple (not IRR)", pct(ann)).note("A simplified annualised ratio, not a dated investment return: repayments are treated as an aggregate cash amount. Rent saved or earned is not counted.");
                 });
         c(l, g, "refinance", "Refinance calculator", "Break-even and interest savings")
                 .num("bal", "Current balance", "5000000").num("rate", "Current rate %", "12").num("left", "Years left", "15").num("nrate", "New rate %", "9.5").num("nyears", "New term years", "15").num("cost", "Switching costs", "60000")
@@ -508,7 +510,7 @@ final class CalcFinance {
                 .note("Your income need grows with inflation; savings earn the return before and after retiring. Nepal's SSF, CIT and EPF balances count as savings.")
                 .f((v, o) -> {
                     int n = (int) Math.round((v.n0("rage") - v.n0("age")) * 12), m2 = (int) Math.round((v.n0("life") - v.n0("rage")) * 12);
-                    if (n <= 0 || m2 <= 0 || !(v.n0("age") >= 0 && v.n0("rage") <= 120 && v.n0("life") <= 120)) { o.err("Use increasing ages from 0 to 120."); return; }
+                    if (!(v.n0("age") >= 0 && v.n0("rage") > v.n0("age") && v.n0("life") > v.n0("rage") && v.n0("life") <= 120) || n <= 0 || m2 <= 0) { o.err("Use increasing ages from 0 to 120."); return; }
                     double r = v.n0("ret") / 1200, nest = fv(v.n0("saved"), v.n0("monthly"), r, n, false);
                     double need0 = v.n0("need") * Math.pow(1 + v.n0("infl") / 100, n / 12.0), g2 = Math.pow(1 + v.n0("infl") / 100, 1 / 12.0) - 1;
                     double req = 0; for (int k = 0; k < m2; k++) req += need0 * Math.pow(1 + g2, k) / Math.pow(1 + r, k);

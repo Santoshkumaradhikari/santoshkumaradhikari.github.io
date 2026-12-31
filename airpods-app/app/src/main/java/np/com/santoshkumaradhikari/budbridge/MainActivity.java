@@ -151,7 +151,7 @@ public class MainActivity extends Activity implements Hub.Listener {
     @Override protected void onPause() {
         super.onPause();
         resumed = null;
-        Popup.dismiss();
+        Popup.dismissInApp(this);
         PodService.uiVisible = false;
         hub.removeListener(this);
         PodService.poke(this);
@@ -233,7 +233,7 @@ public class MainActivity extends Activity implements Hub.Listener {
     // =================================================================== Home
 
     final class Home extends Screen {
-        TextView title, status;
+        TextView title, status, liveBattery, speedStatus;
         PodsView pods;
         Ui.Row conn, hl, hr, gest, name, model, fw, serial, signal, simRow;
         Ui.Segmented noise;
@@ -242,13 +242,13 @@ public class MainActivity extends Activity implements Hub.Listener {
         View caRow;
         Ui.Slider adaptive;
         LinearLayout controls, adaptiveBox;
-        TextView noiseFoot;
+        TextView noiseFoot, caEvidence, adaptiveEvidence;
         String builtSig;
 
         /** Everything outside the app that changes what this screen shows. */
         String sig() {
             return Perms.missingCore(MainActivity.this).length + "/" + Settings.canDrawOverlays(MainActivity.this) + "/"
-                    + Popup.canFullScreen(MainActivity.this) + "/" + noBatteryLimit() + "/" + (hub.irk() != null);
+                    + Popup.canFullScreen(MainActivity.this) + "/" + Popup.headsUpEnabled(MainActivity.this) + "/" + noBatteryLimit() + "/" + (hub.irk() != null);
         }
 
         boolean stale() { return !sig().equals(builtSig); }
@@ -282,6 +282,21 @@ public class MainActivity extends Activity implements Hub.Listener {
             pods = new PodsView(MainActivity.this);
             pods.setPadding(0, Ui.dp(MainActivity.this, 8), 0, 0);
             hero.addView(pods);
+            liveBattery=Ui.footer(MainActivity.this,"Waiting for battery reports");
+            hero.addView(liveBattery);
+            speedStatus=Ui.footer(MainActivity.this,"Waiting for Bluetooth audio");
+            hero.addView(speedStatus);
+            Ui.Row update=Ui.row(MainActivity.this,"Refresh battery now","Refresh",false,v -> {
+                if(!hub.requestRefresh()) PodService.poke(MainActivity.this);
+            }); update.value.setTextColor(Ui.ACCENT); Ui.add(hero,update.view);
+            Ui.Row chooseBond=Ui.row(MainActivity.this,"Choose paired earbuds","Select",false,v -> chooseBondedEarbuds());
+            Ui.add(hero,chooseBond.view);
+            Ui.Row forgetBond=Ui.row(MainActivity.this,"Forget local earbud identity","Reset",false,v -> new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setMessage("Forget BudBridge's saved identity key and selection? Android Bluetooth pairing stays unchanged.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Forget",(d,w)->{hub.forgetIdentity();PodService.retry();}).show());
+            Ui.add(hero,forgetBond.view);
+            Ui.Row reconnect=Ui.row(MainActivity.this,"Reconnect controls","Retry",false,v -> PodService.retry());
+            reconnect.value.setTextColor(Ui.ACCENT); Ui.add(hero,reconnect.view);
             conn = Ui.row(MainActivity.this, "Connection", "", true, v -> push(new Features(), true));
             Ui.add(hero, conn.view);
             l.addView(hero);
@@ -317,7 +332,14 @@ public class MainActivity extends Activity implements Hub.Listener {
                     on -> act(hub.setConversationalAwareness(on)));
             ca = (Ui.Switch) car.accessory;
             caRow = car.view;
+            caEvidence = Ui.footer(MainActivity.this,"Waiting for a reported setting");
+            Ui.add(au,caEvidence);
             Ui.add(au, car.view);
+            Ui.add(au, Ui.toggleRow(MainActivity.this, "Lower music when I speak", "The earbuds only tell the phone that you are speaking. This lets BudBridge turn the music down, then back up.",
+                    prefs.getBoolean("ca_duck", !BuildConfig.STANDALONE_PREVIEW), on -> {
+                        prefs.edit().putBoolean("ca_duck", on).apply();
+                        if (!on) hub.reactions().restoreVolume();
+                    }).view);
             adaptiveBox = Ui.vertical(MainActivity.this);
             adaptiveBox.setPadding(Ui.dp(MainActivity.this, 16), Ui.dp(MainActivity.this, 10), Ui.dp(MainActivity.this, 16), Ui.dp(MainActivity.this, 10));
             adaptiveBox.addView(Ui.text(MainActivity.this, "Adaptive Audio", 17, Ui.TEXT, false));
@@ -330,6 +352,8 @@ public class MainActivity extends Activity implements Hub.Listener {
             lab.addView(a1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             lab.addView(a2);
             adaptiveBox.addView(lab);
+            adaptiveEvidence = Ui.footer(MainActivity.this,"Waiting for a reported level");
+            adaptiveBox.addView(adaptiveEvidence);
             Ui.add(au, adaptiveBox);
             l.addView(au);
 
@@ -391,14 +415,30 @@ public class MainActivity extends Activity implements Hub.Listener {
             l.addView(Ui.header(MainActivity.this, "Case pop-up"));
             LinearLayout pu = Ui.card(MainActivity.this);
             Ui.add(pu, Ui.toggleRow(MainActivity.this, "Pop-up when case opens", null,
-                    prefs.getBoolean("popup", true), on -> prefs.edit().putBoolean("popup", on).apply()).view);
-            Ui.add(pu, Ui.toggleRow(MainActivity.this, "Fast pop-up", "Listens all the time while the screen is on, so the card appears about a second after you open the case. Uses a little more battery.",
+                    prefs.getBoolean("popup", true), on -> {
+                        prefs.edit().putBoolean("popup", on).apply();
+                        if (!on) Popup.dismiss();
+                    }).view);
+            Ui.add(pu, Ui.toggleRow(MainActivity.this, "Fast pop-up", "Listens more often while the screen is on. This can improve response time and use more battery.",
                     prefs.getBoolean("fast_popup", true), on -> { prefs.edit().putBoolean("fast_popup", on).apply(); PodService.poke(MainActivity.this); }).view);
             boolean ov = Settings.canDrawOverlays(MainActivity.this);
             setupRow(pu, "Show over other apps", ov, "Needed for the card to appear while you use another app. Without it you get a notification.",
                     () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+            setupRow(pu, "Case notifications", Popup.headsUpEnabled(MainActivity.this),
+                    "Fallback if Android blocks the card. Allow notifications and turn on Pop-up for the case-opened category, if your phone offers it.",
+                    () -> {
+                        if (!Popup.canNotify(MainActivity.this) && Build.VERSION.SDK_INT >= 33 &&
+                                !Perms.has(MainActivity.this, android.Manifest.permission.POST_NOTIFICATIONS)) {
+                            askOrSettings(new String[]{android.Manifest.permission.POST_NOTIFICATIONS});
+                            return;
+                        }
+                        try { startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, PodService.CH_POPUP)); }
+                        catch (Exception e) { openAppSettings(); }
+                    });
             if (Build.VERSION.SDK_INT >= 34) {
-                setupRow(pu, "Show on lock screen", Popup.canFullScreen(MainActivity.this), "Needed for the card to wake the screen and appear when the phone is locked. Allow \"full-screen notifications\".",
+                setupRow(pu, "Show on lock screen", Popup.canFullScreen(MainActivity.this), "Requires Android to allow full-screen notifications. If unavailable, BudBridge posts a case notification instead.",
                         () -> { try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))); }
                                 catch (Exception e) { openAppSettings(); } });
             }
@@ -413,8 +453,13 @@ public class MainActivity extends Activity implements Hub.Listener {
             own.sub.setVisibility(View.VISIBLE);
             Ui.add(pu, own.view);
             Ui.Row test = Ui.row(MainActivity.this, "Test the pop-up", null, true, v -> {
-                Toast.makeText(MainActivity.this, "Lock the phone or open another app: the card appears in 5 seconds.", Toast.LENGTH_LONG).show();
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> Popup.show(getApplicationContext(), hub.snapshot()), 5000);
+                Toast.makeText(MainActivity.this, "Testing in 5 seconds. You can return to Home to test the background route.", Toast.LENGTH_LONG).show();
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    String outcome = Popup.show(getApplicationContext(), hub.snapshot());
+                    hub.reactions().note("Test: " + outcome);
+                    if (outcome.equals("notifications unavailable"))
+                        Toast.makeText(getApplicationContext(), "Case notifications are off or blocked.", Toast.LENGTH_LONG).show();
+                }, 5000);
             });
             test.title.setTextColor(Ui.ACCENT);
             Ui.add(pu, test.view);
@@ -440,32 +485,43 @@ public class MainActivity extends Activity implements Hub.Listener {
         @Override void update(PodState s) {
             boolean known = s.source != PodState.Source.NONE;
             boolean ch = hub.hasChannel();
+            boolean usable=hub.canControl();
             title.setText(known ? s.displayName() : "BudBridge");
             status.setText(!known ? "Looking for your earbuds · " + PodService.scanStatus
                     : s.source == PodState.Source.SIMULATED ? "Simulated earbuds"
-                    : ch ? "Connected · full controls"
+                    : ch ? (hub.hasReportedControl() ? "Connected · AirPods data received" : "Socket open · waiting for AirPods data")
                     : s.address != null ? "Connected for audio · battery and ear detection"
                     : "Nearby · " + (s.lid == PodState.Lid.OPEN ? "case open" : "battery and ear detection"));
-            pods.set(s);
-            conn.value.setText(ch ? (hub.simulated ? "Simulated controls" : "Full controls") : known ? "Battery only" : "Not found");
-            conn.value.setTextColor(ch ? Ui.GREEN : Ui.SUB);
+            PodState battery = hub.batterySnapshot();
+            pods.set(battery);
+            liveBattery.setText(BatteryDisplay.summary(battery,android.os.SystemClock.elapsedRealtime())+"\n"+BatteryDisplay.direction(battery));
+            long connectMs=PodService.connectionAgeMs(), firstMs=hub.firstReportMs();
+            speedStatus.setText("Battery reports: "+hub.batteryReports()+(connectMs>=0?" · Audio → socket "+connectMs+" ms":"")
+                    +(firstMs>=0?" · First valid report "+firstMs+" ms after socket":"")
+                    +"\nAutomatic refresh while connected; earbuds decide when to report.");
+            if (battery.source == PodState.Source.BLE && !battery.ours && ch)
+                status.setText("Nearby battery estimate (not verified as yours) · " + (hub.hasReportedControl() ? "control data received" : "waiting for control data"));
+            conn.value.setText(ch ? (hub.simulated ? "Simulated controls" : hub.hasReportedControl() ? "Data received" : "Waiting for data") : known ? "Battery only" : "Not found");
+            conn.value.setTextColor(hub.simulated || hub.hasReportedControl() ? Ui.GREEN : Ui.SUB);
 
-            boolean anc = !known || s.model.has(Models.ANC) || ch;
-            boolean adapt = s.model.has(Models.ADAPTIVE) || (ch && !known);
-            Ui.enable(noise, ch && anc);
+            boolean anc = s.model.has(Models.ANC) || s.listeningMode >= Aap.MODE_OFF;
+            boolean adapt = s.model.has(Models.ADAPTIVE) || s.adaptiveLevel>=0;
+            Ui.enable(noise, usable && anc);
             int sel = -1;
             for (int i = 0; i < modes.length; i++) if (modes[i] == s.listeningMode) sel = i;
-            noise.select(ch ? sel : -1);
-            noiseFoot.setText(ch ? (!anc ? "This model has no noise control."
+            noise.select(usable ? sel : -1);
+            noiseFoot.setText(usable ? (!anc ? "This model has no noise control."
                     : hub.isPending(Aap.C_LISTENING_MODE) ? "Switching…"
                     : !s.isWorn() && !s.model.has(Models.SINGLE) ? "Put at least one earbud in your ear to change noise control, as on iPhone."
-                    : "Press and hold a stem to switch modes on the earbuds too.")
+                    : "Press and hold a stem to switch modes on the earbuds too."+hub.ledger.detail(Aap.C_LISTENING_MODE))
                     : "Needs the control channel. Tap Connection above to see if this phone allows it.");
-            Ui.enable(caRow, ch && (s.model.has(Models.CONVO) || !known));
+            Ui.enable(caRow, usable && (s.model.has(Models.CONVO) || s.caEnabled>=0));
+            caEvidence.setText((s.caEnabled<0?"Setting not reported":s.caEnabled==1?"Reported: On":"Reported: Off")+hub.ledger.detail(Aap.C_CONVO));
             ca.set(s.caEnabled == 1);
-            Ui.enable(adaptiveBox, ch && (adapt || s.listeningMode == Aap.MODE_ADAPTIVE));
+            Ui.enable(adaptiveBox, usable && (adapt || s.listeningMode == Aap.MODE_ADAPTIVE));
+            adaptiveEvidence.setText((s.adaptiveLevel<0?"Level not reported":"Reported: "+s.adaptiveLevel+"%")+hub.ledger.detail(Aap.C_ADAPTIVE_LEVEL));
             if (s.adaptiveLevel >= 0) adaptive.set(s.adaptiveLevel);
-            hl.value.setText(holdName(s.holdLeft, ch)); hr.value.setText(holdName(s.holdRight, ch));
+            hl.value.setText(holdName(s.holdLeft, usable)); hr.value.setText(holdName(s.holdRight, usable));
             gest.value.setText(prefs.getBoolean("head_gestures", false) ? "On" : "Off");
             name.value.setText(s.name != null ? s.name : known ? s.model.name : "—");
             model.value.setText(known ? s.model.name + (s.modelNumber != null ? " (" + s.modelNumber + ")" : "") : "—");
@@ -484,7 +540,27 @@ public class MainActivity extends Activity implements Hub.Listener {
     }
 
     private void act(boolean sent) {
-        if (!sent) android.widget.Toast.makeText(this, "Needs the control channel (see What works on this phone).", android.widget.Toast.LENGTH_SHORT).show();
+        if (!sent) android.widget.Toast.makeText(this, "This setting needs a compatible earbud report. Open What works on this phone for evidence.", android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private void chooseBondedEarbuds(){
+        if(!Perms.canConnect(this)){askOrSettings(Perms.missingCore(this));return;}
+        android.bluetooth.BluetoothManager manager=(android.bluetooth.BluetoothManager)getSystemService(BLUETOOTH_SERVICE);
+        if(manager==null||manager.getAdapter()==null)return;
+        java.util.List<android.bluetooth.BluetoothDevice> devices=new java.util.ArrayList<>();
+        try{devices.addAll(manager.getAdapter().getBondedDevices());}catch(SecurityException e){return;}
+        String[] labels=new String[devices.size()];
+        for(int i=0;i<devices.size();i++){
+            android.bluetooth.BluetoothDevice d=devices.get(i);
+            String name=d.getName();String addr=d.getAddress();
+            labels[i]=(name==null?"Paired device":name)+" · "+addr.substring(Math.max(0,addr.length()-5));
+        }
+        if(labels.length==0){new android.app.AlertDialog.Builder(this).setMessage("Pair your earbuds in Android Bluetooth settings first.").setPositiveButton("OK",null).show();return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Select your paired earbuds").setItems(labels,(d,w)->{
+            hub.selectBond(devices.get(w).getAddress());
+            PodService.retry();
+        }).setNegativeButton("Cancel",null).show();
     }
 
     private void openAppSettings() {
@@ -522,7 +598,7 @@ public class MainActivity extends Activity implements Hub.Listener {
         Ui.Row noiseRow, asstRow;
         Ui.Row[] cyc = new Ui.Row[4];
         final int[] bits = {Aap.CYCLE_OFF, Aap.CYCLE_TRANSPARENCY, Aap.CYCLE_ADAPTIVE, Aap.CYCLE_ANC};
-        LinearLayout cycleCard;
+        LinearLayout cycleCard; TextView foot;
 
         Hold(boolean left) { this.left = left; }
 
@@ -542,20 +618,24 @@ public class MainActivity extends Activity implements Hub.Listener {
                 final int bit = bits[i];
                 cyc[i] = Ui.row(MainActivity.this, names[i], "", false, v -> {
                     int m = hub.snapshot().cycleMask;
-                    if (m < 0) m = Aap.CYCLE_ANC | Aap.CYCLE_TRANSPARENCY;
-                    int n = m ^ bit;
+                    // Not reported by these earbuds: start from Transparency + Noise Cancellation.
+                    int n = m < 0 ? (Aap.CYCLE_TRANSPARENCY | Aap.CYCLE_ANC | bit) : m ^ bit;
                     if (Integer.bitCount(n) < 2) { android.widget.Toast.makeText(MainActivity.this, "Pick at least two.", android.widget.Toast.LENGTH_SHORT).show(); return; }
                     act(hub.setCycle(n));
                 });
                 Ui.add(cycleCard, cyc[i].view);
             }
             l.addView(cycleCard);
-            l.addView(Ui.footer(MainActivity.this, "The earbuds forget these settings when they connect to an Apple device, so BudBridge sends them again every time they connect to this phone."));
+            l.addView(foot = Ui.footer(MainActivity.this, ""));
             return l;
         }
 
         @Override void update(PodState s) {
-            boolean ch = hub.hasChannel();
+            boolean reported = Aap.validHold(s.holdLeft) && Aap.validHold(s.holdRight);
+            boolean ch = hub.canControl() && (reported || s.model.has(Models.ANC));
+            foot.setText(reported ? "A tick shows what the earbuds reported."
+                    : "These earbuds have not reported their stem setting. Your choice is sent to BOTH stems" + hub.ledger.detail(Aap.C_HOLD_MODE)
+                    + (s.cycleMask < 0 ? ". The first mode you tap also turns on Transparency and Noise Cancellation" + hub.ledger.detail(Aap.C_CYCLE) : "") + ".");
             int v = left ? s.holdLeft : s.holdRight;
             check(noiseRow, v == Aap.HOLD_NOISE);
             check(asstRow, v == Aap.HOLD_ASSISTANT);
@@ -611,7 +691,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             Ui.Row b = Ui.row(MainActivity.this, "Start test", null, false, v -> {
                 Reactions re = hub.reactions();
                 if (re.isTracking()) re.stopTracking();
-                else if (hub.hasChannel()) { prefs.edit().putBoolean("tracking_test", true).apply(); re.startTracking("test"); }
+                else if (hub.canControl()) { prefs.edit().putBoolean("tracking_test", true).apply(); re.startTracking("test"); }
                 else act(false);
             });
             b.title.setTextColor(Ui.ACCENT);
@@ -624,7 +704,7 @@ public class MainActivity extends Activity implements Hub.Listener {
         }
 
         @Override void update(PodState s) {
-            Ui.enable(sw, hub.hasChannel() || prefs.getBoolean("head_gestures", false));
+            Ui.enable(sw, hub.canControl() || prefs.getBoolean("head_gestures", false));
             testBtn.setText(hub.reactions().isTracking() ? "Stop test" : "Start test");
         }
     }
@@ -655,7 +735,7 @@ public class MainActivity extends Activity implements Hub.Listener {
             Ui.Row save = Ui.row(MainActivity.this, "Save", null, false, v -> {
                 String n = field.getText().toString().trim();
                 if (n.isEmpty()) return;
-                if (hub.rename(n)) pop(true); else act(false);
+                if (hub.rename(n)) { Toast.makeText(MainActivity.this, "Rename requested; check the name after reconnecting.", Toast.LENGTH_LONG).show(); pop(true); } else act(false);
             });
             save.title.setTextColor(Ui.ACCENT);
             save.title.setGravity(Gravity.CENTER);
@@ -670,112 +750,110 @@ public class MainActivity extends Activity implements Hub.Listener {
     final class Features extends Screen {
         LinearLayout list;
         String shown;
-        Ui.Row last;
+        Ui.Row channel, socket, last, scan, evidence;
         @Override View build() {
             LinearLayout l = page("What works on this phone", true);
             l.addView(Ui.header(MainActivity.this, "This phone"));
             LinearLayout c = Ui.card(MainActivity.this);
             Ui.add(c, Ui.row(MainActivity.this, "Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")", false, null).view);
             Ui.add(c, Ui.row(MainActivity.this, "Maker", Build.MANUFACTURER, false, null).view);
-            Ui.Row pred = Ui.row(MainActivity.this, "Control channel", "", false, null);
-            pred.value.setText(predictLabel());
-            pred.sub.setText(predictText());
-            pred.sub.setVisibility(View.VISIBLE);
-            Ui.add(c, pred.view);
-            String[] acc;
-            try { acc = AapLink.socketAccess(android.bluetooth.BluetoothAdapter.getDefaultAdapter()); }
-            catch (Throwable t) { acc = new String[]{"Unknown", t.getClass().getSimpleName()}; }
-            Ui.Row access = Ui.row(MainActivity.this, "Socket access", acc[0], false, null);
-            access.sub.setText(acc[1]);
-            access.sub.setVisibility(View.VISIBLE);
-            Ui.add(c, access.view);
-            android.util.Log.i("BudBridge.AAP", "socket access: " + acc[0] + " – " + acc[1]);
-            last = Ui.row(MainActivity.this, "Last attempt", "", false, null);
-            last.sub.setVisibility(View.VISIBLE);
-            Ui.add(c, last.view);
+            channel = infoRow(c, "Control channel");
+            socket = infoRow(c, "Socket");
+            scan = infoRow(c, "Bluetooth scan");
+            last = infoRow(c, "Last attempt");
+            evidence=infoRow(c,"Current session evidence");
+            Ui.Row refresh=Ui.row(MainActivity.this,"Request fresh earbud reports",null,false,v -> {
+                if(!hub.requestRefresh()) Toast.makeText(MainActivity.this,"Connect first, or wait three seconds before refreshing.",Toast.LENGTH_SHORT).show();
+            }); refresh.title.setTextColor(Ui.ACCENT); Ui.add(c,refresh.view);
             Ui.Row retry = Ui.row(MainActivity.this, "Try control channel again", null, false, v -> {
                 PodService.poke(MainActivity.this);
                 PodService.retry();
-                android.widget.Toast.makeText(MainActivity.this, "Trying… connect your earbuds first.", android.widget.Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, "Checking. First connect your earbuds for Bluetooth audio.", Toast.LENGTH_SHORT).show();
             });
             retry.title.setTextColor(Ui.ACCENT);
             Ui.add(c, retry.view);
+            Ui.Row copy = Ui.row(MainActivity.this, "Copy diagnostic report", null, false, v -> {
+                android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("BudBridge report", hub.diagnostics()));
+                Toast.makeText(MainActivity.this, "Copied. It has no name, address, serial number or key.", Toast.LENGTH_LONG).show();
+            });
+            copy.title.setTextColor(Ui.ACCENT); Ui.add(c, copy.view);
             l.addView(c);
-            l.addView(Ui.footer(MainActivity.this, "Nearby readings do not require root, but some Android builds filter the broadcasts. Control-channel availability varies by phone and firmware."));
-
-            l.addView(Ui.header(MainActivity.this, "Features"));
-            list = Ui.card(MainActivity.this);
+            hub.requestRefresh();
+            list = Ui.vertical(MainActivity.this);
             l.addView(list);
-            l.addView(Ui.footer(MainActivity.this, "Supported broadcasts typically show 10-point steps; the control channel may report individual percentage points. Both are device estimates."));
+            l.addView(Ui.footer(MainActivity.this, "Green: working or ready. Orange: waiting for you to try it. Red: needs attention. Grey: Apple or Android does not allow it in any ordinary app. Reported values come from the earbuds; listen to check the effect."));
             return l;
         }
 
-        @Override void update(PodState s) {
-            boolean ch = hub.hasChannel();
-            String lr = prefs.getString("last_aap_result", null);
-            String st = hub.channelStatus == null ? "" : hub.channelStatus;
-            last.value.setText(ch ? (hub.simulated ? "Simulated" : "Working") : st.startsWith("Trying") ? "Trying…"
-                    : lr == null ? "Not tried yet" : lr.startsWith("OK") ? "Worked" : "Failed");
-            last.sub.setText(lr != null && !lr.startsWith("OK") && !st.contains(lr) ? (st.isEmpty() ? lr : st + "\n" + lr) : st);
-            String key = ch + "/" + hub.simulated;
-            if (key.equals(shown)) return;
-            shown = key;
-            list.removeAllViews();
-            for (String[] f : FEATURES) {
-                Ui.Row r = Ui.row(MainActivity.this, f[0], null, false, null);
-                r.sub.setText(f[2]);
-                r.sub.setVisibility(View.VISIBLE);
-                r.value.setVisibility(View.GONE);
-                TextView chip;
-                switch (f[1]) {
-                    case "ok": chip = Ui.chip(MainActivity.this, "No root", Ui.GREEN); break;
-                    case "aap": chip = ch ? (hub.simulated ? Ui.chip(MainActivity.this, "Simulated", Ui.ACCENT) : Ui.chip(MainActivity.this, "Working", Ui.GREEN))
-                            : Ui.chip(MainActivity.this, "Control channel", Ui.ORANGE); break;
-                    case "root": chip = Ui.chip(MainActivity.this, "Needs root", Ui.RED); break;
-                    default: chip = Ui.chip(MainActivity.this, "Not possible", Ui.SUB); break;
-                }
-                r.view.addView(chip);
-                Ui.add(list, r.view);
+        private void follow(int action) {
+            switch (action) {
+                case NextStep.REFRESH:
+                    Toast.makeText(MainActivity.this, hub.requestRefresh() ? "Asked the earbuds for fresh values." : "Wait three seconds, then try again.", Toast.LENGTH_SHORT).show(); break;
+                case NextStep.TEST_POPUP:
+                    hub.reactions().note("Test: " + Popup.show(MainActivity.this, hub.batterySnapshot())); break;
+                case NextStep.TURN_ON_EAR:
+                    prefs.edit().putBoolean("ear_detect", true).apply(); shown = null; update(hub.snapshot()); break;
+                case NextStep.HOLD: push(new Hold(true), true); break;
+                case NextStep.GESTURES: push(new Gestures(), true); break;
+                case NextStep.RENAME: push(new Rename(), true); break;
+                default: break;
             }
         }
-    }
 
-    /** {name, status, note}. status: ok = no root on any phone; aap = needs the control channel. */
-    static final String[][] FEATURES = {
-            {"Battery: left, right, case", "ok", "With charging state. 10 % steps without the control channel."},
-            {"Case-open pop-up", "ok", "From the case's broadcast."},
-            {"Ear detection, auto pause/play", "ok", "About a second slower than on iPhone."},
-            {"Model detection", "ok", ""},
-            {"Exact battery (1 %)", "aap", ""},
-            {"Noise control (Off, Transparency, Adaptive, ANC)", "aap", ""},
-            {"Conversational Awareness", "aap", "BudBridge lowers the volume when the earbuds report you are speaking."},
-            {"Adaptive Audio level", "aap", ""},
-            {"Press and hold, left and right", "aap", "Noise control cycle or voice assistant."},
-            {"Head gestures for calls", "aap", "Also needs the Phone permission."},
-            {"Rename", "aap", "Android may show the new name only after pairing again."},
-            {"Firmware and serial number", "aap", ""},
-            {"Battery in Android's own Bluetooth settings", "root", "Needs BudBridge installed as a system app."},
-            {"Hearing aid, transparency tuning, loud sound reduction", "root", "Need Apple's vendor ID spoofed in the Bluetooth stack."},
-            {"Head-tracked spatial audio", "no", "Android's audio system doesn't take head tracking from the earbuds."},
-            {"Find My, play sound from the case", "no", "Tied to Apple's network and iCloud."},
-            {"Automatic switching between Apple devices", "no", "Tied to iCloud."},
-            {"Firmware updates", "no", "Only Apple devices can update the earbuds."},
-    };
+        private Ui.Row infoRow(LinearLayout into, String label) {
+            Ui.Row r = Ui.row(MainActivity.this, label, "", false, null);
+            r.sub.setVisibility(View.VISIBLE); Ui.add(into, r.view); return r;
+        }
 
-    static String predictLabel() {
-        int v = Build.VERSION.SDK_INT;
-        String m = Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT);
-        if (v >= 37) return "Should work";
-        if (v == 36 && m.equals("google") && Build.ID.startsWith("CP1A")) return "Should work";
-        if (v >= 36 && (m.equals("oneplus") || m.equals("oppo") || m.equals("realme"))) return "Should work";
-        return "Unlikely without root";
-    }
+        @Override void update(PodState s) {
+            boolean demo = hub.simulated;
+            boolean connected = hub.hasChannel() && !demo;
+            boolean confirmed = hub.hasReportedControl() && !demo;
+            String st = hub.channelStatus == null ? "" : hub.channelStatus;
+            boolean trying = st.startsWith("Trying");
+            channel.value.setText(demo ? "Simulator" : confirmed ? "Data received" : connected ? "Waiting for data" : trying ? "Checking" : "Not connected");
+            channel.sub.setText(confirmed ? "The earbuds sent a recognised report on this connection."
+                    : "Connect the earbuds for audio, then retry. Results depend on Samsung’s Bluetooth build and the earbud firmware.");
+            socket.value.setText(demo ? "Not tested" : connected ? "Opened" : trying ? "Opening" : "Not open");
+            socket.sub.setText("Reports the real connection attempt, not a test socket.");
+            scan.value.setText(!Perms.canScan(MainActivity.this) ? "Needs permission" : hub.caseAdverts > 0 ? "Hearing AirPods" : hub.adverts > 0 ? "Working" : "Nothing heard");
+            scan.sub.setText(PodService.scanStatus);
+            NextStep.Facts facts = hub.facts();
+            PodState shownBattery = hub.batterySnapshot();
+            String lr = prefs.getString("last_aap_result", null);
+            last.value.setText(trying ? "In progress" : confirmed ? "Reported" : connected ? "Socket only" : lr == null ? "Not tried" : "See result");
+            last.sub.setText((st.isEmpty() ? "No current attempt." : st) + (!trying && !connected && lr != null ? "\nPrevious attempt: " + lr : ""));
 
-    static String predictText() {
-        int v = Build.VERSION.SDK_INT;
-        if (v >= 37) return "Android 17 includes Google's fix for the Bluetooth bug that blocks it.";
-        if (predictLabel().startsWith("Should")) return "This Android 16 build is reported to include the fix (per the LibrePods project).";
-        return "Most phones before Android 17 have a Bluetooth bug (Google issue 371713238) that stops this channel. BudBridge still tries each time the earbuds connect.";
+            evidence.value.setText(demo?"Demo only":hub.reportCount()+" reports");
+            long age=hub.reportAgeSeconds(); evidence.sub.setText(age<0?"No recognised report on this connection.":"Last recognised report "+age+" seconds ago. Settings are last reported values, not permanent hardware guarantees.");
+            Reactions rr=hub.reactions(); long popupAge=rr.lastRealPopupElapsed>0?Math.max(0,(android.os.SystemClock.elapsedRealtime()-rr.lastRealPopupElapsed)/1000):-1;
+            FeatureEvidence.Entry[] rows = FeatureEvidence.rows(s, shownBattery, demo, confirmed, Perms.canScan(MainActivity.this),
+                    Perms.hasPhone(MainActivity.this), prefs.getBoolean("ear_detect", false),
+                    prefs.getBoolean("popup", true), rr.lastRealPopup,popupAge,hub.ledger,prefs.getBoolean("head_gestures",false));
+            NextStep[] steps = new NextStep[rows.length];
+            StringBuilder key = new StringBuilder();
+            for (int i = 0; i < rows.length; i++) { steps[i] = NextStep.of(i, rows[i], s, shownBattery, facts); key.append(steps[i].status).append(steps[i].detail).append('|'); }
+            if (key.toString().equals(shown)) return;
+            shown = key.toString();
+            list.removeAllViews();
+            LinearLayout section=null;
+            for (int i=0;i<rows.length;i++) {
+                FeatureEvidence.Entry r=rows[i];
+                if(i==0||i==4||i==9||i==12){
+                    String heading=i==0?"Battery, case and device":i==4?"Control and settings":i==9?"Gestures and identity":"System and Apple limits";
+                    list.addView(Ui.header(MainActivity.this,heading)); section=Ui.card(MainActivity.this); list.addView(section);
+                }
+                NextStep n=steps[i];
+                Ui.Row v = Ui.row(MainActivity.this, r.name, null, false, n.action==NextStep.NONE?null:x -> follow(n.action));
+                v.sub.setText(n.detail);
+                v.sub.setVisibility(View.VISIBLE);
+                v.value.setVisibility(View.GONE);
+                v.view.addView(Ui.chip(MainActivity.this, n.status,
+                        n.tone==NextStep.OK ? Ui.GREEN : n.tone==NextStep.PROBLEM ? Ui.RED : n.tone==NextStep.UNAVAILABLE ? Ui.SUB : Ui.ORANGE));
+                Ui.add(section, v.view);
+            }
+        }
     }
 
     // =================================================================== Simulator
