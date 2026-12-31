@@ -40,7 +40,16 @@ def seed():
     q.append("COMMIT;"); (OUT / "seed.sql").write_text("\n".join(q)); adb("push", str(OUT / "seed.sql"), "/data/local/tmp/seed.sql"); (OUT / "seed.sql").unlink()
     print("seed:", sh("sqlite3 /data/data/%s/databases/battery.db < /data/local/tmp/seed.sql; sqlite3 /data/data/%s/databases/battery.db 'SELECT count(*) FROM samples;'" % (PKG, PKG)).strip())
 def battery(level, plugged=True, temp=315): sh("dumpsys battery set level %d; dumpsys battery set temp %d; dumpsys battery set ac %d; dumpsys battery set usb 0; dumpsys battery set status %d" % (level, temp, plugged, 2 if plugged else 3))
-def start(pkg=PKG): sh("am start -W -n %s/%s --activity-single-top" % (pkg, CLS)); time.sleep(6)
+def clear():
+    """The emulator's own "isn't responding" boxes (its launcher, not this app) would catch every touch."""
+    for _ in range(4):
+        x = texts() if "Application Not Responding" in sh("dumpsys window windows") else ""
+        m = re.search(r'text="(?:Close app|Wait)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+        if not m: return
+        print("closed an Android message:", re.findall(r'text="([^"]*responding[^"]*)"', x), flush=True)
+        a = [int(v) for v in m.groups()]; sh("input tap %d %d" % ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)); time.sleep(2)
+def covered(): return "Application Not Responding" in sh("dumpsys window windows")
+def start(pkg=PKG): sh("am start -W -n %s/%s --activity-single-top" % (pkg, CLS)); time.sleep(6); clear()
 def size(): m = re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]; return int(m[0]), int(m[1])
 
 def blocked():
@@ -87,13 +96,14 @@ def one(tag, apk, fresh):
     for _ in range(6): sh(down); time.sleep(.6)
     time.sleep(4); x = texts(); png(tag + "-7-unplugged-top"); r["unplugged_shown"] = "ON BATTERY" in x and "Discharging" in x
     battery(60, plugged=True); time.sleep(9)
-    r["crash"] = PKG in adb("logcat", "-b", "crash", "-d"); r["alive"] = sh("pidof " + PKG).strip().isdigit()
+    r["covered"] = covered(); r["crash"] = PKG in adb("logcat", "-b", "crash", "-d"); r["alive"] = sh("pidof " + PKG).strip().isdigit()
     print(tag.upper(), json.dumps(r), flush=True); return r
 
 def main():
-    print(adb("root")); time.sleep(4); adb("wait-for-device"); adb("logcat", "-b", "crash", "-c"); sh("settings put system screen_off_timeout 1800000"); sh("svc power stayon true")
+    print(adb("root")); time.sleep(4); adb("wait-for-device"); adb("logcat", "-b", "crash", "-c"); sh("settings put system screen_off_timeout 1800000"); sh("svc power stayon true"); sh("settings put global hide_error_dialogs 1"); clear()
     old = one("old", OLD, True); new = one("new", NEW, False)
     (OUT / "smooth.json").write_text(json.dumps({"old": old, "new": new}, indent=1))
+    note("nothing of Android's own covered the app", not old["covered"] and not new["covered"])
     note("the old version shows the fault (views thrown away)", old["kept"] < old["views"] * .6, "%d of %d views kept in 20 s" % (old["kept"], old["views"]))
     note("new: no view is rebuilt in 20 seconds", new["views"] > 60 and new["kept"] == new["views"], "%d of %d kept" % (new["kept"], new["views"]))
     note("new: new level and temperature appear", new["level_changes"] and new["temp_changes"], "%s %s" % (new["level_changes"], new["temp_changes"]))
