@@ -77,18 +77,20 @@ diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/brow
    }
    // ---- the page's own player size, kept safe while the video floats ----
    // Players such as YouTube Shorts work out their size from script. While the video is pinned to the small window (or
-@@ -628,6 +631,10 @@
+@@ -628,6 +631,12 @@
    // if it still ends up with another size than it had in the same window before, that size is put back.
    var sizes = [], settleRun = 0, keepTimer = 0;
    var sizeProps = ['width','height','min-height','max-height'], placeProps = ['left','top'];
++  // Preserve CSS inset longhands individually. Removing an empty shorthand
++  // (inset) after restoring left/top also erases those restored longhands.
 +  var shortsGeometry = ['max-width','min-width','aspect-ratio','transform','scale','rotate','translate',
-+    'transform-origin','clip','clip-path','zoom','object-fit','object-position','inset','right','bottom'];
++    'transform-origin','clip','clip-path','zoom','object-fit','object-position','left','top','right','bottom'];
 +  function shortsPage() { return youtube() && /^\/shorts\//.test(window.location.pathname); }
 +  function mediaIdentity(m) { return (window.location && window.location.pathname || '')+'\n'+(m.currentSrc || m.src || ''); }
    function windowKey() { return window.innerWidth+'x'+window.innerHeight; }
    function chain(m) {
      var list = [m];
-@@ -635,16 +642,20 @@
+@@ -635,16 +644,20 @@
      return list;
    }
    function keepSize() {
@@ -112,7 +114,7 @@ diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/brow
          css[k] = [e.style.getPropertyValue(k),e.style.getPropertyPriority(k)];
        });
        return {e:e,w:r.width,h:r.height,css:css};
-@@ -652,19 +663,22 @@
+@@ -652,19 +665,22 @@
      if (sizes.length > 4) sizes.shift();
    }
    function keepSoon() {
@@ -138,7 +140,7 @@ diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/brow
      });
      if (same) return;
      old.parts.forEach(function (p) {
-@@ -696,7 +710,7 @@
+@@ -696,7 +712,7 @@
    }
    var settleSeq = 0;
    if (window.addEventListener) window.addEventListener('resize',function (event) {
@@ -147,7 +149,7 @@ diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/brow
      else if (!settleRun) keepSoon();
    },true);
    function watch(enable) {
-@@ -717,6 +731,8 @@
+@@ -717,6 +733,8 @@
    }
    function pip(on) {
      if (on && !pipRequested) lastInput = 0;
@@ -156,7 +158,7 @@ diff --git a/browser-app/gecko-preview/app/src/main/assets/nbext/media.js b/brow
      preparing = false;
      if (!on) triedPlayer = null;
      pipRequested = on;
-@@ -742,20 +758,35 @@
+@@ -742,20 +760,35 @@
      }
      watch(!!pinned);
      if (!on) background(enabledByUser);
@@ -523,7 +525,7 @@ diff --git a/browser-app/tests/pip-shorts-regression.cjs b/browser-app/tests/pip
 new file mode 100644
 --- /dev/null
 +++ b/browser-app/tests/pip-shorts-regression.cjs
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,74 @@
 +// Regression tests for the packaged Gecko extension. No network or real YouTube media is used.
 +const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 +const source = fs.readFileSync(process.argv[2] || 'browser-app/gecko-preview/app/src/main/assets/nbext/media.js', 'utf8');
@@ -532,7 +534,12 @@ new file mode 100644
 +function style() {
 +  const map = new Map();
 +  return {getPropertyValue:k=>map.get(k)?.[0] || '',getPropertyPriority:k=>map.get(k)?.[1] || '',
-+    setProperty:(k,v,p='')=>map.set(k,[v,p]),removeProperty:k=>map.delete(k)};
++    setProperty:(k,v,p='')=>map.set(k,[v,p]),removeProperty:k=>{
++      // CSSOM removeProperty('inset') clears every inset longhand even when
++      // getPropertyValue('inset') returned empty (e.g. only left/top defined).
++      if(k==='inset') ['left','top','right','bottom'].forEach(name=>map.delete(name));
++      map.delete(k);
++    }};
 +}
 +function node(tagName,parentElement) {
 +  return {tagName,parentElement,isConnected:true,nodeType:1,style:style(),classList:Object.assign(new Set(),{remove:Set.prototype.delete,contains:Set.prototype.has}),
@@ -582,6 +589,7 @@ new file mode 100644
 +video.style.setProperty('left','-11px'); enter();
 +video.style.setProperty('left','0px'); exit();
 +check(video.style.getPropertyValue('left')==='-11px','restore horizontal position when only offset changed');
++check(video.style.getPropertyValue('right')==='','do not introduce an unset inset longhand');
 +enter();video.currentSrc='https://example.test/new.mp4';video.style.setProperty('scale','1.5');exit();
 +check(video.style.getPropertyValue('scale')==='1.5','do not restore stale style when source changes');
 +enter();win.location.pathname='/shorts/another';video.style.setProperty('scale','1.2');exit();
