@@ -15,7 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = "https://santoshkumaradhikari.com.np"   # for the parts kept in other repositories
-VERSION = "2"          # raise this when site-navigation.css or .js changes
+VERSION = "3"          # raise this when site-navigation.css or .js changes
 
 # (label, address, icon) is a main link. (label, address) is a smaller link under it.
 MENU = (
@@ -76,9 +76,7 @@ MENU = (
     )),
     ("About", "gold", (
         ("Santosh Adhikari", "/", "person"),
-        ("Strengths", "/#strengths"),
-        ("Background", "/#background"),
-        ("Projects & writing", "/#work"),
+        ("About me", "/#about"),
         ("Full CV", SITE + "/cv-website/"),
         ("Gosaikunda Field Atlas", SITE + "/gosaikunda-website/"),
         ("All apps", "/#apps", "apps"),
@@ -151,6 +149,7 @@ def bar(here):
 <div class="sna-bar-inner">
 <a class="sna-overview" href="/">{HOME_ICON}<span>Santosh Adhikari</span></a>
 {crumb}<div class="sna-quick">{"".join(quick)}</div>
+<button type="button" class="sna-search-open" aria-label="Search this site" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search</span></button>
 <details data-sna-group><summary class="sna-trigger">Menu</summary>
 <div class="sna-panel">
 <p class="sna-find" hidden><input type="search" placeholder="Find a page" aria-label="Find a page in the menu" autocomplete="off"></p>
@@ -205,17 +204,6 @@ def tidy(t, here):
         return re.sub(r'<nav class="site-nav" id="siteNav".*?</nav>', site, t, count=1, flags=re.S)
     if here in ("/battery/", "/budbridge/"):
         return re.sub(r'\s*<nav aria-label="Projects">.*?</nav>', "", t, count=1, flags=re.S)
-    if here == "/":
-        nav = '''<nav class="site-nav" id="siteNav" aria-label="On this page">
-      <a href="#home" data-nav-link>Home</a>
-      <a href="#explore" data-nav-link class="nav-explore">Explore</a>
-      <a href="#apps" data-nav-link>Apps</a>
-      <a href="#strengths" data-nav-link>Strengths</a>
-      <a href="#background" data-nav-link>Background</a>
-      <a href="#work" data-nav-link>Work</a>
-      <a href="#contact" data-nav-link>Contact</a>
-    </nav>'''
-        return re.sub(r'<nav class="site-nav(?: sna)?" id="siteNav".*?</nav>', lambda _: nav, t, count=1, flags=re.S)
     # pages whose second menu only repeated the shared one
     return re.sub(r'<nav class="t"(?: aria-label="(?:Site navigation|Website)")?>(?:<a\b[^>]*>[^<]*</a>)+</nav>\n?', "", t, count=1)
 

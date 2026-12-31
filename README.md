@@ -11,7 +11,7 @@ Published with GitHub Pages at
 ## Local preview
 
 Open `index.html` directly in a browser, or serve the site so that root-relative
-paths (`/style.css`, `/404.html`) resolve correctly:
+paths (`/site.css`, `/404.html`) resolve correctly:
 
 ```
 python3 -m http.server 8000
@@ -25,10 +25,14 @@ Then visit http://localhost:8000
 
 | Path | Purpose |
 | --- | --- |
-| `index.html` | Single-page personal site |
+| `index.html` | Home page: today's Nepali date, search, tools, research, about, contact |
 | `404.html` | Not-found page, served automatically by GitHub Pages |
-| `style.css` | Styling for the personal site |
-| `script.js` | Theme toggle, mobile nav, skip link, scroll reveal, scrollspy, footer year |
+| `site.css` | Look of the home page, `/research/` and `404.html` (fonts in `fonts/`) |
+| `home.js` | Home page only: calendar leaf, tool filter, contact form |
+| `site-navigation.css`, `site-navigation.js` | The bar and menu on every page — edit `tools/build-navigation.py` |
+| `site-search.js` | The search box on every page, with its answers for dates, money, land and sums |
+| `site-search.json`, `site-calendar.json` | What the search box knows — **generated** by `tools/build-site-search.js`, tested by `tools/test-site-search.js`; `build.py` runs both |
+| `style.css`, `script.js` | The earlier home page look; no page uses them now |
 | `robots.txt` | Crawler policy; points at the sitemap |
 | `sitemap.xml` | All 126 indexable URLs — **generated**, see below |
 | `CNAME` | Custom domain |

@@ -5,6 +5,64 @@
   // Inside the Android apps the app has its own menu.
   if (new URLSearchParams(location.search).get("source") === "app") bar.hidden = true;
 
+  // A link to something inside a folded "Earlier versions" box opens the box first.
+  const unfold = () => {
+    let t = null; try { t = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (e) { return; }
+    if (!t) return;
+    let closed = false;
+    for (let d = t.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) if (!d.open) d.open = closed = true;
+    if (closed) t.scrollIntoView();
+  };
+  addEventListener("hashchange", unfold);
+  if (location.hash.length > 1) unfold();
+
+  // The search box (site-search.js) is fetched when it is first needed, or a moment after the page is ready.
+  const find = bar.querySelector(".sna-search-open");
+  let engine = null;
+  const fetchSearch = () => engine ||= new Promise((ok, no) => {
+    if (window.SiteSearch) return ok(window.SiteSearch);
+    const s = document.createElement("script");
+    s.src = "/site-search.js?v=1";
+    s.onload = () => window.SiteSearch && window.SiteSearch.open ? ok(window.SiteSearch) : no();
+    s.onerror = no;
+    document.head.append(s);
+  });
+  // Pages that refuse outside files, or a lost connection: use the menu and its filter instead.
+  const useMenu = () => { engine = null; const d = bar.querySelector("details"); if (!d) return; d.open = true; const f = d.querySelector(".sna-find"); if (f) { f.hidden = false; f.querySelector("input").focus(); } };
+  const openSearch = (text, from) => fetchSearch().then(s => s.open(text, from || find)).catch(() => setTimeout(useMenu, 60));
+  if (find && "showModal" in HTMLDialogElement.prototype) {
+    find.hidden = false;
+    find.addEventListener("click", () => openSearch("", find));
+    find.addEventListener("pointerdown", () => { fetchSearch().catch(() => {}); }, { once: true });
+    document.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && !e.defaultPrevented && !bar.hidden) { e.preventDefault(); openSearch("", document.activeElement); }
+    });
+    const idle = window.requestIdleCallback || (f => setTimeout(f, 1200));
+    if (!(navigator.connection && navigator.connection.saveData) && !bar.hidden) addEventListener("load", () => idle(() => fetchSearch().catch(() => { engine = null; })), { once: true });
+    // Any element with data-search opens the box, with its text already filled in.
+    document.addEventListener("click", e => {
+      const t = e.target.closest && e.target.closest("[data-search]");
+      if (t) { e.preventDefault(); openSearch(t.dataset.search, t); }
+    });
+  }
+
+  // A page's own light and dark switch moves into the bar, so it is always in the same place.
+  const theme = document.querySelector("[data-sna-theme]") || document.querySelector(".site-header .theme-toggle");
+  if (theme && !bar.hidden) {
+    const root = document.documentElement, dark = () => root.getAttribute("data-theme") === "dark";
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "sna-theme theme-toggle";
+    const label = () => { b.setAttribute("aria-label", dark() ? "Switch to light theme" : "Switch to dark theme"); b.classList.toggle("is-dark", dark()); };
+    b.addEventListener("click", () => { const next = dark() ? "light" : "dark"; root.setAttribute("data-theme", next); try { localStorage.setItem("theme", next); } catch (e) { /* storage off */ } label(); });
+    label();
+    bar.querySelector("details").before(b);
+    theme.remove();
+  }
+
+  // Remember the last chapter, for "Continue" on the home page.
+  const chapter = location.pathname.match(/^\/investors-canon\/chapters\/ch-([\da-z]+(?:-\d(?=-))?)-[\w-]+\.html$/);
+  if (chapter) try { localStorage.setItem("canon-last", JSON.stringify([chapter[1].replace(/^0(?=\d)/, "").replace("-", ".").toUpperCase(), location.pathname])); } catch (e) { /* storage off */ }
+
   const menu = bar.querySelector("details");
   if (!menu) return;
   const button = menu.querySelector("summary");
@@ -34,7 +92,7 @@
   if (!box) return;
   const input = box.querySelector("input");
   const none = menu.querySelector(".sna-none");
-  box.hidden = false;
+  box.hidden = Boolean(find && !find.hidden);
   const filter = () => {
     const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;

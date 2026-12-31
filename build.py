@@ -562,6 +562,15 @@ def main():
     # Website search index and companion counts use the same chapter inventory.
     if subprocess.run([sys.executable, str(root / "tools" / "build-canon-navigation-index.py")]).returncode:
         fail("build-canon-navigation-index.py stopped; see the message above")
+    # the search box on every page: its index and its tests (a warning only, so it never holds the book back)
+    for tool in ("build-site-search.js", "test-site-search.js"):
+        try:
+            if subprocess.run(["node", str(root / "tools" / tool)]).returncode:
+                print(f"::warning::{tool} stopped; the site search keeps its last good index")
+                break
+        except FileNotFoundError:
+            print("  ⚠ node is not installed: the site search index was not refreshed")
+            break
     # the reading app: contents, offline search and the list of files to save
     if subprocess.run([sys.executable, str(root / "tools" / "build-app.py")]).returncode:
         fail("build-app.py stopped; see the message above")

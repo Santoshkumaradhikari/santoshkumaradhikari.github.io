@@ -24,7 +24,7 @@
 :root{
   --crimson:#c8102e; --crimson-d:#9e0b24; --blue:#1c3f94; --blue-d:#112a6b; --gold:#e8b04a;
   --bg:#f7f3ec; --surface:#fff; --surface2:#f1ebe1; --line:#e6ddcf; --line2:#d3c7b5;
-  --ink:#1c1a1e; --muted:#5b5660; --dim:#7a7480;
+  --ink:#1c1a1e; --muted:#5b5660; --dim:#6a6470;
   --accent:var(--crimson); --accent-ink:#fff; --accent-soft:#fbe5e9; --link:#1c3f94; --link-soft:#e5ebfa;
   --ok:#157347; --err:#b3261e; --err-soft:#fde8e6;
   --shadow:0 1px 2px rgba(40,20,20,.06),0 6px 18px rgba(40,20,20,.07); --shadow2:0 14px 40px rgba(40,10,20,.22);
@@ -98,7 +98,7 @@ body{padding-bottom:var(--player,0px)}
 .rcard{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px 12px 6px 6px;white-space:nowrap;font-size:.92rem;min-height:44px}
 .rcard .av{width:32px;height:32px;font-size:.78rem;border-radius:9px}
 
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;list-style:none;margin:0;padding:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:10px;list-style:none;margin:0;padding:0}
 .st{position:relative;display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px;box-shadow:var(--shadow);transition:border-color .15s,transform .15s}
 .st:hover{border-color:var(--line2)}
 .st.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft),var(--shadow)}
@@ -138,6 +138,22 @@ body{padding-bottom:var(--player,0px)}
 @media(max-width:355px){.web-options{grid-template-columns:1fr}.st{gap:6px}}
 .fav[aria-pressed=true]{color:var(--accent)}
 .eq{display:none;gap:2px;align-items:flex-end;height:14px;margin-left:6px;vertical-align:middle}
+/* a station's name is never cut short: the sources button sits under it */
+.grid>.st{display:grid;grid-template-columns:52px minmax(0,1fr) 40px;gap:0 12px;align-items:start;content-visibility:auto;contain-intrinsic-size:auto 112px}
+.grid>.st>.av{grid-row:1/3}
+.grid>.st>.tx{grid-column:2}
+.grid>.st b{white-space:normal;overflow-wrap:anywhere}
+.grid>.st small{margin-top:2px;white-space:normal}
+.grid>.st .station-web{grid-column:2;grid-row:2;justify-self:start;display:inline-flex!important;align-items:center;gap:.4em;min-height:44px;margin:0 0 -6px;padding:0;border:0;border-radius:6px}
+.grid>.st .station-web:hover{background:none;text-decoration:underline}
+.grid>.st .station-web :is(.source-total,.source-direct){font-size:.8rem;line-height:1.3}
+.grid>.st .fav{grid-column:3;grid-row:1;margin-top:-2px}
+.more{display:block;width:min(100%,340px);min-height:50px;margin:18px auto 0;border:1.5px solid var(--accent);border-radius:12px;color:var(--accent);font-weight:700}
+.more[hidden]{display:none}
+.more:hover{background:var(--accent);color:#fff}
+@media(max-width:640px){.quick{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;white-space:nowrap}}
+.quick{display:flex;flex-wrap:wrap;gap:0 20px;margin:0 0 6px}
+.quick a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .st.on.live .eq{display:inline-flex}
 .eq i{width:3px;background:var(--accent);border-radius:2px;animation:eq 1s ease-in-out infinite}
 .eq i:nth-child(2){animation-delay:.25s}.eq i:nth-child(3){animation-delay:.5s}
@@ -227,8 +243,8 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--player,20px) + 12px);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:12px;font-size:.9rem;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.show{opacity:1}
 </style>
-<link rel="stylesheet" href="/site-navigation.css?v=2">
-<script src="/site-navigation.js?v=2" defer></script>
+<link rel="stylesheet" href="/site-navigation.css?v=3">
+<script src="/site-navigation.js?v=3" defer></script>
 </head>
 <body>
 <a class="skip" href="#list">Skip to stations</a>
@@ -238,6 +254,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 <a class="sna-overview" href="/"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></svg><span>Santosh Adhikari</span></a>
 <span class="sna-here"><a href="/radio/" aria-current="page">Nepal FM Radio</a></span>
 <div class="sna-quick"><a href="/investors-canon/">Canon</a><a href="/research/">Research</a><a class="is-section" href="/radio/" aria-current="page">Radio</a><a href="/patro/">Patro</a><a href="/flights/">Flights</a><a href="/browser/">Browser</a></div>
+<button type="button" class="sna-search-open" aria-label="Search this site" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search</span></button>
 <details data-sna-group><summary class="sna-trigger">Menu</summary>
 <div class="sna-panel">
 <p class="sna-find" hidden><input type="search" placeholder="Find a page" aria-label="Find a page in the menu" autocomplete="off"></p>
@@ -299,9 +316,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 </ul></section>
 <section data-tone="gold"><h2>About</h2><ul>
 <li><a class="sna-main" href="/"><i class="sna-i" data-icon="person" aria-hidden="true"></i>Santosh Adhikari</a></li>
-<li><a class="sna-sub" href="/#strengths">Strengths</a></li>
-<li><a class="sna-sub" href="/#background">Background</a></li>
-<li><a class="sna-sub" href="/#work">Projects &amp; writing</a></li>
+<li><a class="sna-sub" href="/#about">About me</a></li>
 <li><a class="sna-sub" href="https://santoshkumaradhikari.com.np/cv-website/">Full CV</a></li>
 <li><a class="sna-sub" href="https://santoshkumaradhikari.com.np/gosaikunda-website/">Gosaikunda Field Atlas</a></li>
 <li><a class="sna-main" href="/#apps"><i class="sna-i" data-icon="apps" aria-hidden="true"></i>All apps</a></li>
@@ -340,7 +355,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
 </div>
 
 <main id="main">
-  <p><span class="app-only-web"><a href="/radio/directory/"><strong>Station directory &amp; stream checks</strong></a> · </span><a href="#radio-directories">Browse 10 more Nepali radio websites ↓</a> · <a href="/radio/links.html" target="_blank" rel="noopener">See every link for every station →</a><span class="app-only-web"> · <a href="/radio-web/">Try the new Nepal FM Radio web app →</a> · <a href="/radio/studio.html">Nepal FM Radio Studio Android preview →</a></span></p>
+  <p class="quick"><a class="app-only-web" href="/radio/directory/">Station directory and stream checks</a> <a href="/radio/links.html" target="_blank" rel="noopener">Every link for every station</a> <a href="#radio-directories">Ten more radio websites</a> <a class="app-only-web" href="/radio-web/">New web app</a> <a class="app-only-web" href="/radio/studio.html">Android preview, Radio Studio</a></p>
   <div class="filters">
     <div class="chips" id="chips" role="group" aria-label="Show"></div>
     <label class="sel">Province
@@ -351,6 +366,7 @@ dialog kbd{font:inherit;font-size:.8rem;border:1px solid var(--line2);background
   <section class="recent" id="recent" hidden aria-labelledby="recentH"><h2 id="recentH">Recently played</h2><div class="rrow" id="rrow"></div></section>
   <section class="sec" aria-labelledby="listH"><h2 id="listH" class="sr">Stations</h2>
     <ul class="grid" id="list" tabindex="-1"></ul>
+    <button class="more" id="more" type="button" hidden></button>
     <p class="empty" id="empty" hidden>No stations match. Try another search or filter.</p>
   </section>
 
@@ -935,6 +951,7 @@ $("chips").onclick = e => { const b = e.target.closest(".chip"); if (!b) return;
 $("prov").innerHTML += PROV.slice(1).map((p,i) => `<option value="${i+1}">${p}</option>`).join("") + '<option value="0">Online / unknown</option>';
 $("prov").value = prov;
 $("prov").onchange = e => { prov = e.target.value; store.set("nfm-prov", prov); render(); };
+$("more").onclick = () => { const n = $("list").children.length; every = true; render(true); const next = $("list").children[n]; if (next) next.querySelector(".play").focus({ preventScroll: true }); };
 $("q").oninput = e => { q = e.target.value.trim().toLowerCase(); render(); };
 const DEV = "०१२३४५६७८९";
 const norm = s => s.toLowerCase().replace(/[०-९]/g, d => DEV.indexOf(d));
@@ -1085,9 +1102,13 @@ function directoryRow(s){
 function noStream(s){
   if (s.h) toast(s.n + " can be tried in the Nepal Radio Android app"); else showStationWeb(s);   // its pages elsewhere; nothing opens by itself
 }
+let every = false;   // the first 60 stations are drawn at once; the rest on request, so the page stays quick
 function render(keepRecent){
   shown = filtered();
-  $("list").innerHTML = shown.map(s => s.g === "directory" ? directoryRow(s) : `<li class="st${cur===s?" on"+(state==="live"?" live":""):""}" data-id="${s.id}">
+  const first = every || shown.length <= 80 ? shown : shown.slice(0, 60);
+  $("more").hidden = first === shown;
+  $("more").textContent = `Show all ${shown.length} stations`;
+  $("list").innerHTML = first.map(s => s.g === "directory" ? directoryRow(s) : `<li class="st${cur===s?" on"+(state==="live"?" live":""):""}" data-id="${s.id}">
     <button class="play" type="button" aria-label="Play ${esc(s.n)}, ${esc(sub(s))}${s.o.includes(1)?", official stream":""}${quiet(s) ? ", " + quiet(s).toLowerCase() : ""}"></button>
     ${avatar(s)}<span class="tx"><b>${esc(s.n)}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></b><small>${s.o.includes(1)?'<span class="tag" title="Plays the stream from the station\'s own website">✓ Official</span> ':''}${quiet(s) ? `<span class="tag tq">${quiet(s)}</span> ` : ""}${esc(sub(s))}</small></span>
     <button class="station-web" type="button" aria-haspopup="dialog" aria-label="Sources for ${esc(s.n)}: ${s.s.length} player streams, ${stationLinkCount(s)} total links"><span class="source-total">${stationLinkCount(s)} sources</span><span class="source-direct">${s.s.length} in player</span></button>

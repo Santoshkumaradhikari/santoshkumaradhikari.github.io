@@ -23,6 +23,7 @@
   // Buttons: [CSS selector, event name, description shown in the dashboard]
   var BUTTONS = [
     [".nav-search-btn", "click-search", "Search button"],
+    [".sna-search-open, [data-search]", "click-site-search", "Search the whole site"],
     [".nav-audio-btn, .audio-bar-btn", "click-listen", "Listen (read aloud)"],
     [".nav-translate-btn", "click-nepali", "Read in Nepali"],
     ["[data-print], .print-toggle, .print-bar-btn", "click-print", "Print or save as PDF"],
