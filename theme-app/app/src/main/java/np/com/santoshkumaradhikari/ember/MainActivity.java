@@ -194,8 +194,9 @@ public class MainActivity extends Activity {
         missingBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(missingBox);
         c.addView(button("Browse all Ember icons", true, v -> startActivity(new Intent(this, PickActivity.class).putExtra(PickActivity.EXTRA_BROWSE, true))));
-        c.addView(button("Copy the list of apps without an icon", false, v -> copyMissing(false)));
-        c.addView(button("Share the list (icon request)", false, v -> copyMissing(true)));
+        c.addView(text("Icon requests can reveal which apps you use. Review and select only the apps you want to disclose; nothing is selected by default.",13,muted,false));
+        c.addView(button("Review and copy missing icons", false, v -> copyMissing(false)));
+        c.addView(button("Review and share icon request", false, v -> copyMissing(true)));
     }
 
     private void note() {
@@ -230,22 +231,53 @@ public class MainActivity extends Activity {
     }
 
     private void copyMissing(boolean share) {
-        StringBuilder sb = new StringBuilder("Ember Icons: apps without an icon\n");
-        for (Pack.App a : Pack.installed(this)) {
-            if (a.drawable != null) continue;
-            sb.append(a.label).append("  ComponentInfo{").append(a.cn.getPackageName()).append('/')
-                    .append(a.cn.getClassName()).append("}\n");
-        }
-        if (share) {
-            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Ember Icons: icon request")
-                    .putExtra(Intent.EXTRA_TEXT, sb.toString());
-            try { startActivity(Intent.createChooser(send, "Send the icon request")); } catch (ActivityNotFoundException e) { toast("No app to share with"); }
-            return;
-        }
-        ClipboardManager cm = getSystemService(ClipboardManager.class);
-        cm.setPrimaryClip(ClipData.newPlainText("Ember missing icons", sb.toString()));
-        if (Build.VERSION.SDK_INT < 33) toast("Copied");
+        // Resolve installed apps on a worker, and disclose only the entries chosen in this dialog.
+        new Thread(()->{
+            java.util.ArrayList<Pack.App> missing=new java.util.ArrayList<>();
+            try{for(Pack.App a:Pack.installed(this))if(a.drawable==null)missing.add(a);}
+            catch(RuntimeException ex){runOnUiThread(()->toast("Couldn't read the app list."));return;}
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                if(missing.isEmpty()){toast("No missing icons found.");return;}
+                String[] labels=new String[missing.size()];boolean[] chosen=new boolean[missing.size()];
+                for(int j=0;j<missing.size();j++){Pack.App a=missing.get(j);labels[j]=a.label+"\n"+a.cn.getPackageName()+"/"+a.cn.getClassName();}
+                android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+                        .setTitle("Choose app details to disclose")
+                        .setMultiChoiceItems(labels,chosen,(d,i,on)->chosen[i]=on)
+                        .setNegativeButton("Cancel",null)
+                        .setNeutralButton("Select all",null)
+                        .setPositiveButton(share?"Share selected":"Copy selected",null).create();
+                dialog.setOnShowListener(v->{
+                    dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(w->{
+                        boolean all=true;for(boolean b0:chosen)if(!b0){all=false;break;}
+                        for(int j=0;j<chosen.length;j++){chosen[j]=!all;dialog.getListView().setItemChecked(j,!all);}
+                        dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setText(all?"Select all":"Clear all");
+                    });
+                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+                        String[] names=new String[missing.size()],components=new String[missing.size()];
+                        for(int j=0;j<missing.size();j++){Pack.App app=missing.get(j);names[j]=app.label;components[j]=app.cn.getPackageName()+"/"+app.cn.getClassName();}
+                        String request;
+                        try{request=IconRequest.build(names,components,chosen);}
+                        catch(IllegalArgumentException ex){toast("Too many details. Select a smaller list.");return;}
+                        if(request==null){toast("Select at least one app, or Cancel.");return;}
+                        dialog.dismiss();
+                        if(share){
+                            Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Ember Icons: icon request")
+                                    .putExtra(Intent.EXTRA_TEXT,request);
+                            try{startActivity(Intent.createChooser(send,"Share selected app details"));}catch(ActivityNotFoundException e){toast("No app to share with");}
+                        }else{
+                            ClipboardManager cm=getSystemService(ClipboardManager.class);
+                            ClipData clip=ClipData.newPlainText("Ember selected missing icons",request);
+                            if(Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                                extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}
+                            if(cm!=null)cm.setPrimaryClip(clip);
+                            if(Build.VERSION.SDK_INT<33)toast("Copied selected app details");
+                        }
+                    });
+                });
+                dialog.show();
+            });
+        }).start();
     }
 
     private void setWall(int res, int which) {

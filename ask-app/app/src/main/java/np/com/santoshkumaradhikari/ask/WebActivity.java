@@ -35,8 +35,11 @@ public class WebActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Net.configure(this);
+        if(!Net.allowed()){finish();return;}
         Ui ui = new Ui(this);
         startUrl = getIntent().getStringExtra("url");
+        if(!Net.https(startUrl)){finish();return;}
         String title = getIntent().getStringExtra("title");
         int color = getIntent().getIntExtra("color", ui.accent);
         getWindow().setStatusBarColor(ui.surface);
@@ -76,7 +79,7 @@ public class WebActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView v, int p) { progress.setProgress(p); progress.setVisibility(p >= 100 ? View.INVISIBLE : View.VISIBLE); }
         });
@@ -84,15 +87,17 @@ public class WebActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 String sch = u.getScheme() == null ? "" : u.getScheme();
-                if (sch.equals("https") || sch.equals("http")) return false;
-                external(u.toString());   // intent:, mailto:, tel: and app links
+                if(!Net.allowed())return true;
+                if(sch.equals("https")&&Net.https(u.toString()))return false;
+                // Do not hand untrusted remote intent:, telephone, file or app links to other apps.
+                if(r.isForMainFrame()&&r.hasGesture())Toast.makeText(WebActivity.this,"This non-HTTPS link was blocked. Use your own browser if you trust it.",Toast.LENGTH_SHORT).show();
                 return true;
             }
             @Override public void onPageStarted(WebView v, String url, Bitmap f) { progress.setVisibility(View.VISIBLE); }
         });
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        if (b != null) web.restoreState(b); else web.loadUrl(startUrl);
+        if(Net.allowed())web.loadUrl(startUrl);
     }
 
     private ImageButton icon(Ui ui, int res, String label, View.OnClickListener l) {
@@ -107,25 +112,22 @@ public class WebActivity extends Activity {
     }
 
     private void external(String url) {
-        try {
-            Intent i = url.startsWith("intent:") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            i.addCategory(Intent.CATEGORY_BROWSABLE);
-            i.setComponent(null);
-            i.setSelector(null);
-            startActivity(i);
-        } catch (ActivityNotFoundException | java.net.URISyntaxException e) {
-            Toast.makeText(this, "No app can open this link.", Toast.LENGTH_SHORT).show();
-        }
+        if(!Net.allowed()||!Net.https(url))return;
+        try {Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(Intent.createChooser(i,"Open HTTPS link"));
+        } catch(ActivityNotFoundException e){Toast.makeText(this,"No app can open this link.",Toast.LENGTH_SHORT).show();}
     }
+
+    @Override protected void onResume(){super.onResume();if(!Net.allowed()){if(web!=null)web.stopLoading();finish();}}
 
     private void share() {
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, web.getUrl() != null ? web.getUrl() : startUrl);
         startActivity(Intent.createChooser(i, "Share"));
     }
 
-    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
+    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); if(web!=null)web.saveState(o); }
 
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (web!=null&&web.canGoBack()) web.goBack(); else super.onBackPressed(); }
 
     @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
 }

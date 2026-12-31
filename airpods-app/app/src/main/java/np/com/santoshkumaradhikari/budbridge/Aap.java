@@ -44,7 +44,10 @@ public final class Aap {
     public static byte[] requestNotifications() { return packet(OP_NOTIFY, 0xFF, 0xFF, 0xFF, 0xFF); }
 
     /** Asks the earbuds for the key that lets us recognise their changing Bluetooth address. */
-    public static byte[] requestKeys() { return packet(OP_KEYS_REQ, KEY_IRK | KEY_ENC, 0); }
+    public static byte[] requestKeys() { return packet(OP_KEYS_REQ, KEY_IRK, 0); }
+
+    /** The request other projects are known to use. Only the address key in the answer is ever read. */
+    public static byte[] requestKeysCombined() { return packet(OP_KEYS_REQ, KEY_IRK | KEY_ENC, 0); }
 
     /**
      * Reads a key answer: header, 31 00, count, then for each key: type, 00, length, 00, bytes.
@@ -115,7 +118,25 @@ public final class Aap {
     public static final class Event {
         public boolean battery, ear, control, convoLevel, info, head;
         public int controlId = -1;
+        public int components;    // battery entries present in this report (4 left, 2 right, 8 case)
         public int[] head3; // raw orientation values
+    }
+
+    /** One read can hold several packets. Splits only where a known-length packet is followed by a full header. */
+    public static List<byte[]> split(byte[] p) {
+        List<byte[]> out = new ArrayList<>();
+        int from = 0;
+        while (from < p.length) {
+            byte[] rest = java.util.Arrays.copyOfRange(p, from, p.length);
+            int op = opcode(rest), len = rest.length;
+            if (op == OP_CONTROL) len = CONTROL_LEN;
+            else if (op == OP_EAR) len = 8;
+            else if (op == OP_BATTERY && rest.length > 6) len = 7 + 5 * (rest[6] & 0xFF);
+            if (len >= rest.length || opcode(java.util.Arrays.copyOfRange(rest, len, rest.length)) < 0) { out.add(rest); break; }
+            out.add(java.util.Arrays.copyOf(rest, len));
+            from += len;
+        }
+        return out;
     }
 
     /** Applies a received packet to the state. Returns null if the packet was not understood. */
@@ -136,19 +157,17 @@ public final class Aap {
                     components |= component;
                 }
                 if (components == 0) return null;
-                s.left = s.right = s.caseLevel = PodState.UNKNOWN;
-                s.leftCharging = s.rightCharging = s.caseCharging = false;
                 for (int k = 0; k < n; k++) {
                     int o = 7 + k * 5;
                     int comp = p[o] & 0xFF, lvl = p[o + 2] & 0xFF, st = p[o + 3] & 0xFF;
                     int level = (st == 1 || st == 2) && lvl <= 100 ? lvl : PodState.UNKNOWN;
                     boolean ch = level >= 0 && st == 1;
-                    if (comp == 4) { s.left = level; s.leftCharging = ch; }
-                    else if (comp == 2) { s.right = level; s.rightCharging = ch; }
+                    if (comp == 4) { s.left = level; s.leftCharging = ch; s.leftAway = st == 4; }
+                    else if (comp == 2) { s.right = level; s.rightCharging = ch; s.rightAway = st == 4; }
                     else if (comp == 8) { s.caseLevel = level; s.caseCharging = ch; }
                 }
-                s.exactBattery = true;
-                e.battery = true;
+                s.exactBattery = s.left >= 0 || s.right >= 0 || s.caseLevel >= 0;
+                e.battery = true; e.components = components;
                 return e;
             }
             case OP_EAR: {
@@ -162,18 +181,18 @@ public final class Aap {
                 return e;
             }
             case OP_CONTROL: {
-                if (p.length < 9) return null;
+                if (p.length != CONTROL_LEN) return null;
                 int id = p[6] & 0xFF, d1 = p[7] & 0xFF, d2 = p[8] & 0xFF;
                 e.control = true; e.controlId = id;
                 switch (id) {
-                    case C_LISTENING_MODE: s.listeningMode = d1; break;
-                    case C_CONVO: s.caEnabled = d1 == 1 ? 1 : d1 == 2 ? 0 : PodState.UNKNOWN; break;
-                    case C_ADAPTIVE_LEVEL: s.adaptiveLevel = d1; break;
-                    case C_HOLD_MODE: s.holdRight = d1; s.holdLeft = d2; break;
-                    case C_CYCLE: s.cycleMask = d1; break;
-                    case C_ALLOW_OFF: s.offAllowed = d1 == 1 ? 1 : 0; break;
-                    case C_ONE_BUD_ANC: s.oneBudAnc = d1 == 1 ? 1 : 0; break;
-                    default: break;
+                    case C_LISTENING_MODE: if (d1 < MODE_OFF || d1 > MODE_ADAPTIVE) return null; s.listeningMode = d1; break;
+                    case C_CONVO: if (d1 != 1 && d1 != 2) return null; s.caEnabled = d1 == 1 ? 1 : 0; break;
+                    case C_ADAPTIVE_LEVEL: if (d1 > 100) return null; s.adaptiveLevel = d1; break;
+                    case C_HOLD_MODE: if (!validHold(d1) || !validHold(d2)) return null; s.holdRight = d1; s.holdLeft = d2; break;
+                    case C_CYCLE: if ((d1 & ~15) != 0 || Integer.bitCount(d1) < 2) return null; s.cycleMask = d1; break;
+                    case C_ALLOW_OFF: if (d1 != 1 && d1 != 2) return null; s.offAllowed = d1 == 1 ? 1 : 0; break;
+                    case C_ONE_BUD_ANC: if (d1 != 1 && d1 != 2) return null; s.oneBudAnc = d1 == 1 ? 1 : 0; break;
+                    default: return null;
                 }
                 return e;
             }
@@ -205,6 +224,8 @@ public final class Aap {
                 return null;
         }
     }
+
+    static boolean validHold(int v) { return v == HOLD_NOISE || v == HOLD_ASSISTANT; }
 
     static int le16(byte[] p, int o) { return (short) ((p[o] & 0xFF) | (p[o + 1] << 8)); }
 

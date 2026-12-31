@@ -12,7 +12,7 @@ import java.util.ArrayDeque;
  */
 final class PopupGate {
     /** No open-case advert for this long means the case was closed in between. */
-    static final long REARM_GAP_MS = 10_000;
+    static final long REARM_GAP_MS = 6_000;
     /** Never show two pop-ups closer than this (adverts can flicker). */
     static final long MIN_INTERVAL_MS = 4_000;
     /** Signal strength is judged by the best value in this window (single readings are noisy). */
@@ -31,6 +31,7 @@ final class PopupGate {
         if (lastOpen >= 0 && now - lastOpen > REARM_GAP_MS) { armed = true; recent.clear(); }
         lastOpen = now;
         recent.addLast(new long[]{now, rssi});
+        while (recent.size() > 64) recent.removeFirst();
         while (!recent.isEmpty() && now - recent.peekFirst()[0] > RSSI_WINDOW_MS) recent.removeFirst();
         int peak = Integer.MIN_VALUE;
         for (long[] r : recent) peak = Math.max(peak, (int) r[1]);

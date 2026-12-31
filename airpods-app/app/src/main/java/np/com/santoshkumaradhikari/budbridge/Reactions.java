@@ -25,7 +25,9 @@ public final class Reactions {
     private int wornWhenPaused;
 
     private static int worn(PodState s) { return (s.leftInEar ? 1 : 0) + (s.rightInEar ? 1 : 0); }
-    private final PopupGate popupGate = new PopupGate();
+    volatile String lastRealPopup;
+    volatile long lastRealPopupElapsed;
+    private final CasePopupPolicy popupPolicy = new CasePopupPolicy();
     private int savedVolume = -1;
     private boolean ringing, tracking;
     public final ArrayDeque<String> log = new ArrayDeque<>();
@@ -44,6 +46,9 @@ public final class Reactions {
     }
 
     void onStateChange(PodState a, PodState b, Aap.Event e) {
+        // Ignore queued events from a retired transport or simulator instance.
+        if(b.source==PodState.Source.AAP && (!hub.hasReportedControl() || !java.util.Objects.equals(b.address,hub.connectedAddress()) || b.connectionSequence!=hub.snapshot().connectionSequence))return;
+        if(b.source==PodState.Source.SIMULATED && !hub.simulated)return;
         // ---- ear detection: pause when a bud comes out, resume when it goes back in (as on iPhone)
         int was = worn(a), is = worn(b);
         boolean simulated = b.source == PodState.Source.SIMULATED;
@@ -68,21 +73,8 @@ public final class Reactions {
 
         // ---- conversational awareness: the earbuds only tell us; the host lowers the volume
         if (!simulated && !hub.simulated && ReadingPolicy.trusted(b)
-                && e != null && e.convoLevel && p().getBoolean("ca_duck", true)) duck(b.caVolumeLevel);
+                && e != null && e.convoLevel && p().getBoolean("ca_duck", !BuildConfig.STANDALONE_PREVIEW)) duck(b.caVolumeLevel);
         if (e != null && e.control && e.controlId == Aap.C_CONVO && b.caEnabled == 0) restoreVolume();
-
-        // ---- case opened: pop-up
-        // Like iPhone, only for a case opened right next to the phone (a strong signal), or for
-        // our own earbuds once we know their key. Fed with every advert, not only changes.
-        if (e == null) {
-            boolean show = popupGate.feed(b.lid, b.rssi, b.ours, hub.simulated, SystemClock.elapsedRealtime(), p().getInt("popup_rssi", -68));
-            if (show && p().getBoolean("popup", true)) {
-                Popup.show(hub.app, b);
-                note("Case opened: pop-up shown" + (b.ours ? " (your earbuds)" : " (signal " + b.rssi + " dBm)"));
-            }
-        }
-        if (b.lid == PodState.Lid.CLOSED || b.leftInEar || b.rightInEar) Popup.dismiss(); // closed or taken out
-        else Popup.update(b);
 
         // ---- head gestures
         if (e != null && e.head) {
@@ -92,19 +84,35 @@ public final class Reactions {
         }
     }
 
+    void onCaseAdvert(PodState advert, boolean ownOnly, boolean demo) {
+        if (!p().getBoolean("popup", true)) { popupPolicy.reset(); return; }
+        int decision = popupPolicy.feed(advert, ownOnly, demo, SystemClock.elapsedRealtime(),
+                p().getInt("popup_rssi", -75));
+        if (decision == CasePopupPolicy.SHOW) {
+            String outcome = Popup.show(hub.app, advert);
+            if (!demo) { lastRealPopup = outcome; lastRealPopupElapsed=SystemClock.elapsedRealtime(); }
+            note("Case opened: " + outcome);
+            hub.notifyListeners();
+        } else if (decision == CasePopupPolicy.DISMISS) {
+            Popup.dismiss();
+        } else if (decision == CasePopupPolicy.UPDATE) {
+            Popup.update(advert);
+        }
+    }
+
     // ---------------------------------------------------------------- calls + gestures
 
     public void setRinging(boolean r) {
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post(() -> setRinging(r)); return; }
         ringing = r;
-        if (r && p().getBoolean("head_gestures", false) && hub.hasChannel()) startTracking("incoming call");
+        if (r && p().getBoolean("head_gestures", false) && hub.canControl()) startTracking("incoming call");
         if (!r && tracking && !p().getBoolean("tracking_test", false)) stopTracking();
     }
 
     public void startTracking(String why) {
+        if(!hub.canControl() || !hub.send(Aap.startHeadTracking())) return;
         gestures.reset();
         tracking = true;
-        hub.send(Aap.startHeadTracking());
         note("Head tracking started (" + why + ")");
     }
 
@@ -126,8 +134,8 @@ public final class Reactions {
         TelecomManager tm = (TelecomManager) hub.app.getSystemService(Context.TELECOM_SERVICE);
         if (tm == null) return;
         try {
-            if (g == HeadGestures.NOD) { tm.acceptRingingCall(); note("Call answered by nod"); }
-            else if (Build.VERSION.SDK_INT >= 28) { tm.endCall(); note("Call declined by shake"); }
+            if (g == HeadGestures.NOD) { tm.acceptRingingCall(); note("Call-answer requested by nod"); }
+            else if (Build.VERSION.SDK_INT >= 28) { boolean ended=tm.endCall(); note(ended?"Android accepted call-end request":"Android refused call-end request"); }
         } catch (SecurityException ex) {
             note("Allow 'Phone' permission to answer calls with head gestures");
         }

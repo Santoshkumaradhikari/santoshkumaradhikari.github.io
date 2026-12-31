@@ -21,6 +21,7 @@ public class App extends Application {
     /** Starts the service after a reboot, and when Bluetooth audio connects while it is stopped. */
     public static class Starter extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
+            if (BuildConfig.STANDALONE_PREVIEW) return; // open the preview explicitly
             String a = i.getAction();
             if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)
                     && !"android.bluetooth.device.action.ACL_CONNECTED".equals(a)) return;

@@ -213,7 +213,7 @@ public class ParserTest {
         // Key answer from the earbuds: 1 key, type IRK, 16 bytes.
         byte[] p = Aap.hex("04 00 04 00 31 00 01 01 00 10 00 9B 7D 39 0A A6 10 10 34 05 AD C8 57 A3 34 02 EC");
         assertEquals(Aap.toHex(irkAsSent), Aap.toHex(Aap.irkFrom(p)));
-        assertEquals("04 00 04 00 30 00 05 00", Aap.toHex(Aap.requestKeys()));
+        assertEquals("04 00 04 00 30 00 01 00", Aap.toHex(Aap.requestKeys()));
     }
 
     @Test public void lowBatteryWarnsOnceAndRearmsAfterCharging() {

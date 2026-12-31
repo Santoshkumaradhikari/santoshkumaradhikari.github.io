@@ -17,6 +17,7 @@ class CalendarTool extends Tool {
     LinearLayout gridCard, dayCard, listCard;
     boolean showMinor;
     GestureDetector gd;
+    final java.util.HashMap<Integer, android.view.View> cells = new java.util.HashMap<>();
 
     @Override void build() {
         Patro p = p();
@@ -57,6 +58,7 @@ class CalendarTool extends Tool {
     void grid() {
         Patro p = p();
         gridCard.removeAllViews();
+        cells.clear();
         gridCard.setPadding(u.dp(10), u.dp(12), u.dp(10), u.dp(12));
         LinearLayout head = u.hbox(gridCard);
         TextView prev = u.text(null, "‹", 30, u.primary, true);
@@ -88,15 +90,16 @@ class CalendarTool extends Tool {
             wk.addView(w, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
         int start = p.weekday(first);
-        int cells = ((start + len + 6) / 7) * 7;
+        int count = ((start + len + 6) / 7) * 7;
         LinearLayout row = null;
-        for (int c = 0; c < cells; c++) {
+        for (int c = 0; c < count; c++) {
             if (c % 7 == 0) { row = u.hbox(gridCard); ((LinearLayout.LayoutParams) row.getLayoutParams()).topMargin = u.dp(3); }
             int d = c - start + 1;
             LinearLayout cell = new LinearLayout(a);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, u.dp(62), 1);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            cell.setMinimumHeight(u.dp(64));
             lp.setMargins(u.dp(1.5f), 0, u.dp(1.5f), 0);
             row.addView(cell, lp);
             if (d < 1 || d > len) continue;
@@ -105,18 +108,19 @@ class CalendarTool extends Tool {
             boolean fest = false;
             for (Patro.Festival f : p.festivalsOn(n)) if (!f.minor()) fest = true;
             int bgc = n == todayN ? u.today : u.surface;
-            u.tappable(cell, bgc, 14, v -> { sel = n; grid(); day(); });
+            u.tappable(cell, bgc, 14, v -> pick(n));
+            cells.put(n, cell);
             cell.setOnTouchListener((v, ev) -> { gd.onTouchEvent(ev); return false; });
             cell.setContentDescription(p.bsText(n, false) + ", " + Patro.adText(p.ad(n)) + ", " + p.lunarDate(n, false) + (red ? ", holiday" : "") + (n == todayN ? ", today" : ""));
-            if (n == sel) cell.setForeground(Ui.round(0x00000000, u.dp(14), u.primary, u.dp(2)));
+            if (n == sel) mark(cell, true);
             TextView big = u.text(cell, Nepali.digits(d), 19, red ? u.red : u.ink, true);
             big.setGravity(Gravity.CENTER);
             int ti = p.tithi(n);
             String tl = ti == 15 ? "पूर्णिमा" : ti == 30 ? "औंसी" : Nepali.digits(ti > 15 ? ti - 15 : ti);
-            TextView tt = u.text(cell, (fest ? "● " : "") + tl, 9.5f, fest ? u.accent : u.muted, fest);
+            TextView tt = u.text(cell, (fest ? "● " : "") + tl, 11, fest ? u.accent : u.muted, fest);
             tt.setGravity(Gravity.CENTER);
             tt.setSingleLine(true);
-            TextView ad = u.text(cell, String.valueOf(p.ad(n).getDayOfMonth()), 10.5f, u.muted, false);
+            TextView ad = u.text(cell, String.valueOf(p.ad(n).getDayOfMonth()), 12, u.muted, false);
             ad.setGravity(Gravity.CENTER);
         }
         LinearLayout ctl = u.hbox(gridCard);
@@ -126,6 +130,20 @@ class CalendarTool extends Tool {
         if (p.calculated(y)) u.callout(gridCard, "BS " + y + " is not published yet: month lengths are calculated by the Surya Siddhanta and can be one day off at a month's start.", 1);
         TextView hint = u.sub(gridCard, "Big number: BS day · small: tithi (shukla/krishna day) and AD date. Red: Saturday or usual public holiday. Swipe to change month.");
         hint.setGravity(Gravity.CENTER);
+    }
+
+    /** Marks another day of the month on screen; the grid itself stays as it is. */
+    void pick(int n) {
+        android.view.View old = cells.get(sel), now = cells.get(n);
+        sel = n;
+        if (now == null) grid();
+        else { if (old != null) mark(old, false); mark(now, true); }
+        day();
+    }
+
+    void mark(android.view.View cell, boolean on) {
+        cell.setForeground(on ? Ui.round(0x00000000, u.dp(14), u.primary, u.dp(2)) : null);
+        cell.setSelected(on);
     }
 
     void day() {
@@ -177,7 +195,8 @@ class CalendarTool extends Tool {
                 u.text(tx, f.ne + " · " + f.en, 15, u.ink, true);
                 u.text(tx, Patro.WEEK_EN[p.weekday(n)] + ", " + Patro.adText(p.ad(n)) + (f.holiday() ? " · holiday" : ""), 12.5f, u.muted, false);
                 final int k = n;
-                r.setOnClickListener(v -> { sel = k; grid(); day(); });
+                r.setMinimumHeight(u.dp(48));
+                r.setOnClickListener(v -> pick(k));
                 count++;
             }
         }

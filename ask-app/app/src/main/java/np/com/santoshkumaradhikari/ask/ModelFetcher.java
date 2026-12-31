@@ -24,7 +24,8 @@ final class ModelFetcher {
     /** Hugging Face model pages, best first. Checked at download time, so a renamed file is still found. */
     private static final String[] LARGE = {"litert-community/Qwen2.5-1.5B-Instruct", "litert-community/Qwen2.5-0.5B-Instruct"};
     private static final String[] SMALL = {"litert-community/Qwen2.5-0.5B-Instruct"};
-    private static final long MAX_BYTES = 2400L << 20;
+    private static final long MAX_BYTES = ModelFiles.MAX_BYTES;
+    private static final java.util.concurrent.atomic.AtomicBoolean CHECKING=new java.util.concurrent.atomic.AtomicBoolean();
 
     private ModelFetcher() {}
 
@@ -47,6 +48,7 @@ final class ModelFetcher {
 
     /** Starts the automatic download if no model is installed and none is on its way. Call off the main thread. */
     static String autoStart(Context c, boolean allowMobileData) {
+        if(!Net.allowed()) return "Offline only blocks model downloads. Turn it off to download.";
         if (LocalAi.model(c) != null) return "installed";
         if (pending(c)) { check(c); if (pending(c)) return "pending"; }
         if (!phoneCanRun(c)) return "This phone has less than 4 GB of memory, which is not enough for the offline AI.";
@@ -62,6 +64,9 @@ final class ModelFetcher {
                 String[] best = pickFile(j.optJSONArray("siblings"));
                 if (best == null) continue;
                 long size = Long.parseLong(best[1]);
+                String revision=j.optString("sha","");
+                String digest=digestFor(j.optJSONArray("siblings"),best[0],size);
+                if(!revision.matches("(?i)[0-9a-f]{40}")||digest==null||!ModelFiles.validSize(size)){lastError="Model revision, size or checksum unavailable.";continue;}
                 File dir = incomingDir(c);
                 if (dir == null) return "No storage available for the offline AI.";
                 long free = new StatFs(dir.getPath()).getAvailableBytes();
@@ -69,8 +74,8 @@ final class ModelFetcher {
                     lastError = "Not enough free storage: the offline AI needs " + SettingsActivity.size(size + (300L << 20)) + " free.";
                     continue;
                 }
-                String url = "https://huggingface.co/" + repo + "/resolve/main/" + Uri.encode(best[0]);
-                enqueue(c, url, best[0], size, repo.replace("litert-community/", "").replace('-', ' '), allowMobileData);
+                String url = "https://huggingface.co/" + repo + "/resolve/" + revision + "/" + Uri.encode(best[0]);
+                enqueue(c, url, best[0], size, digest, repo.replace("litert-community/", "").replace('-', ' '), allowMobileData);
                 return "pending";
             } catch (Exception e) {
                 lastError = "Could not reach the model site: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -91,7 +96,7 @@ final class ModelFetcher {
             if (!l.endsWith(".task") || n.contains("/")) continue;
             if (l.contains("web") || l.contains("mtk") || l.contains("qualcomm") || l.contains("sm8") || l.contains("npu") || l.contains("f32")) continue;
             long size = s.optLong("size", 0);
-            if (size > MAX_BYTES) continue;
+            if (!ModelFiles.validSize(size)) continue;
             int score = 0;
             if (l.contains("q8") || l.contains("int8")) score += 30;
             else if (l.contains("q4") || l.contains("int4")) score += 20;
@@ -102,9 +107,21 @@ final class ModelFetcher {
         return best == null ? null : new String[]{best, String.valueOf(bestSize)};
     }
 
-    static void enqueue(Context c, String url, String fileName, long size, String label, boolean allowMobileData) {
+    static String digestFor(JSONArray siblings,String name,long size){
+        if(siblings==null)return null;
+        for(int i=0;i<siblings.length();i++){JSONObject item=siblings.optJSONObject(i);
+            if(item==null||!name.equals(item.optString("rfilename")))continue;
+            JSONObject lfs=item.optJSONObject("lfs");
+            if(lfs!=null&&lfs.optLong("size",-1)==size&&ModelFiles.validDigest(lfs.optString("sha256")))return lfs.optString("sha256");
+        }
+        return null;
+    }
+    static synchronized void enqueue(Context c, String url, String fileName, long size, String digest, String label, boolean allowMobileData) {
+        if(!Net.allowed()||!Net.https(url)||!ModelFiles.validName(fileName)||!ModelFiles.validSize(size)||!ModelFiles.validDigest(digest))throw new IllegalArgumentException("A valid HTTPS address, exact byte size and SHA-256 are required; Offline only must be off.");
+        String incomingName=java.util.UUID.randomUUID()+"-"+fileName;
         File dir = incomingDir(c);
-        if (dir != null) { File old = new File(dir, fileName); old.delete(); }
+        if(dir==null||new StatFs(dir.getPath()).getAvailableBytes()<2*size+(300L<<20))throw new IllegalArgumentException("Not enough storage for download and verification; previous model will be kept.");
+        if(pending(c))throw new IllegalStateException("Another model download is pending.");
         DownloadManager dm = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
         DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
                 .setTitle("Nepal Ask offline AI")
@@ -112,9 +129,9 @@ final class ModelFetcher {
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setAllowedOverMetered(allowMobileData)
                 .setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(c, "incoming", fileName);
+                .setDestinationInExternalFilesDir(c, "incoming", incomingName);
         long id = dm.enqueue(r);
-        prefs(c).edit().putLong("id", id).putString("name", fileName).putLong("size", size).putString("label", label)
+        prefs(c).edit().putLong("id", id).putString("name", fileName).putLong("size", size).putString("digest",digest).putString("incoming",incomingName).putString("label", label)
                 .putString("url", url).putBoolean("mobile", allowMobileData).remove("error").apply();
     }
 
@@ -132,32 +149,45 @@ final class ModelFetcher {
         } catch (Exception e) { return new long[]{-1, 0, 0}; }
     }
 
-    /** Finishes a download that completed, or records why it failed. Safe to call any time. */
-    static synchronized void check(Context c) {
-        SharedPreferences p = prefs(c);
-        long id = p.getLong("id", -1);
-        if (id < 0) return;
-        long[] st = progress(c);
-        if (st[0] == DownloadManager.STATUS_SUCCESSFUL) {
-            File dir = incomingDir(c), dest = externalModelDir(c);
-            String name = p.getString("name", "model.task");
-            File f = dir == null ? null : new File(dir, name);
-            if (f != null && f.isFile() && dest != null) {
-                LocalAi.get(c).unload();
-                LocalAi.removeAll(c);
-                File target = new File(dest, name);
-                if (f.renameTo(target)) { p.edit().remove("id").remove("error").apply(); return; }
-            }
-            p.edit().remove("id").putString("error", "The download finished but could not be saved.").apply();
-        } else if (st[0] == DownloadManager.STATUS_FAILED || st[0] == -1) {
-            p.edit().remove("id").putString("error", "The offline AI download failed. It will try again.").apply();
+    /** Called only from a worker. Android completion is not integrity verification. */
+    static void check(Context c) {
+        if(!CHECKING.compareAndSet(false,true))return;
+        SharedPreferences p=prefs(c);long id=p.getLong("id",-1);
+        File privatePart=null;
+        try{
+            if(id<0)return;
+            if(!Net.allowed()){cancel(c);return;}
+            long[] st=progress(c);long size=p.getLong("size",0);
+            String digest=p.getString("digest","");
+            if(!ModelFiles.validSize(size)||!ModelFiles.validDigest(digest)||st[1]>size){cancel(c);p.edit().putString("error","Unverified or oversized download rejected; previous model kept.").apply();return;}
+            if(st[0]==DownloadManager.STATUS_SUCCESSFUL){
+                File dir=incomingDir(c);String incoming=p.getString("incoming","");
+                File f=dir==null||incoming.isEmpty()?null:new File(dir,incoming);
+                String name=p.getString("name","");
+                if(f==null||!f.isFile()||f.length()!=size||!ModelFiles.validName(name))throw new java.io.IOException("Downloaded model size or filename invalid.");
+                java.util.function.BooleanSupplier keep=()->Net.allowed()&&p.getLong("id",-1)==id;
+                privatePart=ModelFiles.stage(c,new java.io.FileInputStream(f),size,digest,keep);
+                synchronized(ModelFetcher.class){
+                    ModelFiles.publish(c,privatePart,name,keep);
+                    p.edit().remove("id").remove("error").apply();
+                }
+                f.delete();
+            }else if(st[0]==DownloadManager.STATUS_FAILED||st[0]==-1){cancel(c);p.edit().putString("error","The offline AI download failed.").apply();}
+        }catch(Exception e){
+            if(p.getLong("id",-1)==id){cancel(c);p.edit().putString("error","Model verification failed; previous model kept.").apply();}
+        }finally{
+            if(privatePart!=null)privatePart.delete();
+            CHECKING.set(false);
         }
     }
 
-    static void cancel(Context c) {
-        long id = prefs(c).getLong("id", -1);
-        if (id >= 0) ((DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE)).remove(id);
-        prefs(c).edit().remove("id").apply();
+    static synchronized void cancel(Context c) {
+        SharedPreferences p=prefs(c);
+        long id=p.getLong("id",-1);
+        String name=p.getString("incoming","");
+        p.edit().remove("id").apply();
+        if(id>=0)try{((DownloadManager)c.getSystemService(Context.DOWNLOAD_SERVICE)).remove(id);}catch(RuntimeException ignored){}
+        File dir=incomingDir(c);if(dir!=null&&!name.isEmpty())new File(dir,name).delete();
     }
 
     /** Restarts the current download so it may use mobile data. Call off the main thread. */
@@ -167,8 +197,9 @@ final class ModelFetcher {
         if (pending(c) && !url.isEmpty()) {
             String name = p.getString("name", "model.task"), label = p.getString("label", "");
             long size = p.getLong("size", 0);
+            String digest=p.getString("digest","");
             cancel(c);
-            enqueue(c, url, name, size, label, true);
+            enqueue(c, url, name, size, digest,label,true);
         } else {
             autoStart(c, true);
         }
@@ -176,7 +207,7 @@ final class ModelFetcher {
 
     /** One line for the header and Settings. */
     static String describe(Context c) {
-        if (LocalAi.model(c) != null) return null;
+        if (!pending(c)&&LocalAi.model(c) != null) return null;
         long[] st = progress(c);
         String label = prefs(c).getString("label", "offline AI");
         if (st[0] == DownloadManager.STATUS_RUNNING || st[0] == DownloadManager.STATUS_PENDING) {

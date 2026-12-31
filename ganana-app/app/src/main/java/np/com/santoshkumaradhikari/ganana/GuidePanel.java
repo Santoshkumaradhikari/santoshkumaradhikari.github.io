@@ -2,7 +2,6 @@ package np.com.santoshkumaradhikari.ganana;
 
 import android.content.Context;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -36,11 +35,7 @@ final class GuidePanel {
         GuideBook.Guide guide = get(context, id);
         if (guide == null) return;
         LinearLayout card = u.card(parent);
-        Button toggle = new Button(context);
-        toggle.setAllCaps(false);
-        toggle.setText("Show explanation and formula");
-        toggle.setMinHeight(u.dp(48));
-        card.addView(toggle, u.matchWrap());
+        TextView toggle = u.chip(u.hbox(card), "Show explanation and formula", null);
         LinearLayout body = u.vbox(card);
         section(u, body, "What this means", guide.definition);
         section(u, body, "How the result is worked out", guide.method);

@@ -30,9 +30,9 @@ final class LowBattery {
         int line = p.getInt(PREF_PCT, 20);
         String name = s.displayName();
         // Buds only matter while worn; the case matters whenever it is known and not stale.
-        part(c, p, "left", s.left, s.leftCharging || s.leftInCase, s.leftInEar, line, name, "Left earbud", 0);
-        part(c, p, "right", s.right, s.rightCharging || s.rightInCase, s.rightInEar, line, name, "Right earbud", 1);
-        part(c, p, "case", s.caseStale ? PodState.UNKNOWN : s.caseLevel, s.caseCharging, true, line, name, "Case", 2);
+        part(c, p, "left", s.leftRecent ? PodState.UNKNOWN : s.left, s.leftCharging || s.leftInCase, s.leftInEar, line, name, "Left earbud", 0);
+        part(c, p, "right", s.rightRecent ? PodState.UNKNOWN : s.right, s.rightCharging || s.rightInCase, s.rightInEar, line, name, "Right earbud", 1);
+        part(c, p, "case", s.caseStale || s.caseRecent ? PodState.UNKNOWN : s.caseLevel, s.caseCharging, true, line, name, "Case", 2);
     }
 
     /** Pure decision, for tests: returns 1 = warn now, -1 = re-arm, 0 = nothing. */

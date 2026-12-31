@@ -23,7 +23,8 @@ class CatalogTool extends Tool {
         LinearLayout c = u.card(root);
         u.title(c, cat + " calculators · " + Catalog.CAT_NE[Catalog.catIndex(cat)]);
         u.sub(c, Catalog.count(cat) + " calculators. All work offline.");
-        q = u.field(c, "", "", this::render);
+        Ui.Pause pause = new Ui.Pause();
+        q = u.field(c, "", "", () -> pause.run(this::render));
         q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
         q.setHint("🔍  Find a calculator");
         q.setSelectAllOnFocus(false);

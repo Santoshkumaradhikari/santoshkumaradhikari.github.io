@@ -1,16 +1,20 @@
 plugins { id 'com.android.application' }
 
+def standalonePreview = providers.gradleProperty('budbridgeStandalonePreview').map { it == 'true' }.getOrElse(false)
+
 android {
     namespace 'np.com.santoshkumaradhikari.budbridge'
     compileSdk 37
     buildToolsVersion "37.0.0"
 
     defaultConfig {
-        applicationId 'np.com.santoshkumaradhikari.budbridge'
+        applicationId standalonePreview ? 'np.com.santoshkumaradhikari.budbridge.livebattest' : 'np.com.santoshkumaradhikari.budbridge'
+        manifestPlaceholders = [budbridgeLabel: standalonePreview ? 'BudBridge 0.2.8' : 'BudBridge']
+        buildConfigField 'boolean', 'STANDALONE_PREVIEW', standalonePreview.toString()
         minSdk 26
         targetSdk 35
-        versionCode 8
-        versionName '0.2.1'
+        versionCode 15
+        versionName standalonePreview ? '0.2.8-live-battery' : '0.2.8'
     }
     // The release key never lives in the repository (local copy: ~/nepal-browser-keys/budbridge.jks).
     signingConfigs {
@@ -28,7 +32,7 @@ android {
         release {
             debuggable false
             minifyEnabled false
-            if (System.getenv("BUDBRIDGE_KEYSTORE")) signingConfig signingConfigs.release
+            if (!standalonePreview && System.getenv("BUDBRIDGE_KEYSTORE")) signingConfig signingConfigs.release
         }
     }
     buildFeatures { buildConfig true }

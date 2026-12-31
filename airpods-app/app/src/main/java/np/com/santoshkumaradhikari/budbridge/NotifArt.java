@@ -31,11 +31,11 @@ final class NotifArt {
 
     static Item[] items(PodState s) {
         boolean known = s.source != PodState.Source.NONE;
-        Item l = new Item("Left", s.left, s.leftCharging, !known ? "" : s.leftInEar ? "In ear" : s.leftInCase ? "In case" : s.left < 0 ? "Not seen" : "Out");
-        Item r = new Item("Right", s.right, s.rightCharging, !known ? "" : s.rightInEar ? "In ear" : s.rightInCase ? "In case" : s.right < 0 ? "Not seen" : "Out");
+        Item l = new Item("Left", s.left, s.leftCharging, !known ? "" : s.leftRecent ? "Last seen" : s.leftEstimated ? "About" : s.leftInEar ? "In ear" : s.leftInCase ? "In case" : s.left < 0 ? "Not seen" : "Out");
+        Item r = new Item("Right", s.right, s.rightCharging, !known ? "" : s.rightRecent ? "Last seen" : s.rightEstimated ? "About" : s.rightInEar ? "In ear" : s.rightInCase ? "In case" : s.right < 0 ? "Not seen" : "Out");
         if (s.model.has(Models.SINGLE)) return new Item[]{new Item("Battery", Math.max(s.left, s.right), s.leftCharging || s.rightCharging, s.isWorn() ? "On" : "")};
         if (!s.model.has(Models.CASE)) return new Item[]{l, r};
-        String cs = s.lid == PodState.Lid.OPEN ? "Lid open" : s.lid == PodState.Lid.CLOSED ? "Lid closed" : s.caseStale ? "Last seen" : s.caseLevel < 0 ? "Not seen" : "";
+        String cs = s.caseRecent || s.caseStale ? "Last seen" : s.caseEstimated ? "About" : s.lid == PodState.Lid.OPEN ? "Lid open" : s.lid == PodState.Lid.CLOSED ? "Lid closed" : s.caseStale ? "Last seen" : s.caseLevel < 0 ? "Not seen" : "";
         return new Item[]{l, r, new Item("Case", s.caseLevel, s.caseCharging, cs)};
     }
 

@@ -29,9 +29,10 @@ final class PodsView extends View {
     void set(PodState st) {
         s = st;
         String label = sourceLabel() + ". Left: " + reading(s.left, s.leftCharging)
-                + ". Right: " + reading(s.right, s.rightCharging);
+                + (s.leftRecent?", last seen":s.leftEstimated?", approximate":"")
+                + ". Right: " + reading(s.right, s.rightCharging)+(s.rightRecent?", last seen":s.rightEstimated?", approximate":"");
         if (s.model.has(Models.CASE)) label += ". Case: " + reading(s.caseLevel, !s.caseStale && s.caseCharging)
-                + (s.caseStale && valid(s.caseLevel) ? ", last seen" : "");
+                + (s.caseRecent && valid(s.caseLevel) ? ", last seen" : s.caseEstimated?", approximate":"");
         if (!label.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(label);
         invalidate();
     }
@@ -39,7 +40,7 @@ final class PodsView extends View {
     private String sourceLabel() {
         switch (s.source) {
             case SIMULATED: return "Demo readings";
-            case AAP: return "Earbud-reported readings";
+            case AAP: return "Earbud reports · about = Bluetooth estimate";
             case BLE: return "Bluetooth broadcast readings";
             default: return "No current battery readings";
         }
@@ -85,11 +86,11 @@ final class PodsView extends View {
         if (hasCase) drawCase(c, colW * 2.5f, top + budH * .10f, colW * .63f, budH * .74f, valid(s.caseLevel));
         float y = top + budH + d(9);
         battery(c, colW * .5f, y, colW, "Left", s.left, s.leftCharging,
-                s.leftInEar ? "In ear" : s.leftInCase ? "In case" : "");
+                s.leftRecent ? "Last seen" : s.leftEstimated ? "About" : s.leftInEar ? "In ear" : s.leftInCase ? "In case" : s.leftAway ? "Not connected" : "");
         battery(c, colW * 1.5f, y, colW, "Right", s.right, s.rightCharging,
-                s.rightInEar ? "In ear" : s.rightInCase ? "In case" : "");
+                s.rightRecent ? "Last seen" : s.rightEstimated ? "About" : s.rightInEar ? "In ear" : s.rightInCase ? "In case" : s.rightAway ? "Not connected" : "");
         if (hasCase) battery(c, colW * 2.5f, y, colW, "Case", s.caseLevel, !s.caseStale && s.caseCharging,
-                s.caseStale ? "Last seen" : s.lid == PodState.Lid.OPEN ? "Lid open" : s.lid == PodState.Lid.CLOSED ? "Lid closed" : "");
+                s.caseRecent ? "Last seen" : s.caseEstimated ? "About" : s.lid == PodState.Lid.OPEN ? "Lid open" : s.lid == PodState.Lid.CLOSED ? "Lid closed" : "");
         p.setTextAlign(Paint.Align.CENTER); p.setColor(Ui.SUB);
         fitted(c, sourceLabel(), w / 2, h - d(8), sp(12), w - d(12));
     }

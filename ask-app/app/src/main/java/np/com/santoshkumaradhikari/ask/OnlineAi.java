@@ -54,10 +54,10 @@ final class OnlineAi {
 
     OnlineAi(SharedPreferences keys) { this.keys = keys; }
 
-    static boolean hasGemini(SharedPreferences k) { return !k.getString("gemini", "").isEmpty(); }
+    static boolean hasGemini(SharedPreferences k) { return !SecretStore.get(k,"gemini").isEmpty(); }
 
     static boolean hasCustom(SharedPreferences k) {
-        return !k.getString("customUrl", "").isEmpty() && !k.getString("customKey", "").isEmpty() && !k.getString("customModel", "").isEmpty();
+        return !k.getString("customUrl", "").isEmpty() && !SecretStore.get(k,"customKey").isEmpty() && !k.getString("customModel", "").isEmpty();
     }
 
     /** True when a full AI answer is possible online (otherwise only Wikipedia). */
@@ -73,6 +73,7 @@ final class OnlineAi {
     void ask(String q, List<Turn> context, String today, Callback cb) {
         worker.execute(() -> {
             try {
+                Net.requireOnline();
                 Answer a;
                 if (hasGemini(keys)) a = gemini(q, context, today);
                 else if (hasCustom(keys)) a = custom(q, context, today);
@@ -81,7 +82,7 @@ final class OnlineAi {
                     if (a == null) throw new Fail("No Wikipedia article matches this question.", false);
                 }
                 Answer done = a;
-                main.post(() -> cb.onAnswer(done));
+                main.post(() -> {if(Net.allowed())cb.onAnswer(done);else cb.onFail("Offline only: request cancelled.",false);});
             } catch (Fail f) {
                 main.post(() -> cb.onFail(f.getMessage(), f.keyProblem));
             } catch (java.net.UnknownHostException | java.net.SocketTimeoutException e) {
@@ -97,8 +98,9 @@ final class OnlineAi {
     void wiki(String q, Callback cb) {
         worker.execute(() -> {
             try {
+                Net.requireOnline();
                 Answer a = wikipedia(q);
-                main.post(() -> { if (a != null) cb.onAnswer(a); else cb.onFail("No Wikipedia article matches this question.", false); });
+                main.post(() -> { if(!Net.allowed())cb.onFail("Offline only: request cancelled.",false); else if (a != null) cb.onAnswer(a); else cb.onFail("No Wikipedia article matches this question.", false); });
             } catch (Exception e) {
                 main.post(() -> cb.onFail("Wikipedia could not be reached.", false));
             }
@@ -120,7 +122,7 @@ final class OnlineAi {
     // ------------------------------------------------------------------ Gemini
 
     Answer gemini(String q, List<Turn> context, String today) throws Exception {
-        String key = keys.getString("gemini", "").trim();
+        String key = SecretStore.get(keys,"gemini").trim();
         String model = geminiModel(key);
         JSONObject body = new JSONObject();
         body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", system(today)))));
@@ -250,7 +252,7 @@ final class OnlineAi {
 
     Answer custom(String q, List<Turn> context, String today) throws Exception {
         String base = keys.getString("customUrl", "").trim().replaceAll("/+$", "");
-        String key = keys.getString("customKey", "").trim();
+        String key = SecretStore.get(keys,"customKey").trim();
         String model = keys.getString("customModel", "").trim();
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role", "system").put("content", system(today)

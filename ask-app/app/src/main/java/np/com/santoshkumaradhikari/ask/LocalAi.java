@@ -52,7 +52,19 @@ final class LocalAi {
     static File modelDir(Context c) { File d = new File(c.getFilesDir(), "model"); d.mkdirs(); return d; }
 
     /** The installed model file, or null. Imported models live in app storage; downloaded ones in the app's external folder. */
+    static File checkedModelPath(Context c,String path){
+        if(path==null||path.isEmpty())return null;
+        try{
+            File f=new File(path).getCanonicalFile();
+            for(File dir:new File[]{modelDir(c),ModelFetcher.externalModelDir(c)})
+                if(dir!=null&&f.getParentFile().equals(dir.getCanonicalFile())&&f.isFile()
+                   &&(f.getName().endsWith(".task")||f.getName().endsWith(".litertlm")||f.getName().endsWith(".bin")))return f;
+        }catch(Exception ignored){}
+        return null;
+    }
     static File model(Context c) {
+        android.content.SharedPreferences prefs=ModelFetcher.prefs(c);
+        if(prefs.contains("activePath"))return checkedModelPath(c,prefs.getString("activePath",""));
         for (File d : new File[]{modelDir(c), ModelFetcher.externalModelDir(c)}) {
             if (d == null) continue;
             File[] fs = d.listFiles((dir, n) -> n.endsWith(".task") || n.endsWith(".litertlm") || n.endsWith(".bin"));
