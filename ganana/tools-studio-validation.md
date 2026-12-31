@@ -153,3 +153,10 @@ Live Chrome verified four actual downloads from a generated test-pattern clip: V
 - Bounded ZIP directory/local-header consistency, entry and XML size caps, streaming raw deflate, CRC-32, path, overlap, DTD and macro/active-content rejection; no external part requests or script execution. Printable HTML uses escaped text, an explicit local-only CSP, and no file-supplied styles, scripts or links.
 - 28 fixture/integrity/security assertions passed against independently created python-docx, openpyxl, XlsxWriter and python-pptx packages, including shared string/cached formula, slide reorder, stored/deflate/data descriptors, malicious names, DTD, CRC, duplicate, missing/invalid and oversized parts. Reference: Microsoft Office Open XML documentation and PKWARE ZIP APPNOTE.
 - Seven pending Word/Excel/PowerPoint-to-PDF entries now map to related basic printable-text tools; this is not faithful conversion. Pending coverage is 306 of 1,356 reference listings.
+
+## 31 December 2026 — Local text and regex lab (phase 20)
+
+- Bounded lexical HTML-source extraction into plain text or basic Markdown without creating an HTML DOM or following resource URLs; escaped printable HTML with local-only CSP. This is not full browser rendering or an HTML security sanitiser. Unknown entities, malformed markup, CSS-hidden text, full layout and complex structures limit fidelity.
+- Extractive sentence selection uses word frequency and returns original sentences, not generative AI or a validated fact-checker. Regex supports six JavaScript flags, explicit UTF-16 indices, bounded output and a dedicated Web Worker terminated after 750 ms on the main-thread timer; no arbitrary code evaluation.
+- 37 extraction/summary/regex/limit assertions, three printable HTML security assertions, catastrophic-regex worker termination, and two reverified UTF-8 SHA-2 hash operations. Sources: WHATWG HTML syntax and ECMAScript regular expression specification.
+- Seven further reference listings map to working/basic equivalents including existing SHA-2 operations. 299 of 1,356 reference listings pending; not full feature parity.
