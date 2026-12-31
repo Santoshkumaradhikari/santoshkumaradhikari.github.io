@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),C=require('./conversion-core.js');let n=0;
+function eq(a,b){assert.deepEqual(a,b);n++}function ok(x){assert.ok(x);n++}function bad(f){assert.throws(f);n++}
+const enc=new TextEncoder();eq(C.crc32(enc.encode('123456789')),0xcbf43926);eq(C.crc32(new Uint8Array()),0);
+for(const x of ['../test','a\\b','/root','a//b','a/../b','bad\0x','abc.','abc ','NUL','com1.txt','a:foo'])bad(()=>C.validatePath(x));
+bad(()=>C.zip([]));bad(()=>C.zip([{name:'a',data:'x'},{name:'A',data:'x'}]));bad(()=>C.zip([{name:'a',data:[1]}]));
+eq(C.fromItems([{str:'Hello',hasEOL:false},{str:'world',hasEOL:true},{str:'line 2',hasEOL:true},{type:'markedContent'}]),['Hello world','line 2']);eq(C.fromItems([]),[]);eq(C.fromItems([{str:'X '},{str:'Y'}]),['X Y']);
+const pages=[{page:2,lines:['नेपाल & <test> 😀',' =SUM(1,2)','"quote"', 'a\u0000b','@test','+2','-3','\t=1']},{page:3,lines:[]}];
+const z=C.zip([{name:'नेपाल.txt',data:'source data\n'},{name:'binary.bin',data:Uint8Array.from([0,1,255,128])}]);ok(z[0]===0x50&&z[1]===0x4b);let d=C.docx(pages),x=C.xlsx(pages),csv=C.csv(pages),m=C.markdown('# Title\n\n- Item\n<script>alert(1)</script>\n```js\n<foo>\n```');ok(csv.includes("' =SUM(1,2)"));ok(csv.includes("'@test"));ok(csv.includes('""quote""'));ok(csv.includes('No selectable text'));ok(m.includes('<h1>Title</h1>'));ok(m.includes('<li>Item</li>'));ok(m.includes('&lt;script&gt;'));ok(!m.includes('<script>'));ok(m.includes('default-src'));
+for(const val of [[],[{page:0,lines:[]}],[{page:1,lines:['a']},{page:1,lines:['b']}],[{page:1,lines:[null]}],[{page:1,lines:['a'.repeat(1000001)]}]])bad(()=>C.docx(val));
+bad(()=>C.xlsx([{page:1,lines:['x'.repeat(32768)]}]));eq(C.mdPages('abc\r\ndef'),[{page:1,lines:['abc','def']}]);eq([...C.invertPixels(new Uint8ClampedArray([0,255,128,255,1,2,3,100]))],[255,0,127,255,254,253,252,100]);bad(()=>C.invertPixels(new Uint8Array(3)));const a={size:200},b={size:100},c={size:50};eq(C.chooseTarget([a,b,c],110),b);eq(C.chooseTarget([a,b,c],20),c);bad(()=>C.chooseTarget([],5));bad(()=>C.chooseTarget([a],0));for(let i=0;i<1000;i++){const v=i%256;eq([...C.invertPixels(Uint8Array.of(v,v,v,255))],[255-v,255-v,255-v,255]);}
+if(process.argv[2]){let p=process.argv[2];fs.mkdirSync(p,{recursive:true});for(let [name,content] of [['fixture.docx',d],['fixture.xlsx',x],['fixture.csv',csv],['fixture.html',m],['fixture.zip',z]])fs.writeFileSync(p+'/'+name,content);}
+console.log(n+' conversion core checks passed');
