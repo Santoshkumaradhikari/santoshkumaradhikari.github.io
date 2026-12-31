@@ -1,5 +1,5 @@
 # Ganana Tools Studio — web implementation and validation
-30 December 2026 · fifth expansion batch
+30 December 2026 · sixth expansion batch
 
 ## Scope and implementation
 - 25 named reference sites researched; 1,356 link-derived candidate records, including overlapping tools, aliases and some guide/category records. The current source register is not a claim of complete site parity. Dynamically hidden items and external datasets are not assumed present. Each entry has a status and source link.
@@ -59,3 +59,11 @@
 
 ### Live compatibility correction
 Actual browser integration revealed that deployed PDF.js 6.5.438 exposes destruction on PDFDocumentLoadingTask rather than PDFDocumentProxy. Updated File Lab text comparison, document studio PDF rendering/extraction cleanup and land PDF tracing to destroy the loading task; cleanup errors no longer strand the document action button. Versioned each affected entry and script. No claim of actual complete PDF functionality before live fixture recheck.
+
+## Sixth batch: local media and study studios
+- Media Studio: browser-decoded user-authorised local mono/stereo audio (two inputs max, 20 MiB/file, 180 seconds and 12 million samples), waveform peak envelope, sample-based trim/append/reverse, gain, linear fade, optional peak normalisation, PCM16 WAV output with clip count and digital RMS/peak. Speed changes WAV sample rate and pitch with unchanged sample sequence; not pitch-preserving stretching or dynamic-range/noise removal. Browser decoding targets 48 kHz (supported codec permitting). No external downloads, no source copyrighted music supplied with tool, no server upload. Video thumbnail uses local HTML video decode/seek and canvas PNG only; not video transcoding or audio ripping.
+- Subtitle input plain SRT or WebVTT, bounded 500,000 characters/5,000 cues, strict valid ordered timestamps and end-after-start, overlap flag, integer millisecond offset and conversion/download. Negative/out-of-range results rejected. Styled tags, cue settings, NOTE/STYLE/REGION and custom entities not supported.
+- Study Studio: local TSV question/answer flashcards, exact-normalised recall check or self-mark, escaped printable HTML, local typing test using standard five-character words and position accuracy, and user-specified task/break/minute planner with safe CSV output. No official exam bank, AI questions, semantic scoring, credential, recurring alarm or personal tracking.
+- 269 independent checks for media/sample arithmetic, WAV headers/sample values, timestamp roundtrips, subtitle conversion/rejection, study card, typing and cross-midnight scheduling. Independent Python wave decoder confirmed exact output rate, sample count and PCM16 values. 28 simulated media/study DOM checks; 3,954 existing calculator/digital checks, 38 prior DOM and 14 file-lab DOM checks still pass. Physical phone/device support and arbitrary codec availability are not certified.
+- References: https://www.w3.org/TR/webaudio-1.0/ and https://www.w3.org/TR/webvtt/ . WAV output uses little-endian RIFF/WAVE PCM with 16-bit interleaved samples.
+- Coverage: 1,356 source entries, 214 working, 509 related basic, 98 working/basic, 23 companion, 66 reference/guide, 4 excluded and 442 pending. Fifteen fewer pending listings, not fifteen proved full-feature equivalents. 177 calculator forms and 69 digital operations remain alongside the separate media/study workspaces.
