@@ -174,8 +174,7 @@ def set_ld(page, obj):
 ARTICLE_RE = re.compile(r'(<article\b.*?</article>)', re.S)
 NAV_RE = re.compile(r'<div class="chapter-nav">.*?</div>', re.S)
 XREF_RE = re.compile(r'<a class="xref"[^>]*>(.*?)</a>', re.S)
-TH_RE = re.compile(r' data-th="[^"]*"')
-STACK_RE = re.compile(r'(<table\b[^>]*class="[^"]*?) stk(?: stk-n)?(?=["\s])')
+TH_RE = re.compile(r'(?: data-n)? data-th="[^"]*"')
 OLD_ANCHOR_RE = re.compile(r'<span class="old-anchor"[^>]*></span>')
 LINKS_RE = re.compile(r'\s*<!-- chapter-links:start -->.*?<!-- chapter-links:end -->', re.S)
 TOC_RE = re.compile(r'<section class="roadmap">.*?</section>', re.S)
@@ -184,7 +183,7 @@ TOC_RE = re.compile(r'<section class="roadmap">.*?</section>', re.S)
 def strip_generated(page):
     """Undo tools/link-chapters.py and tools/label_tables.py: automatic links, old lesson addresses
     and the column names for phones are not chapter text."""
-    return XREF_RE.sub(r"\1", OLD_ANCHOR_RE.sub("", STACK_RE.sub(r"\1", TH_RE.sub("", page))))
+    return XREF_RE.sub(r"\1", OLD_ANCHOR_RE.sub("", TH_RE.sub("", page)))
 
 
 def body_hash(page):

@@ -2,9 +2,9 @@
 """Make the Canon's wordy tables easy to read on a phone.
 
 A table with three or more columns and sentences in its cells is squeezed into columns one or two
-words wide on a phone. This tool marks such tables with the class "stk" and writes each column's
-heading on its cells (data-th="..."); css/style.css then shows every row as a short block on narrow
-screens. Wide screens, print and the words themselves do not change, and build.py ignores these marks
+words wide on a phone. This tool writes each column's heading on the cells of such tables
+(data-th="..."; data-n marks a cell that only numbers its row); css/style.css then shows every row as a
+short block on narrow screens. The table and row tags stay as they are. Wide screens, print and the words themselves do not change, and build.py ignores these marks
 when it decides whether a chapter was revised. build.py runs this on every build.
   --check  reports what would change and writes nothing.
 """
@@ -14,8 +14,8 @@ C = Path(__file__).resolve().parent.parent / "investors-canon"
 TABLE = re.compile(r"<table\b([^>]*)>(.*?)</table>", re.S)
 ROW = re.compile(r"<tr\b[^>]*>.*?</tr>", re.S)
 CELL = re.compile(r"<(t[hd])\b([^>]*)>(.*?)</\1>", re.S)
-MARK = re.compile(r' data-th="[^"]*"')
-CLASS = re.compile(r'(<table\b[^>]*class="[^"]*?) stk(?: stk-n)?(?=["\s])')
+MARK = re.compile(r'(?: data-n)? data-th="[^"]*"')
+CLASS = re.compile(r'(<table\b[^>]*class="[^"]*?) stk(?: stk-n)?(?=["\s])')   # an earlier way of marking them
 
 
 def text(x):
@@ -49,9 +49,12 @@ def mark(m):
         if first:
             first = False
             return r[0]
-        n = iter(heads)
-        return CELL.sub(lambda c: f'<{c[1]}{c[2]} data-th="{html.escape(next(n))}">{c[3]}</{c[1]}>', r[0])
-    attrs = attrs.replace('class="figures"', 'class="figures stk stk-n"' if numbered else 'class="figures stk"')
+        n = iter(enumerate(heads))
+
+        def cell(c):
+            i, head = next(n)
+            return f'<{c[1]}{c[2]}{" data-n" if numbered and i == 0 else ""} data-th="{html.escape(head)}">{c[3]}</{c[1]}>'
+        return CELL.sub(cell, r[0])
     return f"<table{attrs}>{ROW.sub(row, inner)}</table>"
 
 
@@ -66,7 +69,7 @@ def main():
             continue
         page = p.read_text(encoding="utf-8")
         new = label(page)
-        tables += new.count(' stk"') + new.count(' stk stk-n"')
+        tables += sum(" data-th=" in t[0] for t in TABLE.finditer(new))
         if new != page:
             changed += 1
             if not check:

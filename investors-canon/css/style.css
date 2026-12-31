@@ -2594,21 +2594,21 @@ main summary { min-height: 24px; padding-block: 3px; }
 
 /* ---------- Easy to read and tap on a phone (31 Dec 2026) ---------- */
 /* Wordy tables: every row becomes a short block, with the column's name in front of each value.
-   tools/label_tables.py marks the tables and writes the names; wide screens keep the table. */
+   tools/label_tables.py writes the names on the cells (data-th); wide screens keep the table. */
 @media (max-width: 640px) {
-  table.figures.stk { display: block; width: auto; overflow: visible; font-size: 16px; line-height: 1.5; border-top: 3px solid var(--navy); }
-  .stk > tbody, .stk > thead, .stk tr, .stk td, .stk tr > th:first-child:not(:only-child) { display: block; width: auto; }
-  .stk > thead, .stk tr:has(> th + th) { display: none; }
-  .stk tr { padding: 13px 14px 14px; border-bottom: 1px solid var(--rule); }
-  .stk > tbody > tr:last-child { border-bottom: 0; }
-  table.figures.stk tr td, table.figures.stk tr:nth-child(even) td, table.figures.stk tr:hover td { padding: 0; border: 0; background: none; overflow-wrap: anywhere; }
-  table.figures.stk td + td { margin-top: 5px; }
-  .stk td[data-th]:not([data-th=""])::before { content: attr(data-th) ": "; color: var(--ink-soft); font-weight: 600; font-size: 14px; }
-  table.figures.stk td:first-child { font-weight: 700; font-size: 17px; line-height: 1.35; }
-  .stk td:first-child::before, .stk-n td:nth-child(2)::before { content: none !important; }
-  .stk-n td:first-child, .stk-n td:nth-child(2) { display: inline; font-weight: 700; font-size: 17px; line-height: 1.35; }
-  .stk-n td:first-child:not(:empty)::after { content: ".\00a0"; }
-  .stk td:empty { display: none; }
+  table.figures:has(td[data-th]) { display: block; width: auto; overflow: visible; font-size: 16px; line-height: 1.5; border-top: 3px solid var(--navy); }
+  table.figures:has(td[data-th]) :is(tbody, thead, tr, td, th) { display: block; width: auto; }
+  table.figures:has(td[data-th]) :is(thead, tr:has(> th + th)) { display: none; }
+  table.figures tr:has(> td[data-th]) { padding: 13px 14px 14px; border-bottom: 1px solid var(--rule); }
+  table.figures tr:has(> td[data-th]):last-child { border-bottom: 0; }
+  table.figures tr > td[data-th], table.figures tr:nth-child(even) > td[data-th], table.figures tr:hover > td[data-th] { padding: 0; border: 0; background: none; overflow-wrap: anywhere; }
+  table.figures td[data-th] + td { margin-top: 5px; }
+  td[data-th]:not([data-th=""])::before { content: attr(data-th) ": "; color: var(--ink-soft); font-weight: 600; font-size: 14px; }
+  table.figures tr > :is(td[data-th]:first-child, td[data-n] + td) { font-weight: 700; font-size: 17px; line-height: 1.35; }
+  tr > :is(td[data-th]:first-child, td[data-n] + td)::before { content: none; }
+  table.figures tr > :is(td[data-n], td[data-n] + td) { display: inline; }
+  td[data-n]:not(:empty)::after { content: ".\00a0"; }
+  table.figures td[data-th]:empty { display: none; }
 }
 /* The name of the book scrolls away and only the row of links stays, so more of the page shows. */
 @media (max-width: 640px) {
