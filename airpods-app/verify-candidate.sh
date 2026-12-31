@@ -4,15 +4,17 @@ set -euo pipefail
 apk="${1:?Pass the unsigned release candidate APK}"
 bt="$ANDROID_HOME/build-tools/37.0.0"
 live=budbridge/budbridge.apk
-archive=budbridge/versions/budbridge-0.2.1.apk
+field() { python3 -c 'import json,sys; print(json.load(open("scripts/apps/apps.json"))["budbridge"][sys.argv[1]])' "$1"; }
 meta=$(mktemp); trap 'rm -f "$meta"' EXIT
 "$bt/aapt2" dump badging "$apk" > "$meta"
-grep -F "package: name='np.com.santoshkumaradhikari.budbridge' versionCode='8' versionName='0.2.1'" "$meta"
+grep -F "package: name='np.com.santoshkumaradhikari.budbridge' versionCode='$(field code)' versionName='$(field version)'" "$meta"
 grep -Fx "minSdkVersion:'26'" "$meta"
 if grep -Eq 'application-debuggable|android.permission.INTERNET' "$meta"; then exit 1; fi
 if "$bt/apksigner" verify "$apk" >/dev/null 2>&1; then echo "Expected an unsigned CI candidate" >&2; exit 1; fi
-cmp "$live" "$archive"
-echo "1dcdf93f295dec1a207010efd7bbda820d401c29e70cf1eafe167896a955f47b  $live" | sha256sum -c -
+# the download button gives one of the archived versions, and the page shows its checksum
+same=""; for f in budbridge/versions/budbridge-*.apk; do if cmp -s "$live" "$f"; then same="$f"; fi; done
+test -n "$same"; echo "live download is $same"
+grep -F "$(sha256sum "$live" | cut -d' ' -f1)" budbridge/index.html > /dev/null
 "$bt/apksigner" verify --print-certs "$live" > "$meta"
 grep -F 'certificate SHA-256 digest: 8aef10a464f0e03335f2f7645ca6897f18b5a7834a6ef1ac306056322a3aebf0' "$meta"
 python3 - <<'PY'
