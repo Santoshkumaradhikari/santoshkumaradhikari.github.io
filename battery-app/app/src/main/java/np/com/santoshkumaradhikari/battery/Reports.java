@@ -11,8 +11,9 @@ public final class Reports {
         StringBuilder b = new StringBuilder();
         b.append(d.startLevel).append(" → ").append(d.endLevel).append(" % in ").append(Stats.dur(d.endTs - d.startTs))
                 .append(" · ").append(Stats.f0(d.mah)).append(" mAh in\n")
-                .append("Peak sampled net power ").append(Stats.f1(d.peakPowerMw / 1000)).append(" W, mean ").append(Stats.f1(d.avgPowerMw / 1000)).append(" W\n")
+                .append("Peak charging power ").append(Stats.f1(d.peakPowerMw / 1000)).append(" W, mean ").append(Stats.f1(d.avgPowerMw / 1000)).append(" W\n")
                 .append("Peak temperature ").append(Stats.f1(d.peakTemp)).append(" °C");
+        if(Double.isFinite(d.energyWh))b.append("\nObserved net energy: ").append(Stats.f2(d.energyWh)).append(" Wh (").append(Stats.f0(d.powerCoverage*100)).append("% power coverage)");
         if (!Double.isNaN(d.capCoulomb)) b.append("\nCapacity estimate for this session: ").append(Stats.f0(d.capCoulomb)).append(" mAh");
         Notif.report(c, Notif.ID_REPORT + 1, "Charge summary · " + (d.charger == null ? "" : d.charger), b.toString(), 3);
     }
@@ -48,7 +49,7 @@ public final class Reports {
         long now = System.currentTimeMillis(), from = now - 7 * Stats.DAY;
         List<Db.Session> ss = Db.get(c).sessions(null, from);
         int charges = 0; double mahIn = 0, peakT = -100; long chargeMs = 0;
-        for (Db.Session s : ss) if (s.charge()) { charges++; mahIn += s.mah; peakT = Math.max(peakT, s.peakTemp); chargeMs += s.endTs - s.startTs; }
+        for (Db.Session s : ss) if (s.charge()) { charges++; if(Double.isFinite(s.mah))mahIn += s.mah; if(Double.isFinite(s.peakTemp))peakT = Math.max(peakT, s.peakTemp); chargeMs += s.endTs - s.startTs; }
         List<long[]> on = Stats.screenOnIntervals(c, from, now, null);
         long onMs = 0; for (long[] x : on) onMs += x[1] - x[0];
         Stats.Health h = Stats.health(c, MonitorService.last);

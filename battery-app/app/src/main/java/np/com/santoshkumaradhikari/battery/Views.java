@@ -37,7 +37,10 @@ public final class Views {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         public Ring(Context c) { super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES); }
         public Ring set(int level, boolean charging, int marker, String big, String small, String under) {
-            this.level = Math.max(0, Math.min(100, level)); this.charging = charging; this.marker = marker; this.big = big; this.small = small; this.under = under;
+            int l = Math.max(0, Math.min(100, level));
+            if (getContentDescription() != null && l == this.level && charging == this.charging && marker == this.marker && java.util.Objects.equals(big, this.big)
+                    && java.util.Objects.equals(small, this.small) && java.util.Objects.equals(under, this.under)) return this;   // nothing new to draw
+            this.level = l; this.charging = charging; this.marker = marker; this.big = big; this.small = small; this.under = under;
             String description = (big == null ? "Battery reading unavailable" : big)
                     + (small == null || small.isEmpty() ? "" : ", " + small)
                     + (under == null || under.isEmpty() ? "" : ", " + under)
@@ -149,7 +152,7 @@ public final class Views {
         final List<Lane> lanes = new ArrayList<>(); long from, to; int textColor, track;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         public Lanes(Context c, int textColor, int track) { super(c); this.textColor = textColor; this.track = track; }
-        public Lanes set(List<Lane> l, long from, long to) { lanes.clear(); lanes.addAll(l); this.from = from; this.to = to; requestLayout(); invalidate(); return this; }
+        public Lanes set(List<Lane> l, long from, long to) { boolean taller = l.size() != lanes.size(); lanes.clear(); lanes.addAll(l); this.from = from; this.to = to; if (taller) requestLayout(); invalidate(); return this; }
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), (int) dp(this, 46 * Math.max(1, lanes.size()))); }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), rowH = dp(this, 46);

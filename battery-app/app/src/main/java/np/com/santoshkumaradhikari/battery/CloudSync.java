@@ -29,7 +29,7 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 public final class CloudSync {
     static final String K_PW = "sync_pw", K_OWN = "sync_own", K_PEERS = "sync_peers", K_LAST = "sync_last",
-            K_STATUS = "sync_status", K_DIRTY = "sync_dirty", ALIAS = "battery_sync";
+            K_STATUS = "sync_status", K_DIRTY = "sync_dirty", K_ATTEMPT="sync_attempt", ALIAS = "battery_sync";
     static final long INTERVAL = 6 * Stats.HOUR;
 
     public static boolean hasPassword(Context c) { return new Prefs(c).s(K_PW, null) != null; }
@@ -119,6 +119,7 @@ public final class CloudSync {
         for (Uri u : peers(c)) removePeer(c, u);
         Prefs p = new Prefs(c);
         p.put(K_OWN, null); p.put(K_PEERS, null); p.put(K_PW, null); p.put(K_STATUS, "Turned off.");
+        new android.util.AtomicFile(new java.io.File(c.getFilesDir(),"last-complete-sync.enc")).delete();
     }
 
     // ---------- run ----------
@@ -128,6 +129,7 @@ public final class CloudSync {
         if (!enabled(c)) return;
         boolean due = System.currentTimeMillis() - p.l(K_LAST, 0) > INTERVAL || p.b(K_DIRTY, false);
         if (!due && !force) return;
+        if(!force && System.currentTimeMillis()-p.l(K_ATTEMPT,0)<5*60_000L && System.currentTimeMillis()>=p.l(K_ATTEMPT,0))return;
         syncNow(c);
     }
 
@@ -135,12 +137,16 @@ public final class CloudSync {
         Prefs p = new Prefs(c);
         StringBuilder msg = new StringBuilder();
         char[] pw = null;
+        boolean success=false;
+        long started=System.currentTimeMillis();
+        p.put(K_ATTEMPT,started);
         try {
             pw = password(c);
             if (pw == null) return "Set a sync password first.";
             Uri o = own(c);
+            boolean uploadOk=false;
             if (o != null) {
-                try { Exporter.backup(c, o, pw, true); msg.append("Uploaded this phone. "); }
+                try { Exporter.backup(c, o, pw, true); uploadOk=true; msg.append("Uploaded and verified this phone. "); }
                 catch (Exception e) { msg.append("Upload failed (").append(e.getClass().getSimpleName()).append("): choose the sync file again. "); }
             }
             int ok = 0, bad = 0;
@@ -150,18 +156,20 @@ public final class CloudSync {
                     if (r.startsWith("Added")) ok++; else { bad++; msg.append(r).append(' '); }
                 } catch (Exception e) { bad++; msg.append("A phone's file could not be read. "); }
             }
+            success=uploadOk && bad==0;
             if (!peers(c).isEmpty()) msg.append("Read ").append(ok).append(" other phone").append(ok == 1 ? "" : "s").append(bad > 0 ? ", " + bad + " failed." : ".");
         } catch (Exception e) {
             msg.append("Sync key unavailable — set the sync password again.");
         } finally {
             if (pw != null) Arrays.fill(pw, '\0');
         }
-        p.put(K_LAST, System.currentTimeMillis());
-        p.put(K_DIRTY, false);
+        if(!enabled(c))return "Sync turned off.";
+        if(success) p.put(K_LAST, System.currentTimeMillis());
+        p.put(K_DIRTY, !success || p.l("sync_dirty_epoch",0)>started);
         p.put(K_STATUS, msg.toString().trim());
         return msg.toString().trim();
     }
 
     /** Ask for an upload at the next service tick (after a session ends). */
-    public static void markDirty(Context c) { new Prefs(c).put(K_DIRTY, true); }
+    public static void markDirty(Context c) { Prefs p=new Prefs(c);p.put("sync_dirty_epoch",System.currentTimeMillis());p.put(K_DIRTY,true); }
 }

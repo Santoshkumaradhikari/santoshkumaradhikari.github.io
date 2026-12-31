@@ -1,0 +1,177 @@
+name: Battery Monitor 0.2.10 smooth scrolling
+# Runs on its own branch. Builds one set of files, tests exactly those on Android emulators, and publishes them only
+# when every test passed and the commit message says [publish]. The regular download is not touched: it needs the owner's key.
+on:
+  push:
+    branches: ['claude/battery-monitor-0210']
+permissions:
+  contents: read
+concurrency:
+  group: battery-monitor-0210
+  cancel-in-progress: true
+env:
+  VERSION: 0.2.10
+  ORIGINAL_CERT: 5c6d45b77efeaf8bb7d6556114d13dd8bea36ccc7e7d01a3dbd1b6ba9d2b7213
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - name: Android tools
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"; sm="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          printf 'ANDROID_HOME=%s\n' "$sdk" >> "$GITHUB_ENV"
+          printf 'y\n%.0s' {1..200} > "$RUNNER_TEMP/yes.txt"; "$sm" --sdk_root="$sdk" --licenses < "$RUNNER_TEMP/yes.txt" > /dev/null
+          "$sm" --sdk_root="$sdk" "platforms;android-35" "build-tools;36.0.0" > /dev/null
+      - name: Test, lint and build the regular version
+        run: |
+          set -euo pipefail
+          gradle -p battery-app --no-daemon --console=plain testDebugUnitTest lintRelease assembleRelease
+          mkdir -p output emu
+          bash battery-app/verify-candidate.sh battery-app/app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as E
+          c=[E.parse(f).getroot() for f in Path('battery-app/app/build/test-results/testDebugUnitTest').glob('TEST-*.xml')]
+          t={k:sum(int(x.attrib.get(k,0)) for x in c) for k in ('tests','failures','errors','skipped')}
+          assert t['tests']>=49 and not t['failures'] and not t['errors'] and not t['skipped'],t
+          Path('output/test-results.txt').write_text(str(t)+'\n'); print(t)
+          PY
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/zipalign" -P 16 -f 4 battery-app/app/build/outputs/apk/release/app-release-unsigned.apk "output/Battery-Monitor-$VERSION-unsigned.apk"
+          echo "Permissions added since the published version:"
+          "$bt/aapt2" dump badging "output/Battery-Monitor-$VERSION-unsigned.apk" | grep ^uses-permission | sort > new.txt
+          "$bt/aapt2" dump badging battery/battery-monitor.apk | grep ^uses-permission | sort > old.txt; comm -13 old.txt new.txt
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out emu/old.apk battery/battery-monitor.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/t.jks" --ks-pass pass:throwaway --out emu/new.apk "output/Battery-Monitor-$VERSION-unsigned.apk"
+      - name: Build and sign the test version that installs beside the regular app
+        run: |
+          set -euo pipefail
+          cp -a battery-app "$RUNNER_TEMP/edition"; cd "$RUNNER_TEMP/edition"; rm -rf .gradle build app/build
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(path, old, new, expected=1):
+              p=Path(path);s=p.read_text();assert s.count(old)==expected,(path,old,s.count(old));p.write_text(s.replace(old,new))
+          b='np.com.santoshkumaradhikari.battery'; m='app/src/main/AndroidManifest.xml'
+          replace('app/build.gradle',f"applicationId '{b}'",f"applicationId '{b}.smoothtest'")
+          replace('app/build.gradle',"versionName '0.2.10'","versionName '0.2.10-smooth-test'")
+          replace(m,'android:label="Battery Monitor"','android:label="Battery Monitor Smooth Test"',2)
+          replace(m,'android:label="Battery Monitor charging display"','android:label="Battery Monitor charging display (0.2.10 test)"')
+          replace(m,b+'.TOGGLE_CHARGING_SCREEN',b+'.smoothtest.TOGGLE_CHARGING_SCREEN')
+          replace('app/src/main/java/np/com/santoshkumaradhikari/battery/Notif.java',b+'.TOGGLE_CHARGING_SCREEN',b+'.smoothtest.TOGGLE_CHARGING_SCREEN')
+          PY
+          gradle --no-daemon --console=plain assembleRelease
+          cd "$GITHUB_WORKSPACE"; umask 077
+          bt="$ANDROID_HOME/build-tools/36.0.0"; apk="output/battery-monitor-$VERSION-smooth-test.apk"
+          export TEST_KEY_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/e.p12" -storetype PKCS12 -storepass:env TEST_KEY_PASS -alias smooth -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Battery Monitor Smooth Test $VERSION"
+          "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/edition/app/build/outputs/apk/release/app-release-unsigned.apk" "$RUNNER_TEMP/e.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/e.p12" --ks-pass env:TEST_KEY_PASS --v4-signing-enabled false --out "$apk" "$RUNNER_TEMP/e.apk"; rm -f "$RUNNER_TEMP/e.p12"
+          "$bt/zipalign" -c -P 16 4 "$apk"; "$bt/apksigner" verify --verbose --print-certs "$apk" > output/signature.txt
+          if grep -q "$ORIGINAL_CERT" output/signature.txt; then exit 1; fi
+          "$bt/aapt2" dump badging "$apk" > output/package.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.battery.smoothtest' versionCode='12' versionName='0.2.10-smooth-test'" output/package.txt
+          if grep -Eq 'application-debuggable|android.permission.INTERNET|android.permission.USE_FULL_SCREEN_INTENT' output/package.txt; then exit 1; fi
+          cp battery-app/SMOOTH-SCROLLING-0210.md output/; git rev-parse HEAD > output/source-commit.txt
+          (cd output && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+          cp "$apk" emu/edition.apk; chmod -R a+rX output emu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: files
+          path: output/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only
+          path: emu/
+          retention-days: 3
+  device:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 30, test: smooth}
+          - {api: 34, test: smooth}
+          - {api: 30, test: update}
+          - {api: 34, test: update}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/apps
+            battery-app/device-tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-only
+          path: emu
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          python3 - <<'PY'
+          import json, pathlib
+          p=pathlib.Path('scripts/apps/apps.json'); a=json.loads(p.read_text()); a['battery'].update(version='0.2.10',code=12); p.write_text(json.dumps(a))
+          PY
+      - name: Test on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            if [ "${{ matrix.test }}" = smooth ]; then python3 battery-app/device-tests/smooth.py emu/old.apk emu/new.apk out emu/edition.apk; else python3 scripts/apps/device.py battery emu/old.apk emu/new.apk out; fi
+      - if: always()
+        run: cat out/*.md || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-${{ matrix.test }}-android-api-${{ matrix.api }}
+          path: out/*
+  publish:
+    needs: [build, device]
+    if: contains(github.event.head_commit.message, '[publish]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: files
+          path: output
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: device-smooth-*
+          path: device
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="battery-monitor-v$VERSION-smooth-test"; (cd output && sha256sum -c SHA256.txt)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo 'Already published; nothing is replaced.'; exit 0; fi
+          for d in device/*/; do n=$(basename "$d"); cp "$d/smooth.md" "output/$n.md"; done
+          gh release create "$tag" output/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Battery Monitor $VERSION Smooth Scrolling Test" \
+            --notes "The Now screen no longer rebuilds itself every 3 seconds. Only changed values are written, and nothing changes while the page is being scrolled. The signed test app installs beside the regular Battery Monitor, with its own signing key and an empty history. The file named unsigned is the regular update; it can be installed only after it is signed with the original key. Tested on Android 11 and 14 emulators, not on a physical phone."

@@ -55,20 +55,117 @@ public final class MainActivity extends Activity {
     Prefs prefs;
     LinearLayout content, tabBar, appBar;
     TextView barTitle, barBack, barLive;
-    ScrollView scroll;
+    LiveScroll scroll;
     int tab;
     String page; // a Tools page, or null
     final Handler h = new Handler(Looper.getMainLooper());
     char[] pendingPassword;
     List<Db.Sample> cache; long cacheTs, cacheFrom;
 
+    // The Now screen: its parts, what it shows, and the next readings waiting to be shown.
+    Slots slots;              // set only while the Now screen is being filled or refreshed
+    final Slots nowParts = new Slots();
+    NowData shown, ready;
+    boolean loading, late, stopped;
+    final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+
     final Runnable refresh = new Runnable() {
-        @Override public void run() {
-            liveBar();
-            if (tab == 0 && page == null) { int y = scroll.getScrollY(); render(); scroll.setScrollY(y); }
-            h.postDelayed(this, 3000);
-        }
+        @Override public void run() { tick(); h.postDelayed(this, 3000); }
     };
+
+    /** New readings every 3 seconds. Nothing on the screen changes while the page is moving: it waits until the page rests. */
+    void tick() {
+        late = scroll.busy();
+        if (late || loading) return;
+        final NowData before = shown;
+        final boolean nowScreen = tab == 0 && page == null;
+        if (!nowScreen) { liveBar(snap()); return; }
+        loading = true;
+        worker.execute(() -> {
+            NowData d = null;
+            try { d = NowData.load(getApplicationContext(), prefs, before); }
+            catch (RuntimeException e) { android.util.Log.e("battery", "refresh", e); }
+            final NowData got = d;
+            h.post(() -> { loading = false; if (stopped) return; if (got != null) ready = got; showReady(); });
+        });
+    }
+
+    void showReady() {
+        if (ready == null || scroll.busy()) return;
+        NowData d = ready; ready = null;
+        liveBar(d.s);
+        if (tab == 0 && page == null) refreshNow(d);
+    }
+
+    void pageRests() {
+        if (stopped || onScreen != this) return;
+        if (ready != null) showReady(); else if (late) tick();
+    }
+
+    /** Puts new values into the parts already on the screen. The screen is filled again only when it needs different parts. */
+    void refreshNow(NowData d) {
+        try {
+            if (nowParts.size() == 0) throw new Slots.Changed("empty", "all");
+            nowParts.begin(true); slots = nowParts;
+            now(d);
+            nowParts.end();
+            shown = d;
+        } catch (Slots.Changed c) {
+            slots = null;
+            int y = scroll.getScrollY();
+            fillNow(d);
+            scroll.setScrollY(y);
+        } catch (RuntimeException e) {
+            slots = null; failed(e);
+        } finally { slots = null; }
+    }
+
+    void fillNow(NowData d) {
+        content.removeAllViews();
+        try {
+            shown = null;          // new views need everything, the charts too
+            nowParts.begin(false); slots = nowParts;
+            now(d);
+            shown = d;
+        } catch (RuntimeException e) {
+            slots = null; failed(e);
+        } finally { slots = null; }
+    }
+
+    void failed(RuntimeException e) {
+        nowParts.begin(false); shown = null;
+        android.util.Log.e("battery", "tab " + tab + " " + page, e);
+        note(card("Something went wrong"), String.valueOf(e));
+    }
+
+    /** A page that knows when it is being moved, and says when it has come to rest. */
+    static final class LiveScroll extends ScrollView {
+        private final ScrollRest rest = new ScrollRest();
+        private boolean waiting;
+        Runnable whenRests;
+        private final Runnable look = new Runnable() {
+            @Override public void run() {
+                if (busy()) { postDelayed(this, ScrollRest.QUIET_MS / 2); return; }
+                waiting = false;
+                if (whenRests != null) whenRests.run();
+            }
+        };
+        LiveScroll(android.content.Context c) { super(c); }
+        boolean busy() { return rest.busy(android.os.SystemClock.uptimeMillis()); }
+        void reset() { rest.reset(); }
+        private void moving() { if (!waiting) { waiting = true; postDelayed(look, ScrollRest.QUIET_MS); } }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) { rest.finger(true, android.os.SystemClock.uptimeMillis()); moving(); }
+            boolean used = super.dispatchTouchEvent(e);
+            if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) rest.finger(false, android.os.SystemClock.uptimeMillis());
+            return used;
+        }
+        @Override protected void onScrollChanged(int x, int y, int ox, int oy) {
+            super.onScrollChanged(x, y, ox, oy);
+            if (rest != null) { rest.moved(android.os.SystemClock.uptimeMillis()); moving(); }
+        }
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -108,7 +205,8 @@ public final class MainActivity extends Activity {
         appBar.addView(barLive);
         root.addView(appBar, new LinearLayout.LayoutParams(-1, -2));
 
-        scroll = new ScrollView(this);
+        scroll = new LiveScroll(this);
+        scroll.whenRests = this::pageRests;
         scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -142,8 +240,11 @@ public final class MainActivity extends Activity {
 
     /** Set while the app is on screen; the floating overlay hides then (the app bar shows the same live numbers). */
     static volatile MainActivity onScreen;
-    @Override protected void onResume() { super.onResume(); onScreen = this; h.removeCallbacks(refresh); h.postDelayed(refresh, 3000); liveBar(); }
-    @Override protected void onPause() { super.onPause(); if (onScreen == this) onScreen = null; h.removeCallbacks(refresh); }
+    @Override protected void onResume() { super.onResume(); onScreen = this; h.removeCallbacks(refresh); liveBar(snap());
+        long age = shown == null ? 0 : System.currentTimeMillis() - shown.now;
+        h.postDelayed(refresh, age < 0 || age > 5000 ? 300 : 3000); }
+    @Override protected void onPause() { super.onPause(); if (onScreen == this) onScreen = null; h.removeCallbacks(refresh); scroll.reset(); }
+    @Override protected void onDestroy() { stopped = true; worker.shutdown(); super.onDestroy(); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); show(i.getIntExtra("tab", tab)); }
     @Override public void onBackPressed() { if (page != null) show(tab); else super.onBackPressed(); }
     @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) { super.onRequestPermissionsResult(rc, p, r); if (page != null) open(page); }
@@ -164,7 +265,16 @@ public final class MainActivity extends Activity {
 
     GradientDrawable round(int color, float r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(r)); return g; }
 
+    /** While the Now screen is refreshed: the view this step made before. Otherwise null, and the step makes a new one. */
+    <T> T old(String key) { return slots == null ? null : slots.<T>reuse(key); }
+    <T> T keep(String key, T view) { return slots == null ? view : slots.made(key, view); }
+
+    static void put(TextView t, CharSequence s) { if (!android.text.TextUtils.equals(t.getText(), s)) t.setText(s); }
+    static void tint(TextView t, int color) { if (t.getCurrentTextColor() != color) t.setTextColor(color); }
+
     LinearLayout card(String title) {
+        LinearLayout was = old("card:" + title);
+        if (was != null) return was;
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -172,32 +282,50 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(12);
         content.addView(c, lp);
         if (title != null) { TextView t = text(title, 17, fg); t.setTypeface(Typeface.DEFAULT_BOLD); t.setPadding(0, 0, 0, dp(8)); c.addView(t); }
-        return c;
+        return keep("card:" + title, c);
     }
 
     void section(String title) {
+        if (old("section:" + title) != null) return;
         TextView t = text(title, 19, fg); t.setTypeface(Typeface.DEFAULT_BOLD); t.setPadding(dp(4), dp(20), 0, dp(2));
-        content.addView(t);
+        content.addView(keep("section:" + title, t));
     }
 
     TextView text(String s, float sp, int color) {
         TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); return t;
     }
 
+    /** One line of text inside a card. */
+    TextView line(LinearLayout c, String key, String s, float sp, int color) {
+        TextView t = old("line:" + key);
+        if (t != null) { put(t, s); tint(t, color); return t; }
+        t = text(s, sp, color); c.addView(t);
+        return keep("line:" + key, t);
+    }
+
     TextView chip(ViewGroup parent, String s, int color) {
+        TextView was = old("chip");
+        if (was != null) {
+            put(was, s);
+            if (was.getCurrentTextColor() != color) { was.setTextColor(color); was.setBackground(round(Views.alpha(color, 0x2E), 14)); }
+            return was;
+        }
         TextView t = text(s, 12, color); t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setBackground(round(Views.alpha(color, 0x2E), 14)); t.setPadding(dp(10), dp(4), dp(10), dp(4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.rightMargin = dp(6); lp.bottomMargin = dp(4);
         if (parent != null) parent.addView(t, lp);
-        return t;
+        return keep("chip", t);
     }
 
     LinearLayout chipRow(LinearLayout parent) {
+        LinearLayout was = old("chips");
+        if (was != null) return was;
         HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
-        LinearLayout r = new LinearLayout(this); hs.addView(r); parent.addView(hs); return r;
+        LinearLayout r = new LinearLayout(this); hs.addView(r); parent.addView(hs); return keep("chips", r);
     }
 
     void legend(LinearLayout c, String[] names, int[] colors) {
+        if (old("legend") != null) return;
         LinearLayout r = new LinearLayout(this); r.setPadding(0, dp(6), 0, dp(4));
         for (int i = 0; i < names.length; i++) {
             TextView t = text("●  " + names[i] + "     ", 12, sub);
@@ -205,24 +333,30 @@ public final class MainActivity extends Activity {
             b.setSpan(new ForegroundColorSpan(colors[i]), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             t.setText(b); r.addView(t);
         }
-        c.addView(r);
+        c.addView(keep("legend", r));
     }
 
     LinearLayout grid() {
+        LinearLayout was = old("grid");
+        if (was != null) return was;
         LinearLayout g = new LinearLayout(this); g.setOrientation(LinearLayout.VERTICAL);
         content.addView(g, new LinearLayout.LayoutParams(-1, -2));
-        return g;
+        return keep("grid", g);
     }
 
     /** A coloured stat tile: label, big value + unit, coloured line under it. Two per row. */
     LinearLayout tile(LinearLayout g, String label, String value, String unit, String line, int lineColor) {
+        String key = "tile:" + label + (line == null ? "" : "+");
+        LinearLayout was = old(key);
+        if (was != null) {
+            put((TextView) was.getChildAt(1), value(value, unit));
+            if (line != null) { TextView l = (TextView) was.getChildAt(2); put(l, line); tint(l, lineColor); }
+            return was;
+        }
         LinearLayout t = new LinearLayout(this); t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(14), dp(12), dp(14), dp(12)); t.setBackground(round(card, 18));
         t.addView(text(label, 13, sub));
-        SpannableStringBuilder b = new SpannableStringBuilder(value);
-        b.setSpan(new StyleSpan(Typeface.BOLD), 0, value.length(), 0);
-        if (unit != null && !unit.isEmpty()) { int st = b.length(); b.append(unit.startsWith("%") || unit.startsWith("°") ? unit : " " + unit); b.setSpan(new AbsoluteSizeSpan(14, true), st, b.length(), 0); }
-        TextView v = text("", 26, fg); v.setText(b); v.setPadding(0, dp(2), 0, dp(1)); t.addView(v);
+        TextView v = text("", 26, fg); v.setText(value(value, unit)); v.setPadding(0, dp(2), 0, dp(1)); t.addView(v);
         if (line != null) { TextView l = text(line, 12, lineColor); l.setTypeface(Typeface.DEFAULT_BOLD); t.addView(l); }
         LinearLayout row = g.getChildCount() == 0 ? null : (LinearLayout) g.getChildAt(g.getChildCount() - 1);
         if (row != null && row.getChildCount() == 2 && row.getChildAt(1).getTag() != null) {
@@ -238,13 +372,24 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -1, 1); sp.leftMargin = dp(10);
             row.addView(spacer, sp);
         }
-        return t;
+        return keep(key, t);
+    }
+
+    /** A bold value with its unit in smaller letters. */
+    static CharSequence value(String value, String unit) {
+        SpannableStringBuilder b = new SpannableStringBuilder(value);
+        b.setSpan(new StyleSpan(Typeface.BOLD), 0, value.length(), 0);
+        if (unit != null && !unit.isEmpty()) { int st = b.length(); b.append(unit.startsWith("%") || unit.startsWith("°") ? unit : " " + unit); b.setSpan(new AbsoluteSizeSpan(14, true), st, b.length(), 0); }
+        return b;
     }
 
     void row(LinearLayout c, String label, String value) { row(c, label, value, null); }
 
     /** label … value [badge]. badge colours: Measured/Works green, Estimated amber, other grey. */
     void row(LinearLayout c, String label, String value, String badge) {
+        String key = "row:" + label + "|" + badge;
+        LinearLayout was = old(key);
+        if (was != null) { put((TextView) was.getChildAt(1), value); return; }
         LinearLayout r = new LinearLayout(this);
         r.setPadding(0, dp(5), 0, dp(5));
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -253,7 +398,7 @@ public final class MainActivity extends Activity {
         TextView v = text(value, 14, fg); v.setGravity(Gravity.END); v.setTypeface(Typeface.DEFAULT_BOLD);
         r.addView(v, new LinearLayout.LayoutParams(0, -2, 1.3f));
         if (badge != null) r.addView(badge(badge));
-        c.addView(r);
+        c.addView(keep(key, r));
     }
 
     TextView badge(String b) {
@@ -267,16 +412,20 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    void note(LinearLayout c, String s) { TextView t = text(s, 12, sub); t.setPadding(0, dp(4), 0, dp(2)); c.addView(t); }
-    void noteOut(String s) { TextView t = text(s, 12, sub); t.setPadding(dp(4), dp(6), dp(4), 0); content.addView(t); }
+    void note(LinearLayout c, String s) { TextView was = old("note"); if (was != null) { put(was, s); return; }
+        TextView t = text(s, 12, sub); t.setPadding(0, dp(4), 0, dp(2)); c.addView(keep("note", t)); }
+    void noteOut(String s) { TextView was = old("noteOut"); if (was != null) { put(was, s); return; }
+        TextView t = text(s, 12, sub); t.setPadding(dp(4), dp(6), dp(4), 0); content.addView(keep("noteOut", t)); }
 
     Button button(LinearLayout c, String label, View.OnClickListener l) {
+        Button was = old("button:" + label);
+        if (was != null) return was;
         Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setOnClickListener(l);
         b.setTextColor(ACCENT[tab]); b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(round(Views.alpha(ACCENT[tab], 0x22), 14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(46)); lp.topMargin = dp(8);
         c.addView(b, lp);
-        return b;
+        return keep("button:" + label, b);
     }
 
     void toggle(LinearLayout c, String label, String key, boolean def, Runnable after) {
@@ -335,10 +484,9 @@ public final class MainActivity extends Activity {
         return cache.subList(i, cache.size());
     }
 
-    void liveBar() {
-        BatteryReader.Snap s = MonitorService.last != null ? MonitorService.last : snap();
+    void liveBar(BatteryReader.Snap s) {
         double w = s.powerW();
-        barLive.setText(s.level + "%  " + Stats.f0(s.currentMa) + " mA  " + (Double.isNaN(w) ? "" : Stats.f1(w) + " W  ") + Stats.f1(s.tempC) + "°C");
+        put(barLive, (s.level>=0?s.level+"%":"—") + "  " + Stats.f0(s.currentMa) + " mA  " + (Double.isNaN(w) ? "" : ChargeDisplayValues.watts(w) + "  ") + Stats.f1(s.tempC) + "°C");
     }
 
     void bar(String title, boolean back) {
@@ -365,11 +513,13 @@ public final class MainActivity extends Activity {
     }
 
     void render() {
+        ready = null;
+        if (tab == 0 && page == null) { fillNow(NowData.load(this, prefs, shown)); return; }
         content.removeAllViews();
+        nowParts.begin(false);   // the Now screen's parts are gone; let them be freed
         try {
             if (page != null) { renderPage(); return; }
             switch (tab) {
-                case 0: now(); break;
                 case 1: usage(); break;
                 case 2: health(); break;
                 case 3: history(); break;
@@ -383,85 +533,118 @@ public final class MainActivity extends Activity {
     }
 
     // ================= NOW =================
-    void now() {
-        BatteryReader.Snap s = snap();
-        Calibrator cal = Calibrator.load(prefs.s(Prefs.CAL, null));
-        CapacityModel.Result cap = Stats.capacity(this);
-        double c = capOrDesign(cap);
+    /** Fills the screen the first time. On a refresh every step below hands back the view it made before, with the new value. */
+    void now(NowData d) {
+        BatteryReader.Snap s = d.s;
+        Calibrator cal = d.cal;
+        NowData.History past = d.h;
+        CapacityModel.Result cap = past.cap;
+        double c = past.capacity;
         boolean plugged = s.isPlugged(), cur = !Double.isNaN(s.currentMa);
         double w = s.powerW();
-        PowerManager pm = getSystemService(PowerManager.class);
-        long now = System.currentTimeMillis();
+        long now = past.at;
+        boolean newPast = shown == null || shown.h != past;   // the history charts are drawn again only when the history was
 
         LinearLayout hd = card(null);
         LinearLayout chips = chipRow(hd);
         chip(chips, plugged ? (s.isFull() ? "✓ Full" : s.isCharging() ? "⚡ Charging" : "Plugged in · not charging") : "▼ Discharging", plugged ? Views.GREEN : Views.CORAL);
         if (plugged) chip(chips, s.plugLabel(), Views.TEAL);
         if (plugged && s.isCharging() && !Double.isNaN(w)) chip(chips, "Battery-side power", Views.AMBER);
-        chip(chips, pm != null && pm.isPowerSaveMode() ? "🍃 Battery saver" : "Normal mode", pm != null && pm.isPowerSaveMode() ? Views.LIME : Views.BLUE);
+        chip(chips, d.saver ? "🍃 Battery saver" : "Normal mode", d.saver ? Views.LIME : Views.BLUE);
         String under;
         if (plugged) {
-            long ttf = !s.isCharging() ? -1 : s.chargeTimeRemainingMs >= 60_000 ? s.chargeTimeRemainingMs : cal.confident() ? CapacityModel.timeToFullMs(s.level, c, s.currentMa) : -1;
-            under = s.isFull() ? "Fully charged" : ttf > 0 ? "Est. full in " + Stats.dur(ttf) : "";
+            long ttf = !s.isCharging() ? -1 : s.chargeTimeRemainingMs > 0 ? s.chargeTimeRemainingMs : d.historyFull;
+            under = s.isFull() ? "Fully charged" : ttf > 0 ? (s.chargeTimeRemainingMs>0?"Android est. ":"History to 100%: ") + Stats.dur(ttf) : "";
         } else {
-            double hh = cur && s.currentMa < -5 && c > 0 ? s.level / 100.0 * c / -s.currentMa : Stats.hoursLeftFromHistory(Stats.rates(this), s.level);
+            double hh = cur && cal.confident() && s.level>=0 && s.currentMa < -5 && c > 0 ? s.level / 100.0 * c / -s.currentMa : Stats.hoursLeftFromHistory(past.rates, s.level);
             under = Double.isNaN(hh) ? "" : "About " + Stats.dur((long) (hh * Stats.HOUR)) + " left";
         }
         int marker = plugged && prefs.b(Prefs.A_CUSTOM, true) ? prefs.i(Prefs.A_CUSTOM_LVL, 80) : -1;
-        Views.Ring ring = new Views.Ring(this).style(track, fg, sub, false, 230)
-                .set(s.level, plugged, marker, s.level + "%", plugged ? (s.isFull() ? "FULL" : s.isCharging() ? "CHARGING" : "NOT CHARGING") : "ON BATTERY", under);
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; rl.topMargin = dp(4);
-        hd.addView(ring, rl);
+        Views.Ring ring = old("ring");
+        if (ring == null) {
+            ring = keep("ring", new Views.Ring(this).style(track, fg, sub, false, 230));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; rl.topMargin = dp(4);
+            hd.addView(ring, rl);
+        }
+        ring.set(s.level, plugged, marker, s.level>=0?s.level+"%":"—", plugged ? (s.isFull() ? "FULL" : s.isCharging() ? "CHARGING" : "NOT CHARGING") : "ON BATTERY", under);
         if (!plugged) {
-            Stats.Rates r = Stats.rates(this);
-            TextView lt = text("Battery at " + s.level + "% lasts for", 14, fg); lt.setTypeface(Typeface.DEFAULT_BOLD); lt.setGravity(Gravity.CENTER); lt.setPadding(0, dp(6), 0, dp(4));
-            hd.addView(lt);
-            LinearLayout lr = new LinearLayout(this); lr.setGravity(Gravity.CENTER);
-            double on = r.onPctH > 0 ? s.level / r.onPctH : Double.NaN, off = r.offPctH > 0 ? s.level / r.offPctH : Double.NaN, mix = Stats.hoursLeftFromHistory(r, s.level);
+            Stats.Rates r = past.rates;
+            TextView lt = line(hd, "remaining", "Estimated time remaining", 14, fg); lt.setTypeface(Typeface.DEFAULT_BOLD); lt.setGravity(Gravity.CENTER); lt.setPadding(0, dp(6), 0, dp(4));
+            LinearLayout lr = old("remaining chips");
+            if (lr == null) { lr = keep("remaining chips", new LinearLayout(this)); lr.setGravity(Gravity.CENTER); hd.addView(lr); }
+            double on = s.level>=0 && r.onPctH > 0 ? s.level / r.onPctH : Double.NaN, off = s.level>=0 && r.offPctH > 0 ? s.level / r.offPctH : Double.NaN, mix = Stats.hoursLeftFromHistory(r, s.level);
             chip(lr, "☀ " + (Double.isNaN(on) ? "—" : Stats.dur((long) (on * Stats.HOUR))), Views.ORANGE);
             chip(lr, "🌙 " + (Double.isNaN(off) ? "—" : Stats.dur((long) (off * Stats.HOUR))), Views.PURPLE);
             chip(lr, "◐ " + (Double.isNaN(mix) ? "—" : Stats.dur((long) (mix * Stats.HOUR))), Views.BLUE);
-            hd.addView(lr);
-            TextView k = text(Double.isNaN(on) && Double.isNaN(off) ? "Needs a few hours of history (14-day averages)." : "☀ screen on · 🌙 screen off · ◐ your usual mix (14-day averages)", 11, sub);
-            k.setGravity(Gravity.CENTER); hd.addView(k);
+            TextView k = line(hd, "remaining key", Double.isNaN(on) && Double.isNaN(off) ? "Needs a few hours of history (14-day averages)." : "☀ screen on · 🌙 screen off · ◐ your usual mix (14-day averages)", 11, sub);
+            k.setGravity(Gravity.CENTER);
         }
 
         if (plugged) {
             LinearLayout cs = card(null);
-            toggle(cs, "🕗  Charging screen on the lock screen", Prefs.CHARGE_SCREEN, false, () -> { ChargeTile.refresh(this); show(0); });
+            button(cs, "Configure automatic charging display", v -> { show(4); open("aod"); });
         }
         section(plugged ? "Charge status" : "Battery now");
         LinearLayout g = grid();
-        String curBadge = cur ? (cal.confident() ? "Measured" : "Learning the unit") : "Not reported";
-        tile(g, plugged ? "Charge current" : "Discharge current", cur ? Stats.f0(Math.abs(s.currentMa)) : "—", "mA", curBadge, plugged ? Views.GREEN : Views.CORAL);
-        tile(g, "Net battery power", Double.isNaN(w) ? "—" : Stats.f2(w), "W", "Current × voltage", Views.AMBER);
-        tile(g, "Temperature", Stats.f1(s.tempC), "°C", s.tempC >= 40 ? "Hot" : s.tempC >= 35 ? "Warm" : s.tempC < 10 ? "Cold" : "Normal", s.tempC >= 40 ? Views.CORAL : s.tempC >= 35 ? Views.ORANGE : Views.TEAL);
-        tile(g, "Voltage", Stats.f0(s.voltageMv), "mV", "Measured", Views.BLUE);
+        String curBadge = cur ? (cal.confident() ? "Device-reported, normalized" : "Provisional · documented unit") : "Unavailable";
+        tile(g, "Net battery current", cur ? ChargeDisplayValues.current(s.currentMa) : "—", "", curBadge, plugged ? Views.GREEN : Views.CORAL);
+        tile(g, "Net battery power", ChargeDisplayValues.watts(w), "", "Calculated · current × voltage", Views.AMBER);
+        tile(g, "Temperature", Stats.f1(s.tempC), "°C", Double.isFinite(s.tempC) ? "Device-reported" : "Unavailable", s.tempC >= 40 ? Views.CORAL : s.tempC >= 35 ? Views.ORANGE : Views.TEAL);
+        tile(g, "Voltage", Stats.f0(s.voltageMv), "mV", Double.isFinite(s.voltageMv) ? "Device-reported" : "Unavailable", Views.BLUE);
         if (s.counterUah != BatteryReader.NONE) tile(g, "Charge in battery", Stats.f0(s.counterUah / 1000.0), "mAh", "Fuel gauge", Views.PURPLE);
+        if(s.energyNwh!=BatteryReader.NONE)tile(g,"Remaining battery energy",Stats.f2(s.energyNwh/1e9),"Wh","Device-reported gauge",Views.PURPLE);
+        if(s.rawCurrentAvg!=BatteryReader.NONE)
+            tile(g,"System average current",ChargeDisplayValues.current(ChargeDisplayValues.avgMa(s.rawCurrentAvg,cal,s.isPlugged(),s.isCharging())),"",cal.confident()?"Device average · window varies":"Provisional device average",Views.CYAN);
         if (s.maxChargeCurrentUa != BatteryReader.NONE && plugged)
             tile(g, "Charger limit reported", Stats.f1(s.maxChargeCurrentUa / 1e6), "A", s.maxChargeVoltageUv != BatteryReader.NONE ? "at " + Stats.f1(s.maxChargeVoltageUv / 1e6) + " V (reported)" : "reported", Views.CYAN);
 
+        LinearLayout quality=card("Data quality & calibration");
+        row(quality,"Sample received",Stats.dur(Math.max(0,android.os.SystemClock.elapsedRealtime()-s.elapsed))+" ago","Poll age; hardware update age unknown");
+        row(quality,"Units",cal.unitLabel());
+        row(quality,"Direction",cal.signLabel());
+        row(quality,"Capacity inputs",cap.sessions+" usable · "+cap.pairedSessions+" paired","Repeatability only");
+        if(Double.isFinite(cap.roundingLow))row(quality,"1-point SOC sensitivity",Stats.f0(cap.roundingLow)+"–"+Stats.f0(cap.roundingHigh)+" mAh","Illustration; not total error bounds");
+        float usbW=prefs.f("usb_meter_w",-1), usbMin=prefs.f("usb_meter_minutes",0);
+        row(quality,"USB input watts",usbW>=0?Stats.f2(usbW)+" W":"Unavailable","Manual external-meter reading; not from Android");
+        if(usbW>=0&&usbMin>0)row(quality,"External input energy",Stats.f2(usbW*usbMin/60.0)+" Wh","Manual average × duration; recorded "+new Date(prefs.l("usb_meter_recorded",0)).toString());
+        button(quality,"Record external USB meter",v->ask("USB meter average input watts","",false,wText->{
+            try {
+                double inputW=Double.parseDouble(wText.trim());if(!Double.isFinite(inputW)||inputW<0||inputW>300)throw new NumberFormatException();
+                ask("Measured interval in minutes","",false,mText->{try{double minutes=Double.parseDouble(mText.trim());if(!Double.isFinite(minutes)||minutes<=0||minutes>1440)throw new NumberFormatException();
+                    prefs.put("usb_meter_w",(float)inputW);prefs.put("usb_meter_minutes",(float)minutes);prefs.put("usb_meter_recorded",System.currentTimeMillis());show(0);
+                }catch(NumberFormatException ex){Toast.makeText(this,"Enter a duration above zero, up to 1440 minutes.",Toast.LENGTH_LONG).show();}});
+            }catch(NumberFormatException ex){Toast.makeText(this,"Enter a measured value between 0 and 300 watts.",Toast.LENGTH_LONG).show();}
+        }));
+        if(usbW>=0)button(quality,"Clear external meter record",v->{prefs.put("usb_meter_w",null);prefs.put("usb_meter_minutes",null);prefs.put("usb_meter_recorded",null);show(0);});
+        if(s.isCharging()&&s.isPlugged()){
+            int target=past.target;
+            ScientificMetrics.Estimate fc=past.toTarget;
+            row(quality,"Selected target "+target+"%",fc.median>0?Stats.dur(fc.median):"Learning / target reached","History projection, not enforced charge limit");
+            if(fc.median>0)row(quality,"Observed range",Stats.dur(fc.low)+"–"+Stats.dur(fc.high),fc.observations+" observed SOC edges · not confidence interval");
+            ScientificMetrics.Estimate full=past.toFull;
+            if(full.median>0)row(quality,"History projection to 100%",Stats.dur(full.median),"Assumes charging continues, no limit");
+            note(quality,"Forecast uses comparable charger source, screen state and temperature; gaps and pauses are excluded. The target is the app’s alert setting, not Android’s charging cap.");
+        }
         // the current run, split by screen state
-        long from = plugged ? prefs.l("plug_ts", now - 12 * Stats.HOUR) : prefs.l(Prefs.LAST_UNPLUG_TS, now - Stats.DAY);
-        Stats.Run run = Stats.run(samples(from - 60_000), plugged, from - 60_000, c);
-        if (run.startLevel >= 0 && run.ms() > 0) {
+        Stats.Run run = past.run;
+        if (run.startLevel >= 0 && run.ms() > 0 && run.onMs+run.offMs>=run.ms()*0.9) {
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
             if (plugged) {
                 section("Since plugged in");
                 LinearLayout g2 = grid();
-                tile(g2, "Charged", (run.pct() >= 0 ? "+" : "") + run.pct(), "%", Stats.f0(run.mah()) + " mAh in " + Stats.dur(run.ms()), Views.GREEN);
+                tile(g2, "Charged", (run.pct() >= 0 ? "+" : "") + run.pct(), "%", Stats.f0(run.mah()) + " mAh (covered intervals) in " + Stats.dur(run.ms()), Views.GREEN);
                 tile(g2, "Plugged in since", hm.format(new Date(run.startTs)), "", "from " + run.startLevel + "%", Views.TEAL);
                 tile(g2, "Average speed", Stats.f1(Stats.Run.perH(run.pct(), run.ms())), "%/h", Stats.f0(Stats.Run.perH(run.mah(), run.ms())) + " mA average", Views.AMBER);
                 long ttfA = s.isCharging() ? s.chargeTimeRemainingMs : -1;
-                long ttfO = s.isCharging() && cal.confident() ? CapacityModel.timeToFullMs(s.level, c, s.currentMa) : -1;
-                tile(g2, "Est. time to full", ttfA >= 60_000 ? Stats.dur(ttfA) : ttfO > 0 ? Stats.dur(ttfO) : s.isFull() ? "Full" : "—",
-                        "", ttfA >= 60_000 ? "Android estimate" : ttfO > 0 ? "At current rate only" : "Not reported", Views.BLUE);
+                long ttfO = d.historyFull;
+                tile(g2, "Est. time to full", ttfA > 0 ? Stats.dur(ttfA) : ttfO > 0 ? Stats.dur(ttfO) : s.isFull() ? "Full" : "—",
+                        "", ttfA > 0 ? "Android estimate" : ttfO > 0 ? "History projection to 100%; no charge limit assumed" : "Not reported", Views.BLUE);
                 tile(g2, "Screen on", Stats.f1(Stats.Run.perH(run.onPct, run.onMs)), "%/h", Stats.f0(Stats.Run.perH(run.onMah, run.onMs)) + " mA · " + Stats.dur(run.onMs), Views.ORANGE);
                 tile(g2, "Screen off", Stats.f1(Stats.Run.perH(run.offPct, run.offMs)), "%/h", Stats.f0(Stats.Run.perH(run.offMah, run.offMs)) + " mA · " + Stats.dur(run.offMs), Views.PURPLE);
-                noteOut("Screen-off speed is the fair way to compare chargers: the phone uses less power itself. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
+                noteOut("Compare the same level, temperature, workload and cable. Screen-off is not a guarantee of equal workload. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
             } else {
                 section("Since unplug");
-                Stats.Window win = Stats.sinceUnplug(this, s, c);
+                Stats.Window win = past.win;
                 LinearLayout g2 = grid();
                 tile(g2, "Screen on", Stats.f0(run.onPct), "%", Stats.f0(run.onMah) + " mAh in " + Stats.dur(run.onMs), Views.ORANGE);
                 tile(g2, "Screen off", Stats.f0(run.offPct), "%", Stats.f0(run.offMah) + " mAh in " + Stats.dur(run.offMs), Views.PURPLE);
@@ -471,29 +654,31 @@ public final class MainActivity extends Activity {
                 tile(g2, "Screen-on speed", Stats.f1(Stats.Run.perH(run.onPct, run.onMs)), "%/h", Stats.f0(Stats.Run.perH(run.onMah, run.onMs)) + " mA", Views.ORANGE);
                 tile(g2, "Screen-off speed", Stats.f1(Stats.Run.perH(run.offPct, run.offMs)), "%/h", Stats.f0(Stats.Run.perH(run.offMah, run.offMs)) + " mA", Views.PURPLE);
                 tile(g2, "Combined", Stats.f1(Stats.Run.perH(run.onPct + run.offPct, run.onMs + run.offMs)), "%/h", Stats.f0(Stats.Run.perH(run.mah(), run.onMs + run.offMs)) + " mA", Views.TEAL);
-                noteOut("Measured from this app's samples since you unplugged. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
+                noteOut("Based on covered sample intervals since you unplugged. mAh " + (run.fromCounter ? "from the phone's fuel gauge." : "from % × capacity (estimated)."));
             }
         }
 
         LinearLayout day = card("Last 24 hours");
-        List<Db.Sample> ss = samples(now - Stats.DAY);
-        day.addView(new Views.LevelBars(this, sub).set(ss, now - Stats.DAY, now, 48));
+        Views.LevelBars bars = old("level bars");
+        if (bars == null) { bars = keep("level bars", new Views.LevelBars(this, sub)); day.addView(bars); }
+        if (newPast) bars.set(past.day, now - Stats.DAY, now, 48);
         legend(day, new String[]{"Charging", "Screen on", "Screen off"}, new int[]{Views.GREEN, Views.BLUE, Views.PURPLE});
-        day.addView(new Views.Lanes(this, fg, track).set(lanes(ss, now - Stats.DAY, now), now - Stats.DAY, now));
+        Views.Lanes lanes = old("lanes");
+        if (lanes == null) { lanes = keep("lanes", new Views.Lanes(this, fg, track)); day.addView(lanes); }
+        if (newPast) lanes.set(past.lanes, now - Stats.DAY, now);
         note(day, "Deep sleep / awake come from Android's sleep clock between samples (about 1-minute steps). Grey = the app was not running.");
 
         LinearLayout chart = card("Last 2 hours");
-        List<Db.Sample> s2 = samples(now - 2 * Stats.HOUR);
-        double[] ma = new double[s2.size()], tc = new double[s2.size()];
-        long[] timestamps = new long[s2.size()];
-        for (int i = 0; i < s2.size(); i++) {
-            Db.Sample sample = s2.get(i);
-            timestamps[i] = sample.ts; ma[i] = sample.ma; tc[i] = sample.temp;
+        line(chart, "current chart", "Net battery current (positive = into the battery)", 12, sub);
+        ChartView ma = old("current");
+        if (ma == null) { ma = keep("current", new ChartView(this, Views.BLUE, sub)); chart.addView(ma); }
+        line(chart, "temperature chart", "Battery sensor temperature", 12, sub);
+        ChartView tc = old("temperature");
+        if (tc == null) { tc = keep("temperature", new ChartView(this, Views.ORANGE, sub)); chart.addView(tc); }
+        if (newPast) {
+            ma.timeSeries(past.ma, past.times, now - 2 * Stats.HOUR, now, "mA");
+            tc.timeSeries(past.temp, past.times, now - 2 * Stats.HOUR, now, "°C");
         }
-        chart.addView(text("Net battery current (positive = into the battery)", 12, sub));
-        chart.addView(new ChartView(this, Views.BLUE, sub).timeSeries(ma, timestamps, now - 2 * Stats.HOUR, now, "mA"));
-        chart.addView(text("Battery sensor temperature", 12, sub));
-        chart.addView(new ChartView(this, Views.ORANGE, sub).timeSeries(tc, timestamps, now - 2 * Stats.HOUR, now, "°C"));
         note(chart, "Horizontal spacing shows elapsed time since each reading. Breaks are missing readings, not zero.");
 
         LinearLayout ch = card("Test your charger");
@@ -518,7 +703,8 @@ public final class MainActivity extends Activity {
 
     void tip() {
         int d = (int) (System.currentTimeMillis() / Stats.DAY);
-        if (prefs.i("tip_hidden", -1) == d) return;
+        if (prefs.i("tip_hidden", -1) == d || old("tip:" + d) != null) return;
+        Slots parts = slots; slots = null;   // the tip never changes while it is shown, so it counts as one part
         LinearLayout t = card(null);
         t.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Views.alpha(Views.PURPLE, 0x55), Views.alpha(Views.PINK, 0x44)}));
         ((GradientDrawable) t.getBackground()).setCornerRadius(dp(20));
@@ -528,13 +714,14 @@ public final class MainActivity extends Activity {
         TextView x = text("✕", 16, sub); x.setPadding(dp(10), 0, dp(4), 0); x.setOnClickListener(v -> { prefs.put("tip_hidden", d); render(); });
         r.addView(x); t.addView(r);
         TextView tx = text(TIPS[d % TIPS.length], 15, fg); tx.setPadding(0, dp(6), 0, 0); t.addView(tx);
+        slots = parts; keep("tip:" + d, t);
     }
 
     /** Timeline lanes from samples and screen events. */
-    List<Views.Lane> lanes(List<Db.Sample> ss, long from, long to) {
+    static List<Views.Lane> lanes(android.content.Context c, List<Db.Sample> ss, long from, long to) {
         Views.Lane on = new Views.Lane("Screen on", Views.BLUE), off = new Views.Lane("Screen off", Views.PURPLE),
                 deep = new Views.Lane("Deep sleep", Views.TEAL), awake = new Views.Lane("Awake (screen off)", Views.AMBER), chg = new Views.Lane("Charging", Views.GREEN);
-        List<long[]> ons = Stats.screenOnIntervals(this, from, to, null);
+        List<long[]> ons = Stats.screenOnIntervals(c, from, to, null);
         for (long[] iv : ons) merge(on.iv, iv[0], iv[1]);
         long cov = ss.isEmpty() ? to : Math.max(from, ss.get(0).ts), at = cov;
         for (long[] iv : ons) { if (iv[0] > at) merge(off.iv, at, iv[0]); at = Math.max(at, iv[1]); }
@@ -571,7 +758,7 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < 60; i++) {
                 BatteryReader.Snap s = BatteryReader.read(this, cal);
                 if (!s.isPlugged()) { unplugged = true; break; }
-                if (!Double.isNaN(s.currentMa)) {
+                if (s.isCharging() && cal.confident() && Double.isFinite(s.currentMa) && s.currentMa>0 && Double.isFinite(s.voltageMv) && Double.isFinite(s.tempC)) {
                     sumMa += s.currentMa; double mw = s.currentMa * s.voltageMv / 1000; sumMw += mw; peak = Math.max(peak, mw); sumT += s.tempC; n++;
                 }
                 final int left = 59 - i;
@@ -580,14 +767,14 @@ public final class MainActivity extends Activity {
             }
             final String msg;
             if (unplugged) msg = "Unplugged during the test — nothing saved.";
-            else if (n < 30) msg = "This phone did not report current often enough to benchmark.";
+            else if (n < 54) msg = "Insufficient valid, calibrated charging samples (need at least 54 of 60). Nothing saved.";
             else {
                 double am = sumMa / n, aw = sumMw / n;
                 Db.get(this).addBenchmark(label, s0.plugged, s0.level, am, aw, peak, sumT / n, 60);
                 String verdict = "";
                 if (s0.plugged == android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS)
                     verdict = "\nNet battery-side power does not identify the Qi charging profile or wall power.";
-                msg = label + " at " + s0.level + " %:\n" + Stats.f0(am) + " mA average, " + Stats.f2(aw / 1000) + " W average, " + Stats.f2(peak / 1000) + " W peak, " + Stats.f1(sumT / n) + " °C" + verdict;
+                msg = label + " at " + s0.level + " %:\n" + Stats.f0(am) + " mA average, " + Stats.f2(aw / 1000) + " W battery-side average ("+n+"/60 samples), " + Stats.f2(peak / 1000) + " W peak, " + Stats.f1(sumT / n) + " °C" + verdict;
             }
             runOnUiThread(() -> { status.setText(msg); d.setCancelable(true); d.setButton(AlertDialog.BUTTON_POSITIVE, "OK", (x, y) -> { }); d.dismiss();
                 new AlertDialog.Builder(this).setTitle("Benchmark result").setMessage(msg).setPositiveButton("OK", null).show(); });
@@ -605,7 +792,7 @@ public final class MainActivity extends Activity {
         boolean has = !Double.isNaN(hh.healthPct);
         int hp = has ? (int) Math.round(Math.min(100, hh.healthPct)) : 0;
         Views.Ring ring = new Views.Ring(this).style(track, fg, sub, false, 200).colors(Views.CORAL, Views.ORANGE, Views.AMBER, Views.LIME, Views.GREEN)
-                .set(hp, false, -1, has ? hp + "%" : "—", "HEALTH", has ? hh.cap.confidence : "Learning from normal charging");
+                .set(hp, false, -1, has ? Stats.f0(hh.healthPct) + "%" : "—", "CAPACITY RATIO", has ? hh.cap.confidence : "Learning from normal charging");
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL;
         hd.addView(ring, rl);
         int n = 0, pct = 0; double mah = 0;
@@ -631,6 +818,7 @@ public final class MainActivity extends Activity {
             row(m, "Capacity ratio (estimate ÷ design)", Stats.f0(hh.healthPct) + " %", hh.cap.confidence);
             m.addView(new Views.Meter(this, hh.healthPct / 100, Views.levelColor(hp)));
             if (!Double.isNaN(hh.cap.spreadPct)) row(m, "Spread between charges", Stats.f1(hh.cap.spreadPct) + " %");
+            if(Double.isFinite(hh.cap.roundingLow))row(m,"SOC-step sensitivity",Stats.f0(hh.cap.roundingLow)+"–"+Stats.f0(hh.cap.roundingHigh)+" mAh","Illustration only; no calibrated accuracy range");
             note(m, hh.cap.why);
         }
         if (hh.designFromSystem && hh.design > 0) noteOut("Design capacity comes from the phone's power profile, which some makers leave at a placeholder. Check it against the spec sheet; you can change it in Settings.");
@@ -666,7 +854,7 @@ public final class MainActivity extends Activity {
         if (w == null) noteOut(s.isPlugged() ? "Charging now. Figures start when you unplug." : "Waiting for the first unplug.");
         else {
             LinearLayout g = grid();
-            tile(g, "Used", "" + (w.startLevel - w.endLevel), "%", Double.isNaN(w.mahUsed) ? "in " + Stats.dur(w.durationMs) : Stats.f0(w.mahUsed) + " mAh · " + (w.mahSource.startsWith("fuel") ? "measured" : "estimated"), Views.CORAL);
+            tile(g, "Used", "" + (w.startLevel - w.endLevel), "%", Double.isNaN(w.mahUsed) ? "in " + Stats.dur(w.durationMs) : Stats.f0(w.mahUsed) + " mAh · " + (w.mahSource.startsWith("fuel") ? "gauge-reported change" : "estimated"), Views.CORAL);
             tile(g, "Average drain", Stats.f2(w.pctPerHour()), "%/h", Double.isNaN(w.avgMa()) ? "" : Stats.f0(w.avgMa()) + " mA", Views.ORANGE);
             tile(g, "Screen on", Stats.dur(w.screenOnMs), "", w.durationMs > 0 ? Stats.f0(100.0 * w.screenOnMs / w.durationMs) + "% of the time" : "", Views.BLUE);
             tile(g, "Screen off", Stats.dur(w.screenOffMs), "", "Measured", Views.PURPLE);
@@ -805,8 +993,9 @@ public final class MainActivity extends Activity {
             c.addView(new Views.Range(this, x.startLevel, x.endLevel, col), lp);
             double capx = Double.isNaN(x.capCoulomb) ? x.capCounter : x.capCoulomb;
             if (chg) {
-                String det = (x.charger == null ? BatteryReader.plugName(x.plug) : x.charger) + " · " + Stats.f1(x.peakTemp) + " °C max" + (Double.isNaN(capx) ? "" : " · measured " + Stats.f0(capx) + " mAh");
+                String det = (x.charger == null ? BatteryReader.plugName(x.plug) : x.charger) + " · " + Stats.f1(x.peakTemp) + " °C max" + (Double.isNaN(capx) ? "" : " · estimated " + Stats.f0(capx) + " mAh");
                 LinearLayout dr = new LinearLayout(this); dr.setPadding(0, dp(6), 0, 0); dr.setGravity(Gravity.CENTER_VERTICAL);
+                if(Double.isFinite(x.energyWh))det+=" · "+Stats.f2(x.energyWh)+" Wh observed ("+Stats.f0(x.powerCoverage*100)+"% power coverage)";
                 dr.addView(text(det, 12, sub), new LinearLayout.LayoutParams(0, -2, 1));
                 c.addView(dr);
             }
@@ -814,22 +1003,23 @@ public final class MainActivity extends Activity {
 
         // charger comparison
         Map<String, double[]> by = new LinkedHashMap<>(); // name -> [n, sumAvgMw, best peak, sumTemp]
-        for (Db.Session x : ss) if (x.charge() && x.endLevel - x.startLevel >= 5) {
+        for (Db.Session x : ss) if (x.charge() && x.startTs>=prefs.l(Stats.METHOD_START,Long.MAX_VALUE) && x.endLevel - x.startLevel >= 5 && x.powerCoverage>=.9 && x.tempCoverage>=.9 && Double.isFinite(x.avgPowerMw)&&Double.isFinite(x.peakPowerMw)&&Double.isFinite(x.peakTemp)) {
             String k = (x.charger == null ? BatteryReader.plugName(x.plug) : x.charger);
             double[] a = by.computeIfAbsent(k, z -> new double[4]);
             a[0]++; a[1] += x.avgPowerMw; a[2] = Math.max(a[2], x.peakPowerMw); a[3] += x.peakTemp;
         }
-        LinearLayout cc = card("⚡ Chargers compared");
+        LinearLayout cc = card("⚡ Charger observations");
+        note(cc,"Only recent method sessions with ≥90% valid power and temperature coverage. Averages are not controlled adapter ratings; compare matched SOC, temperature, screen and cable.");
         if (by.isEmpty()) note(cc, "Charge a few times (name the charger on the Now tab) to compare.");
         double best = 1; for (double[] a : by.values()) best = Math.max(best, a[1] / a[0]);
         for (Map.Entry<String, double[]> e : by.entrySet()) {
             double[] a = e.getValue();
-            row(cc, e.getKey() + " (" + (int) a[0] + ")", Stats.f1(a[1] / a[0] / 1000) + " W avg · " + Stats.f1(a[2] / 1000) + " W peak · " + Stats.f0(a[3] / a[0]) + " °C");
+            row(cc, e.getKey() + " (" + (int) a[0] + ")", Stats.f1(a[1] / a[0] / 1000) + " W net avg · " + Stats.f1(a[2] / 1000) + " W peak · " + Stats.f0(a[3] / a[0]) + " °C");
             cc.addView(new Views.Meter(this, a[1] / a[0] / best, Views.AMBER));
         }
         try (Cursor b = Db.get(this).benchmarks()) {
             if (b.getCount() > 0) {
-                LinearLayout bc = card("Benchmarks (60 s)");
+                LinearLayout bc = card("60-second battery-side benchmarks (includes earlier method)");
                 SimpleDateFormat bf = new SimpleDateFormat("d MMM", Locale.US);
                 while (b.moveToNext())
                     row(bc, b.getString(1) + " · " + bf.format(new Date(b.getLong(0))) + " · " + b.getInt(3) + " %", Stats.f2(b.getDouble(5) / 1000) + " W · " + Stats.f0(b.getDouble(4)) + " mA");
@@ -860,11 +1050,11 @@ public final class MainActivity extends Activity {
             if (pw.length() < 8) { Toast.makeText(this, "Use at least 8 characters.", Toast.LENGTH_LONG).show(); return; }
             pendingPassword = pw.toCharArray(); create("application/octet-stream", "battery-backup.nbmb", RQ_BACKUP);
         }));
-        button(ex, "Restore / import from another phone", v -> {
+        button(ex, "Merge backup / import another phone", v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, RQ_RESTORE);
         });
-        note(ex, "A backup from this phone restores it. A backup from another phone is added under \"Other phones\". For automatic sync use Settings → Cloud sync.");
+        note(ex, "Import merges missing history only. Existing records and settings are preserved. Another phone is added under \"Other phones\". Keep earlier backup copies; some cloud providers cannot replace files atomically.");
     }
 
     void create(String mime, String name, int rq) {
@@ -886,7 +1076,7 @@ public final class MainActivity extends Activity {
             if (CloudSync.hasPassword(this)) runIo(() -> CloudSync.syncNow(this)); else show(5);
             return;
         }
-        if (rq == RQ_RESTORE) { askPassword("Backup password", pw -> runIo(() -> Exporter.restore(this, uri, pw.toCharArray()))); return; }
+        if (rq == RQ_RESTORE) { askPassword("Backup password", pw -> runIo(() -> {char[] secret=pw.toCharArray();try{return Exporter.restore(this,uri,secret);}finally{java.util.Arrays.fill(secret,'\0');}})); return; }
         char[] pw = pendingPassword; pendingPassword = null;
         runIo(() -> {
             if (rq == RQ_CSV) { Exporter.csv(this, uri); return "CSV saved."; }
@@ -1128,7 +1318,7 @@ public final class MainActivity extends Activity {
         LinearLayout tl = card("Last 24 hours");
         Views.Lane dz = new Views.Lane("Doze", Views.TEAL);
         for (long[] p : per) merge(dz.iv, p[0], p[1]);
-        List<Views.Lane> lanes = lanes(ss, now - Stats.DAY, now);
+        List<Views.Lane> lanes = lanes(this, ss, now - Stats.DAY, now);
         List<Views.Lane> show = new ArrayList<>(); show.add(dz); show.add(lanes.get(2)); show.add(lanes.get(3)); show.add(lanes.get(0));
         tl.addView(new Views.Lanes(this, fg, track).set(show, now - Stats.DAY, now));
         LinearLayout c = card("Periods");
@@ -1212,26 +1402,13 @@ public final class MainActivity extends Activity {
         p.addView(clk);
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2); rl.gravity = Gravity.CENTER_HORIZONTAL; p.addView(ring, rl);
         LinearLayout c = card("Charging screen");
-        toggle(c, "Show on the lock screen while charging", Prefs.CHARGE_SCREEN, false, () -> {
-            ChargeTile.refresh(this);
-            if (prefs.b(Prefs.CHARGE_SCREEN, false) && !Settings.canDrawOverlays(this) && !fsiAllowed())
-                startActivity(new Intent(Build.VERSION.SDK_INT >= 34 ? Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT : Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-            open("aod");
+        note(c, "Android can start a charging screensaver automatically when the plugged-in phone becomes idle. It does not replace the secure lock screen, and pressing the power button may stop it on some phones.");
+        toggle(c, "Enable charging screensaver", Prefs.CHARGE_SCREEN, true, () -> { ChargeTile.refresh(this); open("aod"); });
+        button(c, "Set up automatic display in Android", v -> {
+            try { startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS)); }
+            catch (RuntimeException e) { Toast.makeText(this,"Open Settings → Display → Screen saver manually",Toast.LENGTH_LONG).show(); }
         });
-        if (prefs.b(Prefs.CHARGE_SCREEN, false)) {
-            toggle(c, "Also when the screen turns off during a charge", Prefs.CHARGE_SCREEN_ON_OFF, true, null);
-            toggle(c, "Keep the screen on until unplugged (off: normal screen timeout)", Prefs.CHARGE_SCREEN_KEEP, true, null);
-            note(c, "It appears when you plug in with the phone locked or the screen off" + (prefs.b(Prefs.CHARGE_SCREEN_ON_OFF, true) ? ", and each time the screen turns off while charging" : "")
-                    + ". Press the power button while it is showing to turn the screen fully off; it comes back after you unlock or plug in again.");
-            boolean ov = Settings.canDrawOverlays(this), fs = fsiAllowed();
-            row(c, "Display over other apps", ov ? "allowed" : "not allowed", ov ? "Works" : null);
-            if (!ov) button(c, "Allow display over other apps", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
-            if (Build.VERSION.SDK_INT >= 34) {
-                row(c, "Full-screen notifications", fs ? "allowed" : "not allowed", fs ? "Works" : null);
-                if (!fs) button(c, "Allow full-screen notifications", v -> startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName()))));
-            }
-            if (!ov && !fs) note(c, "Allow one of these, or Android will only show a notification instead of the charging screen.");
-        }
+        note(c, "Select Battery Monitor charging display, then choose While charging. Allow the normal display timeout instead of pressing the power button. No charging pop-up or full-screen notification is used. Android retains the normal ongoing monitoring notification and your battery alarms.");
         button(c, "Preview now", v -> startActivity(new Intent(this, ChargingActivity.class).putExtra("preview", true)));
         if (Build.VERSION.SDK_INT >= 33) button(c, "Add an on/off switch to Quick Settings", v -> ChargeTile.requestAdd(this));
         else note(c, "Tip: add the \"Charging screen\" tile from the Quick Settings edit menu for a one-tap on/off switch.");
@@ -1253,13 +1430,7 @@ public final class MainActivity extends Activity {
         toggle(lf, "24-hour clock", "aod_24", true, () -> open("aod"));
         toggle(lf, "Dotted ring", "aod_ticks", true, null);
         toggle(lf, "OLED pixel shift (moves slightly every minute)", "aod_shift", true, null);
-        toggle(lf, "Double tap to exit (off: single tap)", "aod_double", true, null);
-        toggle(lf, "Torch and camera buttons (long-press)", "aod_buttons", true, null);
-        noteOut("Android does not let apps replace the real always-on display. This screen appears over the lock screen while charging, closes when you unplug or double-tap, and uses a black background to save power on OLED screens.");
-    }
-
-    boolean fsiAllowed() {
-        return Build.VERSION.SDK_INT < 34 || getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent();
+        noteOut("The system screensaver is dimmed, pure black, and read-only. Touch exits it. It stops when unplugged. Some manufacturers will not start it on manual lock. No overlay or full-screen alert permission is needed.");
     }
 
     void syncCard() {
