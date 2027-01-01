@@ -1,0 +1,274 @@
+name: Shared Radio Patro and Glass Home news candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: ['news-studio-candidate-2027-01-01']
+    paths: ['.github/workflows/news-upgrade-build.yml', '.github/workflows/news-upgrade-bundle.b64']
+permissions:
+  contents: read
+concurrency:
+  group: shared-news-candidates
+  cancel-in-progress: true
+jobs:
+  web-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore reviewed news changes
+        run: |
+          set -euo pipefail
+          base64 -d .github/workflows/news-upgrade-bundle.b64 > "$RUNNER_TEMP/news-patch.tar.gz"
+          echo "4ddc72d181c3f86b751e7f53307eaca0e861abcfef4f43e24f2e907ffd299c00  $RUNNER_TEMP/news-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/news-patch.tar.gz"
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm install --no-save playwright playwright-core && npx playwright install --with-deps chromium
+      - run: node --check patro/news/news.js && node scripts/test_news_studio_upgrade.cjs
+      - run: CHROMIUM_PATH="$(node -e 'console.log(require("playwright").chromium.executablePath())')" node scripts/test_patro_news_ui.cjs
+  radio-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore reviewed news changes
+        run: |
+          set -euo pipefail
+          base64 -d .github/workflows/news-upgrade-bundle.b64 > "$RUNNER_TEMP/news-patch.tar.gz"
+          echo "4ddc72d181c3f86b751e7f53307eaca0e861abcfef4f43e24f2e907ffd299c00  $RUNNER_TEMP/news-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/news-patch.tar.gz"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build the unsigned app
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0" >/dev/null
+          BT="$ANDROID_HOME/build-tools/36.0.0"; A="$ANDROID_HOME/platforms/android-35/android.jar"
+          OLD=app/versions/nepal-radio-patro-1.6.0.apk
+          P=np/com/santoshkumaradhikari/radio; W="$RUNNER_TEMP/w"; mkdir -p "$W"/{test,split,stubs/$P,stubc,classes,dex,kit}
+          # Rules, tested against every station in the published directory
+          python3 - "$W/stations.txt" <<'PY'
+          import json,re,sys
+          st=json.loads(re.search(r'^const ST = (.*?);$',open('radio/index.html',encoding='utf-8').read(),re.M).group(1))
+          assert len(st)>200
+          open(sys.argv[1],'w',encoding='utf-8',newline='').write('\n'.join('\t'.join([v['id'],v['n'],v.get('p',''),'12','72','AA','\x1f'.join(v['s'])]) for v in st))
+          PY
+          javac -d "$W/test" radio-patro-app/src/$P/SitePolicy.java radio-patro-app/tests/SitePolicyTest.java
+          java -cp "$W/test" np.com.santoshkumaradhikari.radio.SitePolicyTest "$W/stations.txt"
+          # Classes whose source is not in the repository are taken from 1.6.0
+          unzip -q -o "$OLD" classes.dex classes2.dex -d "$W"
+          "$BT/d8" --release --min-api 21 --lib "$A" --file-per-class --output "$W/split" "$W/classes.dex"
+          python3 - "$W" <<'PY'
+          import pathlib,sys,re
+          w=pathlib.Path(sys.argv[1]); src={p.stem for p in pathlib.Path('radio-patro-app/src').rglob('*.java')}
+          gone=[];kept=[]
+          for d in sorted((w/'split').rglob('*.dex')):
+              name=d.stem.split('$')[0]
+              if name in src: d.unlink(); gone.append(d.stem)
+              else: kept.append(d.stem)
+          print('replaced',len(gone),'kept',kept)
+          assert {'Station','Widgets','Res','WToday','WRadio'} <= {k.split('$')[0] for k in kept}
+          PY
+          cat > "$W/stubs/$P/Station.java" <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          final class Station { String id,name,sub; String[] links;
+            static Station parse(String l){return null;} static java.util.List<Station> loadList(android.content.Context c){return null;}
+            static void saveList(android.content.Context c,String t){} String line(){return null;} android.graphics.Bitmap art(int s){return null;} }
+          JAVA
+          cat > "$W/stubs/$P/Widgets.java" <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          final class Widgets { static void updateAll(android.content.Context c){} static void updateRadio(android.content.Context c){} static Class<?> provider(String k){return null;} }
+          JAVA
+          cat > "$W/stubs/$P/Res.java" <<'JAVA'
+          package np.com.santoshkumaradhikari.radio;
+          final class Res { static int id(android.content.Context c,String t,String n){return 0;} }
+          JAVA
+          mkdir -p "$W/panel"; unzip -q -o signing-kits/Nepal-Radio-Patro-1.5.5-r4-Mac-Signing.zip 'src/*' -d "$W/panel"
+          javac --release 8 -nowarn -cp "$A" -sourcepath "$W/panel/src" -d "$W/stubc" $(find "$W/stubs" -name '*.java') $(find "$W/panel/src" -name '*.java')
+          javac --release 8 -Xlint:all,-deprecation,-options -cp "$A:$W/stubc" -d "$W/classes" $(find radio-patro-app/src -name '*.java')
+          jar cf "$W/stubs.jar" -C "$W/stubc" .; jar cf "$W/new.jar" -C "$W/classes" .
+          "$BT/d8" --release --min-api 21 --lib "$A" --classpath "$W/stubs.jar" --output "$W/dex" "$W/new.jar" $(find "$W/split" -name '*.dex')
+          test "$(ls "$W/dex")" = classes.dex
+          python3 radio-patro-app/build163.py "$OLD" "$W/dex/classes.dex" "$W/raw.apk"
+          U="$W/kit/Nepal-Radio-Patro-1.6.3-unsigned.apk"
+          "$BT/zipalign" -p -f 4 "$W/raw.apk" "$U"; "$BT/zipalign" -c -p 4 "$U"
+          "$BT/aapt" dump badging "$U" | grep -F "package: name='np.com.santoshkumaradhikari.radio' versionCode='20' versionName='1.6.3'"
+          # Preserve every original manifest entry, verify one new job service.
+          "$BT/aapt" dump xmltree "$OLD" AndroidManifest.xml > "$W/manifest-old.txt"
+          "$BT/aapt" dump xmltree "$U" AndroidManifest.xml > "$W/manifest-new.txt"
+          python3 - "$W" <<'PY2'
+          import pathlib,sys
+          w=pathlib.Path(sys.argv[1]);a=(w/'manifest-old.txt').read_text().splitlines();b=(w/'manifest-new.txt').read_text().splitlines()
+          def clean(x):return [i for i in x if 'versionCode' not in i and 'versionName' not in i]
+          a=clean(a);b=clean(b);dif=[x for x in b if x not in a];gone=[x for x in a if x not in b]
+          assert not gone,gone
+          assert any('.NewsJob' in x for x in dif),dif
+          assert any('BIND_JOB_SERVICE' in x for x in dif),dif
+          assert len(b)==len(a)+4,(len(a),len(b),dif)
+          PY2
+          # Every class of 1.6.0 is still there
+          "$BT/dexdump" "$W/classes.dex" | grep 'Class descriptor' | grep -vE '\$[0-9]+|-\$\$|\$\$' | grep -oE "'L.*'" | sort > "$W/a.txt"
+          "$BT/dexdump" "$W/dex/classes.dex" | grep 'Class descriptor' | grep -oE "'L.*'" | sort > "$W/b.txt"
+          test -z "$(comm -23 "$W/a.txt" "$W/b.txt" | tee /dev/stderr)"
+          printf "%s\n" "Unsigned candidate only. Use the original signing key after verifying it; do not uninstall older app." > "$W/kit/README.txt"
+          (cd "$W/kit" && sha256sum *.apk > SHA256.txt && cat SHA256.txt)
+          mkdir -p "$W/emu"; keytool -genkeypair -keystore "$W/t.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 30 -dname CN=Test
+          for x in "old:$OLD" "new:$U"; do "$BT/apksigner" sign --ks "$W/t.jks" --ks-pass pass:throwaway --out "$W/emu/${x%%:*}.apk" "${x#*:}"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio-news-source
+          path: |
+            radio-patro-app/src
+            radio-patro-app/build163.py
+            radio-patro-app/tests/upgrade163.py
+            app/index.html
+            patro/news
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-only
+          path: ${{ runner.temp }}/w/emu/*.apk
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: not-tested-yet
+          path: ${{ runner.temp }}/w/kit/*
+          retention-days: 3
+  radio-upgrade:
+    needs: radio-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore reviewed news changes
+        run: |
+          set -euo pipefail
+          base64 -d .github/workflows/news-upgrade-bundle.b64 > "$RUNNER_TEMP/news-patch.tar.gz"
+          echo "4ddc72d181c3f86b751e7f53307eaca0e861abcfef4f43e24f2e907ffd299c00  $RUNNER_TEMP/news-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/news-patch.tar.gz"
+      - uses: actions/download-artifact@v4
+        with: {name: emulator-only, path: emu}
+      - uses: actions/download-artifact@v4
+        with: {name: not-tested-yet, path: kit}
+      - run: |
+          pip install -q websocket-client
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Update the real 1.6.0 on an Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            # Allow Play services to finish first-boot provider updates.
+            sleep 90
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            python3 radio-patro-app/tests/upgrade163.py emu/old.apk emu/new.apk out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radio-162-test-results
+          path: out/*
+      - run: cp out/results.md kit/TEST-RESULTS.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nepal-Radio-Patro-1.6.3-Mac-Signing
+          path: kit/*
+  glass-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6420516835631fffa94214342b5930f03dbd9b24
+          path: glass-base
+          sparse-checkout: glass-home-app
+      - run: cp -a glass-base/glass-home-app ./glass-home-app
+      - name: Restore reviewed news changes
+        run: |
+          set -euo pipefail
+          base64 -d .github/workflows/news-upgrade-bundle.b64 > "$RUNNER_TEMP/news-patch.tar.gz"
+          echo "4ddc72d181c3f86b751e7f53307eaca0e861abcfef4f43e24f2e907ffd299c00  $RUNNER_TEMP/news-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/news-patch.tar.gz"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: Unit checks
+        run: bash glass-home-app/tests/run.sh
+      - name: Build and lint
+        working-directory: glass-home-app
+        run: gradle --no-daemon -PtestBuild :app:assembleRelease :app:lintRelease
+      - name: Sign with a one-time test key
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore t.jks -storepass testonly -keypass testonly -alias t -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Glass Home test build"
+          "$BT/zipalign" -f 4 glass-home-app/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks t.jks --ks-pass pass:testonly --out Glass-Home-0.9.3-news-test.apk aligned.apk
+          rm t.jks
+          "$BT/apksigner" verify --print-certs Glass-Home-0.9.3-news-test.apk
+          "$BT/aapt2" dump badging Glass-Home-0.9.3-news-test.apk | grep -E 'package:|application-label:|uses-permission' || true
+          sha256sum Glass-Home-0.9.3-news-test.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: glass-news-source, path: glass-home-app }
+      - uses: actions/upload-artifact@v4
+        with: { name: glass-home-test-apk, path: Glass-Home-0.9.3-news-test.apk }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: lint, path: glass-home-app/app/build/reports, if-no-files-found: ignore }
+  glass-emulator:
+    needs: glass-build
+    strategy:
+      fail-fast: false
+      matrix: { api: [29, 34], part: [core, live, ime] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6420516835631fffa94214342b5930f03dbd9b24
+          path: glass-base
+          sparse-checkout: glass-home-app
+      - run: cp -a glass-base/glass-home-app ./glass-home-app
+      - name: Restore reviewed news changes
+        run: |
+          set -euo pipefail
+          base64 -d .github/workflows/news-upgrade-bundle.b64 > "$RUNNER_TEMP/news-patch.tar.gz"
+          echo "4ddc72d181c3f86b751e7f53307eaca0e861abcfef4f43e24f2e907ffd299c00  $RUNNER_TEMP/news-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/news-patch.tar.gz"
+      - uses: actions/download-artifact@v4
+        with: { name: glass-home-test-apk }
+      - name: Allow hardware speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: ${{ matrix.part != 'motion' }}
+          script: >-
+            if [ "${{ matrix.part }}" = motion ]; then bash glass-home-app/tests/motion.sh Glass-Home-0.9.3-news-test.apk;
+            else bash glass-home-app/tests/emulator.sh Glass-Home-0.9.3-news-test.apk ${{ matrix.part }}; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.api }}-${{ matrix.part }}
+          path: shots
+          if-no-files-found: ignore
