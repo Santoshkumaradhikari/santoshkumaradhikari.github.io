@@ -26,6 +26,8 @@ function updateRoute(){const links=C.providerLinks(active);$('direct').textConte
 $('reverse').onclick=()=>{const x=$('origin').value;$('origin').value=$('dest').value;$('dest').value=x;names()};
 function applySearch(){let s=readForm();if(!s.origin||!s.dest||!C.validSearch(s,A,today())){$('searchError').textContent='Choose different valid IATA airports and today or future dates; return cannot precede departure.';return null}active=s;data.search=s;persist();$('searchError').textContent='';loadForm(s);updateRoute();return s}
 const nativeLive=!!(window.NepalFlightAndroid&&typeof NepalFlightAndroid.openLiveSearch==='function');
+// The bundled Android workspace has no root-site navigation assets; avoid broken web-only navigation.
+if(window.NepalFlightAndroid&&$('site-menu'))$('site-menu').hidden=true;
 const providerLabels=['Aviasales','Booking.com Flights','Google Flights','Skyscanner','KAYAK','momondo','Trip.com','Expedia'];
 const picks=[...document.querySelectorAll('input[name=liveProviders]')],pickKey='nff-live-providers';
 try{const saved=JSON.parse(localStorage.getItem(pickKey)||'null');if(Array.isArray(saved)&&saved.every(i=>Number.isInteger(i)&&i>=0&&i<8))picks.forEach(p=>p.checked=saved.includes(Number(p.value)))}catch{}
