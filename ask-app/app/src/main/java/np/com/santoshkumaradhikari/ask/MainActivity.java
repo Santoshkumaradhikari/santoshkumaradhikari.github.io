@@ -221,6 +221,7 @@ public class MainActivity extends Activity {
     }
 
     private void route(String q) {
+        if(q.startsWith("```nepal-visual") && !ResearchVisual.extract(q).isEmpty()){addBot(q,"Local visual from your supplied data. Verify its provenance.\n"+q,"On-device data renderer",null,true);return;}
         Knowledge.Hit h = knowledge == null ? null : knowledge.answer(q);
         if (h != null) { addBot(q, h.text, "Built-in · " + h.source, null, true); return; }
 
@@ -276,7 +277,7 @@ public class MainActivity extends Activity {
         if(!online()){route(q);return;}
         final long epoch=prefs.getLong("clearEpoch",0);
         asking = true;
-        View wait = thinking(q, needsLive(q) ? "Searching the web…" : "Thinking…");
+        View wait = thinking(q, needsLive(q) ? "Checking available research sources…" : "Thinking…");
         net.ask(q, context(true), today(), new OnlineAi.Callback() {
             @Override public void onAnswer(OnlineAi.Answer a) {
                 asking = false;
@@ -292,7 +293,9 @@ public class MainActivity extends Activity {
                 if(epoch!=prefs.getLong("clearEpoch",0))return;
                 if(!online()){route(q);return;}
                 addBot(q, "⚠ " + why + (keyProblem ? "\n\nOpen Settings ⚙ to check your online AI." : ""), "Nepal Ask", null, true);
-                if (ai.installed()) askLocal(q, false);
+                if (why.startsWith("Provider declined:")) return;
+                if (needsLive(q)) askWiki(q);
+                else if (ai.installed()) askLocal(q, false);
                 else askWiki(q);
             }
         });
@@ -401,7 +404,7 @@ public class MainActivity extends Activity {
         lp.topMargin = ui.dp(10);
         box.setLayoutParams(lp);
 
-        TextView t = ui.text(Md.render(text), 16, ui.ink, false);
+        TextView t = ui.text(Md.render(holder == null ? ResearchVisual.plain(text) : text), 16, ui.ink, false);
         t.setTextIsSelectable(true);
         t.setLineSpacing(0, 1.15f);
         t.setLinkTextColor(ui.accent);
@@ -409,6 +412,7 @@ public class MainActivity extends Activity {
         t.setOnLongClickListener(v -> { copy(t.getText().toString()); return true; });
         box.addView(t);
         if (holder != null) holder[0] = t;
+        else for(ResearchVisual visual:ResearchVisual.extract(text)) box.addView(VisualViews.card(this,ui,visual));
 
         if (links != null && !links.isEmpty()) {
             TextView lab = ui.text("Sources", 12, ui.muted, true);
@@ -590,7 +594,7 @@ public class MainActivity extends Activity {
                 "Namaste! 🙏 I'm **Nepal Ask**. Ask me anything, in English or Nepali.\n\n"
                         + "• **Offline:** maths, units (ropani, tola…), Nepali dates and festivals, basic facts and share-market terms, instantly.\n"
                         + "• **On-device AI:** " + (ai.installed() ? "ready, for many questions without internet." : "optional; add it in Settings ⚙ (0.6–1.6 GB, downloads only when you choose).") + "\n"
-                        + "• **Online:** " + (net.hasAi() ? net.aiName() + " answers here, with Google Search for news and prices." : "short answers from Wikipedia. Add a free Google Gemini key in Settings ⚙ for full answers to anything, here in the app.") + "\n"
+                        + "• **Online:** " + (net.hasAi() ? net.aiName() + " answers here; current facts require available search sources." : "short answers from Wikipedia. Add a free Google Gemini key in Settings ⚙ for full answers to anything, here in the app.") + "\n"
                         + "• Answers I find online are saved on this phone, so I can repeat them offline.\n"
                         + "• Each answer is labelled **Built-in**, **On-device AI** or **Online**. Turn on **Offline only** in Settings ⚙ to block online questions, downloads, and website searches in this app; the phone keyboard and explicit sharing remain outside this setting.\n\n"
                         + "Try: \"today's Nepali date\", \"when is Dashain?\", \"5 ropani in sq ft\", \"what is EPS?\"",

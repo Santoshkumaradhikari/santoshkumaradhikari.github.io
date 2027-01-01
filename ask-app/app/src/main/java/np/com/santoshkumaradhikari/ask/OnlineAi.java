@@ -40,13 +40,14 @@ final class OnlineAi {
     }
 
     static final class Fail extends Exception {
-        final boolean keyProblem;
-        Fail(String m, boolean keyProblem) { super(m); this.keyProblem = keyProblem; }
+        final boolean keyProblem,retryable,refusal;
+        Fail(String m, boolean keyProblem) { this(m,keyProblem,false,false); }
+        Fail(String m, boolean keyProblem,boolean retryable,boolean refusal) { super(m); this.keyProblem=keyProblem;this.retryable=retryable;this.refusal=refusal; }
     }
 
     static final String GEMINI = "https://generativelanguage.googleapis.com/v1beta/";
     static final String GEMINI_KEY_PAGE = "https://aistudio.google.com/apikey";
-    private static final String FALLBACK_MODEL = "models/gemini-2.5-flash";
+    private static final String FALLBACK_MODEL = FreeRouting.GEMINI_MODEL;
 
     private final SharedPreferences keys;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -61,10 +62,14 @@ final class OnlineAi {
     }
 
     /** True when a full AI answer is possible online (otherwise only Wikipedia). */
-    boolean hasAi() { return hasGemini(keys) || hasCustom(keys); }
+    static boolean hasGroq(SharedPreferences k){return !SecretStore.get(k,"groq").isEmpty();}
+    static boolean hasRouter(SharedPreferences k){return !SecretStore.get(k,"router").isEmpty();}
+    boolean hasAi() { return hasGemini(keys) || hasGroq(keys)||hasRouter(keys)||hasCustom(keys); }
 
     String aiName() {
         if (hasGemini(keys)) return "Google Gemini";
+        if (hasGroq(keys)) return "Groq";
+        if (hasRouter(keys)) return "OpenRouter free";
         if (hasCustom(keys)) return keys.getString("customName", "Online AI");
         return "Wikipedia";
     }
@@ -74,21 +79,33 @@ final class OnlineAi {
         worker.execute(() -> {
             try {
                 Net.requireOnline();
-                Answer a;
-                if (hasGemini(keys)) a = gemini(q, context, today);
-                else if (hasCustom(keys)) a = custom(q, context, today);
-                else {
-                    a = wikipedia(q);
-                    if (a == null) throw new Fail("No Wikipedia article matches this question.", false);
+                List<String> providers=FreeRouting.order(hasGemini(keys),hasGroq(keys),hasRouter(keys),hasCustom(keys),keys.getBoolean("multiFallback",false));
+                Answer a=null;Fail last=null;boolean backedUp=false;
+                for(String provider:providers){
+                    Net.requireOnline();
+                    try{
+                        switch(provider){
+                            case "gemini":a=gemini(q,context,today);break;
+                            case "groq":a=compatible(q,context,today,FreeRouting.GROQ,SecretStore.get(keys,"groq"),FreeRouting.GROQ_MODEL,"Groq",true);break;
+                            case "router":a=compatible(q,context,today,FreeRouting.ROUTER,SecretStore.get(keys,"router"),FreeRouting.ROUTER_MODEL,"OpenRouter free",true);break;
+                            default:a=custom(q,context,today);
+                        }
+                        if(a!=null)break;
+                    }catch(Fail f){if(!f.retryable||f.refusal)throw f;last=f;backedUp=true;}
+                    catch(java.net.SocketTimeoutException|java.net.UnknownHostException e){last=new Fail("The provider could not be reached.",false,true,false);backedUp=true;}
                 }
-                Answer done = a;
+                if(a==null){
+                    if(last!=null)throw last;
+                    a=researchQuery(q)?crossref(q):wikipedia(q);if(a==null)throw new Fail("No Wikipedia article matches this question.",false);
+                }
+                Answer done = backedUp?new Answer(a.text,a.source+" · automatic backup provider",a.links):a;
                 main.post(() -> {if(Net.allowed())cb.onAnswer(done);else cb.onFail("Offline only: request cancelled.",false);});
             } catch (Fail f) {
-                main.post(() -> cb.onFail(f.getMessage(), f.keyProblem));
+                main.post(() -> cb.onFail((f.refusal?"Provider declined: ":"")+f.getMessage(), f.keyProblem));
             } catch (java.net.UnknownHostException | java.net.SocketTimeoutException e) {
                 main.post(() -> cb.onFail("The internet connection is too slow or not working.", false));
             } catch (Exception e) {
-                String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                String m = "Online provider or network error ("+e.getClass().getSimpleName()+").";
                 main.post(() -> cb.onFail(m, false));
             }
         });
@@ -99,7 +116,7 @@ final class OnlineAi {
         worker.execute(() -> {
             try {
                 Net.requireOnline();
-                Answer a = wikipedia(q);
+                Answer a = researchQuery(q)?crossref(q):wikipedia(q);
                 main.post(() -> { if(!Net.allowed())cb.onFail("Offline only: request cancelled.",false); else if (a != null) cb.onAnswer(a); else cb.onFail("No Wikipedia article matches this question.", false); });
             } catch (Exception e) {
                 main.post(() -> cb.onFail("Wikipedia could not be reached.", false));
@@ -111,19 +128,19 @@ final class OnlineAi {
         return "You are Nepal Ask, a helpful, accurate assistant inside an Android app used mostly by people in Nepal.\n"
                 + (today == null || today.isEmpty() ? "" : "Today: " + today.replace('\n', ' ') + "\n")
                 + "Answer any question well: facts, news, prices, how-to, studies, health, law, money, coding, writing, maths and reasoning.\n"
-                + "Use Google Search for anything that may have changed recently, and prefer Nepali sources for Nepal topics.\n"
+                + "Use available search tools for changing facts; if no verified search results are available, explicitly say the answer is not current. Prefer primary Nepalese and international sources.\n"
                 + "Reply in the language of the question (Nepali in Devanagari when asked in Nepali or Romanised Nepali).\n"
                 + "Start with the direct answer. Keep it short unless detail is needed; use short paragraphs or bullet lists. "
                 + "Show the steps for calculations. Use NPR for money in Nepal and metric units.\n"
                 + "For health, legal or money decisions give useful general information and say when to see a professional. "
-                + "If you are not sure, say so. Never invent facts, numbers, names or links.";
+                + "If you are not sure, say so. Never invent facts, numbers, names or links." + ResearchVisual.PROMPT;
     }
 
     // ------------------------------------------------------------------ Gemini
 
     Answer gemini(String q, List<Turn> context, String today) throws Exception {
         String key = SecretStore.get(keys,"gemini").trim();
-        String model = geminiModel(key);
+        String model = FALLBACK_MODEL; // explicit free-tier-eligible model; provider project must remain unbilled
         JSONObject body = new JSONObject();
         body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", system(today)))));
         JSONArray contents = new JSONArray();
@@ -133,12 +150,12 @@ final class OnlineAi {
         }
         contents.put(msg("user", q));
         body.put("contents", contents);
-        body.put("generationConfig", new JSONObject().put("temperature", 0.4));
+        body.put("generationConfig", new JSONObject().put("temperature", 0.2).put("maxOutputTokens",4096));
         JSONObject withSearch = new JSONObject(body.toString()).put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
 
         Map<String, String> h = Collections.singletonMap("x-goog-api-key", key);
-        Net.Reply r = Net.postJson(GEMINI + model + ":generateContent", h, withSearch.toString());
-        if (!r.ok() && (r.code == 400 || r.code == 403) && !isKeyError(r.body)) {
+        Net.Reply r = Net.postJson(GEMINI + model + ":generateContent", h, keys.getBoolean("geminiGrounding",true)?withSearch.toString():body.toString());
+        if (keys.getBoolean("geminiGrounding",true) && !r.ok() && (r.code == 400 || r.code == 403) && !isKeyError(r.body)) {
             // Search grounding not available for this key or model: answer without it.
             r = Net.postJson(GEMINI + model + ":generateContent", h, body.toString());
         }
@@ -149,9 +166,10 @@ final class OnlineAi {
         JSONArray cands = j.optJSONArray("candidates");
         if (cands == null || cands.length() == 0) {
             String block = j.optJSONObject("promptFeedback") != null ? j.optJSONObject("promptFeedback").optString("blockReason", "") : "";
-            throw new Fail(block.isEmpty() ? "Gemini gave no answer. Try asking in a different way." : "Gemini would not answer this question (" + block.toLowerCase(Locale.ROOT) + ").", false);
+            throw new Fail(block.isEmpty() ? "Gemini gave no answer. Try asking in a different way." : "Gemini would not answer this question (" + block.toLowerCase(Locale.ROOT) + ").", false,false,!block.isEmpty());
         }
         JSONObject c = cands.getJSONObject(0);
+        if(FreeRouting.refusal(c.optString("finishReason")))throw new Fail("Gemini declined to answer.",false,false,true);
         StringBuilder sb = new StringBuilder();
         JSONObject content = c.optJSONObject("content");
         JSONArray parts = content == null ? null : content.optJSONArray("parts");
@@ -179,7 +197,7 @@ final class OnlineAi {
             for (Map.Entry<String, String> e : seen.entrySet()) links.add(new String[]{e.getValue(), e.getKey()});
         }
         String name = model.replace("models/", "");
-        return new Answer(text, "Google Gemini (" + name + ")" + (links.isEmpty() ? "" : " · with Google Search") + " · check important facts", links);
+        return new Answer(text, "Google Gemini (" + name + ")" + (links.isEmpty() ? " · no verified live sources returned" : " · Google Search sources returned") + " · check important facts", links);
     }
 
     private static JSONObject msg(String role, String text) throws Exception {
@@ -191,11 +209,8 @@ final class OnlineAi {
     }
 
     private static Fail geminiFail(Net.Reply r) {
-        if (isKeyError(r.body)) return new Fail("Your Gemini API key isn't valid. Check it in Settings.", true);
-        if (r.code == 429) return new Fail("The free Gemini limit is used up for now. Try again later, or in a minute.", true);
-        if (r.code == 403) return new Fail("Gemini refused the request (" + shortError(r.body) + "). Check your key in Settings.", true);
-        if (r.code >= 500) return new Fail("Gemini is busy right now. Please try again.", false);
-        return new Fail("Gemini error " + r.code + ": " + shortError(r.body), false);
+        if(isKeyError(r.body))return new Fail("Your Gemini key is not valid. Check Settings.",true,true,false);
+        return new Fail("Gemini HTTP "+r.code+(r.code==429?" · provider quota reached":" · provider request unsuccessful"),r.code==401||r.code==403||r.code==429,FreeRouting.retryable(r.code),false);
     }
 
     private static String shortError(String body) {
@@ -244,8 +259,9 @@ final class OnlineAi {
         keys.edit().remove("geminiModel").apply();
         Net.Reply r = Net.get(GEMINI + "models?pageSize=1000", Collections.singletonMap("x-goog-api-key", key.trim()));
         if (!r.ok()) throw geminiFail(r);
-        String best = pickModel(new JSONObject(r.body).optJSONArray("models"));
-        return best == null ? FALLBACK_MODEL : best;
+        JSONArray models=new JSONObject(r.body).optJSONArray("models");
+        if(models!=null)for(int i=0;i<models.length();i++)if(FALLBACK_MODEL.equals(models.optJSONObject(i).optString("name")))return FALLBACK_MODEL;
+        throw new Fail("Free-tier model not listed by this key.",true);
     }
 
     // ------------------------------------------------------------------ OpenAI-compatible
@@ -254,6 +270,10 @@ final class OnlineAi {
         String base = keys.getString("customUrl", "").trim().replaceAll("/+$", "");
         String key = SecretStore.get(keys,"customKey").trim();
         String model = keys.getString("customModel", "").trim();
+        return compatible(q,context,today,base,key,model,keys.getString("customName","Online AI"),false);
+    }
+
+    private Answer compatible(String q,List<Turn> context,String today,String base,String key,String model,String name,boolean preset)throws Exception{
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role", "system").put("content", system(today)
                 + "\nYou cannot browse the web: if the question needs live information, say that it may be out of date."));
@@ -262,19 +282,18 @@ final class OnlineAi {
             msgs.put(new JSONObject().put("role", "assistant").put("content", t.a));
         }
         msgs.put(new JSONObject().put("role", "user").put("content", q));
-        JSONObject body = new JSONObject().put("model", model).put("messages", msgs).put("temperature", 0.4);
+        JSONObject body = new JSONObject().put("model", model).put("messages", msgs).put("temperature", 0.2).put("max_tokens",4096);
         Map<String, String> h = new HashMap<>();
         h.put("Authorization", "Bearer " + key);
         Net.Reply r = Net.postJson(base + "/chat/completions", h, body.toString());
-        String name = keys.getString("customName", "Online AI");
-        if (r.code == 401 || r.code == 403) throw new Fail(name + " did not accept your key. Check it in Settings.", true);
-        if (r.code == 429) throw new Fail("The free " + name + " limit is used up for now. Try again later.", true);
-        if (!r.ok()) throw new Fail(name + " error " + r.code + ": " + shortError(r.body), false);
+        if(!r.ok())throw new Fail(name+" HTTP "+r.code+(r.code==429?" · provider quota reached":" · provider request unsuccessful"),r.code==401||r.code==402||r.code==403||r.code==429,FreeRouting.retryable(r.code),false);
         JSONObject j = new JSONObject(r.body);
-        String text = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content", "");
+        JSONObject choice=j.getJSONArray("choices").getJSONObject(0);
+        if(FreeRouting.refusal(choice.optString("finish_reason")))throw new Fail(name+" declined to answer.",false,false,true);
+        String text=choice.getJSONObject("message").optString("content","");
         text = text.replaceAll("(?s)<think>.*?</think>", "").trim();
         if (text.isEmpty()) throw new Fail(name + " gave an empty answer. Please ask again.", false);
-        return new Answer(text, name + " (" + model + ") · check important facts", new ArrayList<>());
+        return new Answer(text, name + " (" + j.optString("model", model) + ") · not live web-verified", new ArrayList<>());
     }
 
     // ------------------------------------------------------------------ Wikipedia (no key)
@@ -311,6 +330,29 @@ final class OnlineAi {
             return new Answer(extract, "Wikipedia · " + title + " (CC BY-SA 4.0)", links);
         }
         return null;
+    }
+
+    static boolean researchQuery(String q){return q.toLowerCase(Locale.ROOT).matches("(?s).*\\b(research papers?|peer.reviewed|systematic review|academic studies|doi|scientific papers?)\\b.*");}
+
+    /** Metadata from the scholarly DOI registry, NOT a synthesized review or verification of the paper. */
+    static Answer crossref(String q)throws Exception{
+        Net.Reply r=Net.get("https://api.crossref.org/works?rows=5&query.bibliographic="+Net.enc(q)+"&select=DOI,title,published,container-title,type",null);
+        if(!r.ok())return null;
+        JSONObject message=new JSONObject(r.body).optJSONObject("message");
+        JSONArray items=message==null?null:message.optJSONArray("items");
+        if(items==null||items.length()==0)return null;
+        StringBuilder out=new StringBuilder("Scholarly search matches (metadata only). Read each paper and assess its methods before using it as evidence.\n");
+        List<String[]> links=new ArrayList<>();
+        for(int i=0;i<items.length();i++){
+            JSONObject x=items.optJSONObject(i);if(x==null)continue;
+            String doi=x.optString("DOI","");JSONArray titles=x.optJSONArray("title");
+            if(doi.isEmpty()||!doi.matches("10\\.[0-9]{4,9}/[^\\s]+")||titles==null||titles.length()==0)continue;
+            String title=titles.optString(0,"");JSONArray journal=x.optJSONArray("container-title");JSONObject pub=x.optJSONObject("published");
+            String year="undated";try{year=pub.getJSONArray("date-parts").getJSONArray(0).getString(0);}catch(Exception e){try{year=String.valueOf(pub.getJSONArray("date-parts").getJSONArray(0).getInt(0));}catch(Exception ignored){}}
+            out.append("\n• ").append(title).append(" (").append(year).append(") · ").append(journal==null?"":journal.optString(0,"")).append(" · ").append(x.optString("type",""));
+            links.add(new String[]{title,"https://doi.org/"+doi});
+        }
+        return links.isEmpty()?null:new Answer(out.toString(),"Crossref DOI metadata · relevance and peer review not verified",links);
     }
 
     /** "what is the capital of japan?" → "capital of japan". */

@@ -86,12 +86,9 @@ public class SettingsActivity extends Activity {
 
         // ---- Online AI
         LinearLayout on = card(col, "Online answers inside the app");
-        on.addView(para("With a free Google Gemini key, I answer any question right here, and use Google Search for news, prices, "
-                + "results and anything recent, with links to the sources. Without a key I give short answers from Wikipedia.\n\n"
-                + "Get your key (free, about 1 minute):\n1. Tap \"Get a free key\" and sign in with your Google account.\n"
-                + "2. Tap \"Create API key\", then copy it.\n3. Paste it below and tap \"Save and test\".\n\n"
-                + "The key is kept only on this phone and sent only to Google. Google's free tier has daily limits, and Google may use "
-                + "free-tier questions to improve its products, so don't ask about private matters."));
+        on.addView(para("Use your own keys from free, unbilled provider projects. No public or bundled API key, no automatic paid upgrade. "
+                + "Free quotas and models may change. If your account has billing enabled, providers may charge; Nepal Ask cannot inspect billing or guarantee a zero bill. "
+                + "Each provider receives only the question (earlier chat only if enabled). Free services may process or retain your data; avoid private information."));
         on.addView(btn("Get a free key (opens your browser)", false, v -> openLink(OnlineAi.GEMINI_KEY_PAGE)));
         EditText key = field("Paste your Gemini API key", true);
         key.setText(SecretStore.get(keys,"gemini"));
@@ -103,10 +100,20 @@ public class SettingsActivity extends Activity {
         on.addView(btn("Remove key", false, v -> { SecretStore.remove(keys,"gemini");keys.edit().remove("geminiModel").apply(); key.setText(""); showKey(); }));
         showKey();
 
+        on.addView(btn("Google Search grounding: toggle", false,v->{
+            boolean enabled=!keys.getBoolean("geminiGrounding",true);keys.edit().putBoolean("geminiGrounding",enabled).apply();
+            Toast.makeText(this,"Google Search grounding "+(enabled?"on":"off"),Toast.LENGTH_LONG).show();
+        }));
+        on.addView(para("Groq and OpenRouter are separate free-tier backup providers. They do not receive a question unless selected or automatic fallback is enabled. OpenRouter uses only its free-model router."));
+        providerKey(on,"Groq","groq","https://console.groq.com/keys");
+        providerKey(on,"OpenRouter free","router","https://openrouter.ai/keys");
+        Switch fallback=new Switch(this);fallback.setText("Automatically try configured backup providers after quota or service failure");fallback.setChecked(keys.getBoolean("multiFallback",false));
+        fallback.setOnCheckedChangeListener((buttonView,checked)->keys.edit().putBoolean("multiFallback",checked).apply());on.addView(fallback);
+        on.addView(para("Priority: Gemini, Groq, OpenRouter free. No custom paid-service fallback. When all fail, local tools or clearly labelled Wikipedia lookup remain available. AI outputs are not independently scientifically verified."));
         TextView other = ui.text("Other AI service (optional)", 15, ui.ink, true);
         other.setPadding(0, ui.dp(16), 0, 0);
         on.addView(other);
-        on.addView(para("Any service with an OpenAI-compatible API, such as Groq or OpenRouter (both have free keys). Used only when no Gemini key is saved. "
+        on.addView(para("Any service with an OpenAI-compatible API, such as Groq or OpenRouter (both have free keys). Used only when no preset provider is configured. Custom services may charge. "
                 + "It can't search the web, so it may not know recent news."));
         EditText cName = field("Name, e.g. Groq", false); cName.setText(keys.getString("customName", ""));
         EditText cUrl = field("API address, e.g. https://api.groq.com/openai/v1", false); cUrl.setText(keys.getString("customUrl", ""));
@@ -207,7 +214,7 @@ public class SettingsActivity extends Activity {
         if (OnlineAi.hasGemini(keys)) {
             String m = keys.getString("geminiModel", "");
             keyState.setText("✓ Key saved" + (m.isEmpty() ? "" : " · using " + m.replace("models/", "")));
-        } else keyState.setText(OnlineAi.hasCustom(keys) ? "No Gemini key · using " + keys.getString("customName", "your other service") : "No key yet · online answers come from Wikipedia");
+        } else keyState.setText("No Gemini key · "+new OnlineAi(keys).aiName());
     }
 
     private void testKey(String k) {
@@ -221,13 +228,25 @@ public class SettingsActivity extends Activity {
                 if(!Net.allowed())return;
                 if(!SecretStore.put(keys,"gemini",k))throw new java.io.IOException("Credential could not be saved securely.");
                 keys.edit().putString("geminiModel", model).putLong("geminiModelAt", System.currentTimeMillis()).apply();
-                main.post(() -> { showKey(); Toast.makeText(this, "Working! Ask me anything.", Toast.LENGTH_LONG).show(); });
+                main.post(() -> { showKey(); Toast.makeText(this, "Key accepted for model listing; live answers still depend on quota.", Toast.LENGTH_LONG).show(); });
             } catch (OnlineAi.Fail f) {
                 main.post(() -> keyState.setText("✗ " + f.getMessage()));
             } catch (Exception e) {
                 main.post(() -> keyState.setText("✗ Could not reach Google. Check your internet and try again."));
             }
         }).start();
+    }
+
+    private void providerKey(LinearLayout on,String label,String slot,String url){
+        on.addView(btn("Get "+label+" key",false,v->openLink(url)));
+        EditText input=field("Paste "+label+" API key",true);input.setText(SecretStore.get(keys,slot));on.addView(input);
+        on.addView(btn("Save "+label+" securely",false,v->{
+            String value=input.getText().toString().trim();
+            if(value.isEmpty()||value.length()>2048){Toast.makeText(this,"Enter a valid key.",Toast.LENGTH_SHORT).show();return;}
+            if(SecretStore.put(keys,slot,value))Toast.makeText(this,"Saved; actual availability checked when you ask.",Toast.LENGTH_LONG).show();
+            else Toast.makeText(this,"Secure key storage failed.",Toast.LENGTH_LONG).show();
+        }));
+        on.addView(btn("Remove "+label+" key",false,v->{if(SecretStore.remove(keys,slot))input.setText("");}));
     }
 
     private EditText field(String hint, boolean secret) {

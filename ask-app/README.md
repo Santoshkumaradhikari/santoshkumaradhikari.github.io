@@ -61,3 +61,6 @@ to `ask-app/`, once the two signing secrets are set. Bump `versionCode`/`version
   and a model can still be imported by hand.
 - Whether each website keeps accepting its `?q=` link and loads inside a WebView. If one stops, update its URL
   in `Engines.java`; the browser button is the fallback.
+
+## 0.4.0 Research Studio
+Gemini Flash-Lite, Groq GPT-OSS and OpenRouter free routing use separate, user-created keys stored in Android Keystore. Automatic fallback is opt-in and excluded for custom services and provider refusals. Keep projects unbilled: the app cannot check billing, and free limits and model availability change. No shared credential or automatic charge. Online answers distinguish search metadata from unverified model output; Crossref DOI lookup retrieves scholarly metadata, not validation. Data-only visuals support native tables, bar/line/pie plots, coordinate plots and flow diagrams. Pasted fenced nepal-visual JSON can be rendered locally. Existing offline tools remain.
