@@ -1,0 +1,40 @@
+name: Ganana community catalogue design verification
+on:
+  push:
+    branches: ['news-studio-candidate-2027-01-01']
+    paths: ['.github/workflows/ganana-community-check.yml','.github/workflows/ganana-community-bundle.b64']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract reviewed test fixture
+        run: |
+          mkdir -p ganana-redesign
+          base64 -d .github/workflows/ganana-community-bundle.b64 > /tmp/ganana-bundle.tar.gz
+          echo "4cec4c51e9d3a1724909063051acccbdf6ab4681b3bf6b36821d60b7b809ea3e  /tmp/ganana-bundle.tar.gz" | sha256sum -c -
+          tar xzf /tmp/ganana-bundle.tar.gz -C ganana-redesign
+      - name: Calculator regression smoke
+        run: node ganana-redesign/formula-smoke.js
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright
+          if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then python -m playwright install --with-deps chromium; fi
+      - name: Browser navigation and responsive tests
+        run: |
+          python -m http.server 8764 --directory ganana-redesign/preview >/tmp/ganana-server.log 2>&1 &
+          sleep 2
+          python ganana-redesign/test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ganana-community-screenshots
+          path: ganana-redesign/*.png
+          if-no-files-found: ignore
