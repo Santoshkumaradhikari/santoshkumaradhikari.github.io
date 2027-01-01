@@ -1,0 +1,104 @@
+name: Publish verified Nepal Browser 0.5.3
+on:
+  push:
+    branches: [codex/nepal-browser-053-pip-welcome]
+    paths: ['.github/workflows/nepal-browser-053-publication.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: nepal-browser-stable-release-053
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTED_RUN: '53057527802'
+      TESTED_SHA: c85569680d0607b464137ffd837e604329238c09
+      TAG: nepal-browser-stable-v0.5.3
+    steps:
+      - name: Check exact completed test and signing workflow
+        run: |
+          set -euo pipefail
+          gh run view "$TESTED_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,conclusion,status,jobs > "$RUNNER_TEMP/run.json"
+          jq -e --arg sha "$TESTED_SHA" '.headSha==$sha and .conclusion=="success" and .status=="completed" and ([.jobs[] | select(.conclusion=="success") | .name] | sort)==(["checks","device (0)","device (1)","older (26)","older (29)","sign"] | sort)' "$RUNNER_TEMP/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          jq -e '[.artifacts[]|select(.name=="verified" and .id==18371301987 and .expired==false and .digest=="sha256:c38d0407972a0ee8018cc381c5b20a3f742d6ea77a83d2aa54294b8ffa7401e5")]|length==1' "$RUNNER_TEMP/artifacts.json"
+      - uses: actions/checkout@v4
+        with:
+          ref: c85569680d0607b464137ffd837e604329238c09
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 53057527802
+          github-token: ${{ github.token }}
+          name: verified
+          path: ${{ runner.temp }}/release
+      - name: Verify the exact two signed release files again
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          test "$(cat source-commit.txt)" = "$TESTED_SHA"
+          printf '%s\n' '3f0448dbf9c9c1588c669b73cf9c2bd760352f13c3f40c71e924d2d3dc23d99f  nepal-browser-0.5.3.apk' '09a696157ebeb27b3224331ed241b8ad06132652ab02cf3cd1e4439d4f39344f  nepal-browser-lab-0.5.3.apk' > "$RUNNER_TEMP/expected-sha256.txt"
+          cmp SHA256.txt "$RUNNER_TEMP/expected-sha256.txt"
+          sha256sum -c SHA256.txt
+          bt=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+          for suffix in '' '-lab'; do
+            f="nepal-browser$suffix-0.5.3.apk"
+            pkg=np.com.santoshkumaradhikari.browser.gecko
+            if [ -n "$suffix" ]; then pkg="$pkg.lab"; fi
+            "$bt/apksigner" verify --print-certs "$f" > "signer-$f.txt"
+            grep -F 'certificate SHA-256 digest: b3c4d2bd5c3ba36d35ce4bf5e8395c037eac69c41443a65af2bb8d52d3ada162' "signer-$f.txt"
+            "$bt/aapt2" dump badging "$f" > "badging-$f.txt"
+            grep -F "package: name='$pkg' versionCode='70' versionName='0.5.3'" "badging-$f.txt"
+            grep -F 'arm64-v8a' "badging-$f.txt"
+            if grep -qE 'application-debuggable|x86_64' "badging-$f.txt"; then exit 1; fi
+          done
+      - name: Preserve test reports and source provenance
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          mkdir "$RUNNER_TEMP/reports"
+          for name in log-device-0 log-device-1 log-android-26 log-android-29; do
+            gh run download "$TESTED_RUN" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$RUNNER_TEMP/reports/$name"
+            cp "$RUNNER_TEMP/reports/$name/device-results.json" "$out/$name-results.json"
+            jq -e 'all(.[]; .result=="pass" or .result=="info")' "$out/$name-results.json"
+          done
+          cp "$RUNNER_TEMP/run.json" "$out/release-gates.json"
+          cp .github/workflows/nepal-browser-053.patch "$out/verified-source.patch"
+          sha256sum "$out/verified-source.patch" | sed "s|$out/||" > "$out/source-patch-sha256.txt"
+      - name: Materialize the exact tested source and publish the signed release
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then echo "Already tagged; refusing to overwrite a release."; exit 1; fi
+          git apply --check .github/workflows/nepal-browser-053.patch
+          git apply .github/workflows/nepal-browser-053.patch
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add browser-app
+          git commit -m "Nepal Browser 0.5.3 (build 70): materialize verified source" -m "Tested candidate $TESTED_SHA; Actions run $TESTED_RUN."
+          git rev-parse HEAD > "$RUNNER_TEMP/release/materialized-source-commit.txt"
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          # Nepal Browser 0.5.3 · build 70
+
+          Signed Android release for Standard and Lab, using the same signing key and package IDs as 0.5.2.
+
+          - Fix portrait/Shorts cropping and positioning after returning from picture-in-picture. Preserve the original player's layout and CSS geometry.
+          - Optional guest-first welcome card in regular new tabs; dismiss or restore it from Settings. Account registration and sync remain disabled in public APKs.
+          - Consistent configured cookie-policy reporting; accurate private session and estimated time-saved explanations.
+          - Cold external links open their intended page without starting another restored content session; saved tabs remain available.
+          - Downloads screen avoids rebuilding unchanged rows; tested recovery of durable private parts, cancellation and exact resumed bytes, parallel downloads, and same-name files.
+          - The tests used an actual debug 0.5.1-to-0.5.3 upgrade with four legacy preference cases in each edition. All four Android emulator gates (8, 10, and both 14 variants), browser tests, Rust engine checks, APK signature and digests passed. Synthetic browser fixtures do not establish real YouTube performance; Samsung S24 Ultra Android 17 real-device verification remains pending.
+
+          [Exact release test run](https://github.com/Santoshkumaradhikari/santoshkumaradhikari.github.io/actions/runs/53057527802). The attached machine-readable reports, patch and source commit document what was tested. The release tag contains the materialized app source. No account enrollment or Google sync enabled.
+
+          Install over the prior compatible signed edition to keep your data. Standard and Lab remain separate packages.
+          NOTES
+          out="$RUNNER_TEMP/release"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title 'Nepal Browser 0.5.3 (build 70)' --notes-file "$RUNNER_TEMP/release-notes.md" "$out"/*.apk "$out"/*.txt "$out"/*.json "$out"/*.md "$out"/Cargo.lock "$out"/verified-source.patch
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,assets
