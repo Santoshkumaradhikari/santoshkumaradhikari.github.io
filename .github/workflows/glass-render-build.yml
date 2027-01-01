@@ -1,0 +1,98 @@
+name: Glass Home 0.9.5 rendering isolation verification
+on:
+  workflow_dispatch:
+  push:
+    branches: ['news-studio-candidate-2027-01-01']
+    paths: ['.github/workflows/glass-render-build.yml', '.github/workflows/glass-render-bundle.b64']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6420516835631fffa94214342b5930f03dbd9b24
+          path: glass-base
+          sparse-checkout: glass-home-app
+      - name: Apply reviewed theme and news source
+        run: |
+          set -euo pipefail
+          cp -a glass-base/glass-home-app ./glass-home-app
+          base64 -d .github/workflows/glass-render-bundle.b64 > "$RUNNER_TEMP/glass-theme-patch.tar.gz"
+          echo "6f1578be71b00a02ede349afd1f1e5c477d484ec4c472447668f99bba04d0522  $RUNNER_TEMP/glass-theme-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/glass-theme-patch.tar.gz"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: Unit checks
+        run: bash glass-home-app/tests/run.sh
+      - name: Build and lint
+        working-directory: glass-home-app
+        run: gradle --no-daemon -PtestBuild :app:assembleRelease :app:lintRelease
+      - name: Sign with a one-time test key
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore t.jks -storepass testonly -keypass testonly -alias t -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Glass Home 0.9.5 Render Repair Test"
+          "$BT/zipalign" -f 4 glass-home-app/app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks t.jks --ks-pass pass:testonly --out Glass-Home-0.9.5-render-test.apk aligned.apk
+          rm t.jks
+          "$BT/apksigner" verify --print-certs Glass-Home-0.9.5-render-test.apk
+          "$BT/aapt2" dump badging Glass-Home-0.9.5-render-test.apk | grep -E 'package:|application-label:|uses-permission' || true
+          sha256sum Glass-Home-0.9.5-render-test.apk
+      - name: Archive candidate source
+        run: tar -czf Glass-Home-0.9.5-render-source.tar.gz --exclude=build --exclude=.gradle glass-home-app
+      - uses: actions/upload-artifact@v4
+        with: {name: glass-theme-source, path: Glass-Home-0.9.5-render-source.tar.gz}
+      - uses: actions/upload-artifact@v4
+        with: { name: glass-home-test-apk, path: Glass-Home-0.9.5-render-test.apk }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: lint, path: glass-home-app/app/build/reports, if-no-files-found: ignore }
+  emulator:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { api: [29, 34], part: [core, live, ime, theme, motion] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6420516835631fffa94214342b5930f03dbd9b24
+          path: glass-base
+          sparse-checkout: glass-home-app
+      - name: Apply reviewed theme and news source
+        run: |
+          set -euo pipefail
+          cp -a glass-base/glass-home-app ./glass-home-app
+          base64 -d .github/workflows/glass-render-bundle.b64 > "$RUNNER_TEMP/glass-theme-patch.tar.gz"
+          echo "6f1578be71b00a02ede349afd1f1e5c477d484ec4c472447668f99bba04d0522  $RUNNER_TEMP/glass-theme-patch.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/glass-theme-patch.tar.gz"
+      - uses: actions/download-artifact@v4
+        with: { name: glass-home-test-apk }
+      - name: Allow hardware speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: ${{ matrix.part != 'motion' && matrix.part != 'theme' }}
+          script: >-
+            if [ "${{ matrix.part }}" = motion ]; then bash glass-home-app/tests/motion.sh Glass-Home-0.9.5-render-test.apk;
+            else bash glass-home-app/tests/emulator.sh Glass-Home-0.9.5-render-test.apk ${{ matrix.part }}; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.api }}-${{ matrix.part }}
+          path: shots
+          if-no-files-found: ignore
