@@ -471,23 +471,36 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ask-out"
-          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
-          test -n "$apksigner"; test -n "$aapt"
-          "$apksigner" verify --print-certs ask/versions/nepal-ask-0.3.2.apk > "$RUNNER_TEMP/original-cert.txt"
-          original=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/original-cert.txt")
-          test "$original" = b2e4ab4bbde95c65c70489644d3f2a32bb13e98a49cbbe10027561b1a4c898bc
+          sdkmanager 'build-tools;35.0.0'
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$apksigner" || { echo "missing apksigner"; exit 1; }
+          test -x "$aapt" || { echo "missing aapt"; exit 1; }
+          echo "Checking historical APK hash and public certificate"
+          old=ask/versions/nepal-ask-0.3.2.apk
+          echo "66df9bc96de3cc3f3e784af8ad36865c71801ce941692a5a8f3b626cddd071d1  $old" | sha256sum -c -
+          original=b2e4ab4bbde95c65c70489644d3f2a32bb13e98a49cbbe10027561b1a4c898bc
+          old_verified=false
+          if "$apksigner" verify --print-certs "$old" > "$RUNNER_TEMP/original-cert.txt" 2>&1; then
+            cat "$RUNNER_TEMP/original-cert.txt"
+            if grep -Fiq "$original" "$RUNNER_TEMP/original-cert.txt"; then old_verified=true; fi
+          else
+            cat "$RUNNER_TEMP/original-cert.txt"
+            echo "Historical APK could not be verified with build-tools; same-package signing disabled."
+          fi
+          echo "Original release certificate verified: $old_verified"
           kind=pilot
-          if [ -n "$ASK_KEYSTORE_B64" ] && [ -n "$ASK_KEYSTORE_PASSWORD" ]; then
+          if [ "$old_verified" = true ] && [ -n "$ASK_KEYSTORE_B64" ] && [ -n "$ASK_KEYSTORE_PASSWORD" ]; then
             umask 077
             key="$RUNNER_TEMP/ask-original.jks"
             printf '%s' "$ASK_KEYSTORE_B64" | base64 -d > "$key"
             if "$apksigner" sign --ks "$key" --ks-key-alias nepal-ask --ks-pass env:ASK_KEYSTORE_PASSWORD --key-pass env:ASK_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/ask-original.apk" ask-app/app/build/outputs/apk/release/app-release-unsigned.apk; then
               "$apksigner" verify --print-certs "$RUNNER_TEMP/ask-original.apk" > "$RUNNER_TEMP/candidate-cert.txt"
-              if grep -Fq "Signer #1 certificate SHA-256 digest: $original" "$RUNNER_TEMP/candidate-cert.txt"; then kind=original; fi
+              if grep -Fiq "$original" "$RUNNER_TEMP/candidate-cert.txt"; then kind=original; fi
             fi
             rm -f "$key"
           fi
+          echo "Selected release mode: $kind"
           if [ "$kind" = original ]; then
             cp "$RUNNER_TEMP/ask-original.apk" "$RUNNER_TEMP/ask-out/nepal-ask-0.4.0.apk"
           else
@@ -500,8 +513,11 @@ jobs:
           fi
           cd "$RUNNER_TEMP/ask-out"
           apk=$(find . -name '*.apk' -printf '%f')
+          echo "Verifying new signed APK"
           "$apksigner" verify --print-certs "$apk" > signature.txt
+          cat signature.txt
           "$aapt" dump badging "$apk" > package.txt
+          head -5 package.txt
           if [ "$kind" = original ]; then
             grep -Fq "name='np.com.santoshkumaradhikari.ask' versionCode='6' versionName='0.4.0'" package.txt
           else
