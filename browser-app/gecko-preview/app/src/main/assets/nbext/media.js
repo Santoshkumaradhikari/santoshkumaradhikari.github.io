@@ -594,14 +594,14 @@
   document.addEventListener('webkitfullscreenchange',refreshSize,true);
   // Android can move or resize PiP while the page retains its desktop layout viewport.
   // Keep the original media element attached, and size it to the visible rectangle.
-  var parents = [], watching = false;
+  var parents = [], watching = false, pipTransition = false, pipPrepareTimer = 0;
   function layout() {
     if (!pinned) return;
     var viewport = window.visualViewport;
-    var width = viewport && viewport.width || window.innerWidth;
-    var height = viewport && viewport.height || window.innerHeight;
-    var x = viewport && viewport.offsetLeft || 0;
-    var y = viewport && viewport.offsetTop || 0;
+    var width = viewport && isFinite(viewport.width) && viewport.width > 0 ? viewport.width : window.innerWidth;
+    var height = viewport && isFinite(viewport.height) && viewport.height > 0 ? viewport.height : window.innerHeight;
+    var x = viewport && isFinite(viewport.offsetLeft) ? viewport.offsetLeft : 0;
+    var y = viewport && isFinite(viewport.offsetTop) ? viewport.offsetTop : 0;
     var box = width > 0 && height > 0 ?
       'left:'+x+'px!important;top:'+y+'px!important;width:'+width+'px!important;height:'+height+'px!important;' :
       'left:0!important;top:0!important;width:100vw!important;height:100vh!important;';
@@ -612,6 +612,8 @@
       'html.__nbpip body *:not(.__nbparent):not(.__nbpipv){visibility:hidden!important}'+
       'html.__nbpip .__nbparent{visibility:visible!important;transform:none!important;filter:none!important;contain:none!important;'+
       'will-change:auto!important;perspective:none!important;overflow:visible!important;clip-path:none!important;'+
+       'scale:none!important;translate:none!important;rotate:none!important;zoom:1!important;container-type:normal!important;'+
+       'backdrop-filter:none!important;animation:none!important;'+
       'clip:auto!important;opacity:1!important;content-visibility:visible!important;transition:none!important}'+
       'html.__nbpip body video.__nbpipv.__nbpipv{visibility:visible!important;display:block!important;'+
       'position:fixed!important;right:auto!important;bottom:auto!important;'+box+
@@ -619,7 +621,8 @@
       'margin:0!important;padding:0!important;border:0!important;opacity:1!important;z-index:2147483647!important;'+
       'object-fit:'+type+'!important;object-position:center!important;background:black!important;'+
       'transform:scale('+scale+')!important;transform-origin:center!important;transition:none!important;'+
-      'clip:auto!important;clip-path:none!important;translate:none!important;rotate:none!important}');
+       'clip:auto!important;clip-path:none!important;translate:none!important;rotate:none!important;scale:none!important;'+
+       'zoom:1!important;animation:none!important;aspect-ratio:auto!important;box-sizing:border-box!important}');
   }
   // ---- the page's own player size, kept safe while the video floats ----
   // Players such as YouTube Shorts work out their size from script. While the video is pinned to the small window (or
@@ -628,6 +631,12 @@
   // if it still ends up with another size than it had in the same window before, that size is put back.
   var sizes = [], settleRun = 0, keepTimer = 0;
   var sizeProps = ['width','height','min-height','max-height'], placeProps = ['left','top'];
+  // Preserve CSS inset longhands individually. Removing an empty shorthand
+  // (inset) after restoring left/top also erases those restored longhands.
+  var shortsGeometry = ['max-width','min-width','aspect-ratio','transform','scale','rotate','translate',
+    'transform-origin','clip','clip-path','zoom','object-fit','object-position','left','top','right','bottom'];
+  function shortsPage() { return youtube() && /^\/shorts\//.test(window.location.pathname); }
+  function mediaIdentity(m) { return (window.location && window.location.pathname || '')+'\n'+(m.currentSrc || m.src || ''); }
   function windowKey() { return window.innerWidth+'x'+window.innerHeight; }
   function chain(m) {
     var list = [m];
@@ -635,16 +644,20 @@
     return list;
   }
   function keepSize() {
-    if (pinned || pipRequested || document.fullscreenElement || !document.body) return;
+    if (pinned || pipRequested || pipTransition || settleRun || document.fullscreenElement || !document.body) return;
     var m = best();
     if (!video(m) || !m.isConnected || !m.style || !m.getBoundingClientRect) return;
     var box = m.getBoundingClientRect();
     if (box.width < 40 || box.height < 40) return;
     var key = windowKey();
     sizes = sizes.filter(function (s) { return s.key !== key && s.m.isConnected; });
-    sizes.push({key:key,m:m,w:m.videoWidth,h:m.videoHeight,parts:chain(m).map(function (e) {
+    sizes.push({key:key,m:m,w:m.videoWidth,h:m.videoHeight,identity:mediaIdentity(m),shorts:shortsPage(),parts:chain(m).map(function (e) {
       var r = e.getBoundingClientRect(), css = {};
-      (e===m ? sizeProps.concat(placeProps) : sizeProps).forEach(function (k) {
+      var props = e===m ? sizeProps.concat(placeProps) : sizeProps;
+      // A portrait site's independent transforms and object-fit can crop the returned
+      // player without changing its outer width or height. Keep only same-player styles.
+      if (shortsPage()) props = props.concat(shortsGeometry);
+      props.forEach(function (k) {
         css[k] = [e.style.getPropertyValue(k),e.style.getPropertyPriority(k)];
       });
       return {e:e,w:r.width,h:r.height,css:css};
@@ -652,19 +665,22 @@
     if (sizes.length > 4) sizes.shift();
   }
   function keepSoon() {
-    if (!window.setTimeout || pinned || pipRequested) return;
+    if (!window.setTimeout || pinned || pipRequested || pipTransition || settleRun) return;
     window.clearTimeout(keepTimer);
     keepTimer = window.setTimeout(function () { if (!settleRun) { try { keepSize(); } catch (ignored) {} } },350);
   }
   function putSizeBack() {
     var key = windowKey(), old = sizes.filter(function (s) { return s.key === key; })[0];
     if (!old || document.fullscreenElement || !old.m.isConnected || best() !== old.m ||
-        old.m.videoWidth !== old.w || old.m.videoHeight !== old.h) return;
+        old.m.videoWidth !== old.w || old.m.videoHeight !== old.h || mediaIdentity(old.m) !== old.identity) return;
     var now = chain(old.m);
     if (now.length !== old.parts.length || !old.parts.every(function (p,i) { return p.e === now[i]; })) return;
     var same = old.parts.every(function (p) {
       var r = p.e.getBoundingClientRect();
-      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2;
+      return Math.abs(r.width-p.w) <= 2 && Math.abs(r.height-p.h) <= 2 &&
+        (!old.shorts || Object.keys(p.css).every(function (k) {
+          return p.e.style.getPropertyValue(k) === p.css[k][0] && p.e.style.getPropertyPriority(k) === p.css[k][1];
+        }));
     });
     if (same) return;
     old.parts.forEach(function (p) {
@@ -696,7 +712,7 @@
   }
   var settleSeq = 0;
   if (window.addEventListener) window.addEventListener('resize',function (event) {
-    if (pinned) { event.stopImmediatePropagation(); layout(); }
+    if (pinned || pipTransition) { event.stopImmediatePropagation(); if (pinned) layout(); }
     else if (!settleRun) keepSoon();
   },true);
   function watch(enable) {
@@ -717,6 +733,8 @@
   }
   function pip(on) {
     if (on && !pipRequested) lastInput = 0;
+    var transitioning = pipTransition;
+    endPreparation();
     preparing = false;
     if (!on) triedPlayer = null;
     pipRequested = on;
@@ -742,20 +760,35 @@
     }
     watch(!!pinned);
     if (!on) background(enabledByUser);
-    if (!on && wasPinned) settle();
+    if (!on && (wasPinned || transitioning)) { style('__nbpipcss',''); settle(); }
     setFit(fit,zoom);
     return !on || !!pinned;
   }
   function preparePip() {
     // A touch on the page before switching windows is not a PiP pause command.
     lastInput = 0;
-    try { if (!settleRun) keepSize(); } catch (ignored) { /* sizes are only a safety net */ }
+    try { if (!settleRun && !pipTransition) keepSize(); } catch (ignored) { /* sizes are only a safety net */ }
+    pipTransition = true;
+    // If Android rejects an entry or the bridge loses its cancellation, normal page
+    // resize events must resume. The native transition normally settles within 3.1 s.
+    if (window.setTimeout && window.clearTimeout) {
+      window.clearTimeout(pipPrepareTimer);
+      pipPrepareTimer = window.setTimeout(cancelPrepare, 4500);
+    }
     preparing = !deliberate;
     background(enabledByUser);
   }
+  function endPreparation() {
+    pipTransition = false;
+    if (window.clearTimeout) window.clearTimeout(pipPrepareTimer);
+    pipPrepareTimer = 0;
+  }
   function cancelPrepare() {
+    var transitioning = pipTransition;
+    endPreparation();
     preparing = false;
     background(enabledByUser);
+    if (transitioning && !pipRequested) settle();
   }
   function enterPip() {
     pip(true);

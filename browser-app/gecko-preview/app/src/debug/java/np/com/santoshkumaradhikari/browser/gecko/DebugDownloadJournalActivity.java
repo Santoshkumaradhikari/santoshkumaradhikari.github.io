@@ -19,6 +19,14 @@ public final class DebugDownloadJournalActivity extends Activity {
         long id = getIntent().getLongExtra("fixture_id", -1);
         if (id <= 0) { finish(); return; }
         try {
+            if (getIntent().getBooleanExtra("fixture_path_only", false)) {
+                Uri path = Uri.fromFile(PrivateDownloadParts.file(this,id));
+                try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "debug-journal-fixture-path"))) {
+                    out.write(path.toString().getBytes(StandardCharsets.UTF_8)); out.getFD().sync();
+                }
+                finish();
+                return;
+            }
             ContentValues v = new ContentValues();
             v.put(MediaStore.Downloads.DISPLAY_NAME, "NepalBrowser-pending-" + id + ".tmp");
             v.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");

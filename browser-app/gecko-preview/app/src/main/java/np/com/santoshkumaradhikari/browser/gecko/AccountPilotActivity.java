@@ -43,7 +43,7 @@ public final class AccountPilotActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private static volatile Session active;
     private final CancellationSignal signal = new CancellationSignal();
-    private Button google, logout;
+    private Button google, logout, back;
     private TextView status, who;
     private boolean busy;
     private final Runnable redrawExpiry = () -> paint(null);
@@ -128,10 +128,16 @@ public final class AccountPilotActivity extends Activity {
         setContentView(scroll);
         TextView title = new TextView(this);
         title.setTextSize(25);
-        title.setText("Nepal Browser account");
+        title.setText("Welcome to Nepal Browser");
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView badge = new TextView(this);
+        badge.setText("OPTIONAL ACCOUNT · TEST BUILD");
+        badge.setTextSize(12);
+        badge.setPadding(0, 0, 0, pad / 2);
+        layout.addView(badge);
         layout.addView(title);
         TextView explanation = new TextView(this);
-        explanation.setText("Optional sign-in. Google verifies your account and Supabase signs you in. Nothing from your browsing is sent unless you turn on encrypted sync in Settings › Account; then bookmarks, settings and (if you choose) history are sealed on this phone before they are uploaded. Without sync the session stays in memory only.");
+        explanation.setText("Optional sign-in. Google verifies your account and Supabase signs you in. If account creation is permitted by the configured provider, the first sign-in creates your account. No browser password is requested. Nothing from your browsing is sent unless you turn on encrypted sync in Settings › Account; then bookmarks, settings and (if you choose) history are sealed on this phone before they are uploaded. Without sync the session stays in memory only.");
         explanation.setPadding(0, pad / 2, 0, pad);
         layout.addView(explanation);
         who = new TextView(this);
@@ -139,7 +145,8 @@ public final class AccountPilotActivity extends Activity {
         who.setPadding(0, 0, 0, pad / 2);
         layout.addView(who);
         google = new Button(this);
-        google.setText("Sign in with Google");
+        google.setText("Continue with Google");
+        google.setMinHeight((int)(48 * getResources().getDisplayMetrics().density));
         google.setOnClickListener(v -> begin());
         layout.addView(google);
         logout = new Button(this);
@@ -149,8 +156,8 @@ public final class AccountPilotActivity extends Activity {
         status = new TextView(this);
         status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
         layout.addView(status);
-        Button back = new Button(this);
-        back.setText("Back to browsing");
+        back = new Button(this);
+        back.setText("Continue browsing without an account");
         back.setOnClickListener(v -> finish());
         layout.addView(back);
     }
@@ -177,6 +184,7 @@ public final class AccountPilotActivity extends Activity {
         google.setEnabled(!busy && !signed);
         logout.setEnabled(!busy && signed);
         who.setVisibility(signed ? TextView.VISIBLE : TextView.GONE);
+        back.setText(signed ? "Back to browsing" : "Continue browsing without an account");
         if (signed) who.setText(current.email.isEmpty() ? current.name : current.name + "\n" + current.email);
         status.setText(message != null ? message : signed
                 ? "Signed in for this app session. Sync is off." : "Browsing does not require an account.");

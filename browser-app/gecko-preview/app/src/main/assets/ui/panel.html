@@ -445,6 +445,27 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 #settings .dd-go{padding:12px 24px;border:0;border-radius:999px;background:var(--red);color:#fff;font:inherit;font-weight:750;cursor:pointer}
 @media(max-width:340px){#settings .sp-ico{width:34px;height:34px}#settings .dd-range{flex-wrap:wrap}#settings .dd-range select{max-width:none;width:100%}}
 </style>
+<style id="guest-welcome-css">
+.nb-welcome{position:relative;margin:14px 0 16px;border:1px solid var(--line);border-radius:22px;padding:17px;background:linear-gradient(140deg,#dce9ff,#fff0f3 85%);color:#15213b;box-shadow:0 5px 16px rgba(18,31,61,.09)}
+@media(prefers-color-scheme:dark){.nb-welcome{background:linear-gradient(140deg,#18294d,#35202f);color:#f4f6ff}}
+.nb-welcome[hidden],.nb-account-status[hidden]{display:none!important}
+.nb-welcome-kicker{display:flex;align-items:center;gap:8px;text-transform:uppercase;font-size:.68rem;font-weight:800;letter-spacing:.13em;color:#294672}
+@media(prefers-color-scheme:dark){.nb-welcome-kicker{color:#b9d2ff}}
+.nb-welcome-kicker .welcome-icon{width:30px;height:30px;background:#1d4ed8;border-radius:10px;color:#fff;display:grid;place-items:center;font-size:1.07rem}
+.nb-welcome h2{font-size:1.24rem;line-height:1.25;margin:10px 0 7px;color:inherit;text-transform:none;letter-spacing:0}
+.nb-welcome p{margin:0;font-size:.88rem;line-height:1.5}
+.nb-welcome-status{display:inline-flex;align-items:center;min-height:28px;margin-top:10px;padding:4px 9px;border-radius:99px;background:rgba(29,78,216,.12);color:inherit;font-size:.75rem;font-weight:700}
+.nb-welcome-actions{display:grid;gap:8px;margin-top:13px;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
+.nb-welcome-actions button,.nb-account-status button{padding:10px 12px;min-height:44px;border-radius:13px;font:inherit;font-size:.83rem;font-weight:700;line-height:1.3;border:1px solid #274575;cursor:pointer}
+.nb-welcome-actions .primary{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
+.nb-welcome-actions .secondary{background:transparent;color:inherit;border-color:currentColor}
+.nb-account-status{border:1px solid var(--line);background:var(--card);border-radius:16px;margin:0 0 14px;padding:13px}
+.nb-account-status b,.nb-account-status small{display:block}
+.nb-account-status small{margin-top:3px;color:var(--muted);line-height:1.45}
+.nb-account-status button{margin-top:10px;background:transparent;color:var(--ink);border-color:var(--line)}
+.nb-welcome button:focus-visible,.nb-account-status button:focus-visible{outline:3px solid #7aa7ff;outline-offset:3px}
+body.priv .nb-welcome{display:none}
+</style>
 </head>
 <body>
 
@@ -452,12 +473,22 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
 <section class="view solid" id="home"><div class="wrap">
   <div class="norm-home">
     <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m7.5 15 3-4.5 2 2.5 1.5-2 2.5 4"/></svg></div>
-      <div><h1>Nepal Browser</h1><p>Private, fast, no ads · निजी र छिटो</p></div></div>
+      <div><h1>Nepal Browser</h1><p>Privacy controls · निजी र छिटो</p></div></div>
     <div class="today" id="today" hidden></div>
     <form class="sb" id="sbForm"><input id="sbIn" type="search" placeholder="Search or type an address" autocomplete="off" enterkeyhint="go"><button type="button" data-act="voice" aria-label="Voice search" style="background:transparent;color:var(--ink)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
+    <section class="nb-welcome" id="homeWelcome" aria-labelledby="welcomeTitle" hidden>
+      <div class="nb-welcome-kicker"><span class="welcome-icon" aria-hidden="true">✦</span> YOUR BROWSER, YOUR CHOICE</div>
+      <h2 id="welcomeTitle">Welcome to Nepal Browser</h2>
+      <p id="welcomeCopy">Browse without signing in. Account registration and sync are not enabled in this build.</p>
+      <span id="welcomeState" class="nb-welcome-status" aria-live="polite">Guest · no account required</span>
+      <div class="nb-welcome-actions">
+        <button type="button" class="primary" id="welcomeAccount" data-go="settings">Account &amp; privacy</button>
+        <button type="button" class="secondary" data-act="welcome_dismiss" id="welcomeContinue">Continue as guest</button>
+      </div>
+    </section>
     <div class="stats">
       <div class="stat main"><b id="sBlocked">0</b><span>Ads and trackers blocked · रोकिएका विज्ञापन र ट्र्याकर</span></div>
-      <div class="stat"><b id="sTime">0 s</b><span>Time saved</span></div>
+      <div class="stat"><b id="sTime">0 s</b><span title="Illustrative estimate, 0.05 seconds per blocked request; not measured">Estimated time saved</span></div>
       <div class="stat"><b id="sPop">0</b><span>Pop-ups blocked</span></div>
       <div class="stat"><b id="sHttps">0</b><span>Upgraded to HTTPS</span></div>
       <div class="stat"><b id="sParams">0</b><span>Links cleaned of tracking tags</span></div>
@@ -732,6 +763,10 @@ details.more summary::after{content:"▾";float:right;color:var(--muted)}details
   <div class="wrap">
 <div id="spHome">
 <p class="lab-note" id="labNote" hidden><b>Nepal Browser Lab</b> · experimental build. It installs beside the regular preview, uses Maximum Shields, strict fingerprint randomisation, HTTPS-only, blocked location/camera/mic and third-party social embeds by default. Tor private tabs refuse web navigation until protection is ready. Turn individual settings off only when needed. Existing preferences are preserved; expect some sites to break.</p>
+<section class="nb-account-status" id="publicAccountStatus" aria-label="Browser account status" hidden>
+<b>Browser account · guest mode</b><small>Account sign-in, new account registration and cross-device sync are not enabled in this release. Website sign-ins are separate. You never need a Nepal Browser account to browse.</small>
+</section>
+<div class="nb-account-status" id="welcomeRestore" hidden><b>Welcome card</b><small>Optional shortcut to account settings on regular new tabs.</small><button type="button" id="welcomeAgain" data-act="welcome_show">Show welcome card on new tabs</button></div>
 <div id="accountPilotEntry" class="set-account" hidden>
 <button type="button" data-act="accountpilot" aria-label="Nepal Browser account: sign in with Google">
 <span class="set-avatar" id="acctAvatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
@@ -1146,7 +1181,25 @@ function paint(m){
   else if (m === "settings") paintSettings();
 }
 
+function paintWelcome(){
+  const banner = $("homeWelcome");
+  if (!banner) return;
+  const regular = S.priv === false, pilot = regular && S.accountPilot === true;
+  const signed = pilot && S.account && typeof S.account === "object";
+  banner.hidden = !regular || S.welcomeHidden === true;
+  $("welcomeTitle").textContent = signed ? "Welcome back to Nepal Browser" : "Welcome to Nepal Browser";
+  $("welcomeCopy").textContent = signed ? "Manage your optional account in Settings. Browsing still works without an account."
+    : pilot ? "Optional Google sign-in is available in this test build. New account creation depends on the configured provider. You can always continue without an account."
+    : "Explore privately without an account. Nepal Browser account sign-in, registration and sync are not yet enabled in this release.";
+  $("welcomeState").textContent = signed ? "Account connected · manage in Settings" : "Guest · no account required";
+  $("welcomeAccount").textContent = signed ? "Manage account" : pilot ? "Sign in / join in Settings" : "Account & privacy";
+  $("welcomeContinue").textContent = signed ? "Continue browsing" : "Continue as guest";
+  if ($("publicAccountStatus")) $("publicAccountStatus").hidden = !regular || pilot;
+  if ($("welcomeRestore")) $("welcomeRestore").hidden = !regular || S.welcomeHidden !== true;
+}
+
 function paintHome(){
+  paintWelcome();
   const st = S.stats || {blocked:0,popups:0,https:0};
   $("sBlocked").textContent = fmt(st.blocked); $("sTime").textContent = timeSaved(st.blocked); $("sPop").textContent = fmt(st.popups);
   $("sHttps").textContent = fmt(st.https || 0); $("sParams").textContent = fmt(st.params || 0);
@@ -1546,6 +1599,7 @@ function paintAccount(){
   }
 }
 function paintSettings(){
+  paintWelcome();
   $("accountPilotEntry").hidden = S.accountPilot !== true || !!S.priv;
   paintAccount();
   if (window.spAccount) spAccount();

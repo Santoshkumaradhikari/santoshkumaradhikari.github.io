@@ -363,7 +363,7 @@ public final class GeckoBrowserActivity extends Activity {
         String launch = state != null || incoming == null || !Intent.ACTION_VIEW.equals(incoming.getAction()) ? null : webLink(incoming.getDataString());
         // Rebuilt before that link had begun to load: open it now, unless the kept tabs already have it.
         if (state != null) launch = webLink(state.getString("nb_launch"));
-        boolean kept = restoreSession();
+        boolean kept = restoreSession(launch != null);
         if (state != null && launch != null) for (Tab t : tabs) if (launch.equals(t.url)) { select(t); launch = null; break; }
         launchLink = launch;
         if (!kept || launch != null) newOwnTab(launch);
@@ -522,7 +522,7 @@ public final class GeckoBrowserActivity extends Activity {
         watchLostWindow();
         if (cur != null) cur.session.setActive(true);
         if (panelReady) panel.evaluateJavascript("window.paintBat&&paintBat()", null);
-        if (BuildConfig.ACCOUNT_PILOT && "settings".equals(panelMode)) notifyPanel();
+        if (BuildConfig.ACCOUNT_PILOT && ("settings".equals(panelMode) || "home".equals(panelMode))) notifyPanel();
         if (BuildConfig.ACCOUNT_PILOT && NepalSync.on(this) && System.currentTimeMillis() - prefs.getLong("sync_last", 0) > 10 * 60000L)
             NepalSync.syncNow(this, NepalSync.pendingApplied, (msg, ok) -> ui(this::notifyPanel));
     }
@@ -2015,9 +2015,9 @@ public final class GeckoBrowserActivity extends Activity {
         }
         b.append("\n\nTRACKERS AND ADS\n").append(!protectedPage(t) ? "Shields are off or paused here." : t.blocked.get() + " requests blocked on this page.");
         if (!t.priv && t.trackerHits.get() > 0) b.append(' ').append(t.trackerHits.get()).append(" were known trackers.");
-        b.append("\n\nCOOKIES\n").append(adblockOnly() ? "All allowed (Adblock-only mode)." : strictOn() ? "Only this site's own; other sites inside it cannot store any." : "Kept apart per site.");
+        b.append("\n\nCOOKIES\n").append(cookieMode(t.priv).description).append(" This is the configured engine mode, not an independent tracking test.");
         if (!t.priv) b.append(forgetSite(t.host) ? " Deleted when you close the site." : " Kept until you clear them.");
-        else b.append(" Private tab: gone when private tabs close.");
+        else b.append(" Private tabs share temporary private storage; close every private tab to end the session. Cleanup can be delayed.");
         b.append("\n\nFINGERPRINTING\n").append(strictOn() ? on("extreme_fingerprint", false) ? "Strict and Extreme masks requested." : "Strict masks requested." : farbleOn() ? "Readings differ per site." : "No masks.");
         b.append("\n\nPERMISSIONS\n");
         final String head = b.toString();
@@ -2414,6 +2414,20 @@ public final class GeckoBrowserActivity extends Activity {
         return "default";
     }
 
+    private CookiePolicy.Mode cookieMode(boolean privateMode) {
+        return CookiePolicy.choose(privateMode, adblockOnly(), strictOn(), on("block_3p", true),
+                cur != null && cur.extraCookieBlock, level);
+    }
+
+    private static int cookieEngineValue(CookiePolicy.Mode mode) {
+        switch (mode) {
+            case FIRST_PARTY: return ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY;
+            case PARTITIONED: return ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS;
+            case NON_TRACKERS: return ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS;
+            default: return ContentBlocking.CookieBehavior.ACCEPT_ALL;
+        }
+    }
+
     private void applyRuntime() {
         GeckoRuntimeSettings s = runtime.getSettings();
         ContentBlocking.Settings cb = s.getContentBlocking();
@@ -2442,12 +2456,8 @@ public final class GeckoBrowserActivity extends Activity {
             cb.setAntiTracking(level >= Shields.EXTREME ? categories : categories & ~ContentBlocking.AntiTracking.CONTENT);
             cb.setStrictSocialTrackingProtection(true);
         }
-        boolean tabBlock = cur != null && cur.extraCookieBlock;
-        int cookies = adblockOnly() ? ContentBlocking.CookieBehavior.ACCEPT_ALL
-                : strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || tabBlock ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS
-                : level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS : ContentBlocking.CookieBehavior.ACCEPT_ALL;
-        cb.setCookieBehavior(cookies);
-        cb.setCookieBehaviorPrivateMode(strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY : on("block_3p", true) || level > 0 ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS : ContentBlocking.CookieBehavior.ACCEPT_ALL);
+        cb.setCookieBehavior(cookieEngineValue(cookieMode(false)));
+        cb.setCookieBehaviorPrivateMode(cookieEngineValue(cookieMode(true)));
         cb.setSafeBrowsing(on("safe_browsing", true) ? ContentBlocking.SafeBrowsing.DEFAULT : ContentBlocking.SafeBrowsing.NONE);
         LabPrivacy.engineTracking(cb, strict || level > 0 && !adblockOnly());
         cb.setQueryParameterStrippingEnabled(on("strip_tracking", true));
@@ -2560,7 +2570,7 @@ public final class GeckoBrowserActivity extends Activity {
         if (durable) ed.commit(); else ed.apply();
     }
 
-    private boolean restoreSession() {
+    private boolean restoreSession(boolean deferSelection) {
         if (!on("restore_tabs", on("save_history", true))) return false;
         String s = prefs.getString("session", "");
         if (s.trim().isEmpty()) return false;
@@ -2576,6 +2586,10 @@ public final class GeckoBrowserActivity extends Activity {
             tabs.add(t);
         }
         if (tabs.isEmpty()) return false;
+        // A cold external link (or a recreated pending launch) selects its own
+        // tab next. Do not start a restored page's Gecko session at the same
+        // time, especially on an upgrade or a memory-constrained phone.
+        if (deferSelection) return true;
         if (safeStart) {
             // Preserve all prior tabs but avoid automatically reloading a page after interrupted startup.
             newTab(null, false);
@@ -3640,6 +3654,12 @@ public final class GeckoBrowserActivity extends Activity {
             case "otherbrowser": playbackOptions(false, null); break;
             case "ytplayer": playbackOptions(true, null); break;
             case "pastewatch": pasteWatch(); break;
+            case "welcome_dismiss": case "welcome_show":
+                if (t == null || t.priv || inPip || !("home".equals(panelMode) || "settings".equals(panelMode))) return;
+                prefs.edit().putBoolean("guest_welcome_hidden", "welcome_dismiss".equals(a)).apply();
+                notifyPanel();
+                if ("welcome_show".equals(a)) toast("Welcome card will appear on your next regular new tab");
+                break;
             case "accountsignout":
                 if (BuildConfig.ACCOUNT_PILOT) { AccountPilotActivity.signOutNow(); NepalSync.off(this); toast("Signed out · sync is off on this phone"); notifyPanel(); }
                 break;
@@ -3884,6 +3904,7 @@ public final class GeckoBrowserActivity extends Activity {
         b.append("\"version\":").append(q(VERSION)).append(",\"gecko\":true");
         b.append(",\"buildCode\":").append(BuildConfig.VERSION_CODE);
         b.append(",\"accountPilot\":").append(BuildConfig.ACCOUNT_PILOT && t != null && !t.priv);
+        b.append(",\"welcomeHidden\":").append(t == null || t.priv || on("guest_welcome_hidden", false));
         b.append(",\"sync\":").append(BuildConfig.ACCOUNT_PILOT ? NepalSync.statusJson(this) : "{}");
         b.append(",\"filterDegraded\":").append(filterDegraded).append(",\"torReady\":").append(torConfirmed);
         b.append(",\"lab\":").append(BuildConfig.LAB).append(",\"cname\":").append(CnameUncloak.statusJson());

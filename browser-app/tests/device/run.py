@@ -87,12 +87,19 @@ class H(http.server.BaseHTTPRequestHandler):
         end = min(b + 1, a + cut) if cut else b + 1
         try:
             for i in range(a, end, 65536):
-                self.wfile.write(data[i:min(end, i + 65536)])
-                if "staged" in plan and not part:
-                    plan["sent"]=min(end,i+65536)
-                    if plan["sent"]>=plan["staged"] and not plan["release"].is_set():
+                stop=min(end,i+65536)
+                if "staged" in plan and not plan["release"].is_set():
+                    boundary=plan["staged"]
+                    if stop>=boundary:
+                        if i<boundary:self.wfile.write(data[i:boundary])
+                        with lock: plan["sent"]=max(plan.get("sent",0),min(stop,boundary))
                         plan["at_gate"].set()
-                        if not plan["release"].wait(180): return
+                        if not plan["release"].wait(180):return
+                        if stop>max(i,boundary):self.wfile.write(data[max(i,boundary):stop])
+                    else:
+                        self.wfile.write(data[i:stop])
+                        with lock: plan["sent"]=max(plan.get("sent",0),stop)
+                else:self.wfile.write(data[i:stop])
                 if plan["slow"]: time.sleep(plan["slow"])
         except OSError: pass
     def do_POST(self):
@@ -251,10 +258,35 @@ def many_tabs():
     time.sleep(3); shot("restarted")
     note("the last page comes back after a restart", "pass" if back else "fail", ", ".join(seen[:5]))
 
+def focus_matches(dump, package):
+    """Match InputDispatcher's actual focused window on old and new Android."""
+    modern = re.search(r"(?m)^ *FocusedWindows:[ \t]*\n((?:[ \t]+displayId=[^\n]*\n?)+)", dump)
+    if modern:
+        return bool(re.search(r"(?<![\w.])" + re.escape(package) + r"/", modern.group(1)))
+    # Android 8 InputDispatcher.cpp dumpDispatchStateLocked prints singular
+    # FocusedWindow: name='...'. Do NOT use FocusedApplication or the list of windows.
+    legacy = re.search(r"(?m)^ *FocusedWindow: name='([^'\n]*)'[ \t]*$", dump)
+    return bool(legacy and re.search(r"(?<![\w.])" + re.escape(package) + r"/", legacy.group(1)))
+
+
 def focused():
-    """The window that Android really gives taps to. The window manager's own list can name one that is not on the screen."""
-    m = re.search(r"FocusedWindows:\s*\n((?:\s+displayId=.*\n)+)", shell("dumpsys", "input"))
-    return bool(m and PKG + "/" in m.group(1))
+    """The window that Android really gives taps to, not merely a resumed activity."""
+    return focus_matches(shell("dumpsys", "input"), PKG)
+
+
+def test_focus_parser():
+    package = "np.example.browser"
+    name = "Window{123 u0 " + package + "/.Activity}"
+    old = "  FocusedWindow: name='" + name + "'\n"
+    new = "  FocusedWindows:\n    displayId=0, name='" + name + "'\n"
+    assert focus_matches(old, package) and focus_matches(new, package)
+    assert not focus_matches("  FocusedApplication: name='" + name + "'\n", package)
+    assert not focus_matches("  FocusedWindow: name='<null>'\n" + "  Windows:\n    " + name, package)
+    overlay = "  FocusedWindow: name='Window{abc u0 com.android.systemui/.Dialog}'\n"
+    assert not focus_matches(overlay + old.replace("FocusedWindow:", "Windows:"), package)
+    assert not focus_matches(new.replace(package, "other." + package), package)
+    print("PASS actual focused window parser: Android 8 and modern", flush=True)
+
 def is_small(): return "mode=pinned" in shell("dumpsys", "activity", "activities")
 def system_log():
     """What Android's own window code said, for the job's log."""
@@ -654,11 +686,14 @@ def downloads():
     def accept_exact(name):
         def shown():
             xml=screen()
-            return name in xml and 'Download file?' in xml and 'text="Download"' in xml
+            return name in xml and 'Download file?' in xml and re.search(r' text="Download"',xml,re.I) is not None
         return bool(until(shown,30) and tap("Download",10))
     configure(restore_tabs=False,save_history=False,strict_notice_shown=True)
     open_("/tab/cut-ready")
-    assert until(lambda:"/tab/cut-ready" in seen and focused(),50)
+    if not until(lambda:"/tab/cut-ready" in seen and focused(),50):
+        (OUT/"cut-ready-input.txt").write_text(shell("dumpsys", "input"))
+        shot("cut-ready-failure"); why("cut-ready-failure")
+        raise AssertionError("download fixture not loaded or not focused")
     want = make("cut.bin", 12, (3000000, 2000000, 4000000))
     link(HOST + "/file/cut.bin"); ok = accept_exact("cut.bin")
     good = until(lambda: saved("cut.bin") == want, 90, 2)
@@ -701,7 +736,7 @@ def downloads():
             def exact_dialog():
                 xml=screen()
                 (OUT/("resume-prompt-"+str(index)+".xml")).write_text(xml)
-                return name in xml and 'text="Download"' in xml and 'Download file?' in xml
+                return name in xml and re.search(r' text="Download"',xml,re.I) is not None and 'Download file?' in xml
             dialog=bool(until(exact_dialog,25) and tap("Download",10))
             gated=bool(until(lambda:plan["at_gate"].is_set() and 1048576<=size_on_disk()<total,45,1))
             before_size=size_on_disk();old_pid=shell("pidof",PKG).strip();before_state=store_state()
@@ -1166,8 +1201,8 @@ def fullscreen_upgrade():
         configure(**settings)
         old_version=re.search(r"versionName=0\.5\.1(?:\s|$)",shell("dumpsys","package",PKG))
         adb("install","-r","-g",APK,check=True,timeout=300)
-        new_version=re.search(r"versionName=0\.5\.2(?:\s|$)",shell("dumpsys","package",PKG))
-        if not old_version or not new_version: raise RuntimeError("expected package upgrade 0.5.1 -> 0.5.2")
+        new_version=re.search(r"versionName=0\.5\.3(?:\s|$)",shell("dumpsys","package",PKG))
+        if not old_version or not new_version: raise RuntimeError("expected package upgrade 0.5.1 -> 0.5.3")
         body="""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Fullscreen regression CASE</title><style>
         html,body{margin:0;background:#fff;color:#000;height:100%;overflow:hidden}
@@ -1205,9 +1240,15 @@ def fullscreen_upgrade():
         </script></body></html>""".replace("CASE",case).replace("VIDEO",encoded)
         path="/upgrade-"+case
         PAGES[path]=body
-        adb("logcat","-c"); open_(path)
+        adb("logcat","-c")
+        with lock: seen.clear()
+        open_(path)
         ready=until(lambda: (lambda z:z if z and z.get("playing") else None)(latest("ready-"+case,0)),90)
         time.sleep(5)
+        (OUT/("startup-"+case+".json")).write_text(json.dumps(dict(ready=ready,requests=list(seen),focused=focused()),indent=2))
+        if not ready:
+            (OUT/("startup-"+case+"-log.txt")).write_text(adb("logcat","-d")[-400000:])
+            shot("startup-"+case)
         # The fixture uses a giant top-area button. On secure Lab, accessibility
         # may not expose web content. A physical touch at the button's centre
         # is still a real input event; require the page's own trusted proof.
@@ -1255,11 +1296,12 @@ def fullscreen_upgrade():
         expected=("boolean","false") if not shortcut else None
         prefs_ok=fresh.get("video_fit_mode")==("string",mode) and fresh.get("video_fit")==expected
         kept=all(url in fresh.get("session",("",""))[1] for url in (old_a,old_b)) and "Keep bookmark" in fresh.get("bookmarks",("",""))[1]
-        good=bool(ready and gesture and gesture.get("trusted") and gesture.get("activation") is not False and request and request.get("ok")
+        cold_request_ok=not any(p in ("/tab/kept-a","/tab/kept-b") for p in seen)
+        good=bool(cold_request_ok and ready and gesture and gesture.get("trusted") and gesture.get("activation") is not False and request and request.get("ok")
                    and entered and tools and callback and prefs_ok and kept and alive())
         note("legacy "+case+" prefs -> native fullscreen","pass" if good else "fail",
              json.dumps(dict(ready=ready,gesture=gesture,request=request,entered=entered,native_tools=tools,
-                             callback=callback,mode=prefs_ok,prior_data=kept,alive=alive(),attempts=attempts)))
+                             callback=callback,cold_restoration_deferred=cold_request_ok,mode=prefs_ok,prior_data=kept,alive=alive(),attempts=attempts)))
         if not good: why("upgrade-"+case); shot("upgrade-"+case)
         shell("input","keyevent","KEYCODE_BACK"); time.sleep(2)
         shell("input","keyevent","KEYCODE_HOME"); time.sleep(2)
@@ -1314,7 +1356,7 @@ def download_restore_prompt():
     def exact():
         xml=screen()
         (OUT/"restore-download-prompt.xml").write_text(xml)
-        return name in xml and 'text="Download"' in xml and 'Download file?' in xml
+        return name in xml and re.search(r' text="Download"',xml,re.I) is not None and 'Download file?' in xml
     dialog=bool(until(exact,25) and tap("Download",10))
     complete=bool(until(lambda:saved(name)==checksum,90,2))
     before=stored_prefs().get("session",("", ""))[1]
@@ -1327,7 +1369,7 @@ def download_restore_prompt():
     after=stored_prefs().get("session",("", ""))[1]
     there=bool(until(lambda:page in seen,15))
     duplicate=len(FILES[name]["asked"])>n
-    prompt=name in ui and 'text="Download"' in ui and 'Download file?' in ui
+    prompt=name in ui and re.search(r' text="Download"',ui,re.I) is not None and 'Download file?' in ui
     note("completed attachment does not re-request or prompt on ordinary browser restart","pass" if ready and dialog and complete and n==1 and not duplicate and not prompt and there and page in after else "fail",json.dumps(dict(ready=ready,dialog=dialog,complete=complete,requests_before=n,requests_after=len(FILES[name]["asked"]),session_before=before,session_after=after,duplicate_request=duplicate,duplicate_prompt=prompt,ordinary_page_restored=there)))
     if duplicate or prompt:why("restore-attachment")
 
@@ -1447,14 +1489,19 @@ def download_journal_recovery():
         shell("run-as "+PKG+" sh -c "+shlex.quote("mkdir -p shared_prefs && printf %s "+shlex.quote(xml)+" > shared_prefs/nepal_gecko_downloads.xml"),check=True)
     def stage(row,data,uri):
         uid=row["id"]
-        appdir=shell("run-as "+PKG+" pwd").strip()
-        path=appdir+"/files/download-parts/"+str(uid)+".part"
-        assert appdir.startswith("/data/") and appdir.endswith("/"+PKG),appdir
+        from urllib.parse import urlsplit,unquote
+        shell("run-as "+PKG+" rm -f files/debug-journal-fixture-path")
+        shell("su 0 am start -W -n %s/%s.DebugDownloadJournalActivity --el fixture_id %s --ez fixture_path_only true"%(PKG,BASE,uid),check=True)
+        native_uri=until(lambda:(lambda v:v if v.startswith("file://") else None)(shell("run-as "+PKG+" cat files/debug-journal-fixture-path").strip()),20)
+        assert native_uri,"app-native journal fixture path missing"
+        path=unquote(urlsplit(native_uri).path)
+        assert path.startswith("/data/") and path.endswith("/"+PKG+"/files/download-parts/"+str(uid)+".part"),path
+        shell("am","force-stop",PKG)
         cmd="mkdir -p files/download-parts && cat > files/download-parts/"+str(uid)+".part"
         p=subprocess.run(["adb","shell","run-as "+PKG+" sh -c "+shlex.quote(cmd)],input=data,capture_output=True,timeout=30)
         assert p.returncode==0,p.stderr.decode(errors="replace")
         assert shell("run-as "+PKG+" stat -c %s "+shlex.quote(path)).strip()==str(len(data))
-        meta=dict(private_part=True,ready=True,resumable=False,file="file://"+path,total=len(data))
+        meta=dict(private_part=True,ready=True,resumable=False,file=native_uri,total=len(data))
         if uri:meta["publish_uri"]=uri
         row.update(state=16,uri="",error="Interrupted",done=len(data),total=len(data),part=meta)
         return path
@@ -1481,7 +1528,8 @@ def download_journal_recovery():
     prior=done.get("uri","") if done else ""
     good=bool(done and prior.startswith("content://media/") and saved(name)==wanted and "No such file" in shell("run-as "+PKG+" stat "+shlex.quote(part)))
     note("completed private journal publishes once after a restart","pass" if good else "fail",json.dumps(dict(saved=good,uri=prior)))
-    if not good:why("journal-before-publish");return
+    if not good:
+        (OUT/"journal-state-after.json").write_text(json.dumps(records(),indent=2));why("journal-before-publish");return
     # Crash between MediaStore insertion and journal identity commit: the
     # debug-only fixture creates an app-owned pending row exactly as the real code does.
     # The production app must find it by its unique token, not create a duplicate.
@@ -1529,7 +1577,7 @@ def download_same_name_and_cancel():
         try:return json.loads(next(n.text for n in E.fromstring(raw).iter("string") if n.get("name")=="list"))
         except Exception:return []
     def exact_download(name):
-        return bool(until(lambda: (lambda xml:name in xml and 'Download file?' in xml and 'text="Download"' in xml)(screen()),25) and tap("Download",10))
+        return bool(until(lambda: (lambda xml:name in xml and 'Download file?' in xml and re.search(r' text="Download"',xml,re.I) is not None)(screen()),25) and tap("Download",10))
     # The buffering switch is honored for modern staging and final publication. Identical content must
     # produce identical SHA-256 results when buffering is explicitly enabled or disabled.
     payload=random.Random(995).randbytes(2*1048576+113)
@@ -1584,11 +1632,15 @@ def download_same_name_and_cancel():
         assert dialog and staged,"cancel partial did not reach disk"
         row,path,size=staged
         shell("su 0 am start -W -n %s/%s.DownloadLibrary"%(PKG,BASE));time.sleep(2)
-        xml=screen();(OUT/"cancel-before.xml").write_text(xml)
-        if name not in xml:raise AssertionError("cancel row missing")
+        xml=until(lambda:(lambda x:x if name in x else None)(screen()),35)
+        (OUT/"cancel-before.xml").write_text(xml or "")
+        if not xml:
+            shot("cancel-row-missing");why("cancel-row-missing")
+            raise AssertionError("cancel row missing")
         assert tap(re.escape(name),15),"cancel row not tapped"
         choice=bool(tap("Cancel download",15))
         confirmed=bool(until(lambda:"Cancel this transfer" in screen(),10) and tap("Cancel download",10)) if choice else False
+        (OUT/"cancel-confirm.json").write_text(json.dumps(dict(requests=plan.get("requests",[]),confirmed=confirmed,gate_released=plan["release"].is_set(),state=records()),indent=2))
         plan["release"].set()
         final=until(lambda:next((r for r in records() if r["title"]==name and r["state"]==16 and r.get("error")=="Cancelled"),None),50,1)
         removed=bool(final and not final.get("part") and "No such file" in shell("run-as "+PKG+" stat "+shlex.quote(path)) and not saved(name))
@@ -1598,6 +1650,7 @@ def download_same_name_and_cancel():
 
 
 def main():
+    test_focus_parser()
     for port in (PORT, PORT2): threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever, daemon=True).start()
     adb("install", "-r", "-g", APK, check=True, timeout=300)
     adb("logcat", "-G", "16M")        # the whole run stays readable

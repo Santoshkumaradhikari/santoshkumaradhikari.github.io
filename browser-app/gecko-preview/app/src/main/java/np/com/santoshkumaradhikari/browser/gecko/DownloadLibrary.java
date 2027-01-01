@@ -32,7 +32,7 @@ public final class DownloadLibrary extends Activity {
     private ListView list;
     private Rows adapter;
     private int section,order;
-    private boolean foreground;
+    private boolean foreground, rendered;
     private static class Item {
         long id,done,total,changed,rate,when;
         int state;
@@ -148,9 +148,24 @@ public final class DownloadLibrary extends Activity {
                 x.rate=(long)((x.done-prior.done)*1000.0/(now-prior.when));
             result.add(x);
         }
-        items=result;render();
+        boolean changed=!rendered || !sameRows(items,result);
+        items=result;
+        if(changed) { render(); rendered=true; }
         boolean busy=false;for(Item x:items)if(x.active()){busy=true;break;}
         if(busy)ui.postDelayed(refresh,1000);
+    }
+    // Do not invalidate layout/accessibility or replace active touch targets on
+    // every timer tick when a held or stalled transfer has not changed.
+    private static boolean sameRows(List<Item> a,List<Item> b){
+        if(a.size()!=b.size())return false;
+        for(int i=0;i<a.size();i++){
+            Item x=a.get(i),y=b.get(i);
+            if(x.id!=y.id||x.done!=y.done||x.total!=y.total||x.changed!=y.changed||x.rate!=y.rate
+                ||x.state!=y.state||x.steady!=y.steady||x.resumable!=y.resumable
+                ||!Objects.equals(x.title,y.title)||!Objects.equals(x.type,y.type)||!Objects.equals(x.category,y.category)
+                ||!Objects.equals(x.uri,y.uri)||!Objects.equals(x.error,y.error)||!Objects.equals(x.hold,y.hold)) return false;
+        }
+        return true;
     }
     private void render(){
         for(int i=0;i<chips.size();i++){

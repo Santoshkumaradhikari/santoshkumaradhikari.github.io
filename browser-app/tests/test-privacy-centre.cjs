@@ -28,7 +28,11 @@ eq(el('privacyCookieStatus').textContent,'First-party only (configured)');
 status.set.adblock_only=true;window.UI.refresh();eq(el('privacyCookieStatus').textContent,'Adblock-only overrides regular cookie policy');eq(extreme.disabled,true);status.set.adblock_only=false;window.UI.refresh();
 status.strictStatus='Native target readback matches'; status.hardwareStatus='Hardware API disable readback 3/3';
 window.UI.refresh(); eq(el('strictReadback').textContent,status.strictStatus); eq(el('hardwareReadback').textContent,status.hardwareStatus);
-ok(java.includes('strict ? ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY'));
+// The extracted policy is verified for all combinations in CookiePolicyChecks.
+ok(java.includes('return CookiePolicy.choose(privateMode, adblockOnly(), strictOn(), on("block_3p", true),'));
+ok(java.includes('case FIRST_PARTY: return ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY;'));
+ok(java.includes('cb.setCookieBehavior(cookieEngineValue(cookieMode(false)));'));
+ok(java.includes('cb.setCookieBehaviorPrivateMode(cookieEngineValue(cookieMode(true)));'));
 ok(java.includes('PERMISSION_STORAGE_ACCESS && strictOn()'));
 ok(java.includes('setUseTrackingProtection(strictOn() ||'));
 ok(java.includes('boolean strictOn() { return on("strict_privacy", true) && !adblockOnly(); }'));
