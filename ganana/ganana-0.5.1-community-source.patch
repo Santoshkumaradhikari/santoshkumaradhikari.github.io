@@ -1,0 +1,749 @@
+diff --git a/ganana-app/app/build.gradle b/ganana-app/app/build.gradle
+index 0ece663..88e7601 100644
+--- a/ganana-app/app/build.gradle
++++ b/ganana-app/app/build.gradle
+@@ -1,5 +1,6 @@
+ plugins { id 'com.android.application' }
+ 
++def communityTest = providers.gradleProperty('gananaCommunityTest').map { it.toBoolean() }.orElse(false).get()
+ def standalonePreview = providers.gradleProperty('gananaStandalonePreview').map { it.toBoolean() }.orElse(false).get()
+ 
+ android {
+@@ -10,10 +11,13 @@ android {
+         applicationId 'np.com.santoshkumaradhikari.ganana'
+         minSdk 26
+         targetSdk 35
+-        versionCode 10
+-        versionName '0.4.6'
+-        manifestPlaceholders = [gananaDisplayLabel: standalonePreview ? 'Ganana Preview' : '@string/app_name']
+-        if (standalonePreview) {
++        versionCode 11
++        versionName '0.5.1'
++        manifestPlaceholders = [gananaDisplayLabel: communityTest ? 'Ganana Community Test' : (standalonePreview ? 'Ganana Preview' : '@string/app_name')]
++        if (communityTest) {
++            applicationIdSuffix '.communitytest'
++            versionNameSuffix '-community-test'
++        } else if (standalonePreview) {
+             applicationIdSuffix '.preview'
+             versionNameSuffix '-preview'
+         }
+@@ -33,7 +37,7 @@ android {
+     buildTypes {
+         release {
+             minifyEnabled false
+-            if (!standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
++            if (!communityTest && !standalonePreview && System.getenv("GANANA_KEYSTORE")) signingConfig signingConfigs.release
+         }
+     }
+     compileOptions {
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CommunityCatalog.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CommunityCatalog.java
+new file mode 100644
+index 0000000..ede93a9
+--- /dev/null
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CommunityCatalog.java
+@@ -0,0 +1,136 @@
++package np.com.santoshkumaradhikari.ganana;
++
++import java.text.Normalizer;
++import java.util.*;
++
++/** Versioned catalogue, using existing native routes and explicitly labelled website links. */
++final class CommunityCatalog {
++    static final String BASE="https://santoshkumaradhikari.com.np";
++    static final String[] TITLE={"Nepal & language","Money & banking","Land & measurement","PDF & documents","Math & science","Engineering & construction","Business & investment","Media & digital","Learning & productivity","Health & fitness"};
++    static final String[] NE={"नेपाल तथा भाषा","पैसा तथा बैंकिङ","जग्गा तथा नापी","कागजात तथा PDF","गणित तथा विज्ञान","इन्जिनियरिङ तथा निर्माण","व्यवसाय तथा लगानी","मिडिया तथा डिजिटल","अध्ययन तथा योजना","स्वास्थ्य तथा फिटनेस"};
++    static final String[] ICON={"अ","रु","m²","▤","∑","⌂","↗","◇","✓","+"};
++    static final int[] TINT={0xFFA01B3A,0xFF176244,0xFF98630D,0xFF6039A0,0xFF164E84,0xFF916119,0xFF176244,0xFF176271,0xFF493A95,0xFFB23A48};
++    static final String[] DESC={"Calendar, culture, exchange and language","Loans, interest, savings, household budget","Ropani, bigha, maps and area","PDF, scanning, document tools","Equations, statistics and science","Building materials, circuits and energy","Tax, shares, business and valuation","Photos, video, text and digital files","Grades, study, dates and planning","Educational health and fitness estimates"};
++    static final String[] WORDS={"nepal nepali patro bs ad date preeti unicode नेपाली पात्रो मिति भाषा चाडपर्व","money bank loan emi finance savings ब्याज ऋण किस्ता बचत","land jagga napi ropani aana bigha kattha जग्गा नापी रोपनी आना बिघा कट्ठा धुर","pdf document scan print कागजात फोटो स्क्यान","math science formula statistics गणित विज्ञान सूत्र हिसाब","engineering construction home brick concrete घर निर्माण इँटा सिमेन्ट","business investment stock nepse tax शेयर सेयर लगानी कर नाफा","media digital image video file फोटो भिडियो डिजिटल","learning study school education marks grade पढाइ शिक्षा अंक ग्रेड","health bmi fitness weight स्वास्थ्य तौल गर्भ"};
++    static final class Item {
++        final String key, title, detail, route, aliases; final int group; final boolean web;
++        Item(String key,String title,String detail,String route,String aliases,int group,boolean web){this.key=key;this.title=title;this.detail=detail;this.route=route;this.aliases=aliases;this.group=group;this.web=web;}
++    }
++    private static final List<Item> ALL=new ArrayList<>();
++    private static final Map<String,Item> BY_KEY=new LinkedHashMap<>();
++    private static final Set<String> BIZ=new HashSet<>(Arrays.asList("realestate","rental","investment","tvm","roi","bond","mutualfund","avgreturn","irr","payback","pv","fv","nptax","ustax","marriagetax","estatetax","salestax","vat2","margin","meeting","discount","price","depreciation","bizloan","commission","gdp"));
++    static {
++        for(Tool.Entry e:Tool.ALL)add(new Item(e.id,e.title,e.sub,e.id,aliases(e.id),toolGroup(e.id),false));
++        for(Calc c:Catalog.all())add(new Item("calc:"+c.id,c.title,c.sub,c.link==null?"calc:"+c.id:c.link,c.group+" "+aliases(c.link==null?c.id:c.link),calcGroup(c),false));
++        web(2, "studio-0", "Land survey & Naapi", "Coordinates, GPS, map, tracing, calibrated measurement", "/ganana/land-studio.html?v=20261231b5r1");
++        web(3, "studio-1", "PDF & image studio", "Merge, crop, stamp, Bates numbers, PDF privacy indicators and image export", "/ganana/document-tools.html?v=20261231b5r1");
++        web(0, "studio-2", "Preeti & Unicode", "Legacy encoding and Romanized typing", "/ganana/nepali-tools.html?v=20261230b3");
++        web(3, "studio-tiff", "PDF & TIFF conversion", "Multipage PDF to RGB TIFF and supported uncompressed TIFF to raster PDF", "/ganana/tiff-tools.html?v=20261231b17");
++        web(3, "studio-office", "Office text & print lab", "Read DOCX, XLSX and PPTX locally; text and cell preview, printable HTML / Save as PDF", "/ganana/office-tools.html?v=20261231b19");
++        web(3, "studio-3", "Document maker", "CV, letter, invoice, CSV, contact card, flyer and notes", "/ganana/create-documents.html?v=20261230b3");
++        web(7, "studio-text-lab", "Text & regex lab", "Local HTML to text/Markdown, extractive summary, safe printable copy and timed regex testing", "/ganana/text-lab.html?v=20261231b20");
++        web(8, "studio-practical", "Practical planning & field notes", "Scenario estimates, survey notes, Unicode & clock, Markdown table to CSV/JSON", "/ganana/practical-tools.html?v=20261231b21");
++        web(8, "studio-practice", "Academic practice & Nepal quiz", "Original mathematics, statistics, physics, engineering MCQs and dated Nepal general knowledge with worked answers", "/ganana/practice-tools.html?v=20261231b18");
++        web(3, "studio-4", "File lab", "Checksums, image metadata, fresh BMP/ICO copies and PDF text comparison", "/ganana/file-tools.html?v=20261231b5r1");
++        web(7, "studio-5", "Media studio", "Audio WAV editing, video frame capture and subtitles", "/ganana/media-tools.html?v=20261231b6");
++        web(4, "studio-statistics", "Statistics & regression", "Raw data, quartiles, variance, correlation, least squares, scatter plot and JSON", "/ganana/statistics.html?v=20261231design16");
++        web(4, "studio-6", "Chemistry and weather calculators", "Periodic table, molar mass, heat index, wind chill, dew point and shaft power", "/ganana/science-tools.html?v=20261231b15");
++        web(7, "studio-7", "Video clip and GIF editor", "Trim, resize, change speed and export short clips", "/ganana/video-export.html?v=20261231b14r1");
++        web(3, "studio-8", "English & Nepali text recognition", "Image or selected PDF page to editable Unicode text", "/ganana/ocr-tools.html?v=20261231b13");
++        web(7, "studio-9", "Image & creative studio", "Pixel picker, colour-key transparency, resize, masks and caption cards", "/ganana/image-tools.html?v=20261231b12");
++        web(5, "studio-10", "Land & engineering estimates", "Elevation profile, sun/shadow, room area, materials and solar energy", "/ganana/engineering-tools.html?v=20261231b11");
++        web(8, "studio-11", "Productivity studio", "Notes, habits, planning, templates, QR decoder and EAN-13", "/ganana/productivity-tools.html?v=20261231b10");
++        web(4, "studio-12", "Academic graph plotter", "Six function families, sampled curve, point evaluation and CSV", "/ganana/graph-tools.html?v=20261231b9");
++        web(3, "studio-13", "Document conversion lab", "PDF text to Word, Excel or CSV; markdown, raster PDF and ZIP", "/ganana/conversion-lab.html?v=20261231b8");
++        web(0, "studio-14", "Nepal reference tools", "NRB exchange rates, postal codes, Nepal time and selected telephone codes", "/ganana/nepal-reference.html?v=20261231b7");
++        web(8, "studio-15", "Study studio", "Flashcards, typing practice and study session planner", "/ganana/study-tools.html?v=20261231b6");
++        web(7, "studio-16", "Digital utilities", "Text, developer, dates, encoding, security and timers", "/ganana/digital-tools.html?v=20261231b5");
++        web(4, "studio-17", "Scientific calculator", "Fractions, decimal, factorial, trigonometry & history", "/ganana/scientific.html");
++        web(0, "studio-18", "Nepali dates & calendar", "BS/AD conversion, calendars and festivals", "/patro/");
++        web(3, "studio-19", "Advanced document workspace", "Print layout, editing, reading, local file management", "/print/");
++        web(3, "studio-20", "Camera scanning", "Android capture, filters and document management", "/scanner/");
++        web(6, "studio-21", "Investment research", "Valuation, risks, practical finance and methodology", "/investors-canon/");
++    }
++    private static void add(Item i){if(BY_KEY.put(i.key,i)!=null)throw new IllegalStateException("Duplicate catalogue key "+i.key); ALL.add(i);}
++    private static void web(int g,String id,String title,String detail,String path){
++        if(!path.startsWith("/")||path.startsWith("//"))throw new IllegalArgumentException("Invalid link");
++        add(new Item("web:"+id,title,detail,BASE+path,"",g,true));
++    }
++    static List<Item> all(){return Collections.unmodifiableList(ALL);}
++    static Item get(String id){return BY_KEY.get(id);}
++    static int count(int group,boolean web){int n=0;for(Item i:ALL)if((group<0||i.group==group)&&i.web==web)n++;return n;}
++    static int toolGroup(String id){
++        switch(id){
++            case "calendar":case "convert":case "panchang":case "festivals":case "fguide":case "rashifal":case "facts":case "ukhan":case "words":case "worldtime":case "forex":return 0;
++            case "emi":case "meter":case "interest":case "savings":case "fd":case "gold":case "nea":return 1;
++            case "salary":case "share":case "bonus":case "vat":return 6;
++            case "land":case "units":return 2;
++            case "body":case "pregnancy":return 9;
++            case "age":case "datecalc":case "gpa":return 8;
++            default:return 4;
++        }
++    }
++    static int calcGroup(Calc c){
++        if(c.link!=null)return toolGroup(c.link);
++        if(Catalog.FIN.equals(c.cat))return BIZ.contains(c.id)?6:1;
++        if(Catalog.HEALTH.equals(c.cat))return 9;
++        if(Catalog.MATH.equals(c.cat))return 4;
++        switch(c.group){
++            case "Date and time":return 8;
++            case "Housing and building":case "Electronics and circuits":return 5;
++            case "Internet":return 7;
++            case "Measurements and science":return "conversion".equals(c.id)?2:("gdp".equals(c.id)?6:4);
++            case "Weather":return 4;
++            case "Transportation":return 5;
++            case "Everyday":case "Fun":return 8;
++            default:return 7;
++        }
++    }
++    static String aliases(String id){
++        switch(id){
++            case "emi":case "emi2":return "loan emi installment किस्ता ऋण कर्जा";
++            case "land":return "jagga naapi napi ropani aana bigha kattha जग्गा नापी रोपनी आना बिघा कट्ठा धुर";
++            case "convert":case "calendar":return "patro date bs ad पात्रो मिति";
++            case "salary":case "nptax":return "tax आयकर कर";
++            case "fd":case "interest":case "savings":case "compound":return "deposit ब्याज बचत मुद्दती";
++            case "share":case "bonus":return "nepse लगानी सेयर शेयर";
++            case "gpa":case "gpacalc":return "see neb grades ग्रेड अंक";
++            default:return "";
++        }
++    }
++    static String normalize(String s){return Nepali.ascii(Normalizer.normalize(s,Normalizer.Form.NFKC)).toLowerCase(Locale.ROOT).trim();}
++    static int score(Item i,String raw){
++        String q=normalize(raw); if(q.isEmpty())return 0;
++        String title=normalize(i.title), alias=normalize(i.aliases), details=normalize(i.detail+" "+i.key);
++        String broad=normalize(TITLE[i.group]+" "+NE[i.group]+" "+WORDS[i.group]);
++        int score=0;
++        for(String w:q.split("\\s+")){
++            if(title.contains(w))score+=20;
++            else if(alias.contains(w))score+=10;
++            else if(details.contains(w))score+=5;
++            else if(broad.contains(w))score+=1;
++            else return -1;
++        }
++        return score+(title.contains(q)?10:0)+(i.web?0:2);
++    }
++    static boolean directMatch(Item i,String query){
++        String raw=normalize(i.title+" "+i.detail+" "+i.aliases+" "+i.key);
++        for(String w:normalize(query).split("\\s+")){
++            if(w.matches("[a-z]{2,3}")){
++                if(!java.util.regex.Pattern.compile("(?<![a-z0-9])"+w+"(?![a-z0-9])").matcher(raw).find())return false;
++            }else if(!raw.contains(w))return false;
++        }
++        return true;
++    }
++    static List<Item> search(String q,int group){
++        List<Item> result=new ArrayList<>();
++        for(Item i:ALL)if((group<0||group==i.group)&&score(i,q)>=0)result.add(i);
++        if(!normalize(q).isEmpty()){
++            boolean anyDirect=false;
++            for(Item i:result)if(directMatch(i,q)){anyDirect=true;break;}
++            if(anyDirect)result.removeIf(i->!directMatch(i,q));
++            result.sort((a,b)->Integer.compare(score(b,q),score(a,q)));
++        }
++        return result;
++    }
++}
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CommunityPanel.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CommunityPanel.java
+new file mode 100644
+index 0000000..100e399
+--- /dev/null
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/CommunityPanel.java
+@@ -0,0 +1,171 @@
++package np.com.santoshkumaradhikari.ganana;
++
++import android.content.*;
++import android.net.Uri;
++import android.text.*;
++import android.view.*;
++import android.widget.*;
++import java.util.*;
++
++/** Native, bounded and accessible tool directory. Web workspaces open only on deliberate taps. */
++final class CommunityPanel {
++    final MainActivity a;
++    final Ui u;
++    final LinearLayout root, categories, results, quick, trust;
++    final EditText find;
++    final TextView status, all, favourites, recent;
++    int group=-1, mode=0, limit=24;
++    boolean changing=false;
++    static final String PREFS="ganana-community-v1", SAVED="saved", RECENT="recent";
++    CommunityPanel(MainActivity a,Ui u,LinearLayout root){
++        this.a=a;this.u=u;this.root=root;
++        LinearLayout intro=u.card(root);
++        u.title(intro,"Find the right tool");
++        u.sub(intro,"उपकरण खोज्नुहोस् · "+CommunityCatalog.count(-1,false)+" native entries · "+CommunityCatalog.count(-1,true)+" website workspaces");
++        find=u.field(intro,"","",null);
++        find.setInputType(InputType.TYPE_CLASS_TEXT);
++        find.setSingleLine(true);
++        find.setHint("Try EMI, रोपनी, PDF, पात्रो…");
++        find.setContentDescription("Find a tool");
++        find.setSelectAllOnFocus(false);
++        ((ViewGroup)find.getParent()).getChildAt(0).setVisibility(View.GONE);
++        LinearLayout actions=u.hbox(intro);
++        all=u.chip(actions,"All",v->select(-1,0));
++        favourites=u.chip(actions,"☆ Saved",v->select(-1,1));
++        recent=u.chip(actions,"Recent",v->select(-1,2));
++        quick=u.vbox(root);
++        u.section(quick,"Quick start · छिटो प्रयोग");
++        String[] picks={"emi","land","convert","web:studio-17","web:studio-1","web:studio-2"};
++        LinearLayout row=null;
++        for(int i=0;i<picks.length;i++){
++            if(i%2==0)row=gridRow(quick);
++            CommunityCatalog.Item item=CommunityCatalog.get(picks[i]);
++            LinearLayout cell=cell(row);
++            u.tappable(cell,u.surface,15,v->open(item));
++            u.text(cell,CommunityCatalog.ICON[item.group]+"  "+item.title,15,u.ink,true);
++            u.sub(cell,item.web?"Website ↗":"On phone");
++            cell.setContentDescription(item.title+(item.web?", website":""));
++        }
++        categories=u.vbox(root);
++        u.section(categories,"Browse by category · वर्ग अनुसार");
++        for(int i=0;i<CommunityCatalog.TITLE.length;i++){
++            if(i%2==0)row=gridRow(categories);
++            final int idx=i;
++            LinearLayout box=cell(row);
++            box.setMinimumHeight(u.dp(134));
++            u.tappable(box,u.surface,16,v->select(idx,0));
++            u.text(box,CommunityCatalog.ICON[i]+"  "+(CommunityCatalog.count(i,false)+CommunityCatalog.count(i,true))+" entries",12,u.primary,true);
++            u.text(box,CommunityCatalog.TITLE[i],15,u.ink,true);
++            u.sub(box,CommunityCatalog.NE[i]);
++            u.sub(box,CommunityCatalog.DESC[i]);
++            box.setContentDescription("Category "+CommunityCatalog.TITLE[i]+", "+CommunityCatalog.count(i,false)+" native, "+CommunityCatalog.count(i,true)+" website");
++        }
++        trust=u.card(root);
++        u.text(trust,"Know what your result means",15,u.primary,true);
++        u.para(trust,"Check inputs, units, formulas and assumptions. Financial and engineering results are estimates; health results are educational. Land boundaries need an authorised survey. Website tools may require a connection.");
++        u.chip(u.hbox(trust),"Methods & evidence ↗",v->website(CommunityCatalog.BASE+"/ganana/academic-accuracy.html"));
++        status=u.section(root,"Explore tools");
++        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        results=u.vbox(root);
++        Ui.Pause pause=new Ui.Pause();
++        find.addTextChangedListener(new TextWatcher(){
++            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
++            public void onTextChanged(CharSequence s,int st,int before,int count){}
++            public void afterTextChanged(Editable e){if(!changing){group=-1;mode=0;limit=24;pause.run(()->render());}}
++        });
++        render();
++    }
++    LinearLayout gridRow(LinearLayout p){
++        LinearLayout r=u.hbox(p);r.setGravity(Gravity.TOP);
++        r.setPadding(u.dp(10),0,u.dp(10),0);return r;
++    }
++    LinearLayout cell(LinearLayout row){
++        LinearLayout b=u.vbox(null);
++        b.setPadding(u.dp(12),u.dp(10),u.dp(12),u.dp(10));
++        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1);
++        cp.setMargins(u.dp(4),u.dp(8),u.dp(4),0);
++        row.addView(b,cp);return b;
++    }
++    void select(int g,int m){
++        group=g;mode=m;limit=24;changing=true;find.setText("");changing=false;
++        render();
++        if(g>=0||m!=0){find.clearFocus();((android.view.inputmethod.InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(find.getWindowToken(),0); status.post(()->status.requestRectangleOnScreen(new android.graphics.Rect(0,0,status.getWidth(),status.getHeight()),true));}
++    }
++    static List<String> ids(Context c,String k){
++        String raw=c.getSharedPreferences(PREFS,0).getString(k,"");
++        LinkedHashSet<String> valid=new LinkedHashSet<>();
++        for(String id:raw.split("\\n"))if(CommunityCatalog.get(id)!=null)valid.add(id);
++        return new ArrayList<>(valid);
++    }
++    static void write(Context c,String k,List<String> ids){
++        c.getSharedPreferences(PREFS,0).edit().putString(k,String.join("\n",ids)).apply();
++    }
++    static void remember(Context c,String id){
++        if(CommunityCatalog.get(id)==null)return;
++        List<String> list=ids(c,RECENT);list.remove(id);list.add(0,id);
++        if(list.size()>24)list=new ArrayList<>(list.subList(0,24));
++        write(c,RECENT,list);
++    }
++    static void toggle(Context c,String id){
++        List<String> list=ids(c,SAVED);if(!list.remove(id))list.add(0,id);
++        if(list.size()>100)list=new ArrayList<>(list.subList(0,100));
++        write(c,SAVED,list);
++    }
++    void open(CommunityCatalog.Item i){
++        remember(a,i.key);
++        if(i.web)website(i.route);else a.openRoute(i.route);
++    }
++    void website(String url){
++        if(!url.startsWith(CommunityCatalog.BASE+"/"))return;
++        try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
++        catch(ActivityNotFoundException e){Toast.makeText(a,"No browser available",Toast.LENGTH_LONG).show();}
++    }
++    void active(TextView b,boolean on){
++        u.tappable(b,on?u.primary:u.surface2,14,b==all?v->select(-1,0):b==favourites?v->select(-1,1):v->select(-1,2));
++        b.setTextColor(on?u.onPrimary:u.ink);
++        b.setSelected(on);
++    }
++    void refreshAfterResume(){if(mode!=0)render();}
++    void render(){
++        String q=find.getText().toString().trim();
++        boolean overview=q.isEmpty()&&mode==0&&group<0;
++        quick.setVisibility(overview?View.VISIBLE:View.GONE);
++        categories.setVisibility(overview?View.VISIBLE:View.GONE);
++        trust.setVisibility(overview?View.VISIBLE:View.GONE);
++        List<String> saved=ids(a,SAVED), rr=ids(a,RECENT);
++        favourites.setText("☆ Saved ("+saved.size()+")");recent.setText("Recent ("+rr.size()+")");
++        active(all,mode==0&&group<0);active(favourites,mode==1);active(recent,mode==2);
++        results.removeAllViews();
++        if(overview){
++            status.setText("Choose a category to show its complete list");
++            // Overview doesn't instantiate hundreds of native views on the main thread.
++            return;
++        }
++        List<CommunityCatalog.Item> list=new ArrayList<>();
++        if(mode!=0){for(String id:(mode==1?saved:rr)){CommunityCatalog.Item i=CommunityCatalog.get(id);if(i!=null)list.add(i);}}
++        else list=CommunityCatalog.search(q,group);
++        String label=mode==1?"Saved tools":mode==2?"Recent tools":group>=0?CommunityCatalog.TITLE[group]:"Search results";
++        status.setText(label+" · "+list.size()+(list.size()==1?" entry":" entries"));
++        if(list.isEmpty()){LinearLayout card=u.card(results);u.sub(card,mode==1?"Nothing saved. Tap a star next to a tool.":mode==2?"Your recently opened tools will appear here.":"No matches. Try a shorter English or Nepali term.");return;}
++        for(int n=0;n<Math.min(limit,list.size());n++)entry(list.get(n),saved.contains(list.get(n).key));
++        if(list.size()>limit){LinearLayout more=u.card(results);u.chip(u.hbox(more),"Show more ("+(list.size()-limit)+")",v->{limit+=24;render();});}
++    }
++    void entry(CommunityCatalog.Item i,boolean saved){
++        LinearLayout card=u.card(results);card.setOrientation(LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
++        card.setPadding(u.dp(12),u.dp(9),u.dp(8),u.dp(9));
++        LinearLayout hit=u.vbox(null);
++        hit.setPadding(u.dp(5),u.dp(5),u.dp(5),u.dp(5));
++        hit.setMinimumHeight(u.dp(58));
++        card.addView(hit,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
++        u.tappable(hit,u.surface,12,v->open(i));
++        u.text(hit,i.title,15.5f,u.ink,true);
++        u.sub(hit,i.detail);
++        u.text(hit,i.web?"Website ↗ · connection may be needed":"Native · "+CommunityCatalog.TITLE[i.group],11.5f,u.primary,true);
++        hit.setContentDescription(i.title+", "+(i.web?"website":"native")+", "+i.detail);
++        TextView star=u.text(null,saved?"★":"☆",23,u.primary,true);
++        star.setGravity(Gravity.CENTER);
++        star.setContentDescription((saved?"Unsave ":"Save ")+i.title);
++        u.tappable(star,u.surface2,12,v->{toggle(a,i.key);render();});
++        card.addView(star,new LinearLayout.LayoutParams(u.dp(48),u.dp(48)));
++    }
++}
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
+index 2f7a1b2..ae9b5e6 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/MainActivity.java
+@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
+     String pendingQuery;
+     final Page[] pages = new Page[TABS.length];
+     EditText find;
++    CommunityPanel community;
+ 
+     /** A tab as it was left: the page itself with its scroll position, and the list its search fills. */
+     static final class Page {
+@@ -64,20 +65,22 @@ public class MainActivity extends Activity {
+         root.post(() -> { if (frame.getChildCount() == 0) show(tab); });
+     }
+ 
+-    void forget() { java.util.Arrays.fill(pages, null); }
++    void forget() { java.util.Arrays.fill(pages, null); community=null; }
+ 
+     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
+ 
+     @Override protected void onResume() {
+         super.onResume();
+         if (shown != null && !shown.equals(Tool.todayNepal())) { forget(); show(tab); } // new day since last open
++        if (tab == 2 && community != null) community.refreshAfterResume();
+     }
+ 
+     @Override @SuppressWarnings("deprecation") public void onBackPressed() {
+         if (tab != 0) show(0); else super.onBackPressed();
+     }
+ 
+-    void open(String id) { startActivity(new Intent(this, ToolActivity.class).putExtra("tool", id)); }
++    void open(String id) { CommunityPanel.remember(this,id); openRoute(id); }
++    void openRoute(String id) { startActivity(new Intent(this, ToolActivity.class).putExtra("tool", id)); }
+ 
+     void navBar() {
+         nav.removeAllViews();
+@@ -174,16 +177,14 @@ public class MainActivity extends Activity {
+         header(p, today, n);
+         EditText q = u.field(content, "", "", null);
+         q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
++        q.setContentDescription("Find a tool or calculator");
+         q.setFocusable(false);
+         q.setOnClickListener(v -> { pendingQuery = ""; show(2); });
+         View qbox = (View) q.getParent();
+         ((LinearLayout.LayoutParams) qbox.getLayoutParams()).setMargins(u.dp(14), u.dp(14), u.dp(14), 0);
+         ((ViewGroup) qbox).getChildAt(0).setVisibility(View.GONE);
+-        if (p.hasN(n)) saait(p, n);
+-        dailyCulture(today);
+-        upcoming(p, n);
+         u.section(content, "Quick tools · छिटो");
+-        String[] quick = {"calendar", "convert", "panchang", "fguide", "emi", "meter", "salary", "forex", "land", "gold", "nea", "rashifal"};
++        String[] quick = {"emi", "land", "convert", "interest", "salary", "forex", "calendar", "percent"};
+         LinearLayout grid = u.vbox(content);
+         grid.setPadding(u.dp(10), 0, u.dp(10), 0);
+         LinearLayout row = null;
+@@ -195,11 +196,14 @@ public class MainActivity extends Activity {
+             row.addView(cell, cp);
+             smallTile(cell, Tool.entry(quick[i]));
+         }
+-        TextView all = u.text(content, "All 30 tools and 203 calculators →", 14.5f, u.primary, true);
++        TextView all = u.text(content, "Browse 10 categories · "+ (CommunityCatalog.count(-1,false)+CommunityCatalog.count(-1,true)) +" entries →", 14.5f, u.primary, true);
+         all.setGravity(Gravity.CENTER);
+         all.setPadding(0, u.dp(14), 0, u.dp(6));
+         all.setMinHeight(u.dp(56));
+         all.setOnClickListener(v -> show(2));
++        if (p.hasN(n)) saait(p,n);
++        dailyCulture(today);
++        upcoming(p,n);
+     }
+ 
+     /** Today's moon sign and the day's main saait, tap for more. */
+@@ -287,24 +291,10 @@ public class MainActivity extends Activity {
+ 
+     // ---------- Tools ----------
+     void toolsTab() {
+-        bar("हिसाब · Tools", "30 tools and 203 calculators, all offline");
+-        EditText q = u.field(content, "", "", null);
+-        q.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+-        q.setHint("🔍  Find a tool or calculator · खोज्नुहोस्");
+-        q.setContentDescription("Find a tool");
+-        q.setSelectAllOnFocus(false);
+-        View qbox = (View) q.getParent();
+-        ((LinearLayout.LayoutParams) qbox.getLayoutParams()).setMargins(u.dp(14), u.dp(14), u.dp(14), 0);
+-        ((ViewGroup) qbox).getChildAt(0).setVisibility(View.GONE);
+-        tiles = u.vbox(content);
+-        Ui.Pause pause = new Ui.Pause();
+-        q.addTextChangedListener(new android.text.TextWatcher() {
+-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+-            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+-            public void afterTextChanged(android.text.Editable s) { pause.run(() -> tiles(s.toString())); }
+-        });
+-        find = q;
+-        tiles("");
++        bar("गणना · Tools", "10 categories · १० वर्ग");
++        community=new CommunityPanel(this,u,content);
++        find=community.find;
++        tiles=community.results;
+     }
+ 
+     // ---------- Culture ----------
+@@ -344,7 +334,7 @@ public class MainActivity extends Activity {
+         bar("थप · More", "About Ganana, sharing and sources");
+         LinearLayout c = u.card(content);
+         u.text(c, "Ganana · गणना", 18, u.ink, true);
+-        u.para(c, "A Nepali calendar, culture guide and calculator in one app. Everything works offline except the exchange rates. No ads, no account, nothing leaves your phone.");
++        u.para(c, "A Nepali calendar, culture guide and calculator in one app. Native tools work offline except live exchange rates. Website workspaces open separately in your browser. No account is required; saved and recent entries stay on this device.");
+         u.sub(c, "Version " + version());
+         LinearLayout r = u.hbox(c);
+         r.setPadding(0, u.dp(10), 0, 0);
+@@ -358,7 +348,7 @@ public class MainActivity extends Activity {
+         u.para(s, "Every tool has “Show explanation and formula” with a worked example. For official dates, money, health and saait, check the official source or a professional.");
+         LinearLayout d = u.card(content);
+         u.title(d, "Design · डिजाइन");
+-        u.para(d, "Crimson and blue from the flag of Nepal, temple gold, and a woven band after the dhaka cloth of the dhaka topi.");
++        u.para(d, "Navy blue, crimson and temple gold, with light and dark themes. The dashboard uses the same ten category names as the website.");
+         u.band(d, 12);
+     }
+ 
+@@ -445,63 +435,6 @@ public class MainActivity extends Activity {
+         if (shown == 0) u.sub(c, "No big festival in the next four months.");
+     }
+ 
+-    void tiles(String query) {
+-        tiles.removeAllViews();
+-        String q = query.trim().toLowerCase(java.util.Locale.ROOT);
+-        String group = null;
+-        LinearLayout grid = null, row = null;
+-        int col = 0, found = 0;
+-        for (Tool.Entry e : Tool.ALL) {
+-            if (!q.isEmpty() && !(e.title + " " + e.sub + " " + e.id).toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
+-            found++;
+-            if (!e.group.equals(group)) {
+-                group = e.group;
+-                u.section(tiles, group);
+-                grid = u.vbox(tiles);
+-                grid.setPadding(u.dp(10), 0, u.dp(10), 0);
+-                col = 0;
+-            }
+-            if (col % 3 == 0) {
+-                row = u.hbox(grid);
+-                row.setGravity(Gravity.TOP);
+-                for (int k = 0; k < 3; k++) {
+-                    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+-                    cp.setMargins(u.dp(4), u.dp(8), u.dp(4), 0);
+-                    row.addView(new LinearLayout(this), cp);
+-                }
+-            }
+-            tile((LinearLayout) row.getChildAt(col % 3), e);
+-            col++;
+-        }
+-        // The calculator catalogue: four categories, or matching calculators when searching.
+-        if (q.isEmpty()) {
+-            u.section(tiles, "All calculators · सबै हिसाब");
+-            LinearLayout cg = u.vbox(tiles);
+-            cg.setPadding(u.dp(10), 0, u.dp(10), 0);
+-            LinearLayout crow = null;
+-            for (int i = 0; i < Catalog.CATS.length; i++) {
+-                if (i % 2 == 0) { crow = u.hbox(cg); crow.setGravity(Gravity.TOP); }
+-                LinearLayout cell = new LinearLayout(this);
+-                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+-                cp.setMargins(u.dp(4), u.dp(8), u.dp(4), 0);
+-                crow.addView(cell, cp);
+-                String cat = Catalog.CATS[i];
+-                tile(cell, new Tool.Entry(cat, "cat:" + cat, Catalog.CAT_ICON[i], cat, Catalog.count(cat) + " calculators · " + Catalog.CAT_NE[i], Catalog.CAT_TINT[i]));
+-            }
+-        } else {
+-            LinearLayout card = null;
+-            int n = 0;
+-            for (Calc c : Catalog.all()) {
+-                if (!(c.title + " " + c.sub + " " + c.group + " " + c.cat).toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
+-                if (card == null) { card = u.card(tiles); u.title(card, "Calculators"); }
+-                if (++n > 40) { u.sub(card, "More: open a category below the search."); break; }
+-                CatalogTool.row(this, u, card, c);
+-                found++;
+-            }
+-        }
+-        if (found == 0) { TextView t = u.sub(tiles, "No tool matches “" + query.trim() + "”."); t.setPadding(u.dp(22), u.dp(16), u.dp(22), 0); }
+-    }
+-
+     void tile(LinearLayout cell, Tool.Entry e) {
+         cell.setOrientation(LinearLayout.VERTICAL);
+         cell.setGravity(Gravity.CENTER_HORIZONTAL);
+diff --git a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java
+index 467ecc5..22712d7 100644
+--- a/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java
++++ b/ganana-app/app/src/main/java/np/com/santoshkumaradhikari/ganana/Ui.java
+@@ -36,8 +36,9 @@ final class Ui {
+     /** Draw behind the status and navigation bars on every Android version (15+ does this anyway). */
+     @SuppressWarnings("deprecation")
+     static void edgeToEdge(Activity a) {
++        boolean light=(a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)!=android.content.res.Configuration.UI_MODE_NIGHT_YES;
+         if (android.os.Build.VERSION.SDK_INT >= 30) a.getWindow().setDecorFitsSystemWindows(false);
+-        else a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
++        else a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | (light?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
+     }
+ 
+     /** {top, bottom} system bar insets (bottom includes the keyboard); works on Android 8 and later. */
+@@ -89,11 +90,11 @@ final class Ui {
+     }
+ 
+     /** Fixed crimson used for headers in both themes (dark mode keeps the flag colour). */
+-    static final int CRIMSON = 0xFFB0102C, CRIMSON_DEEP = 0xFF6E0A1C, FLAG_BLUE = 0xFF1C3F94, GOLD = 0xFFE8B04A;
++    static final int CRIMSON = 0xFFB0102C, CRIMSON_DEEP = 0xFF122A4F, FLAG_BLUE = 0xFF1C3F94, GOLD = 0xFFE8B04A;
+ 
+     /** Crimson header background with a faint dhaka texture and a woven band along the bottom. */
+     android.graphics.drawable.Drawable header(boolean roundBottom) {
+-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFFC4142F, CRIMSON_DEEP});
++        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF122A4F, 0xFF153E68});
+         if (roundBottom) g.setCornerRadii(new float[]{0, 0, 0, 0, dp(28), dp(28), dp(28), dp(28)});
+         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{g, new Dhaka(dp(1), Dhaka.TEXTURE, roundBottom ? dp(28) : 0)});
+     }
+diff --git a/ganana-app/app/src/main/res/values-night/colors.xml b/ganana-app/app/src/main/res/values-night/colors.xml
+index 70d153a..d3053c4 100644
+--- a/ganana-app/app/src/main/res/values-night/colors.xml
++++ b/ganana-app/app/src/main/res/values-night/colors.xml
+@@ -1,17 +1,8 @@
+ <resources>
+-    <color name="bg">#130C0E</color>
+-    <color name="surface">#1E1517</color>
+-    <color name="surface2">#2A1D20</color>
+-    <color name="line">#3A2A2E</color>
+-    <color name="ink">#F4ECEC</color>
+-    <color name="muted">#B9A6AA</color>
+-    <color name="primary">#FF8394</color>
+-    <color name="primaryDeep">#4A0814</color>
+-    <color name="onPrimary">#2A0008</color>
+-    <color name="accent">#F2B654</color>
+-    <color name="red">#FF7D72</color>
+-    <color name="green">#5BD08C</color>
+-    <color name="today">#4A2A1C</color>
+-    <color name="blue">#9DB7FF</color>
+-    <color name="gold">#F2C266</color>
++    <color name="bg">#101824</color><color name="surface">#182435</color>
++    <color name="surface2">#202D40</color><color name="line">#34445B</color>
++    <color name="ink">#F0F5FC</color><color name="muted">#BAC7D8</color>
++    <color name="primary">#A6CEFF</color><color name="primaryDeep">#122A4F</color><color name="onPrimary">#182435</color>
++    <color name="accent">#F4C66F</color><color name="red">#FFA5B8</color><color name="green">#5BD08C</color>
++    <color name="today">#4A2A1C</color><color name="blue">#A6CEFF</color><color name="gold">#F4C66F</color>
+ </resources>
+diff --git a/ganana-app/app/src/main/res/values/colors.xml b/ganana-app/app/src/main/res/values/colors.xml
+index 9539f94..df5ebc7 100644
+--- a/ganana-app/app/src/main/res/values/colors.xml
++++ b/ganana-app/app/src/main/res/values/colors.xml
+@@ -1,18 +1,8 @@
+ <resources>
+-    <!-- Nepali crimson: flag crimson and blue, temple gold, warm paper background. -->
+-    <color name="bg">#FBF5F0</color>
+-    <color name="surface">#FFFFFF</color>
+-    <color name="surface2">#F6EBE4</color>
+-    <color name="line">#ECDDD4</color>
+-    <color name="ink">#201417</color>
+-    <color name="muted">#6B5A5E</color>
+-    <color name="primary">#B0102C</color>
+-    <color name="primaryDeep">#6E0A1C</color>
+-    <color name="onPrimary">#FFFFFF</color>
+-    <color name="accent">#D9962B</color>
+-    <color name="red">#D11F3A</color>
+-    <color name="green">#1F7A45</color>
+-    <color name="today">#FCE1C2</color>
+-    <color name="blue">#1C3F94</color>
+-    <color name="gold">#E8B04A</color>
++    <color name="bg">#F6F5F1</color><color name="surface">#FFFFFF</color>
++    <color name="surface2">#EEF3F7</color><color name="line">#DCE2E8</color>
++    <color name="ink">#192D44</color><color name="muted">#536174</color>
++    <color name="primary">#164E84</color><color name="primaryDeep">#122A4F</color><color name="onPrimary">#FFFFFF</color>
++    <color name="accent">#D9962B</color><color name="red">#A01B3A</color><color name="green">#176244</color>
++    <color name="today">#FCE1C2</color><color name="blue">#164E84</color><color name="gold">#E8B04A</color>
+ </resources>
+diff --git a/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CommunityCatalogTest.java b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CommunityCatalogTest.java
+new file mode 100644
+index 0000000..f7ee306
+--- /dev/null
++++ b/ganana-app/app/src/test/java/np/com/santoshkumaradhikari/ganana/CommunityCatalogTest.java
+@@ -0,0 +1,31 @@
++package np.com.santoshkumaradhikari.ganana;
++import org.junit.Test;
++import java.util.*;
++import static org.junit.Assert.*;
++public class CommunityCatalogTest {
++ @Test public void allEntriesRetainedAndGrouped(){
++   assertEquals(Tool.ALL.length+Catalog.all().size(),CommunityCatalog.count(-1,false));
++   assertEquals(28,CommunityCatalog.count(-1,true));
++   Set<String> keys=new HashSet<>();int sum=0;
++   for(int g=0;g<10;g++){
++     int count=CommunityCatalog.count(g,true)+CommunityCatalog.count(g,false);
++     assertTrue(count>0);assertEquals(count,CommunityCatalog.search("",g).size());sum+=count;
++   }
++   assertEquals(CommunityCatalog.all().size(),sum);
++   for(CommunityCatalog.Item i:CommunityCatalog.all()){
++     assertTrue(i.group>=0&&i.group<10);assertTrue(keys.add(i.key));
++     if(i.web)assertTrue(i.route.startsWith(CommunityCatalog.BASE+"/"));
++     else if(i.route.startsWith("calc:"))assertNotNull(Catalog.get(i.route.substring(5)));
++     else assertTrue(Arrays.stream(Tool.ALL).anyMatch(e->e.id.equals(i.route)));
++   }
++ }
++ @Test public void nepaliAndEnglishSearch(){
++    assertEquals("emi",CommunityCatalog.search("loan emi",-1).get(0).key);
++    assertTrue(CommunityCatalog.search("emi",-1).size()<20);
++    assertTrue(CommunityCatalog.search("रोपनी",-1).stream().anyMatch(i->i.key.equals("land")));
++    assertTrue(CommunityCatalog.search("पात्रो",-1).stream().anyMatch(i->i.key.equals("calendar")));
++    assertTrue(CommunityCatalog.search("pdf",3).stream().anyMatch(i->i.key.equals("web:studio-1")));
++    assertTrue(CommunityCatalog.search("no-such-utility",-1).isEmpty());
++    assertEquals("123",CommunityCatalog.normalize("१२३"));
++ }
++}
+diff --git a/ganana-app/device-tests/community.py b/ganana-app/device-tests/community.py
+new file mode 100644
+index 0000000..7652065
+--- /dev/null
++++ b/ganana-app/device-tests/community.py
+@@ -0,0 +1,80 @@
++import os,subprocess,time,xml.etree.ElementTree as ET,re,pathlib
++PKG='np.com.santoshkumaradhikari.ganana.communitytest'
++OUT=pathlib.Path(os.environ.get('OUT','out')); OUT.mkdir(parents=True,exist_ok=True)
++def adb(*a,timeout=60):
++ return subprocess.run(['adb',*a],capture_output=True,text=True,timeout=timeout,check=False).stdout
++def sh(s):return adb('shell',s)
++def snap(name):
++ (OUT/(name+'.png')).write_bytes(subprocess.check_output(['adb','exec-out','screencap','-p']))
++def nodes():
++ for _ in range(4):
++  sh('uiautomator dump /sdcard/ganana.xml'); xml=sh('cat /sdcard/ganana.xml');
++  try:return list(ET.fromstring(xml[xml.index('<hierarchy'):]).iter('node'))
++  except (ValueError,ET.ParseError):time.sleep(1)
++ raise AssertionError('UI hierarchy unavailable')
++def label(n):return n.get('content-desc') or n.get('text') or ''
++def find(pattern,ns=None):
++ ns=nodes() if ns is None else ns
++ return next((n for n in ns if re.search(pattern,label(n),re.I)),None)
++def require(pattern,ns=None):
++ n=find(pattern,ns)
++ if n is None:
++  snap("failure-"+str(int(time.time())))
++  (OUT/"failure-logcat.txt").write_text(adb("logcat","-d","-t","1500"))
++  print(adb("logcat","-d","-b","crash"),flush=True)
++  raise AssertionError("Missing "+pattern+"; visible: "+str([label(x) for x in (nodes() if ns is None else ns)]))
++ return n
++def tap(n):
++ assert n is not None,'Missing UI target'
++ x,y,x2,y2=map(int,re.findall(r'\d+',n.get('bounds')));sh(f'input tap {(x+x2)//2} {(y+y2)//2}');time.sleep(1)
++def launch():
++ sh('am force-stop '+PKG)
++ print(sh('am start -W -n '+PKG+'/np.com.santoshkumaradhikari.ganana.MainActivity'),flush=True);time.sleep(5)
++def tooltab():
++ tap(find(r'^Tools(?:, selected)?$'))
++def typeq(q):
++ tap(find('^Find a tool$'))
++ sh('input text '+q);time.sleep(2)
++def back():sh('input keyevent 4');time.sleep(1)
++def scroll_until(pattern):
++ n=find(pattern)
++ if n is not None:return n
++ for direction in [-1,1]:
++  for _ in range(12):
++   y1,y2=(int(H*.30),int(H*.75)) if direction==-1 else (int(H*.75),int(H*.30))
++   sh(f'input swipe {W//2} {y1} {W//2} {y2} 350');time.sleep(.5)
++   n=find(pattern)
++   if n is not None:return n
++ return require(pattern)
++W,H=map(int,re.findall(r'(\d+)x(\d+)',sh('wm size'))[-1])
++sh('settings put global hide_error_dialogs 1');sh('svc power stayon true');sh('input keyevent 224');sh('wm dismiss-keyguard')
++adb('logcat','-c')
++launch();snap('home-light');require('Find a tool')
++tooltab();snap('tools-light');require('Find the right tool')
++typeq('emi');ns=nodes()
++require(r'Loan EMI',ns)
++search_status=find(r'Search results · (\d+) entries',ns)
++assert search_status is not None and int(re.search(r'(\d+) entries',label(search_status)).group(1))<20
++snap('search-emi');back()
++n=scroll_until(r'^Save Loan EMI$');tap(n)
++tap(scroll_until(r'^Saved \(1\)|^☆ Saved \(1\)'))
++assert scroll_until(r'^Unsave Loan EMI$') is not None
++snap('saved');tap(scroll_until(r'^Loan EMI, native'))
++require('Loan EMI')
++snap('loan');back()
++tap(scroll_until(r'^Recent \(1\)'))
++scroll_until(r'^Loan EMI, native')
++launch();tooltab();tap(scroll_until(r'^☆ Saved \(1\)'))
++assert scroll_until(r'^Unsave Loan EMI$') is not None
++tap(scroll_until(r'^All$'))
++for name in ['Nepal & language','Money & banking','Land & measurement','PDF & documents','Math & science','Engineering & construction','Business & investment','Media & digital','Learning & productivity','Health & fitness']:
++ n=scroll_until(r'^Category '+re.escape(name))
++ tap(n);scroll_until(re.escape(name)+r' · \d+ entr(?:y|ies)')
++ if name=='PDF & documents':
++  scroll_until('PDF & image studio, website')
++  snap('pdf-web-category')
++ tap(scroll_until(r'^All$'))
++sh('cmd uimode night yes');time.sleep(2);launch();tooltab();snap('tools-dark')
++require('Find the right tool');scroll_until('Category Nepal & language');snap('categories-dark')
++assert PKG not in adb('logcat','-b','crash','-d'), 'App crash detected'
++print('PASS: home, Tools, search, favorites, recent, relaunch persistence, all ten categories, website labels and dark mode.')
