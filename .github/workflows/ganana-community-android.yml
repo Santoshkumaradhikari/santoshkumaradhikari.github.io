@@ -1,0 +1,100 @@
+name: Ganana 0.5.1 community edition validation
+on:
+  push:
+    branches: ['news-studio-candidate-2027-01-01']
+    paths: ['.github/workflows/ganana-community-android.yml','.github/workflows/ganana-community-android-bundle.b64']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d92541c152f388b3af2a51c3826f7221e6b5f253
+          path: reviewed
+          persist-credentials: false
+      - name: Apply reviewed Android overlay
+        run: |
+          base64 -d .github/workflows/ganana-community-android-bundle.b64 >/tmp/ganana-overlay.tar.gz
+          echo "3f1e723d147fe426289700aeb90f12e963a86fd59ed6afd764e4a350ea91495d  /tmp/ganana-overlay.tar.gz" | sha256sum -c -
+          tar xzf /tmp/ganana-overlay.tar.gz -C reviewed
+          cd reviewed
+          git add -N ganana-app
+          git diff --binary -- ganana-app > ../community-source.patch
+          git diff --check -- ganana-app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;36.0.0'
+      - name: Build and test the isolated community edition
+        run: |
+          gradle -p reviewed/ganana-app --no-daemon -PgananaCommunityTest=true testDebugUnitTest lintDebug assembleDebug
+          mkdir -p candidate
+          cp reviewed/ganana-app/app/build/outputs/apk/debug/app-debug.apk candidate/ganana-0.5.1-community-test.apk
+          cp reviewed/ganana-app/device-tests/community.py candidate/
+          cp community-source.patch candidate/ganana-0.5.1-community-source.patch
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify --verbose --print-certs candidate/ganana-0.5.1-community-test.apk | tee candidate/signature.txt
+          "$BT/aapt" dump badging candidate/ganana-0.5.1-community-test.apk | tee candidate/badging.txt
+          grep -F "package: name='np.com.santoshkumaradhikari.ganana.communitytest' versionCode='11' versionName='0.5.1-community-test'" candidate/badging.txt
+      - name: Build regular unsigned update without exposing any signing key
+        run: |
+          gradle -p reviewed/ganana-app --no-daemon assembleRelease
+          cp reviewed/ganana-app/app/build/outputs/apk/release/app-release-unsigned.apk candidate/ganana-0.5.1-unsigned.apk
+          (cd candidate && sha256sum *.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ganana-community-candidate
+          path: candidate/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-and-lint-results
+          path: |
+            reviewed/ganana-app/app/build/test-results/
+            reviewed/ganana-app/app/build/reports/lint-results-debug.*
+  device:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29,34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ganana-community-candidate
+          path: candidate
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb install -g candidate/ganana-0.5.1-community-test.apk
+            python3 candidate/community.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ganana-community-android-api-${{ matrix.api }}
+          path: out/
