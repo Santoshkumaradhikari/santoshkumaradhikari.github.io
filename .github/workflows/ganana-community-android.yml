@@ -35,8 +35,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-35' 'build-tools;36.0.0'
+      - name: Use runner Android SDK and install required stable packages
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sm="$sdk/cmdline-tools/latest/bin/sdkmanager"; test -x "$sm"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf 'y\n%.0s' {1..200} > "$RUNNER_TEMP/yes.txt"; "$sm" --sdk_root="$sdk" --licenses < "$RUNNER_TEMP/yes.txt" > /dev/null
+          "$sm" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;36.0.0'
       - name: Build and test the isolated community edition
         run: |
           gradle -p reviewed/ganana-app --no-daemon -PgananaCommunityTest=true testDebugUnitTest lintDebug assembleDebug
